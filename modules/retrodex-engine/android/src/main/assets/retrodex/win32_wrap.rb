@@ -2661,9 +2661,386 @@ module RetrodexXeno
 end
 # <<< retrodex-xeno
 
+# >>> retrodex-pokez
+# Pokemon Z (old Essentials for RPG Maker XP, scripts in Data/Scripts.rxdata,
+# already ported by its authors to mkxp-z's Input). Phone buttons like the
+# other games: X/START open the menu (was B), B runs when held (was C), Y
+# changes the game speed (was L / Alt), R uses the registered items (was F5)
+# and does the game's Y jobs (Travel in the menu, sorting the Bag, quick Poke
+# Ball in battle), L does its Z jobs (Compass in the menu, Bag search),
+# SELECT heals with the Poke Vial in the menu as before. The PC pictures and
+# texts that name keys show the phone buttons. Game files untouched.
+module RetrodexPokeZ
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: Megaevoluzione'],
+			['Y', "Velocit\u00e0 del gioco (1x, 2x, 3x)"],
+			['L', 'Nel menu: Bussola. Nella Borsa: cerca'],
+			['R', 'Oggetti registrati. Nel menu: Viaggio. Borsa: ordina'],
+			['SELECT', "Nel menu: cura con la Pok\u00e9 Fiala"],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). In battle: Mega Evolution'],
+			['Y', 'Game speed (1x, 2x, 3x)'],
+			['L', 'In the menu: Compass. In the Bag: search'],
+			['R', 'Registered items. Menu: Travel. Bag: sort'],
+			['SELECT', "In the menu: heal with the Pok\u00e9 Vial"],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). En combate: Megaevoluci\u00f3n"],
+			['Y', 'Velocidad del juego (1x, 2x, 3x)'],
+			['L', "En el men\u00fa: Br\u00fajula. En la Mochila: buscar"],
+			['R', "Objetos registrados. Men\u00fa: Viajar. Mochila: ordenar"],
+			['SELECT', "En el men\u00fa: curar con el Pok\u00e9 Vial"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). En combat : M\u00e9ga-\u00e9volution"],
+			['Y', 'Vitesse du jeu (1x, 2x, 3x)'],
+			['L', "Dans le menu : Boussole. Dans le Sac : chercher"],
+			['R', "Objets enregistr\u00e9s. Menu : Voyage. Sac : trier"],
+			['SELECT', "Dans le menu : soigner avec la Pok\u00e9 Fiole"],
+		],
+	}
+	PRESS = { 'it' => 'PREMI A', 'en' => 'PRESS A', 'es' => 'PULSA A', 'fr' => 'APPUIE SUR A' }
+	# Said after the controls page of the Controls item (it named F1).
+	AFTER_PAGE = {
+		'it' => 'Puoi rivedere i comandi quando vuoi usando questo strumento.',
+		'en' => 'You can see the controls again anytime with this item.',
+		'es' => 'Puedes volver a ver los controles cuando quieras con este objeto.',
+		'fr' => "Tu peux revoir les commandes quand tu veux avec cet objet.",
+	}
+	HELP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]helpbg(\.png)?\z}i
+	TITLE_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]pokestart(\.png)?\z}i
+	NAMING_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]namingControls(\.png)?\z}i
+	# Letter grid: the labels over the tabs and the DELETE and END buttons
+	# named keyboard keys (F5, X, Z): they become the phone buttons.
+	NAMING_LABELS = [
+		[28, 4, 196, 14, [80, 176, 200], 'R'],
+		[294, 4, 80, 14, [208, 136, 192], 'B'],
+		[376, 4, 80, 14, [184, 144, 224], 'X'],
+	]
+	LABEL_INK = [240, 240, 224]
+
+	SCENE_MAP = [
+		# Pause menu on X/START (Input::A) instead of B.
+		["    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true",
+		 "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true"],
+		# Input::A switched running on and off (run style 1): B runs now.
+		["    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1",
+		 "    if false\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1"],
+	]
+	WALK_RUN = [
+		["input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::C)",
+		 "input=Input.press?(Input::B)"],
+	]
+	TURBO = [
+		["if $CanToggle && trigger?(Input::L) || trigger?(Input::ALT)",
+		 "if $CanToggle && RetrodexPokeZ.speed_key? || trigger?(Input::ALT)"],
+	]
+	MENU = [
+		# X/START close the menu they opened, like B.
+		["break if Input.trigger?(Input::B) || @done",
+		 "break if Input.trigger?(Input::B) || Input.trigger?(Input::A) || @done"],
+		['["[A] Heal",', '["[SELECT] Heal",'],
+		['["[S] Travel",', '["[R] Travel",'],
+		['["[D] Compass",', '["[L] Compass",'],
+		['["F1: Change Controls",', '["",'],
+	]
+	# Vsync option: on PC it rewrote mkxp.json and restarted Game.exe. On the
+	# phone the engine paces frames itself and there is no Game.exe: the
+	# game just closed. The option now only keeps the choice.
+	VSYNC = "def update_vsync(vsync_value)\nend\n"
+	CONTROLS_ITEM = [
+		['Kernel.pbMessage("Recuerda que puedes cambiar los controles pulsando F1.")',
+		 'Kernel.pbMessage(RetrodexControls.pick(RetrodexPokeZ::AFTER_PAGE))'],
+	]
+	# Dialogue texts that name PC keys (the Mega Evolution tip names Z).
+	TEXTS = [
+		[/press Z \(or the key you have assigned to the Z key\)/, 'press X'],
+		[/pulsa Z \(o la tecla que\s+tengas asignada a la tecla Z\)/, 'pulsa X'],
+	]
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Z\z/i ? true : false
+	end
+
+	# The engine's own trigger?, before Buttons below: phone Y is Input::Z.
+	RAW_TRIGGER = Input.method(:trigger?)
+
+	def self.speed_key?
+		RAW_TRIGGER.call(Input::Z)
+	end
+
+	# What the game asks for -> phone button: its Z jobs on L, its Y jobs on
+	# R, F5 (registered items, skipping scenes) on R too.
+	module Buttons
+		%i[trigger? press? repeat? release?].each do |m|
+			define_method(m) do |b, *rest|
+				if b == Input::Z
+					super(Input::L, *rest)
+				elsif b == Input::Y
+					super(Input::R, *rest)
+				elsif defined?(Input::F5) && b == Input::F5
+					super(b, *rest) || super(Input::R, *rest)
+				else
+					super(b, *rest)
+				end
+			end
+		end
+	end
+
+	module Texts
+		def pbMessageDisplay(msgwindow, message, *rest, &block)
+			RetrodexPokeZ::TEXTS.each { |re, to| message = message.gsub(re, to) if message.is_a?(String) && message =~ re }
+			super(msgwindow, message, *rest, &block)
+		end
+	end
+
+	def self.draw_title(b)
+		b.clear
+		b.font.bold = true rescue nil
+		b.font.size = b.height
+		text = RetrodexControls.pick(PRESS)
+		y = RetrodexControls.ink_offset(b, b.height)
+		[[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]].each do |dx, dy|
+			b.font.color = Color.new(40, 40, 48)
+			b.draw_text(dx, y + dy, b.width, b.height, text, 1)
+		end
+		b.font.color = Color.new(248, 248, 248)
+		b.draw_text(0, y, b.width, b.height, text, 1)
+	end
+
+	def self.draw_naming(b)
+		return unless b.width == 480 && b.height == 206
+		NAMING_LABELS.each do |x, y, w, h, bar, label|
+			b.fill_rect(x, y, w, h, Color.new(*bar))
+			b.font.bold = true rescue nil
+			b.font.size = 14
+			b.font.color = Color.new(*LABEL_INK)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, label, 1)
+		end
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		Kernel.singleton_class.prepend(Texts)
+		RetrodexSource.patch_script('Scene_Map', 'Pokemon Z: X/START menu', SCENE_MAP)
+		RetrodexSource.patch_script('Walk_Run', 'Pokemon Z: hold B to run', WALK_RUN)
+		RetrodexSource.patch_script('TurboNuevo', 'Pokemon Z: Y game speed', TURBO)
+		RetrodexSource.patch_script('Menu Mejorado', 'Pokemon Z: menu shortcuts on phone buttons', MENU)
+		RetrodexSource.patch_script('FotoRemington', 'Pokemon Z: Controls item text', CONTROLS_ITEM)
+		RetrodexSource.patch_script('Vsync', 'Pokemon Z: Vsync option without restart', nil, replace: VSYNC)
+		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
+			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue)
+		end
+		RetrodexControls.modify_picture(TITLE_PICTURE) { |b| draw_title(b) }
+		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
+		RetrodexSource.log('Pokemon Z: phone buttons ready, Y = game speed')
+	rescue Exception => e
+		RetrodexSource.log("Pokemon Z controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-pokez
+
+# >>> retrodex-desolation
+# Pokemon Desolation (Reborn's engine, its own scripts in Scripts/*.rb): the
+# same phone buttons as Reborn. Its keys on PC: Z (Input::A) run, D
+# (Input::Z) quick save, S (Input::Y) registered items and tile puzzles, A
+# (Input::X) Mega Evolution and sorting, Ctrl battle info, Alt turbo.
+module RetrodexDesolation
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START)'],
+			['Y', 'Turbo: accelera il gioco'],
+			['L', 'Salvataggio rapido. In lotta: statistiche modificate'],
+			['R', 'Oggetti registrati. Ruota le tessere. Borsa: sposta'],
+			['SELECT', 'Megaevoluzione e mosse Z. Scendi da Tauros. Borsa: ordina'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too)'],
+			['Y', 'Turbo: speed up the game'],
+			['L', 'Quick save. In battle: stat changes'],
+			['R', 'Registered items. Rotate tiles. Bag: move'],
+			['SELECT', 'Mega Evolution and Z-Moves. Get off Tauros. Bag: sort'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
+			['Y', 'Turbo: acelera el juego'],
+			['L', "Guardado r\u00e1pido. En combate: cambios de estad\u00edsticas"],
+			['R', 'Objetos registrados. Girar piezas. Mochila: mover'],
+			['SELECT', "Megaevoluci\u00f3n y movimientos Z. Bajar de Tauros. Mochila: ordenar"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', 'Ouvre le menu (START aussi)'],
+			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
+			['L', "Sauvegarde rapide. En combat : stats modifi\u00e9es"],
+			['R', "Objets enregistr\u00e9s. Tourner les pi\u00e8ces. Sac : d\u00e9placer"],
+			['SELECT', "M\u00e9ga-\u00e9volution et capacit\u00e9s Z. Descendre de Tauros. Sac : trier"],
+		],
+	}
+	# The opening shows this keyboard list ("Do you need to know the controls?").
+	HELP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]helpbg2(\.png)?\z}i
+
+	WALK_RUN = [
+		# Hold B to run, like in Reborn and the other games (was Z / Shift,
+		# with running on by default).
+		["    autorunning = $Settings.autorunning == 0 ? true : false\n",
+		 "    autorunning = false\n"],
+		["    if (autorunning != Input.press?(Input::A))", "    if (autorunning != Input.press?(Input::B))"],
+	]
+	SCENE_MAP = [
+		# Pause menu on X/START (Input::A) instead of B.
+		["    # Pause Menu\n    if Input.trigger?(Input::B)\n",
+		 "    # Pause Menu\n    if Input.trigger?(Input::A)\n"],
+	]
+	TURBO = [
+		# Phone Y is the turbo (was Alt or M on a PC keyboard).
+		["    if triggerex?(:LALT) || (triggerex?(:M) && Input.text_input != true) || triggerex?(:RALT)\n",
+		 "    if RetrodexDesolation.turbo_key? || triggerex?(:LALT) || (triggerex?(:M) && Input.text_input != true) || triggerex?(:RALT)\n"],
+	]
+	# Names and passwords: the phone keyboard types, A confirms and B cancels.
+	TEXT_ENTRY = [
+		["    if Input.triggerex?(0x1B)\n      ret=currenttext\n",
+		 "    if Input.triggerex?(0x1B) || RetrodexControls.cancel_text?\n      ret=currenttext\n"],
+		["    if Input.triggerex?(13)\n      ret=window.text\n",
+		 "    if Input.triggerex?(13) || RetrodexControls.confirm_text?\n      ret=window.text\n"],
+		["      if Input.triggerex?(:ESCAPE) && @minlength==0\n",
+		 "      if (Input.triggerex?(:ESCAPE) || RetrodexControls.cancel_text?) && @minlength==0\n"],
+		["      elsif Input.triggerex?(:RETURN) && @sprites[\"entry\"].text.length>=@minlength\n",
+		 "      elsif (Input.triggerex?(:RETURN) || RetrodexControls.confirm_text?) && @sprites[\"entry\"].text.length>=@minlength\n"],
+		# The source writes the line break as backslash + n inside the string.
+		['Enter text using the keyboard.  Press\nESC to cancel, or ENTER to confirm.',
+		 'Enter text using the keyboard.\nPress B to cancel, or A to confirm.'],
+		['Enter text using the keyboard.\nPress ENTER to confirm.',
+		 'Enter text using the keyboard.\nPress A to confirm.'],
+	]
+	# Title menu: "Controls" opened mkxp-z's keyboard binding window, and
+	# "Open Save Folder" a PC file manager (nothing on a phone).
+	LOAD = [
+		['      commands[cmdSaveDir=commands.length]=_INTL("Open Save Folder")' + "\n", ''],
+		['      commands[cmdSaveDir=commands.length]=_INTL("Open Save Folder")' + "\n", ''],
+		["      elsif cmdControls>=0 && command==cmdControls    \n        System.show_settings\n",
+		 "      elsif cmdControls>=0 && command==cmdControls    \n        RetrodexDesolation.show_controls\n"],
+	]
+	PAUSE_MENU = [
+		["     elsif cmdControls>=0 && command==cmdControls\n       System.show_settings",
+		 "     elsif cmdControls>=0 && command==cmdControls\n       RetrodexDesolation.show_controls"],
+	]
+	# "Portable mode" moved the saves next to Game.exe: on the phone the save
+	# just seemed gone. The option is left out.
+	OPTIONS = [
+		["    EnumOption.new(_INTL(\"Portable mode\"),[_INTL(\"Off\"),_INTL(\"On\")],\n       proc { $Settings.portable },\n       proc {|value|  $Settings.portable=value\n          makePortable},\n       \"Keeps save data in the game EXE folder.\"\n    ),\n", ''],
+	]
+	# Update check over the network at start (it tells to run updater.exe):
+	# off. 'socket' is not loaded either, so no platform stops at it.
+	MAIN = [["    desolationCheckRemoteVersion() if Desolation && $DEBUG != true\n", '']]
+	NIGHTMARE = [["unless System.platform == \"Android\"\n  require 'socket'\nend\n", '']]
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Desolation\z/i && File.file?('Scripts/Scene_Map.rb') ? true : false
+	end
+
+	RAW_TRIGGER = Input.method(:trigger?)
+
+	def self.turbo_key?
+		!Input.text_input && RAW_TRIGGER.call(Input::Z)
+	rescue StandardError
+		false
+	end
+
+	# What the game asks for -> phone button. Its Z (quick save) on L, its Y
+	# (registered items, rotating tiles, moving Bag items) on R too, its Ctrl
+	# (battle stat changes, Voltorb Flip notes) on L too. Phone Y (Input::Z)
+	# is only the turbo.
+	module Buttons
+		%i[trigger? press? repeat? release?].each do |m|
+			define_method(m) do |b, *rest|
+				if b == Input::Z
+					super(Input::L, *rest)
+				elsif b == Input::Y
+					super(b, *rest) || super(Input::R, *rest)
+				elsif b == Input::CTRL
+					super(b, *rest) || super(Input::L, *rest)
+				else
+					super(b, *rest)
+				end
+			end
+		end
+	end
+
+	def self.show_controls
+		pbFadeOutIn(99999) do
+			viewport = Viewport.new(0, 0, Graphics.width, Graphics.height)
+			viewport.z = 99999
+			sprite = Sprite.new(viewport)
+			sprite.bitmap = Bitmap.new(512, 384)
+			RetrodexControls.draw_page(sprite.bitmap, RetrodexControls.pick(ROWS), :back)
+			sprite.x = (Graphics.width - 512) / 2
+			sprite.y = (Graphics.height - 384) / 2
+			loop do
+				Graphics.update
+				Input.update
+				break if Input.trigger?(Input::B) || Input.trigger?(Input::C)
+			end
+			Input.update
+			sprite.bitmap.dispose
+			sprite.dispose
+			viewport.dispose
+		end
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		RetrodexSource.patch_file('Walk_Run.rb', 'Desolation: hold B to run', WALK_RUN)
+		RetrodexSource.patch_file('Scene_Map.rb', 'Desolation: X/START menu', SCENE_MAP)
+		RetrodexSource.patch_file('System.rb', 'Desolation: Y turbo', TURBO)
+		RetrodexSource.patch_file('TextEntry.rb', 'Desolation: A and B in typed text', TEXT_ENTRY)
+		RetrodexSource.patch_file('Load.rb', 'Desolation: title menu Controls page', LOAD)
+		RetrodexSource.patch_file('PauseMenu.rb', 'Desolation: menu Controls page', PAUSE_MENU)
+		RetrodexSource.patch_file('Options.rb', 'Desolation: no Portable mode', OPTIONS)
+		RetrodexSource.patch_file('Main.rb', 'Desolation: no update check', MAIN)
+		RetrodexSource.patch_file('Nightmare.rb', 'Desolation: no socket', NIGHTMARE)
+		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
+			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue)
+		end
+		RetrodexSource.log('Desolation: phone buttons ready, Y = turbo')
+	rescue Exception => e
+		RetrodexSource.log("Desolation controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-desolation
+
 RetrodexSnapshot.run
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run
 RetrodexUT.run
 RetrodexXeno.run
+RetrodexPokeZ.run
+RetrodexDesolation.run
