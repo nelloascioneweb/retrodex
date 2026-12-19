@@ -1,7 +1,9 @@
 /* Host test: rdx-list <archive> prints "name size crc32" per file, then "ok".
- * Exit codes: 0 ok, 1 read error, 3 encrypted entry. */
+ * Exit codes: 0 ok, 1 read error, 3 encrypted entry.
+ * RDX_BLOCK=<n> reads the archive n bytes at a time. */
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <zlib.h>
 #include "rdx_archive.h"
@@ -10,7 +12,8 @@ int main(int argc, char **argv)
 {
 	int fd = open(argv[1], O_RDONLY);
 	if (fd < 0) { perror(argv[1]); return 2; }
-	struct rdx_archive *r = rdx_open_fd(fd);
+	const char *bs = getenv("RDX_BLOCK");
+	struct rdx_archive *r = bs ? rdx_open_fd_block(fd, (size_t)atoi(bs)) : rdx_open_fd(fd);
 	const char *name; int64_t size; int dir, enc; int rc;
 	static unsigned char buf[1 << 16];
 	while ((rc = rdx_next(r, &name, &size, &dir, &enc)) == 1) {

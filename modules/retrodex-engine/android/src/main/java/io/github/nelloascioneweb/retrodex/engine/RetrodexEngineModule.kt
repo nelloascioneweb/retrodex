@@ -257,16 +257,56 @@ class RetrodexEngineModule : Module() {
 
   private data class ZipEntryInfo(val name: String, val size: Long)
 
+  /**
+   * [uri] opened for random access, or null when it can only be streamed
+   * (cloud providers). Reads through the file descriptor itself: opening
+   * /proc/self/fd/N again is refused (EACCES) for Download on Android 11+,
+   * which made every check read the whole zip as a stream.
+   */
+  private fun openSeekable(uri: Uri): java.nio.channels.FileChannel? {
+    if (uri.scheme == "file") return java.io.FileInputStream(File(uri.path!!)).channel
+    val pfd = try {
+      context.contentResolver.openFileDescriptor(uri, "r")
+    } catch (e: java.io.FileNotFoundException) {
+      null
+    } ?: return null
+    val channel = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).channel
+    return try {
+      channel.size()
+      channel.position(0)
+      channel
+    } catch (e: IOException) {
+      channel.close()
+      null
+    }
+  }
+
+  private fun isSeekable(uri: Uri): Boolean = try {
+    openSeekable(uri)?.close() != null
+  } catch (e: Exception) {
+    false
+  }
+
+  /** [uri] as a random-access zip, or null when it can only be streamed. */
+  private fun openZipFile(uri: Uri, charset: Charset): ZipFile? {
+    val channel = openSeekable(uri) ?: return null
+    return try {
+      ZipFile(channel, charset)
+    } catch (e: Throwable) {
+      channel.close()
+      throw e
+    }
+  }
+
   /** Lists the entries of a picked zip, preferring the (fast) central directory. */
   private fun zipEntries(uri: Uri): List<ZipEntryInfo> {
     val resolver = context.contentResolver
     for (charset in listOf(Charsets.UTF_8, legacyZipCharset)) {
       try {
-        resolver.openFileDescriptor(uri, "r")?.use { pfd ->
-          ZipFile(File("/proc/self/fd/${pfd.fd}"), charset).use { zf ->
-            return zf.entries().toList().filter { !it.isDirectory }
-              .map { ZipEntryInfo(zipName(it, charset), maxOf(it.size, 0L)) }
-          }
+        val zf = openZipFile(uri, charset) ?: break
+        zf.use {
+          return zf.entries().toList().filter { !it.isDirectory }
+            .map { ZipEntryInfo(zipName(it, charset), maxOf(it.size, 0L)) }
         }
       } catch (e: IllegalArgumentException) {
         continue // file names not in this charset: try the next one
@@ -301,12 +341,11 @@ class RetrodexEngineModule : Module() {
   private fun zipCharsetOf(uri: Uri): Charset? {
     for (charset in listOf(Charsets.UTF_8, legacyZipCharset)) {
       try {
-        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-          ZipFile(File("/proc/self/fd/${pfd.fd}"), charset).use { zf ->
-            zf.entries().toList().forEach { zipName(it, charset) }
-            return charset
-          }
-        } ?: return null
+        val zf = openZipFile(uri, charset) ?: return null
+        zf.use {
+          zf.entries().toList().forEach { zipName(it, charset) }
+          return charset
+        }
       } catch (e: IllegalArgumentException) {
         continue
       } catch (e: Exception) {
@@ -458,11 +497,8 @@ class RetrodexEngineModule : Module() {
   private fun <T> withZipFile(uri: Uri, block: (ZipFile, Charset) -> T): T {
     for (charset in listOf(Charsets.UTF_8, legacyZipCharset)) {
       try {
-        if (uri.scheme == "file") {
-          return ZipFile(File(uri.path!!), charset).use { block(it, charset) }
-        }
-        val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: throw IOException("Cannot open the file")
-        return pfd.use { ZipFile(File("/proc/self/fd/${it.fd}"), charset).use { zf -> block(zf, charset) } }
+        val zf = openZipFile(uri, charset) ?: throw IOException("Cannot open the file for random access")
+        return zf.use { block(it, charset) }
       } catch (e: IllegalArgumentException) {
         continue
       }
@@ -516,18 +552,9 @@ class RetrodexEngineModule : Module() {
    */
   private fun extractInnerZip(uri: Uri, candidates: List<ZipEntryInfo>, want: String, key: String, dest: File): String {
     if (uri.scheme != "file") {
-      // A picked document can be opened as a seekable file only on some
-      // phones: on Android 11+ /proc/self/fd of a file in Download is often
-      // refused (EACCES). Then read it as a stream, in one pass.
-      val seekable = try {
-        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-          java.io.FileInputStream(File("/proc/self/fd/${pfd.fd}")).close()
-          true
-        } ?: false
-      } catch (e: Exception) {
-        false
-      }
-      if (!seekable) return extractInnerZipStream(uri, candidates, want, key, dest)
+      // A document that can't be read with random access (cloud
+      // providers): read it as a stream, in one pass.
+      if (!isSeekable(uri)) return extractInnerZipStream(uri, candidates, want, key, dest)
     }
     return withZipFile(uri) { zf, charset ->
       val entries = zf.entries().toList().filter { !it.isDirectory }
@@ -577,15 +604,7 @@ class RetrodexEngineModule : Module() {
    * when the zip has none, or can't be opened with random access.
    */
   private fun repackZip(uri: Uri, dest: File, key: String): Boolean {
-    val seekable = try {
-      context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-        java.io.FileInputStream(File("/proc/self/fd/${pfd.fd}")).close()
-        true
-      } ?: false
-    } catch (e: Exception) {
-      false
-    }
-    if (!seekable) return false
+    if (!isSeekable(uri)) return false
     return withZipFile(uri) { zf, charset ->
       val entries = zf.entries().toList()
       if (entries.none { it.method == 14 || it.method == 95 }) return@withZipFile false

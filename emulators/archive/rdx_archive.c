@@ -26,6 +26,14 @@ static void keep_error(struct rdx_archive *r, const char *fallback)
 
 struct rdx_archive *rdx_open_fd(int fd)
 {
+	return rdx_open_fd_block(fd, 1024 * 1024);
+}
+
+/* [block] = bytes per read(); the host test uses tiny blocks to make every
+ * header cross a read boundary (libarchive 3.8.9's RAR5 reader failed there:
+ * "Unsupported block header size" on real archives). */
+struct rdx_archive *rdx_open_fd_block(int fd, size_t block)
+{
 	struct rdx_archive *r = calloc(1, sizeof(*r));
 	if (!r)
 		return NULL;
@@ -34,7 +42,7 @@ struct rdx_archive *rdx_open_fd(int fd)
 	archive_read_support_format_rar5(r->a);
 	archive_read_support_format_7zip(r->a);
 	archive_read_support_filter_all(r->a);
-	if (archive_read_open_fd(r->a, fd, 1024 * 1024) != ARCHIVE_OK)
+	if (archive_read_open_fd(r->a, fd, block) != ARCHIVE_OK)
 		keep_error(r, "Cannot open the archive");
 	return r;
 }

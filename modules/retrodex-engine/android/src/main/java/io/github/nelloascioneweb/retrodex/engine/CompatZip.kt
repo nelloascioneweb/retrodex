@@ -5,14 +5,18 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.channels.SeekableByteChannel
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.Enumeration
 import java.util.zip.ZipEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
+import org.tukaani.xz.LZMAInputStream
+import org.tukaani.xz.XZInputStream
 
 /*
  * Zip reading through Apache Commons Compress instead of java.util.zip, with
@@ -33,12 +37,73 @@ internal class ZipInputStream(input: InputStream, charset: Charset) :
 }
 
 /** Random-access reader, like java.util.zip.ZipFile. */
-internal class ZipFile(file: File, charset: Charset) : Closeable {
-  private val zf = CommonsZipFile(file, charset.name())
+internal class ZipFile private constructor(private val zf: CommonsZipFile) : Closeable {
+  constructor(file: File, charset: Charset) : this(CommonsZipFile(file, charset.name()))
+
+  /** Reads through [channel], which it closes when closed. */
+  constructor(channel: SeekableByteChannel, charset: Charset) :
+    this(CommonsZipFile(channel, "picked file", charset.name(), true))
 
   fun entries(): Enumeration<ZipArchiveEntry> = zf.entries
 
-  fun getInputStream(entry: ZipEntry): InputStream = zf.getInputStream(entry as ZipArchiveEntry)
+  fun getInputStream(entry: ZipEntry): InputStream {
+    val e = entry as ZipArchiveEntry
+    return when (e.method) {
+      LZMA_METHOD -> lzmaStream(zf.getRawInputStream(e).buffered(), e.size)
+      XZ_METHOD -> XZInputStream(zf.getRawInputStream(e).buffered())
+      else -> zf.getInputStream(e)
+    }
+  }
+
+  private companion object {
+    // Methods Commons Compress lists but only reads in ZipArchiveInputStream
+    // (not at all, here): decoded with the xz library instead.
+    const val LZMA_METHOD = 14
+    const val XZ_METHOD = 95
+
+    /**
+     * Zip LZMA data (APPNOTE 5.8.8): version (2 bytes), properties size
+     * (2 bytes, little-endian, 5), properties (lc/lp/pb byte + dictionary
+     * size), then the raw LZMA stream, with or without an end marker.
+     */
+    fun lzmaStream(raw: InputStream, size: Long): InputStream {
+      val head = ByteArray(4)
+      readFully(raw, head)
+      val propsSize = (head[2].toInt() and 0xFF) or ((head[3].toInt() and 0xFF) shl 8)
+      if (propsSize < 5) throw IOException("Bad LZMA properties size $propsSize")
+      val props = ByteArray(propsSize)
+      readFully(raw, props)
+      val dict = (props[1].toInt() and 0xFF) or ((props[2].toInt() and 0xFF) shl 8) or
+        ((props[3].toInt() and 0xFF) shl 16) or ((props[4].toInt() and 0xFF) shl 24)
+      // Decoded as "ends with an end marker" (the marker is optional in zips)
+      // and cut at the size in the central directory, so both kinds work.
+      val lzma = LZMAInputStream(raw, -1L, props[0], dict)
+      return if (size >= 0) Limited(lzma, size) else lzma
+    }
+
+    class Limited(input: InputStream, private var left: Long) : FilterInputStream(input) {
+      override fun read(): Int {
+        if (left <= 0) return -1
+        return super.read().also { if (it >= 0) left-- }
+      }
+
+      override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (left <= 0) return -1
+        val n = super.read(b, off, minOf(len.toLong(), left).toInt())
+        if (n > 0) left -= n
+        return n
+      }
+    }
+
+    fun readFully(input: InputStream, buf: ByteArray) {
+      var off = 0
+      while (off < buf.size) {
+        val n = input.read(buf, off, buf.size - off)
+        if (n < 0) throw java.io.EOFException("Truncated LZMA header")
+        off += n
+      }
+    }
+  }
 
   override fun close() = zf.close()
 }

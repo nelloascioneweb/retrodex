@@ -191,6 +191,12 @@ jobs:
               check test_read_format_7zip_copy.7z "file1 60 0fde1daa"
               check test_read_format_7zip_lzma2.7z "file1 2844 ddfc1ce5"
               check test_read_format_7zip_deflate.7z "file1 2844 ddfc1ce5"
+              # Every header across a read boundary (5-byte reads): RAR5 in
+              # libarchive 3.8.9 failed here on real archives.
+              for f in test_read_format_rar5_compressed.rar test_read_format_rar5_solid.rar \
+                       test_read_format_rar5_unicode.rar test_read_format_7zip_lzma2.7z; do
+                RDX_BLOCK=5 host/rdx-list "t/$f" | tail -1 | grep -q '^ok' || { echo "FAIL small reads $f"; exit 1; }
+              done
               uud test_read_format_rar5_encrypted.rar
               host/rdx-list t/test_read_format_rar5_encrypted.rar && { echo "encryption not flagged"; exit 1; }
               host/rdx-list t/test_read_format_rar5_encrypted.rar | grep -x "b.txt encrypted"
