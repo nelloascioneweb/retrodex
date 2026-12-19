@@ -3101,6 +3101,51 @@ module RetrodexDesolation
 end
 # <<< retrodex-desolation
 
+# >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
+# Old Essentials (Opalo...) defines a top-level helper using(window) { ... } that
+# disposes the window after the block. In Ruby 2+ Module has its own private
+# Module#using (refinements), which wins when the caller is a module method
+# (e.g. UIHelper.pbChooseNumber, the bag's quantity box): "Module#using is not
+# permitted in methods". Once a game defines that helper, calls with a block
+# or a non-module argument on a Module go to the game's helper.
+module RetrodexUsing
+	module ModuleUsing
+		private
+
+		def using(*args, &block)
+			helper = RetrodexUsing.helper
+			if helper && (block || !(args.length == 1 && args[0].is_a?(Module)))
+				return helper.bind_call(self, *args, &block)
+			end
+			super
+		end
+	end
+
+	module Watch
+		def method_added(name)
+			RetrodexUsing.install if name == :using && self == Object
+			super
+		end
+	end
+
+	def self.helper
+		@helper
+	end
+
+	def self.install
+		@helper = Object.instance_method(:using)
+		Module.prepend(ModuleUsing) unless Module.ancestors.include?(ModuleUsing)
+	rescue Exception
+		nil
+	end
+
+	def self.run
+		Object.singleton_class.prepend(Watch)
+	end
+end
+# <<< retrodex-using
+
+RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexOpalo.run
 RetrodexReborn.run
