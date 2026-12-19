@@ -510,6 +510,22 @@ class RetrodexGamesTest < Minitest::Test
       File.binwrite(other, Marshal.dump([[1, "Win32API", pack.call(win)]]))
       assert_equal win, unpack.call(File.open(other, "rb") { |f| Marshal.load(f) }[0])
     end
+    # Essentials' SpriteWindow aliases Marshal.load after the prepend: its
+    # wrapper must still run once, without looping.
+    calls = 0
+    Marshal.singleton_class.class_eval do
+      alias_method :rdx_test_oldload, :load
+      define_method(:load) { |port, *arg| calls += 1; rdx_test_oldload(port, *arg) }
+    end
+    begin
+      assert_equal [1, 2], Marshal.load(Marshal.dump([1, 2]))
+      assert_equal 1, calls
+    ensure
+      Marshal.singleton_class.class_eval do
+        alias_method :load, :rdx_test_oldload
+        remove_method :rdx_test_oldload
+      end
+    end
     assert_equal "pokwes", RetrodexXeno.script_key("Pok\u00c3\u00a9WES")
     assert_equal RetrodexXeno.script_key("198_Pok\u00e9WES.rb"), RetrodexXeno.script_key("Pok\u00c3\u00a9WES")
     main = "    script = Zlib::Inflate.inflate(script)#.delete(\"\\r\")\r\n    script = script.unpack(\"m\").first\r\n"

@@ -2673,9 +2673,21 @@ module RetrodexXeno
 	# Marshal.load ([[id, title, zlib of the code in base64], ...]) and
 	# evaluates each one, instead of reading Data/Scripts/*.rb. The same
 	# fixes are made there, found by title ("Win32API" is 004_Win32API.rb).
+	# Essentials (SpriteWindow) wraps Marshal.load with "alias oldload load"
+	# after this module is prepended, so its oldload is this method again and
+	# super would call the wrapper for ever (stack level too deep): called from
+	# inside a load, go straight to the engine's Marshal.load.
+	ENGINE_LOAD = Marshal.singleton_class.instance_method(:load)
+
 	module XvdLoad
 		def load(src, *args, **kw)
-			data = super
+			return ENGINE_LOAD.bind_call(self, src, *args, **kw) if Thread.current[:retrodex_marshal_load]
+			begin
+				Thread.current[:retrodex_marshal_load] = true
+				data = super
+			ensure
+				Thread.current[:retrodex_marshal_load] = nil
+			end
 			if src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
 				RetrodexXeno.fix_xvd(data)
 			end
