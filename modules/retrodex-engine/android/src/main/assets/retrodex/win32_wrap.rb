@@ -646,7 +646,7 @@ RetrodexNames.repair
 # >>> retrodex-path (tested by modules/retrodex-engine/test/retrodex_path_test.rb)
 # Retrodex: Windows does not distinguish upper and lower case in file names,
 # Android does. mkxp-z's pathCache already covers what the engine loads
-# itself (Bitmap.new, Audio, load_data), but games also check and open files
+# itself (Bitmap.new, Audio; load_data: see below), but games also check and open files
 # from Ruby. Essentials' pbResolveBitmap -> pbTryString -> pbGetFileChar first
 # asks FileTest.exist? and then reads one byte with File.open: both must agree
 # or the game gets nil (e.g. Re:Union portraits: tag "Guitariste", file
@@ -1403,19 +1403,22 @@ module RetrodexControls
 	# the cross, 'A'.. 'Y' round buttons, other labels as pills) and, when
 	# footer is :back or :continue, a last line with its own space under the
 	# rows (it never covers them).
-	def self.draw_page(b, rows, footer = nil)
-		b.fill_rect(0, 0, 512, 384, BG)
+	# height < 384 leaves the bottom of the picture empty, for pages that the
+	# game shows under a message box (Desolation's intro).
+	def self.draw_page(b, rows, footer = nil, height: 384)
+		h = height
+		b.fill_rect(0, 0, 512, h, BG)
 		seed = 7
 		70.times do
 			seed = (seed * 1103515245 + 12345) & 0x7fffffff
 			x = (seed % 256) * 2
 			seed = (seed * 1103515245 + 12345) & 0x7fffffff
 			y = (seed % 192) * 2
-			b.fill_rect(x, y, 2, 2, STAR)
+			b.fill_rect(x, y, 2, 2, STAR) if y < h - 4
 		end
-		frame(b, 0, 0, 512, 384, 4, FRAME)
-		frame(b, 6, 6, 500, 372, 2, INNER)
-		[[10, 10], [496, 10], [10, 368], [496, 368]].each { |x, y| b.fill_rect(x, y, 6, 6, MINT) }
+		frame(b, 0, 0, 512, h, 4, FRAME)
+		frame(b, 6, 6, 500, h - 12, 2, INNER)
+		[[10, 10], [496, 10], [10, h - 16], [496, h - 16]].each { |x, y| b.fill_rect(x, y, 6, 6, MINT) }
 
 		compact = rows.length > 5 || footer
 		b.font.bold = true rescue nil
@@ -1427,7 +1430,7 @@ module RetrodexControls
 		b.font.bold = false rescue nil
 
 		top = line_y + 10
-		bottom = footer ? 340 : 366
+		bottom = footer ? h - 44 : h - 18
 		step = [(bottom - top) / [rows.length, 1].max, 56].min
 		box = step - 4
 		size = [[box - 4, 40].min, 24].max
@@ -1445,8 +1448,8 @@ module RetrodexControls
 			fit_text(b, 110, y, 366, box, desc, WHITE, compact ? 22 : 24)
 		end
 		if footer
-			b.fill_rect(28, 346, 456, 2, INNER)
-			fit_text(b, 28, 350, 456, 24, texts[footer] || texts[:back], MINT, 18, 1)
+			b.fill_rect(28, h - 38, 456, 2, INNER)
+			fit_text(b, 28, h - 34, 456, 24, texts[footer] || texts[:back], MINT, 18, 1)
 		end
 	end
 
@@ -1881,8 +1884,17 @@ module RetrodexSource
 		false
 	end
 end
+# mkxp-z's load_data opens files without its path cache: names that differ
+# only in case (Desolation: "Data/tilesets.rxdata" for Tilesets.rxdata) are
+# missing here and found on Windows. Retry with the real name.
 def load_data(file, *rest)
-	data = super
+	data = begin
+		super
+	rescue Errno::ENOENT
+		real = file.is_a?(String) ? RetrodexPath.real(file) : file
+		raise if real == file
+		super(real, *rest)
+	end
 	RetrodexSource.data_hooks.each do |re, blk|
 		next unless file.to_s =~ re
 		begin
@@ -1992,9 +2004,9 @@ module RetrodexReborn
 	TEXT_HELP = [
 		# The source writes the line break as backslash + n inside the string.
 		['Enter text using the keyboard.  Press\nESC to cancel, or ENTER to confirm.',
-		 'Enter text using the keyboard.\nPress B to cancel, or A to confirm.'],
+		 'Type with the phone keyboard.\nEnter (or A) confirms, B cancels.'],
 		['Enter text using the keyboard.\nPress ENTER to confirm.',
-		 'Enter text using the keyboard.\nPress A to confirm.'],
+		 'Type with the phone keyboard.\nEnter (or A) confirms.'],
 	]
 	TEXT_CANCEL = [
 		# Gamepad B cancels a name that may be left empty (was Esc only).
@@ -2964,9 +2976,9 @@ module RetrodexDesolation
 		 "      elsif (Input.triggerex?(:RETURN) || RetrodexControls.confirm_text?) && @sprites[\"entry\"].text.length>=@minlength\n"],
 		# The source writes the line break as backslash + n inside the string.
 		['Enter text using the keyboard.  Press\nESC to cancel, or ENTER to confirm.',
-		 'Enter text using the keyboard.\nPress B to cancel, or A to confirm.'],
+		 'Type with the phone keyboard.\nEnter (or A) confirms, B cancels.'],
 		['Enter text using the keyboard.\nPress ENTER to confirm.',
-		 'Enter text using the keyboard.\nPress A to confirm.'],
+		 'Type with the phone keyboard.\nEnter (or A) confirms.'],
 	]
 	# Title menu: "Controls" opened mkxp-z's keyboard binding window, and
 	# "Open Save Folder" a PC file manager (nothing on a phone).
@@ -3055,8 +3067,10 @@ module RetrodexDesolation
 		RetrodexSource.patch_file('Options.rb', 'Desolation: no Portable mode', OPTIONS)
 		RetrodexSource.patch_file('Main.rb', 'Desolation: no update check', MAIN)
 		RetrodexSource.patch_file('Nightmare.rb', 'Desolation: no socket', NIGHTMARE)
+		# Shown under the intro's message box, like the game's own list (which
+		# leaves the bottom free): the box itself waits for A.
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
-			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue)
+			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), height: 286)
 		end
 		RetrodexSource.log('Desolation: phone buttons ready, Y = turbo')
 	rescue Exception => e

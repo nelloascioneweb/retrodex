@@ -53,6 +53,18 @@ module RPG
   end
 end
 
+# The engine's load_data opens names exactly (no path cache); the preload's
+# retrodex-path section finds the real name ignoring case.
+module Kernel
+  LOADED = {"Data/Tilesets.rxdata" => :tilesets}
+  def load_data(file, *rest)
+    LOADED.fetch(file) { raise Errno::ENOENT, file }
+  end
+end
+module RetrodexPath
+  def self.real(p) Kernel::LOADED.keys.find { |k| k.downcase == p.downcase } || p end
+end
+
 PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
@@ -162,8 +174,8 @@ class RetrodexGamesTest < Minitest::Test
     SRC
     out = RetrodexSource.apply(src, RetrodexReborn::TEXT_HELP, "test")
     refute_nil out
-    assert_includes out, 'keyboard.\nPress B to cancel, or A to confirm.'
-    assert_includes out, 'keyboard.\nPress A to confirm.'
+    assert_includes out, 'keyboard.\nEnter (or A) confirms, B cancels.'
+    assert_includes out, 'keyboard.\nEnter (or A) confirms.'
     refute_includes out, "ENTER"
   end
 
@@ -612,7 +624,7 @@ class RetrodexGamesTest < Minitest::Test
     refute_nil out
     assert_equal 2, out.scan("RetrodexControls.cancel_text?").length
     assert_equal 2, out.scan("RetrodexControls.confirm_text?").length
-    assert_includes out, 'Press B to cancel, or A to confirm.'
+    assert_includes out, 'Enter (or A) confirms, B cancels.'
     refute_includes out, "ENTER"
   end
 
@@ -646,6 +658,14 @@ class RetrodexGamesTest < Minitest::Test
     assert mod.trigger?(Input::Y), "registered items and tile puzzles (Y) are on R"
     assert mod.trigger?(Input::CTRL), "battle stat changes (Ctrl) are on L"
     refute mod.trigger?(Input::A)
+  end
+
+
+  # Desolation's Cache.rb loads "Data/tilesets.rxdata"; the file is Tilesets.rxdata.
+  def test_load_data_ignores_case_like_windows
+    assert_equal :tilesets, load_data("Data/tilesets.rxdata")
+    assert_equal :tilesets, load_data("Data/Tilesets.rxdata")
+    assert_raises(Errno::ENOENT) { load_data("Data/Nothing.rxdata") }
   end
 
 end
