@@ -10,7 +10,9 @@
     <string name="emu_swap_screens">Inverser les écrans</string>
     <string name="emu_state_saved">Partie sauvegardée</string>
     <string name="emu_state_loaded">Partie chargée</string>
-    <string name="emu_no_state">Aucune sauvegarde rapide</string>
+    <string name="emu_no_state">Cet emplacement est vide</string>
     <string name="emu_state_error">Impossible de sauvegarder ou de charger la partie</string>
     <string name="emu_error_start">Impossible de lancer ce jeu</string>
+    <string name="emu_slot">Emplacement %1$d · %2$s</string>
+    <string name="emu_slot_empty">vide</string>
 </resources>

@@ -15,7 +15,9 @@
     <string name="emu_swap_screens">Scambia schermi</string>
     <string name="emu_state_saved">Partita salvata</string>
     <string name="emu_state_loaded">Partita caricata</string>
-    <string name="emu_no_state">Nessun salvataggio rapido</string>
+    <string name="emu_no_state">Questo slot è vuoto</string>
     <string name="emu_state_error">Impossibile salvare o caricare la partita</string>
     <string name="emu_error_start">Non è stato possibile avviare questo gioco</string>
+    <string name="emu_slot">Slot %1$d · %2$s</string>
+    <string name="emu_slot_empty">vuoto</string>
 </resources>

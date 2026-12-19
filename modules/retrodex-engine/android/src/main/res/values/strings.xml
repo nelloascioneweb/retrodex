@@ -19,7 +19,9 @@
     <string name="emu_swap_screens">Swap screens</string>
     <string name="emu_state_saved">Game state saved</string>
     <string name="emu_state_loaded">Game state loaded</string>
-    <string name="emu_no_state">No quick save yet</string>
+    <string name="emu_no_state">This slot is empty</string>
     <string name="emu_state_error">Could not save or load the game state</string>
     <string name="emu_error_start">This game could not be started</string>
+    <string name="emu_slot">Slot %1$d · %2$s</string>
+    <string name="emu_slot_empty">empty</string>
 </resources>

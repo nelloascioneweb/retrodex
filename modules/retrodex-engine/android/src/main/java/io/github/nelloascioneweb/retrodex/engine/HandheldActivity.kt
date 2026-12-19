@@ -41,6 +41,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * Plays GBA / GB / DS games with the libretro cores (mGBA, melonDS DS)
@@ -54,7 +56,7 @@ import java.io.File
  *
  * Saves: the cartridge save (SRAM) is kept in files/saves/<game>/game.sav,
  * the raw format PC emulators use, written when the game is paused or closed
- * and every minute while playing. One quick save state per game.
+ * and every minute while playing. Three save state slots per game.
  */
 class HandheldActivity : Activity() {
   private enum class Mode { GBA, DS_PORTRAIT, DS_LANDSCAPE }
@@ -73,7 +75,8 @@ class HandheldActivity : Activity() {
   private var backCallback: Any? = null
 
   private val sramFile get() = File(saveDir, SRAM_FILE)
-  private val stateFile get() = File(saveDir, "quick.state")
+  /** Save state slots 1..STATE_SLOTS; slot 1 keeps the name of the old single quick save. */
+  private fun stateFile(slot: Int) = File(saveDir, if (slot == 1) "quick.state" else "quick$slot.state")
 
   private val autosave = object : Runnable {
     override fun run() {
@@ -214,7 +217,9 @@ class HandheldActivity : Activity() {
   }
 
   private fun dsLayout(): String = when (currentMode()) {
-    Mode.DS_LANDSCAPE -> if (swapped) "flipped-hybrid-bottom" else "flipped-hybrid-top"
+    // "Large screen": the small screen sits halfway down on the left, so the
+    // buttons can go at the bottom, under the thumbs, without covering it.
+    Mode.DS_LANDSCAPE -> if (swapped) "flipped-largescreen-bottom" else "flipped-largescreen-top"
     else -> "top-bottom"
   }
 
@@ -235,12 +240,13 @@ class HandheldActivity : Activity() {
     }
     val s = h / 380f
     LibretroDroidSession.viewport = when (mode) {
-      // Big screen + small one at its left (16:9), against the left edge:
-      // the buttons go under the small screen and in the band on the right.
-      // That band must hold the X/Y/A/B diamond: on narrow phones the game
-      // gets a little smaller rather than going under the buttons.
+      // Big screen + small one halfway down at its left (16:9), against the
+      // top left corner: the buttons go under the small screen and in the
+      // band on the right. That band must hold the X/Y/A/B diamond, and the
+      // small screen must end above the D-pad: the game gets a little smaller
+      // rather than going under the buttons.
       Mode.DS_LANDSCAPE -> {
-        val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * s, w)
+        val frame = minOf(h * 16f / 9f * DS_MAX_FRAME / 380f, w - DS_RIGHT_BAND * s, w)
         RectF(0f, 0f, frame / w, frame / (h * 16f / 9f))
       }
       // GBA (3:2) centred, keeping room on both sides for the buttons.
@@ -289,17 +295,22 @@ class HandheldActivity : Activity() {
       Mode.DS_LANDSCAPE -> {
         val s = h / 380f
         val right = { x: Float, size: Float -> w - (x + size) * s }
-        swapButton(5 * s, 124 * s, 147 * s, 30 * s)
-        button("L", KeyEvent.KEYCODE_BUTTON_L1, 14 * s, 164 * s, 96 * s, 30 * s, square = true)
-        button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 96f), 164 * s, 96 * s, 30 * s, square = true)
-        dpad(22 * s, 207 * s, 102 * s)
+        // The core puts the small screen halfway down on the left (y 118-237
+        // at most): L and the swap button go above it, the D-pad and SELECT
+        // under it, at the bottom, and the diamond at the bottom right, so
+        // both thumbs rest low as on a real handheld. Same places when the
+        // screens are swapped, as the small screen does not move.
+        button("L", KeyEvent.KEYCODE_BUTTON_L1, 14 * s, 14 * s, 96 * s, 30 * s, square = true)
+        button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 96f), 14 * s, 96 * s, 30 * s, square = true)
+        swapButton(5 * s, 68 * s, 147 * s, 30 * s)
+        dpad(26 * s, 244 * s, 100 * s)
         // Compact diamond (40) so it fits in the band at the right of the game.
-        button("X", KeyEvent.KEYCODE_BUTTON_X, right(52f, 40f), 198 * s, 40 * s, 40 * s)
-        button("Y", KeyEvent.KEYCODE_BUTTON_Y, right(96f, 40f), 240 * s, 40 * s, 40 * s)
-        button("A", KeyEvent.KEYCODE_BUTTON_A, right(8f, 40f), 240 * s, 40 * s, 40 * s)
-        button("B", KeyEvent.KEYCODE_BUTTON_B, right(52f, 40f), 282 * s, 40 * s, 40 * s)
-        button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 18 * s, 326 * s, 90 * s, 28 * s, square = true)
-        button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 326 * s, 90 * s, 28 * s, square = true)
+        button("X", KeyEvent.KEYCODE_BUTTON_X, right(52f, 40f), 222 * s, 40 * s, 40 * s)
+        button("Y", KeyEvent.KEYCODE_BUTTON_Y, right(96f, 40f), 264 * s, 40 * s, 40 * s)
+        button("A", KeyEvent.KEYCODE_BUTTON_A, right(8f, 40f), 264 * s, 40 * s, 40 * s)
+        button("B", KeyEvent.KEYCODE_BUTTON_B, right(52f, 40f), 306 * s, 40 * s, 40 * s)
+        button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 31 * s, 350 * s, 90 * s, 24 * s, square = true)
+        button("START", KeyEvent.KEYCODE_BUTTON_START, right(31f, 90f), 350 * s, 90 * s, 24 * s, square = true)
       }
     }
   }
@@ -345,7 +356,10 @@ class HandheldActivity : Activity() {
 
   private fun swapScreens() {
     swapped = !swapped
-    setVariable("melonds_screen_layout1", dsLayout())
+    // relayout sends the new layout to the core and moves the buttons, as the
+    // small screen changes side (posted: this runs inside the swap button's
+    // own touch handling, and relayout replaces that button).
+    handler.post { relayout() }
   }
 
   /** DS touch screen: the core finds where the touch screen is in its layout. */
@@ -402,31 +416,50 @@ class HandheldActivity : Activity() {
     if (menuOpen || !started) return
     menuOpen = true
     LibretroDroidSession.stop()
+    // A slot list opened from this menu keeps the game paused until it closes.
+    var slotsOpen = false
     val items = mutableListOf(
       getString(R.string.emu_continue) to { },
-      getString(R.string.emu_save_state) to { saveState() },
-      getString(R.string.emu_load_state) to { loadState() },
+      getString(R.string.emu_save_state) to { slotsOpen = true; openSlots(save = true) },
+      getString(R.string.emu_load_state) to { slotsOpen = true; openSlots(save = false) },
     )
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     items.add(getString(R.string.back_to_library) to { exitGame() })
     AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
       .setTitle(intent.getStringExtra(EXTRA_TITLE) ?: "")
       .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
-      .setOnDismissListener {
-        menuOpen = false
-        if (!isFinishing) {
-          LibretroDroidSession.start()
-          hideSystemBars()
-        }
-      }
+      .setOnDismissListener { if (!slotsOpen) closeMenu() }
       .show()
   }
 
-  private fun saveState() {
+  private fun closeMenu() {
+    menuOpen = false
+    if (!isFinishing) {
+      LibretroDroidSession.start()
+      hideSystemBars()
+    }
+  }
+
+  /** The three slots, each with the date and time it was saved, or "empty". */
+  private fun openSlots(save: Boolean) {
+    val format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+    val labels = (1..STATE_SLOTS).map { slot ->
+      val file = stateFile(slot)
+      val info = if (file.isFile) format.format(Date(file.lastModified())) else getString(R.string.emu_slot_empty)
+      getString(R.string.emu_slot, slot, info)
+    }
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+      .setTitle(getString(if (save) R.string.emu_save_state else R.string.emu_load_state))
+      .setItems(labels.toTypedArray()) { _, which -> if (save) saveState(which + 1) else loadState(which + 1) }
+      .setOnDismissListener { closeMenu() }
+      .show()
+  }
+
+  private fun saveState(slot: Int) {
     scope.launch {
       val ok = try {
         val data = LibretroDroidSession.serializeState()
-        withContext(Dispatchers.IO) { writeAtomically(stateFile, data) }
+        withContext(Dispatchers.IO) { writeAtomically(stateFile(slot), data) }
         true
       } catch (e: Throwable) {
         Log.e(TAG, "Save state failed", e)
@@ -436,14 +469,15 @@ class HandheldActivity : Activity() {
     }
   }
 
-  private fun loadState() {
-    if (!stateFile.isFile) {
+  private fun loadState(slot: Int) {
+    val file = stateFile(slot)
+    if (!file.isFile) {
       toast(R.string.emu_no_state)
       return
     }
     scope.launch {
       val ok = try {
-        val data = withContext(Dispatchers.IO) { stateFile.readBytes() }
+        val data = withContext(Dispatchers.IO) { file.readBytes() }
         LibretroDroidSession.unserializeState(data)
       } catch (e: Throwable) {
         Log.e(TAG, "Load state failed", e)
@@ -562,9 +596,12 @@ class HandheldActivity : Activity() {
     /** Cartridge save in files/saves/<game>/ (raw SRAM, the same as a .sav on PC). */
     const val SRAM_FILE = "game.sav"
     private const val AUTOSAVE_MS = 60_000L
+    private const val STATE_SLOTS = 3
     private const val BUTTON_ALPHA = 0.55f
     /** Width kept free at the right of the DS landscape picture (layout units of 380 = height). */
     private const val DS_RIGHT_BAND = 150f
+    /** Tallest DS landscape game (of 380): its small screen then ends at 238, above the D-pad. */
+    private const val DS_MAX_FRAME = 357f
     /** Width kept free on each side of the GBA picture. */
     private const val GBA_SIDE_BAND = 124f
   }
