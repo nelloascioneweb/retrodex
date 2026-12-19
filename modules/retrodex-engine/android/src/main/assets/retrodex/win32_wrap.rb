@@ -2668,6 +2668,66 @@ module RetrodexXeno
 		end
 	end
 
+	# Copies of the game as released (not the source repository) load their
+	# scripts from Data/Scripts.xvd: Main's load_scripts reads it with
+	# Marshal.load ([[id, title, zlib of the code in base64], ...]) and
+	# evaluates each one, instead of reading Data/Scripts/*.rb. The same
+	# fixes are made there, found by title ("Win32API" is 004_Win32API.rb).
+	module XvdLoad
+		def load(src, *args, **kw)
+			data = super
+			if src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
+				RetrodexXeno.fix_xvd(data)
+			end
+			data
+		end
+	end
+
+	# Title or file name without its number, extension and accents (the
+	# PokeWES title is stored with its accent encoded twice).
+	def self.script_key(name)
+		name.to_s.b.sub(/\A\d+_/n, '').sub(/\.rb\z/ni, '').gsub(/[^\x00-\x7f]/n, '').downcase
+	end
+
+	def self.fix_xvd(data)
+		return data unless data.is_a?(Array)
+		require 'zlib' unless defined?(Zlib)
+		names = {}
+		RetrodexSource.files.each_key { |k| names[script_key(k)] ||= k }
+		fixed = 0
+		data.each do |e|
+			next unless e.is_a?(Array) && e[1].is_a?(String) && e[2].is_a?(String)
+			begin
+				code = Zlib::Inflate.inflate(e[2]).unpack1('m').force_encoding(Encoding::UTF_8)
+				file = names[script_key(e[1])] || "#{script_key(e[1]).tr('/\\', '__')}.rb"
+				path = "Data/Scripts/#{file}"
+				out = fix_procs(path, RetrodexSource.patched(path, code))
+				next if out.equal?(code) || out == code
+				e[2] = Zlib::Deflate.deflate([out.b].pack('m'))
+				fixed += 1
+			rescue Exception => ex
+				RetrodexSource.log("Xenoverse: script #{e[1].inspect} left as it is: #{ex.class}: #{ex.message}")
+			end
+		end
+		RetrodexSource.log("Xenoverse: Scripts.xvd, #{fixed} of #{data.length} scripts changed")
+		data
+	rescue Exception => ex
+		RetrodexSource.log("Xenoverse: Scripts.xvd not changed: #{ex.class}: #{ex.message}")
+		data
+	end
+
+	# load_scripts evaluates the decoded code as raw bytes, so its texts with
+	# accents would be bytes too and clash with the UTF-8 texts of the game
+	# (Encoding::CompatibilityError). The scripts read from Data/Scripts/*.rb
+	# are UTF-8: evaluate these as UTF-8 too, when they are valid UTF-8.
+	XVD_MAIN = [["    script = script.unpack(\"m\").first\n", "    script = RetrodexXeno.xvd_text(script.unpack(\"m\").first)\n"]]
+
+	def self.xvd_text(code)
+		return code unless code.is_a?(String)
+		utf8 = code.dup.force_encoding(Encoding::UTF_8)
+		utf8.valid_encoding? ? utf8 : code
+	end
+
 	def self.game?
 		RetrodexControls.game_title =~ /\AXenoverse/i ? true : false
 	end
@@ -2677,6 +2737,8 @@ module RetrodexXeno
 		RetrodexSource.install_file_hooks
 		File.prepend(ProcFix)
 		File.singleton_class.prepend(ProcFixClass)
+		Marshal.singleton_class.prepend(XvdLoad)
+		RetrodexSource.patch_script('Main', 'Xenoverse: Scripts.xvd as UTF-8', XVD_MAIN) if $RGSS_SCRIPTS.is_a?(Array) && File.exist?('Data/Scripts.xvd')
 		RetrodexSource.patch_file('004_Win32API.rb', 'Xenoverse: Win32API for Ruby 3', WIN32API)
 		RetrodexSource.patch_file('700_OnlineBattles.rb', 'Xenoverse: online battles script for Ruby 3', ONLINE)
 		RetrodexSource.patch_file('145_PSystem_System.rb', 'Xenoverse: screen captures by the engine', NO_SNAP)

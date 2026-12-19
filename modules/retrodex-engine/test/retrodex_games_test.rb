@@ -487,6 +487,38 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # Released copies load their scripts from Data/Scripts.xvd (Marshal of
+  # [id, title, zlib of the code in base64]): the same fixes, by title.
+  def test_xenoverse_scripts_xvd
+    require "zlib"
+    win = "if !$MKXP\r\n  x\r\nelse\r\n  @@RGSSWINDOW=nil\r\n  def x\r\n    raise \"Can't find RGSS player window\"\r\n    return 0\r\n  end\r\nend\r\n"
+    roam = "Events.onMapChange+=proc {|sender,e|\n   return if !$PokemonGlobal\n}\n"
+    pack = ->(code) { Zlib::Deflate.deflate([code.b].pack("m")) }
+    unpack = ->(e) { Zlib::Inflate.inflate(e[2]).unpack1("m") }
+    RetrodexSource.patch_file("004_Win32API.rb", "test xvd", RetrodexXeno::WIN32API)
+    Marshal.singleton_class.prepend(RetrodexXeno::XvdLoad)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "Scripts.xvd")
+      File.binwrite(path, Marshal.dump([[1, "Win32API", pack.call(win)], [2, "PField_RoamingPokemon", pack.call(roam)], [3, "Other", pack.call("x = 1\n")]]))
+      data = File.open(path, "rb") { |f| Marshal.load(f) }
+      assert_includes unpack.call(data[0]), "else\r\nclass Win32API\r\n  @@RGSSWINDOW=nil"
+      RubyVM::InstructionSequence.compile(unpack.call(data[0]))
+      assert_includes unpack.call(data[1]), "lambda"
+      assert_equal "x = 1\n", unpack.call(data[2])
+      # other files are loaded as before
+      other = File.join(dir, "Other.rxdata")
+      File.binwrite(other, Marshal.dump([[1, "Win32API", pack.call(win)]]))
+      assert_equal win, unpack.call(File.open(other, "rb") { |f| Marshal.load(f) }[0])
+    end
+    assert_equal "pokwes", RetrodexXeno.script_key("Pok\u00c3\u00a9WES")
+    assert_equal RetrodexXeno.script_key("198_Pok\u00e9WES.rb"), RetrodexXeno.script_key("Pok\u00c3\u00a9WES")
+    main = "    script = Zlib::Inflate.inflate(script)#.delete(\"\\r\")\r\n    script = script.unpack(\"m\").first\r\n"
+    out = RetrodexSource.apply(main, RetrodexXeno::XVD_MAIN, "test")
+    assert_includes out, "RetrodexXeno.xvd_text(script.unpack(\"m\").first)\r\n"
+    assert_equal Encoding::UTF_8, RetrodexXeno.xvd_text("\u00e9".b).encoding
+    assert_equal Encoding::BINARY, RetrodexXeno.xvd_text("\xff".b).encoding
+  end
+
   def test_xenoverse_procs_with_return
     src = "Events.onMapChange+=proc {|sender,e|\n   return if !$PokemonGlobal\n   roam\n}\nkeep = proc { |a| a + 1 }\n"
     out = RetrodexXeno.fix_procs("Data/Scripts/089_PField_RoamingPokemon.rb", src)
