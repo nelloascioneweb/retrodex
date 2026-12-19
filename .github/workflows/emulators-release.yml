@@ -29,5 +29,5 @@ jobs:
           ls -la
           gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
             --title "Handheld emulators ${TAG#emu-} (GBA/DS for Android)" \
-            --notes "Native libraries for GBA and DS games in Retrodex (arm64-v8a): LibretroDroid (GPL-3.0), mGBA (MPL-2.0), melonDS DS (GPL-3.0). Built by .github/workflows/emulators.yml; commits in emu-commits.txt, sources attached. Downloaded by modules/retrodex-engine at build time. No games, BIOS or firmware. Not a Retrodex app release." \
+            --notes "Native libraries for GBA and DS games in Retrodex (arm64-v8a): LibretroDroid (GPL-3.0), mGBA (MPL-2.0), melonDS DS (GPL-3.0), xdelta3 (GPL-2.0+) and libarchive (BSD-2-Clause) with liblzma (0BSD). Built by .github/workflows/emulators.yml; commits in emu-commits.txt, sources attached. Downloaded by modules/retrodex-engine at build time. No games, BIOS or firmware. Not a Retrodex app release." \
             emu-*

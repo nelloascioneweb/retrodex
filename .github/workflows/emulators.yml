@@ -4,6 +4,7 @@
 #   - libmgba_libretro.so     mGBA (MPL-2.0), GBA / GB / GBC
 #   - libmelondsds_libretro.so melonDS DS (GPL-3.0), Nintendo DS
 #   - librdxdelta.so          xdelta3 (GPL-2.0+) + liblzma (0BSD), ROM patches
+#   - librdxarchive.so        libarchive (BSD-2-Clause) + liblzma, .rar/.7z import
 # Pinned versions: emulators/versions.env. No game, BIOS or firmware is
 # downloaded or shipped. All libraries are 16 KB aligned (Google Play).
 name: Build handheld emulators (Android)
@@ -35,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lib: [libretrodroid, mgba, melondsds, xdelta]
+        lib: [libretrodroid, mgba, melondsds, xdelta, archive]
     steps:
       - uses: actions/checkout@v4
       - name: Read pinned versions
@@ -70,6 +71,16 @@ jobs:
             cp -r emulators/xdelta src/rdxdelta
             for d in xdelta xz; do echo "$d $(git -C src/$d log -1 --format='%H %ci')"; done | tee commit.txt
             tar --exclude=.git -czf emu-xdelta-src.tar.gz src
+            exit 0
+          fi
+          if [ "${{ matrix.lib }}" = archive ]; then
+            # libarchive + liblzma plus Retrodex's own wrapper (emulators/archive).
+            mkdir -p src
+            clone "$LIBARCHIVE_REPO" "$LIBARCHIVE_REF" src/libarchive
+            clone "$XZ_REPO" "$XZ_REF" src/xz
+            cp -r emulators/archive src/rdxarchive
+            for d in libarchive xz; do echo "$d $(git -C src/$d log -1 --format='%H %ci')"; done | tee commit.txt
+            tar --exclude=.git -czf emu-archive-src.tar.gz src
             exit 0
           fi
           case "${{ matrix.lib }}" in
@@ -154,6 +165,44 @@ jobs:
                 -DXDELTA_DIR="$PWD/src/xdelta/xdelta3" -DXZ_DIR="$PWD/src/xz"
               cmake --build build --target rdxdelta -j"$(nproc)"
               OUT=build/librdxdelta.so; NAME=librdxdelta.so ;;
+            archive)
+              # On the PC first: libarchive's own sample archives (RAR4, RAR5
+              # stored/compressed/solid/Unicode names, 7z copy/LZMA2/Deflate)
+              # must list with the right sizes, encrypted ones must be flagged.
+              ARGS=(-DLIBARCHIVE_DIR="$PWD/src/libarchive" -DXZ_DIR="$PWD/src/xz")
+              cmake -S src/rdxarchive -B host -G Ninja -DCMAKE_BUILD_TYPE=Release "${ARGS[@]}"
+              cmake --build host --target rdx-list
+              T=src/libarchive/libarchive/test; mkdir -p t
+              uud() { python3 -I -c 'import binascii,sys
+          out=b""; s=False
+          for l in open(sys.argv[1]).read().splitlines():
+              if l.startswith("begin"): s=True; continue
+              if l=="end": break
+              if s and l: n=(ord(l[0])-32)&63; out+=binascii.a2b_uu(l[:((n+2)//3)*4+1])
+          open(sys.argv[2],"wb").write(out)' "$T/$1.uu" "t/$1"; }
+              check() { # archive expected-line
+                uud "$1"; host/rdx-list "t/$1" | tee t/out; grep -qxF "$2" t/out || { echo "FAIL $1"; exit 1; }
+              }
+              check test_read_format_rar.rar "testdir/test.txt 20 bec8a242"
+              check test_read_format_rar5_stored.rar "helloworld.txt 29 95a043b4"
+              check test_read_format_rar5_compressed.rar "test.bin 1200 7cca70cd"
+              check test_read_format_rar5_solid.rar "test6.bin 4096 36a448ff"
+              check test_read_format_rar5_unicode.rar "👋🌎.txt 13 ebe6c6e6"
+              check test_read_format_7zip_copy.7z "file1 60 0fde1daa"
+              check test_read_format_7zip_lzma2.7z "file1 2844 ddfc1ce5"
+              check test_read_format_7zip_deflate.7z "file1 2844 ddfc1ce5"
+              # Every header across a read boundary (5-byte reads): RAR5 in
+              # libarchive 3.8.9 failed here on real archives.
+              for f in test_read_format_rar5_compressed.rar test_read_format_rar5_solid.rar \
+                       test_read_format_rar5_unicode.rar test_read_format_7zip_lzma2.7z; do
+                RDX_BLOCK=5 host/rdx-list "t/$f" | tail -1 | grep -q '^ok' || { echo "FAIL small reads $f"; exit 1; }
+              done
+              uud test_read_format_rar5_encrypted.rar
+              host/rdx-list t/test_read_format_rar5_encrypted.rar && { echo "encryption not flagged"; exit 1; }
+              host/rdx-list t/test_read_format_rar5_encrypted.rar | grep -x "b.txt encrypted"
+              cmake -S src/rdxarchive -B build "${COMMON[@]}" "${ARGS[@]}"
+              cmake --build build --target rdxarchive -j"$(nproc)"
+              OUT=build/librdxarchive.so; NAME=librdxarchive.so ;;
           esac
           echo "Built: $OUT"
           mkdir -p out/jniLibs/arm64-v8a
@@ -202,6 +251,6 @@ jobs:
           gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --prerelease \
               --title "Handheld emulators build (development)" \
-              --notes "Automatic build of LibretroDroid (GPL-3.0), mGBA (MPL-2.0), melonDS DS (GPL-3.0) and xdelta3 (GPL-2.0+) with liblzma for Retrodex. Sources are attached. No games, BIOS or firmware included. Not a Retrodex release."
+              --notes "Automatic build of LibretroDroid (GPL-3.0), mGBA (MPL-2.0), melonDS DS (GPL-3.0) xdelta3 (GPL-2.0+) and libarchive (BSD-2-Clause) with liblzma for Retrodex. Sources are attached. No games, BIOS or firmware included. Not a Retrodex release."
           gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --clobber \
             emu-jnilibs-arm64-v8a.tar.gz emu-commits.txt parts/*/emu-*-src.tar.gz

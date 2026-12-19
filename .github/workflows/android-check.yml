@@ -48,9 +48,12 @@ jobs:
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/lib(mkxp-z|ruby|SDL2|c\+\+_shared)\.so'
           # MIDI music (patch 0011 loads it by this exact name).
           unzip -l "$APK" | grep -F 'lib/arm64-v8a/libfluidsynth.so'
+          # .rar / .7z import (NativeArchive.kt).
+          unzip -l "$APK" | grep -F 'lib/arm64-v8a/librdxarchive.so'
           unzip -l "$APK" | grep -F 'assets/retrodex/ruby/rbconfig.rb'
           mkdir -p /tmp/dex && unzip -o -q "$APK" 'classes*.dex' -d /tmp/dex
-          for name in 'Lorg/libsdl/app/SDLActivity;' clipboardGetText audioWriteShortBuffer setOrientation 'Lcom/mkxpz/MainActivity;' hasVibrator inMultiWindow; do
+          for name in 'Lorg/libsdl/app/SDLActivity;' clipboardGetText audioWriteShortBuffer setOrientation 'Lcom/mkxpz/MainActivity;' hasVibrator inMultiWindow \
+            'Lio/github/nelloascioneweb/retrodex/engine/NativeArchive;'; do
             if ! cat /tmp/dex/classes*.dex | grep -a -q -- "$name"; then
               echo "::error::$name missing from the APK (removed or renamed by R8?)"; exit 1
             fi

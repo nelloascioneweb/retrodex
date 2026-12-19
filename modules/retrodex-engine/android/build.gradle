@@ -72,7 +72,7 @@ if (!rbconfigFile.exists()) {
 // (emulators/RELEASE). They ship inside the app: Google Play does not allow
 // downloading executable code later.
 // ---------------------------------------------------------------------------
-def emuTag = 'emu-0.1.2'
+def emuTag = 'emu-0.1.5'
 def emuAsset = 'emu-jnilibs-arm64-v8a.tar.gz'
 def emuUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${emuTag}/${emuAsset}"
 def emuLibsDir = new File(buildDir, "emu/${emuTag}")
@@ -124,4 +124,8 @@ dependencies {
   implementation 'androidx.graphics:graphics-core:1.0.4'
   implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
   implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+  // Zips with any compression method (Deflate64, BZip2, LZMA, XZ...) and
+  // file names in any encoding: CompatZip.kt. Apache-2.0 and 0BSD.
+  implementation 'org.apache.commons:commons-compress:1.25.0'
+  implementation 'org.tukaani:xz:1.9'
 }

@@ -8,7 +8,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.zip.CRC32
-import java.util.zip.ZipInputStream
 
 /**
  * GBA, GB/GBC and DS games (ROM files run by the handheld emulators).
@@ -97,7 +96,7 @@ object Handheld {
         ZipInputStream(raw.buffered(1024 * 1024), charset).use { zip ->
           while (true) {
             val e = zip.nextEntry ?: break
-            if (!e.isDirectory && e.name.replace('\\', '/') == entry) return block(zip)
+            if (!e.isDirectory && strictEntryName(e, charset).replace('\\', '/') == entry) return block(zip)
           }
         }
         break
