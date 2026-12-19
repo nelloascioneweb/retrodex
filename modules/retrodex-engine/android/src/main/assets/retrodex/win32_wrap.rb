@@ -2765,6 +2765,9 @@ module RetrodexPokeZ
 	HELP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]helpbg(\.png)?\z}i
 	TITLE_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]pokestart(\.png)?\z}i
 	NAMING_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]namingControls(\.png)?\z}i
+	# Battle: the quick Poke Ball box beside the commands names the S key
+	# (Input::Y, R on the phone) in its corner.
+	BALL_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]shortBall(\.png)?\z}i
 	# Letter grid: the labels over the tabs and the DELETE and END buttons
 	# named keyboard keys (F5, X, Z): they become the phone buttons.
 	NAMING_LABELS = [
@@ -2849,6 +2852,24 @@ module RetrodexPokeZ
 		end
 	end
 
+	# Paints over the "S" in the bottom right corner and writes "R".
+	def self.draw_ball_key(b)
+		w = 14
+		h = 19
+		x = b.width - w
+		y = b.height - h
+		b.fill_rect(x, y, w, h, b.get_pixel(x - 2, y + h / 2))
+		b.font.bold = true rescue nil
+		b.font.size = 18
+		oy = RetrodexControls.ink_offset(b, h)
+		[[-1, 0], [1, 0], [0, -1], [0, 1]].each do |dx, dy|
+			b.font.color = Color.new(40, 40, 48)
+			b.draw_text(x + dx, y + oy + dy, w, h, 'R', 1)
+		end
+		b.font.color = Color.new(248, 248, 248)
+		b.draw_text(x, y + oy, w, h, 'R', 1)
+	end
+
 	def self.draw_title(b)
 		b.clear
 		b.font.bold = true rescue nil
@@ -2889,6 +2910,7 @@ module RetrodexPokeZ
 		end
 		RetrodexControls.modify_picture(TITLE_PICTURE) { |b| draw_title(b) }
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
+		RetrodexControls.modify_picture(BALL_PICTURE) { |b| draw_ball_key(b) }
 		RetrodexSource.log('Pokemon Z: phone buttons ready, Y = game speed')
 	rescue Exception => e
 		RetrodexSource.log("Pokemon Z controls not set: #{e.class}: #{e.message}")
