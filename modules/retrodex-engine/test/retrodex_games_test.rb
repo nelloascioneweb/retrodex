@@ -668,4 +668,13 @@ class RetrodexGamesTest < Minitest::Test
     assert_raises(Errno::ENOENT) { load_data("Data/Nothing.rxdata") }
   end
 
+
+  # Pokemon Z battle: the quick Poke Ball box names its key (S on PC, R here).
+  def test_pokez_ball_key_picture
+    assert_match RetrodexPokeZ::BALL_PICTURE, "Graphics/Pictures/shortBall.png"
+    assert_match RetrodexPokeZ::BALL_PICTURE, "Graphics/Pictures/shortBall"
+    refute_match RetrodexPokeZ::BALL_PICTURE, "Graphics/Pictures/shortBallX.png"
+    assert RetrodexPokeZ.respond_to?(:draw_ball_key)
+  end
+
 end
