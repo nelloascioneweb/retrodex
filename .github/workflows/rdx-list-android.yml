@@ -1,0 +1,38 @@
+# Temporary diagnostic: the .rar/.7z test tool (emulators/archive/test_main.c)
+# built for Android arm64 and x86_64, to run with adb shell on an emulator.
+name: rdx-list for Android (diagnostic)
+on:
+  push:
+    branches: ["claude/rdx-list-android-*"]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - run: grep -v '^#' emulators/versions.env | grep . >> "$GITHUB_ENV"
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          pipx install --force "cmake<4"; echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          NDK_VERSION=27.1.12297006
+          NDK="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
+          [ -d "$NDK" ] || yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+          mkdir -p src
+          git clone -q "$LIBARCHIVE_REPO" src/libarchive && git -C src/libarchive checkout -q "$LIBARCHIVE_REF"
+          git clone -q "$XZ_REPO" src/xz && git -C src/xz checkout -q "$XZ_REF"
+          # Same sources as librdxarchive, but the host-tool target for Android.
+          sed -i 's/^if(ANDROID)/if(ANDROID AND NOT RDX_TOOL)/' emulators/archive/CMakeLists.txt
+          cmake -S emulators/archive -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
+            -DRDX_TOOL=ON -DLIBARCHIVE_DIR="$PWD/src/libarchive" -DXZ_DIR="$PWD/src/xz"
+          cmake --build build --target rdx-list
+          mkdir out && cp build/rdx-list out/rdx-list-${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rdx-list-${{ matrix.abi }}
+          path: out
