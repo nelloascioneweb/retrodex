@@ -95,7 +95,10 @@ class HandheldActivity : Activity() {
     saveDir = MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
 
     requestedOrientation = if (system == "nds") {
-      ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+      // Held as it is while the game loads: the screen layout is chosen from
+      // the orientation at start, and turning the phone during loading left
+      // the DS screens drawn for the other orientation. Freed once ready.
+      ActivityInfo.SCREEN_ORIENTATION_LOCKED
     } else {
       ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
@@ -144,6 +147,12 @@ class HandheldActivity : Activity() {
     started = true
     scope.launch {
       LibretroDroidSession.state.collect { state ->
+        if (state is SessionState.Ready && system == "nds") {
+          // Layout for the orientation now (relayout sends it to the core),
+          // then the player may turn the phone.
+          relayout()
+          requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
         if (state is SessionState.Failed) {
           Log.e(TAG, "Emulator failed", state.error)
           Toast.makeText(this@HandheldActivity, getString(R.string.emu_error_start), Toast.LENGTH_LONG).show()
