@@ -30,7 +30,7 @@ jobs:
           sed -i 's/^if(ANDROID)/if(ANDROID AND NOT RDX_TOOL)/' emulators/archive/CMakeLists.txt
           cmake -S emulators/archive -B build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
             -DRDX_TOOL=ON -DLIBARCHIVE_DIR="$PWD/src/libarchive" -DXZ_DIR="$PWD/src/xz"
           cmake --build build --target rdx-list
           mkdir out && cp build/rdx-list out/rdx-list-${{ matrix.abi }}
