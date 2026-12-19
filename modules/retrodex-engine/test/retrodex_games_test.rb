@@ -1,8 +1,10 @@
 # Tests for the per-game changes in the engine preload
 # (modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb,
 # sections retrodex-controls, retrodex-source, retrodex-snapshot, retrodex-reborn,
-# retrodex-fireash, retrodex-ut, retrodex-xeno, retrodex-silent-midi). The script lines below are the few lines of each game
-# that the preload expects, as they are in Reborn 19.5.0 and Fire Ash 3.7.1.
+# retrodex-fireash, retrodex-ut, retrodex-xeno, retrodex-silent-midi, retrodex-pokez,
+# retrodex-desolation). The script lines below are the few lines of each game
+# that the preload expects, as they are in Reborn 19.5.0, Fire Ash 3.7.1,
+# Pokemon Z 2.13 and Pokemon Desolation 6.0.0.
 # Run: ruby modules/retrodex-engine/test/retrodex_games_test.rb
 require "minitest/autorun"
 require "minitest/mock"
@@ -18,7 +20,8 @@ class Color
   def initialize(r, g, b, a = 255) @red, @green, @blue = r, g, b end
 end
 module Input
-  A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; D = 31; E = 32
+  A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; D = 31; E = 32; CTRL = 33
+  def self.text_input; false; end
   @down = []
   @fresh = []
   # Each confirm_text? call is one frame: a key triggers on the first frame
@@ -50,10 +53,22 @@ module RPG
   end
 end
 
+# The engine's load_data opens names exactly (no path cache); the preload's
+# retrodex-path section finds the real name ignoring case.
+module Kernel
+  LOADED = {"Data/Tilesets.rxdata" => :tilesets}
+  def load_data(file, *rest)
+    LOADED.fetch(file) { raise Errno::ENOENT, file }
+  end
+end
+module RetrodexPath
+  def self.real(p) Kernel::LOADED.keys.find { |k| k.downcase == p.downcase } || p end
+end
+
 PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi].each do |name|
+%w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -159,8 +174,8 @@ class RetrodexGamesTest < Minitest::Test
     SRC
     out = RetrodexSource.apply(src, RetrodexReborn::TEXT_HELP, "test")
     refute_nil out
-    assert_includes out, 'keyboard.\nPress B to cancel, or A to confirm.'
-    assert_includes out, 'keyboard.\nPress A to confirm.'
+    assert_includes out, 'keyboard.\nEnter (or A) confirms, B cancels.'
+    assert_includes out, 'keyboard.\nEnter (or A) confirms.'
     refute_includes out, "ENTER"
   end
 
@@ -489,13 +504,15 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal %w[it en es fr], langs
     # Opalo's module needs the whole game; only its texts are read here.
     opalo = eval(SRC[/^module RetrodexOpalo\n.*?^\tROWS = (\{.*?^\t\})/m, 1] || raise("Opalo ROWS not found"))
-    tables = [opalo, RetrodexReborn::ROWS, RetrodexFireAsh::ROWS, RetrodexUT::ROWS]
+    tables = [opalo, RetrodexReborn::ROWS, RetrodexFireAsh::ROWS, RetrodexUT::ROWS,
+              RetrodexPokeZ::ROWS, RetrodexDesolation::ROWS]
     tables.each do |rows|
       assert_equal langs, rows.keys
       rows.each_value { |list| assert_equal rows["en"].map(&:first), list.map(&:first) }
     end
     [RetrodexReborn::CHOICE, RetrodexReborn::AFTER, RetrodexUT::TYPE_HELP,
-     RetrodexUT::TURBO_TEXT, RetrodexUT::SHOOT_TEXT, RetrodexXeno::TYPE_HELP].each { |t| assert_equal langs, t.keys }
+     RetrodexUT::TURBO_TEXT, RetrodexUT::SHOOT_TEXT, RetrodexXeno::TYPE_HELP,
+     RetrodexPokeZ::PRESS, RetrodexPokeZ::AFTER_PAGE].each { |t| assert_equal langs, t.keys }
   end
 
   # Opalo "Map - Klein": a screen capture made of Windows calls gave an empty
@@ -543,4 +560,112 @@ class RetrodexGamesTest < Minitest::Test
   ensure
     $RETRODEX_LANG = nil
   end
+
+  # Pokemon Z 2.13 (Data/Scripts.rxdata, scripts by name).
+  def test_pokez_scene_map_and_run
+    map = "    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true\n        $game_temp.menu_beep = true\n      end\n    end\n" \
+          "    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1\n        $PokemonGlobal.runtoggle=!$PokemonGlobal.runtoggle\n      end\n    end\n"
+    out = RetrodexSource.apply(map, RetrodexPokeZ::SCENE_MAP, "test")
+    assert_includes out, "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning?"
+    assert_includes out, "    if false\n      if !pbMapInterpreterRunning?"
+    run = "    input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::C)\n"
+    assert_equal "    input=Input.press?(Input::B)\n", RetrodexSource.apply(run, RetrodexPokeZ::WALK_RUN, "test")
+    turbo = "    if $CanToggle && trigger?(Input::L) || trigger?(Input::ALT)\n"
+    assert_includes RetrodexSource.apply(turbo, RetrodexPokeZ::TURBO, "test"), "RetrodexPokeZ.speed_key?"
+  end
+
+  def test_pokez_menu_texts
+    menu = "      break if Input.trigger?(Input::B) || @done\r\n" \
+           "    [\"[A] Heal\", 1],\r\n    [\"[S] Travel\", 2],\r\n    [\"[D] Compass\", 3],\r\n    [\"F1: Change Controls\", 4],\r\n"
+    out = RetrodexSource.apply(menu, RetrodexPokeZ::MENU, "test")
+    refute_nil out
+    %w[[SELECT] [R] [L]].each { |k| assert_includes out, k }
+    refute_includes out, "F1"
+    assert_includes out, "Input.trigger?(Input::A) || @done"
+    item = 'Kernel.pbMessage("Recuerda que puedes cambiar los controles pulsando F1.")'
+    assert_includes RetrodexSource.apply(item, RetrodexPokeZ::CONTROLS_ITEM, "test"), "RetrodexPokeZ::AFTER_PAGE"
+    tip = "To Mega Evolve, press Z (or the key you have assigned to the Z key) when choosing a move."
+    RetrodexPokeZ::TEXTS.each { |re, to| tip = tip.gsub(re, to) }
+    assert_equal "To Mega Evolve, press X when choosing a move.", tip
+    assert_match RetrodexPokeZ::HELP_PICTURE, "Graphics/Pictures/helpbg"
+    refute_match RetrodexPokeZ::HELP_PICTURE, "Graphics/Pictures/helpbg2"
+  end
+
+  def test_pokez_buttons
+    mod = Module.new do
+      def self.trigger?(b) [Input::L, Input::R].include?(b) end
+      def self.press?(b) false end
+      def self.repeat?(b) false end
+      def self.release?(b) false end
+    end
+    mod.singleton_class.prepend(RetrodexPokeZ::Buttons)
+    assert mod.trigger?(Input::Z), "the game's Z (compass, search) is on L"
+    assert mod.trigger?(Input::Y), "the game's Y (travel, sort) is on R"
+    refute mod.trigger?(Input::A)
+  end
+
+  # Pokemon Desolation 6.0.0 (Scripts/*.rb, read by its own loader).
+  def test_desolation_walk_and_menu
+    run = "    autorunning = $Settings.autorunning == 0 ? true : false\n    if (autorunning != Input.press?(Input::A)) \n"
+    out = RetrodexSource.apply(run, RetrodexDesolation::WALK_RUN, "test")
+    assert_equal "    autorunning = false\n    if (autorunning != Input.press?(Input::B)) \n", out
+    map = "    # Pause Menu\n    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning?\n"
+    assert_includes RetrodexSource.apply(map, RetrodexDesolation::SCENE_MAP, "test"), "if Input.trigger?(Input::A)"
+    sys = "    if triggerex?(:LALT) || (triggerex?(:M) && Input.text_input != true) || triggerex?(:RALT)\n      pbTurbo()\n"
+    assert_includes RetrodexSource.apply(sys, RetrodexDesolation::TURBO, "test"), "if RetrodexDesolation.turbo_key? || triggerex?(:LALT)"
+  end
+
+  def test_desolation_text_entry
+    src = "    if Input.triggerex?(0x1B)\n      ret=currenttext\n      break\n    end\n    if Input.triggerex?(13)\n      ret=window.text\n      break\n    end\n" \
+          "      if Input.triggerex?(:ESCAPE) && @minlength==0\n        ret=\"\"\n        break\n      elsif Input.triggerex?(:RETURN) && @sprites[\"entry\"].text.length>=@minlength\n" \
+          '         _INTL("Enter text using the keyboard.  Press\nESC to cancel, or ENTER to confirm."),' + "\n" \
+          '         _INTL("Enter text using the keyboard.\nPress ENTER to confirm."),' + "\n"
+    out = RetrodexSource.apply(src, RetrodexDesolation::TEXT_ENTRY, "test")
+    refute_nil out
+    assert_equal 2, out.scan("RetrodexControls.cancel_text?").length
+    assert_equal 2, out.scan("RetrodexControls.confirm_text?").length
+    assert_includes out, 'Enter (or A) confirms, B cancels.'
+    refute_includes out, "ENTER"
+  end
+
+  def test_desolation_menus_and_startup
+    load = "      commands[cmdSaveDir=commands.length]=_INTL(\"Open Save Folder\")\n      commands[cmdControls=commands.length]=_INTL(\"Controls\")\n    else\n" \
+           "      commands[cmdSaveDir=commands.length]=_INTL(\"Open Save Folder\")\n      commands[cmdControls=commands.length]=_INTL(\"Controls\")\n    end\n" \
+           "      elsif cmdControls>=0 && command==cmdControls    \n        System.show_settings\n"
+    out = RetrodexSource.apply(load, RetrodexDesolation::LOAD, "test")
+    refute_includes out, "Open Save Folder"
+    refute_includes out, "System.show_settings"
+    assert_includes out, "RetrodexDesolation.show_controls"
+    pause = "     elsif cmdControls>=0 && command==cmdControls\n       System.show_settings       \n"
+    assert_includes RetrodexSource.apply(pause, RetrodexDesolation::PAUSE_MENU, "test"), "RetrodexDesolation.show_controls"
+    main = "    rebornCheckRemoteVersion() if Reborn && $DEBUG != true\n    desolationCheckRemoteVersion() if Desolation && $DEBUG != true\n    puts (Time.now - $boottime)\n"
+    refute_includes RetrodexSource.apply(main, RetrodexDesolation::MAIN, "test"), "desolationCheckRemoteVersion"
+    nm = "end\n\nunless System.platform == \"Android\"\n  require 'socket'\nend\n\ndef desolationCheckRemoteVersion()\n"
+    refute_includes RetrodexSource.apply(nm, RetrodexDesolation::NIGHTMARE, "test"), "socket"
+    assert_match RetrodexDesolation::HELP_PICTURE, "Graphics/Pictures/helpbg2"
+    refute_match RetrodexDesolation::HELP_PICTURE, "Graphics/Pictures/helpbg"
+  end
+
+  def test_desolation_buttons
+    mod = Module.new do
+      def self.trigger?(b) [Input::L, Input::R].include?(b) end
+      def self.press?(b) false end
+      def self.repeat?(b) false end
+      def self.release?(b) false end
+    end
+    mod.singleton_class.prepend(RetrodexDesolation::Buttons)
+    assert mod.trigger?(Input::Z), "quick save (Z) is on L"
+    assert mod.trigger?(Input::Y), "registered items and tile puzzles (Y) are on R"
+    assert mod.trigger?(Input::CTRL), "battle stat changes (Ctrl) are on L"
+    refute mod.trigger?(Input::A)
+  end
+
+
+  # Desolation's Cache.rb loads "Data/tilesets.rxdata"; the file is Tilesets.rxdata.
+  def test_load_data_ignores_case_like_windows
+    assert_equal :tilesets, load_data("Data/tilesets.rxdata")
+    assert_equal :tilesets, load_data("Data/Tilesets.rxdata")
+    assert_raises(Errno::ENOENT) { load_data("Data/Nothing.rxdata") }
+  end
+
 end

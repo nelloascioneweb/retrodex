@@ -119,4 +119,20 @@ class RetrodexPathTest < Minitest::Test
     assert System::LOG.any? { |l| l == "[Retrodex] path case: Graphics/Pictures/Guitariste.png -> Graphics/Pictures/guitariste.png" }
     assert System::LOG.include?("[Retrodex] preload active: case-insensitive file names on")
   end
+
+  # Desolation reads Data/!script_order.csv (CRLF) in text mode, as Windows
+  # does: no "\r" may be left at the end of the lines.
+  def test_text_files_read_like_windows
+    File.binwrite("order.csv", "@Pokemon Desolation\r\nSettings\r\n")
+    assert_equal ["@Pokemon Desolation", "Settings"], File.open("order.csv", "r") { |f| f.read.split("\n") }
+    assert_equal "@Pokemon Desolation\nSettings\n", File.open("order.csv") { |f| f.read }
+    assert_equal "@Pokemon Desolation\nSettings\n", File.read("order.csv")
+    assert_equal ["Settings\n"], File.readlines("order.csv")[1, 1]
+    # Binary reads and other files keep their bytes.
+    assert_equal "@Pokemon Desolation\r\nSettings\r\n", File.open("order.csv", "rb") { |f| f.read }
+    assert_equal "@Pokemon Desolation\r\nSettings\r\n", File.binread("order.csv")
+    File.binwrite("Game.rxdata", "a\r\nb")
+    assert_equal "a\r\nb", File.open("Game.rxdata") { |f| f.read }
+  end
+
 end
