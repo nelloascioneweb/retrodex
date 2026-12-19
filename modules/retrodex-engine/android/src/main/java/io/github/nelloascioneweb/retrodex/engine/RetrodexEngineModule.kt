@@ -1190,7 +1190,9 @@ class RetrodexEngineModule : Module() {
 
     // Reads only the archive index: what it contains, without extracting.
     AsyncFunction("inspectZip") { uriString: String, name: String ->
-      handheldInspect(uriString, name)?.let { return@AsyncFunction it }
+      // Its first read (isZip) can be the first access to the picked file: a
+      // lost permission must be ERR_FILE_ACCESS there too, not an unexpected error.
+      zipErrors { handheldInspect(uriString, name) }?.let { return@AsyncFunction it }
       val names = zipErrors { zipEntries(sourceFor(uriString)) }
       val list = names.map { it.name }
       val inner = prepared[uriString]?.inner
