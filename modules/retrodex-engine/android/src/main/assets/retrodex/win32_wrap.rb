@@ -768,11 +768,37 @@ class << File
 		alias_method orig, m
 		define_method(m) { |p, *a, **k, &b| send(orig, RetrodexPath.real(p), *a, **k, &b) }
 	end
-	# Whole-file reads (IO class methods called on File).
+	# Whole-file reads (IO class methods called on File). Text files read
+	# without a mode get Windows' CRLF -> LF (see RetrodexTextMode).
 	[:read, :binread, :readlines, :foreach].each do |m|
 		orig = "retrodex_exact_#{m}"
 		alias_method orig, m
-		define_method(m) { |p, *a, **k, &b| send(orig, RetrodexPath.real(p), *a, **k, &b) }
+		define_method(m) do |p, *a, **k, &b|
+			if m != :binread && a.empty? && !k.key?(:mode)
+				k = (RetrodexTextMode.read_options(p, nil, k) rescue nil) || k
+			end
+			send(orig, RetrodexPath.real(p), *a, **k, &b)
+		end
+	end
+end
+
+# Windows opens files in text mode unless the mode says "b": reading turns
+# CRLF into LF. Games read their own text files that way (Desolation reads
+# Data/!script_order.csv line by line: here every name kept its "\r" and
+# no script was found). Text files read without "b" get the same here.
+module RetrodexTextMode
+	EXT = %w[.txt .csv .ini .rb .json .yaml .yml .cfg].freeze
+
+	def self.text_file?(p)
+		EXT.include?(File.extname(p.to_s).downcase)
+	end
+
+	# Options for opening p for reading with mode (nil when unchanged).
+	def self.read_options(p, mode, k)
+		return nil unless text_file?(p)
+		return nil if k.key?(:binmode) || k.key?(:textmode) || k.key?(:newline) || k.key?(:universal_newline)
+		return nil unless mode.nil? || (mode.is_a?(String) && mode =~ /\Ar[^b+]*\z/ && !mode.include?('t'))
+		k.merge(universal_newline: true)
 	end
 end
 
@@ -782,6 +808,9 @@ module RetrodexFileOpen
 		if p.is_a?(String) || (!p.is_a?(Integer) && p.respond_to?(:to_path))
 			mode = a.first.is_a?(Hash) ? k[:mode] : (a.first || k[:mode])
 			writing = mode.is_a?(Integer) ? (mode & (File::WRONLY | File::RDWR | File::CREAT)) != 0 : mode.to_s =~ /[wa+]/
+			if !writing && !a.first.is_a?(Hash) && a.length <= 1
+				k = RetrodexTextMode.read_options(p, mode, k) || k
+			end
 			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real(p)
 			# Windows refuses to open a folder (EACCES), Linux opens it and fails
 			# on read (EISDIR); Essentials' pbGetFileChar only rescues the former.
