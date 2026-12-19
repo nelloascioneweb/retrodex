@@ -4,6 +4,8 @@ name: rdx-list for Android (diagnostic)
 on:
   push:
     branches: ["claude/rdx-list-android-*"]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,7 +34,13 @@ jobs:
             -DRDX_TOOL=ON -DLIBARCHIVE_DIR="$PWD/src/libarchive" -DXZ_DIR="$PWD/src/xz"
           cmake --build build --target rdx-list
           mkdir out && cp build/rdx-list out/rdx-list-${{ matrix.abi }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rdx-list-${{ matrix.abi }}
-          path: out
+      - name: Commit the binary to this branch (diag/)
+        run: |
+          for i in 1 2 3 4 5; do
+            git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD
+            mkdir -p diag && cp out/rdx-list-${{ matrix.abi }} diag/
+            git add diag && git -c user.name=ci -c user.email=ci@localhost commit -qm "diag: rdx-list ${{ matrix.abi }} [skip ci]" || exit 0
+            git push -q origin HEAD:"$GITHUB_REF_NAME" && exit 0
+            sleep $((RANDOM % 10 + 3))
+          done
+          exit 1
