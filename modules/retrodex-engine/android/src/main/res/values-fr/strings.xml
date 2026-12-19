@@ -5,12 +5,21 @@
 
     <!-- GBA / DS games (HandheldActivity) -->
     <string name="emu_continue">Continuer</string>
-    <string name="emu_save_state">Sauvegarde rapide</string>
-    <string name="emu_load_state">Charger la sauvegarde rapide</string>
+    <string name="emu_save_state">Sauvegarder l\'état</string>
+    <string name="emu_load_state">Charger un état</string>
     <string name="emu_swap_screens">Inverser les écrans</string>
-    <string name="emu_state_saved">Partie sauvegardée</string>
-    <string name="emu_state_loaded">Partie chargée</string>
-    <string name="emu_no_state">Aucune sauvegarde rapide</string>
+    <string name="emu_state_saved">État sauvegardé dans l\'emplacement %1$d</string>
+    <string name="emu_state_loaded">Emplacement %1$d chargé</string>
+    <string name="emu_no_state">Aucun état sauvegardé</string>
     <string name="emu_state_error">Impossible de sauvegarder ou de charger la partie</string>
+    <string name="emu_slot_save_title">Sauvegarder dans quel emplacement ?</string>
+    <string name="emu_slot_load_title">Charger quel emplacement ?</string>
+    <string name="emu_slot_name">Emplacement %1$d</string>
+    <string name="emu_slot_empty">Vide</string>
+    <string name="emu_slot_today">aujourd\'hui %1$s</string>
+    <string name="emu_slot_replace_title">Remplacer l\'emplacement %1$d ?</string>
+    <string name="emu_slot_replace_body">L\'état sauvegardé avant dans cet emplacement sera remplacé.</string>
+    <string name="emu_slot_replace">Remplacer</string>
+    <string name="emu_cancel">Annuler</string>
     <string name="emu_error_start">Impossible de lancer ce jeu</string>
 </resources>

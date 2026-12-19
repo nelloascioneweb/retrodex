@@ -14,12 +14,21 @@
 
     <!-- GBA / DS games (HandheldActivity) -->
     <string name="emu_continue">Continue</string>
-    <string name="emu_save_state">Quick save</string>
-    <string name="emu_load_state">Quick load</string>
+    <string name="emu_save_state">Save state</string>
+    <string name="emu_load_state">Load state</string>
     <string name="emu_swap_screens">Swap screens</string>
-    <string name="emu_state_saved">Game state saved</string>
-    <string name="emu_state_loaded">Game state loaded</string>
-    <string name="emu_no_state">No quick save yet</string>
+    <string name="emu_state_saved">State saved in slot %1$d</string>
+    <string name="emu_state_loaded">Slot %1$d loaded</string>
+    <string name="emu_no_state">No saved state yet</string>
     <string name="emu_state_error">Could not save or load the game state</string>
+    <string name="emu_slot_save_title">Save in which slot?</string>
+    <string name="emu_slot_load_title">Load which slot?</string>
+    <string name="emu_slot_name">Slot %1$d</string>
+    <string name="emu_slot_empty">Empty</string>
+    <string name="emu_slot_today">today %1$s</string>
+    <string name="emu_slot_replace_title">Replace slot %1$d?</string>
+    <string name="emu_slot_replace_body">The state saved in this slot before will be replaced.</string>
+    <string name="emu_slot_replace">Replace</string>
+    <string name="emu_cancel">Cancel</string>
     <string name="emu_error_start">This game could not be started</string>
 </resources>

@@ -10,12 +10,21 @@
 
     <!-- GBA / DS games (HandheldActivity) -->
     <string name="emu_continue">Continua</string>
-    <string name="emu_save_state">Salvataggio rapido</string>
-    <string name="emu_load_state">Carica salvataggio rapido</string>
+    <string name="emu_save_state">Salva stato</string>
+    <string name="emu_load_state">Carica stato</string>
     <string name="emu_swap_screens">Scambia schermi</string>
-    <string name="emu_state_saved">Partita salvata</string>
-    <string name="emu_state_loaded">Partita caricata</string>
-    <string name="emu_no_state">Nessun salvataggio rapido</string>
+    <string name="emu_state_saved">Stato salvato nello slot %1$d</string>
+    <string name="emu_state_loaded">Caricato lo slot %1$d</string>
+    <string name="emu_no_state">Nessuno stato salvato</string>
     <string name="emu_state_error">Impossibile salvare o caricare la partita</string>
+    <string name="emu_slot_save_title">Salva in quale slot?</string>
+    <string name="emu_slot_load_title">Carica quale slot?</string>
+    <string name="emu_slot_name">Slot %1$d</string>
+    <string name="emu_slot_empty">Vuoto</string>
+    <string name="emu_slot_today">oggi %1$s</string>
+    <string name="emu_slot_replace_title">Sostituire lo slot %1$d?</string>
+    <string name="emu_slot_replace_body">Il salvataggio di prima in questo slot verrà sostituito.</string>
+    <string name="emu_slot_replace">Sostituisci</string>
+    <string name="emu_cancel">Annulla</string>
     <string name="emu_error_start">Non è stato possibile avviare questo gioco</string>
 </resources>

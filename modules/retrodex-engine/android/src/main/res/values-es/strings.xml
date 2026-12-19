@@ -5,12 +5,21 @@
 
     <!-- GBA / DS games (HandheldActivity) -->
     <string name="emu_continue">Continuar</string>
-    <string name="emu_save_state">Guardado rápido</string>
-    <string name="emu_load_state">Cargar guardado rápido</string>
+    <string name="emu_save_state">Guardar estado</string>
+    <string name="emu_load_state">Cargar estado</string>
     <string name="emu_swap_screens">Intercambiar pantallas</string>
-    <string name="emu_state_saved">Partida guardada</string>
-    <string name="emu_state_loaded">Partida cargada</string>
-    <string name="emu_no_state">Aún no hay guardado rápido</string>
+    <string name="emu_state_saved">Estado guardado en la ranura %1$d</string>
+    <string name="emu_state_loaded">Ranura %1$d cargada</string>
+    <string name="emu_no_state">Aún no hay estados guardados</string>
     <string name="emu_state_error">No se pudo guardar ni cargar la partida</string>
+    <string name="emu_slot_save_title">¿En qué ranura guardar?</string>
+    <string name="emu_slot_load_title">¿Qué ranura cargar?</string>
+    <string name="emu_slot_name">Ranura %1$d</string>
+    <string name="emu_slot_empty">Vacía</string>
+    <string name="emu_slot_today">hoy %1$s</string>
+    <string name="emu_slot_replace_title">¿Reemplazar la ranura %1$d?</string>
+    <string name="emu_slot_replace_body">Se reemplazará el estado guardado antes en esta ranura.</string>
+    <string name="emu_slot_replace">Reemplazar</string>
+    <string name="emu_cancel">Cancelar</string>
     <string name="emu_error_start">No se pudo iniciar este juego</string>
 </resources>
