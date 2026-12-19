@@ -133,7 +133,11 @@ export default function AddGameScreen() {
       gameInner: game?.info?.inner ?? undefined,
       patchInner: patch?.info?.inner ?? undefined,
     });
-    const code = (e as { code?: string }).code;
+    const raw = (e as Error)?.message ?? String(e);
+    // App versions before 0.2.16 report a lost permission on the first read
+    // as an unexpected error: the same plain message as ERR_FILE_ACCESS.
+    const lostAccess = /SecurityException|Permission Denial/.test(raw);
+    const code = lostAccess ? 'ERR_FILE_ACCESS' : (e as { code?: string }).code;
     const messages: Record<string, string> = {
       ERR_ZIP_INCOMPLETE: t('add.errorIncomplete'),
       ERR_CLOUD_READ: t('add.errorCloud'),
