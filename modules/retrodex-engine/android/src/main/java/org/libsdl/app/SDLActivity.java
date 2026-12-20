@@ -49,6 +49,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -1605,6 +1606,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         String[] buttonTexts = args.getStringArray("buttonTexts");
 
         final SparseArray<Button> mapping = new SparseArray<Button>();
+        final java.util.ArrayList<Button> buttonViews = new java.util.ArrayList<Button>();
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -1649,13 +1651,31 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                 // TODO set color for selected messagebox button
             }
             buttons.addView(button);
+            buttonViews.add(button);
         }
 
         // create content
 
+        // Retrodex: long texts (a game printing a whole backtrace with p)
+        // pushed the buttons off a landscape phone screen and the dialog
+        // could not be closed by touch. The text scrolls inside at most
+        // ~55% of the screen height, so the buttons always stay visible.
+        final int maxTextHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.55f);
+        ScrollView scroll = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int limit = maxTextHeight;
+                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                    limit = Math.min(limit, MeasureSpec.getSize(heightMeasureSpec));
+                }
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.addView(message);
+
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.addView(message);
+        content.addView(scroll);
         content.addView(buttons);
         if (backgroundColor != Color.TRANSPARENT) {
             content.setBackgroundColor(backgroundColor);
@@ -1668,6 +1688,13 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             @Override
             public boolean onKey(DialogInterface d, int keyCode, KeyEvent event) {
                 Button button = mapping.get(keyCode);
+                // Retrodex: the Back key closes the dialog like Escape (or
+                // like the only/default button), as on a PC keyboard.
+                if (button == null && keyCode == KeyEvent.KEYCODE_BACK) {
+                    button = mapping.get(KeyEvent.KEYCODE_ESCAPE);
+                    if (button == null) button = mapping.get(KeyEvent.KEYCODE_ENTER);
+                    if (button == null && buttonViews.size() == 1) button = buttonViews.get(0);
+                }
                 if (button != null) {
                     if (event.getAction() == KeyEvent.ACTION_UP) {
                         button.performClick();
