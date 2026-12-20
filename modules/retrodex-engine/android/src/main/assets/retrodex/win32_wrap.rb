@@ -2130,6 +2130,9 @@ module RetrodexSource
 		if text.is_a?(String) && path.is_a?(String) && path =~ /\.rb\z/i && defined?(RetrodexDelta)
 			text = RetrodexDelta.fix(text) || text
 		end
+		if text.is_a?(String) && path.is_a?(String) && path =~ /\.rb\z/i && defined?(RetrodexEssentialsFixes)
+			text = RetrodexEssentialsFixes.fix_script(text, File.basename(path)) || text
+		end
 		entries = for_path(path)
 		return text unless entries && text.is_a?(String)
 		entries.each do |changes, what, append|
@@ -3095,6 +3098,14 @@ module RetrodexXeno
 		utf8.valid_encoding? ? utf8 : code
 	end
 
+	# Bug of the game itself: the new bag (226_NewBag) makes PokemonBagScreen
+	# always use its own NewBagScreen, also for the PC's Item Storage
+	# (WithdrawItemScene/TossItemScene). NewBagScreen#pbStartScene expects
+	# the Bag (@bag.pockets), so Withdraw and Toss with items in the storage
+	# stop the game ("undefined method `pockets' for PCItemStorage").
+	# Keep the storage scenes (165_Bag): they have the same methods.
+	NEW_BAG = [["\t\tif scene.is_a?(NewBagScreen)\n", "\t\tif scene.is_a?(NewBagScreen) || (defined?(ItemStorageScene) && scene.is_a?(ItemStorageScene))\n"]]
+
 	def self.game?
 		RetrodexControls.game_title =~ /\AXenoverse/i ? true : false
 	end
@@ -3113,6 +3124,7 @@ module RetrodexXeno
 		RetrodexSource.patch_file('021_Walk_Run.rb', 'Xenoverse: hold B to run', RUN)
 		RetrodexSource.patch_file('046_TextEntry.rb', 'Xenoverse: A confirms typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('225_NewNameEntry.rb', 'Xenoverse: typing help', TEXT_HELP)
+		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: PC item storage Withdraw/Toss', NEW_BAG)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
 		RetrodexSource.patch_file('191_Advanced_Fullbox.rb', 'Xenoverse: phone keys in dialogues', FULLBOX)
@@ -4159,13 +4171,24 @@ module RetrodexEssentialsFixes
 		src[0...i] + body.sub('msgwin.dispose', 'Kernel.pbDisposeMessageWindow(msgwin)') + src[j..-1]
 	end
 
+	# All the fixes on one script's code: the new code, or nil if unchanged.
+	# Also used on scripts loaded from files (RetrodexSource.patched: Reborn,
+	# Xenoverse's Data/Scripts/*.rb and its Scripts.xvd).
+	def self.fix_script(src, name)
+		out = fix_commands_with_help(src)
+		return nil unless out
+		System.puts("[Retrodex] #{name}: command window closes its message state") rescue nil
+		out
+	rescue Exception => e
+		System.puts("[Retrodex] Essentials fixes not applied to #{name}: #{e.class}: #{e.message}") rescue nil
+		nil
+	end
+
 	def self.run
 		($RGSS_SCRIPTS || []).each do |s|
 			next unless s.is_a?(Array) && s[3].is_a?(String)
-			out = fix_commands_with_help(s[3])
-			next unless out
-			s[3] = out
-			System.puts("[Retrodex] #{s[1]}: command window closes its message state") rescue nil
+			out = fix_script(s[3], s[1])
+			s[3] = out if out
 		end
 	rescue Exception => e
 		System.puts("[Retrodex] Essentials fixes not applied: #{e.class}: #{e.message}") rescue nil

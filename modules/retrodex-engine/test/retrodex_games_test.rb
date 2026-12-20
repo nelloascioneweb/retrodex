@@ -784,6 +784,32 @@ class RetrodexGamesTest < Minitest::Test
     $game_temp = nil
   end
 
+  # Scripts loaded from files (Reborn, Xenoverse .rb and Scripts.xvd) get the
+  # same Essentials fixes (Xenoverse: PC > Item Storage > Exit, only A worked).
+  def test_essentials_fixes_on_script_files
+    src = "def Kernel.pbDisposeMessageWindow(w)\r\nend\r\n" \
+          "def Kernel.pbShowCommandsWithHelp(msgwindow,commands,help)\r\n  if !msgwindow\r\n    msgwin.dispose\r\n  end\r\nend\r\n"
+    out = RetrodexSource.patched("Data/Scripts/045_Messages.rb", src)
+    assert_includes out, "Kernel.pbDisposeMessageWindow(msgwin)\r\n"
+    assert_equal src, RetrodexSource.patched("Data/Other/045_Messages.txt", src)
+    require "zlib"
+    pack = ->(code) { Zlib::Deflate.deflate([code.b].pack("m")) }
+    data = RetrodexXeno.fix_xvd([[44, "Messages", pack.call(src)]])
+    assert_includes Zlib::Inflate.inflate(data[0][2]).unpack1("m"), "Kernel.pbDisposeMessageWindow(msgwin)"
+  end
+
+  # Xenoverse's new bag forced its own scene on the PC's Item Storage:
+  # Withdraw and Toss stopped the game (pockets for PCItemStorage).
+  def test_xenoverse_item_storage_keeps_its_scene
+    bag = "class PokemonBagScreen\r\n\tdef initialize(scene,bag)\r\n\t\t@bag=bag\r\n\t\tif scene.is_a?(NewBagScreen)\r\n" \
+          "\t\t\t@scene=scene\r\n\t\telse\r\n\t\t\t@scene=NewBagScreen.new\r\n\t\tend\r\n\tend\r\n\tattr_reader :scene\r\nend\r\n"
+    out = RetrodexSource.apply(bag, RetrodexXeno::NEW_BAG, "test")
+    m = Module.new
+    m.module_eval("class NewBagScreen; end; class ItemStorageScene; end; class WithdrawItemScene < ItemStorageScene; end\n" + out.gsub("\r\n", "\n"))
+    assert_instance_of m::WithdrawItemScene, m::PokemonBagScreen.new(m::WithdrawItemScene.new, nil).scene
+    assert_instance_of m::NewBagScreen, m::PokemonBagScreen.new(Object.new, nil).scene
+  end
+
   def test_gsvitro_texts
     assert_equal "Si mantienes pulsado, o pulses el bot\u00f3n L, se saltan.", RetrodexGSVitro.fix_text("Si mantienes pulsado, o pulses la tecla Q, se saltan.")
     assert_equal "Hold or press the L button to skip.", RetrodexGSVitro.fix_text("Hold or press the Q key to skip.")
