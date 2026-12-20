@@ -1403,6 +1403,94 @@ class String
 end
 # <<< retrodex-sprintf
 
+# >>> retrodex-save-check (tested by modules/retrodex-engine/test/retrodex_save_check_test.rb)
+# A save made by another version of the game (or by another game) holds
+# classes this game does not define: Marshal.load stops with "undefined
+# class/module X". Essentials catches it in its own Marshal.load wrapper
+# (SpriteWindow) and prints the whole backtrace with p, once for every object
+# of the file (8-9 long technical popups on Xenoverse), then offers to delete
+# the save and start a new game. Here the player gets ONE clear message in the
+# app's language instead, and the technical popups of that file are only
+# logged. Nothing is moved or deleted: what happens to the save is still the
+# game's choice. Defined on Marshal itself (no prepend) so that the game's
+# "alias oldload load" wraps it.
+module RetrodexSaveCheck
+	TEXTS = {
+		'it' => "Salvataggio non compatibile\n\nIl salvataggio di questo gioco \u00e8 stato creato con un'altra versione del gioco (o con un altro gioco): contiene dati che questa versione non conosce (%s), quindi non si pu\u00f2 caricare.\n\nSe il gioco chiede di cancellarlo, rispondi S\u00ec per iniziare una nuova partita.",
+		'en' => "Incompatible save\n\nThis game's save was made with another version of the game (or with another game): it holds data this version does not know (%s), so it cannot be loaded.\n\nIf the game asks to delete it, answer Yes to start a new game.",
+		'es' => "Partida guardada no compatible\n\nLa partida guardada de este juego se cre\u00f3 con otra versi\u00f3n del juego (o con otro juego): contiene datos que esta versi\u00f3n no conoce (%s), as\u00ed que no se puede cargar.\n\nSi el juego pide borrarla, responde S\u00ed para empezar una partida nueva.",
+		'fr' => "Sauvegarde incompatible\n\nLa sauvegarde de ce jeu a \u00e9t\u00e9 cr\u00e9\u00e9e avec une autre version du jeu (ou avec un autre jeu) : elle contient des donn\u00e9es que cette version ne conna\u00eet pas (%s), elle ne peut donc pas \u00eatre charg\u00e9e.\n\nSi le jeu propose de la supprimer, r\u00e9ponds Oui pour commencer une nouvelle partie.",
+	}
+	UNDEFINED = /\Aundefined class\/module (\S+)/
+	@bad = {}      # save path => true once it held an unknown class
+	@hidden = []   # messages of those errors (the game prints them with p)
+	@told = false
+	class << self
+		attr_accessor :show
+	end
+	# How the message is shown (print = the engine's message box).
+	self.show = ->(text) { Kernel.instance_method(:print).bind_call(Object.new, text) }
+
+	def self.lang
+		code = $RETRODEX_LANG.to_s.downcase
+		TEXTS.key?(code) ? code : 'en'
+	end
+
+	# A save file: an .rxdata/.rvdata/.rvdata2 outside the game's Data folder.
+	def self.save_path(port)
+		return nil unless port.is_a?(File)
+		path = port.path.to_s
+		return nil unless path =~ /\.(rxdata|rvdata2?)\z/i
+		return nil if path =~ %r{(\A|[/\\])Data[/\\]}i
+		path
+	end
+
+	def self.failed(port, e)
+		path = save_path(port)
+		return unless path
+		m = e.message.to_s[UNDEFINED, 1]
+		if m
+			@bad[path] = true
+			unless @told
+				@told = true
+				System.puts("[Retrodex] save made by another game version: #{path} (#{e.message})") if defined?(System) && System.respond_to?(:puts)
+				show.call(format(TEXTS[lang], m)) rescue nil
+			end
+		end
+		return unless @bad[path]
+		@hidden << e.message.to_s
+		@hidden.shift while @hidden.size > 50
+	end
+
+	# p([ExceptionClass, message, backtrace]) of an error already explained.
+	def self.hide?(args)
+		return false unless args.size == 1 && args[0].is_a?(Array)
+		a = args[0]
+		a[0].is_a?(Class) && a[0] <= Exception && a[1].is_a?(String) && @hidden.include?(a[1])
+	end
+end
+class << Marshal
+	alias_method :retrodex_save_load, :load unless method_defined?(:retrodex_save_load)
+	def load(port, *args)
+		retrodex_save_load(port, *args)
+	rescue Exception => e
+		RetrodexSaveCheck.failed(port, e) rescue nil
+		raise
+	end
+end
+module Kernel
+	alias_method :retrodex_save_p, :p unless method_defined?(:retrodex_save_p) || private_method_defined?(:retrodex_save_p)
+	private :retrodex_save_p
+	private def p(*args)
+		if RetrodexSaveCheck.hide?(args)
+			System.puts("[Retrodex] hidden: #{args[0][0]}: #{args[0][1]}") if defined?(System) && System.respond_to?(:puts)
+			return args[0]
+		end
+		retrodex_save_p(*args)
+	end
+end
+# <<< retrodex-save-check
+
 # >>> retrodex-silent-midi (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # A MIDI file with no length at all (only meta events, e.g. Xenoverse's
 # Audio/BGM/blank.mid, played to silence the music) makes the engine's MIDI

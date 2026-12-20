@@ -28,6 +28,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_games_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_using_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_sprintf_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_save_check_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_reload_test.rb
       # The copy of the preload inside the JS bundle (sent with EAS Update)
       # must match the .rb file.
