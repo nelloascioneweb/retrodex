@@ -12,6 +12,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 section = File.read(PRELOAD)[/^module RetrodexRuby18\n.*?^end\n/m] or raise "RetrodexRuby18 not found"
 eval(section, TOPLEVEL_BINDING, PRELOAD)
 eval(File.read(PRELOAD)[/^module RetrodexStringInput18\n.*?^end\n/m] || raise("RetrodexStringInput18 not found"), TOPLEVEL_BINDING, PRELOAD)
+eval(File.read(PRELOAD)[/^module RetrodexEventScript18\n.*?^end\n/m] || raise("RetrodexEventScript18 not found"), TOPLEVEL_BINDING, PRELOAD)
 
 # Same shape as Essentials' StringInput in Opalo (SpriteWindow + File_Mixins).
 RetrodexStringInput18.watch
@@ -151,5 +152,32 @@ class RetrodexRuby18Test < Minitest::Test
     assert_includes s[0][3], "USEKEYBOARDTEXTENTRY = false"
   ensure
     $RGSS_SCRIPTS = nil
+  end
+
+  # Xenoverse event scripts (map 70 event 4, map 41 event 1): Ruby 1.8 read
+  # "fbNewMugshot\\" + newline + "(a, b)" as fbNewMugshot(a, b).
+  XENO_EVENT = "$PokemonBag.pbDeleteItem(:ORANBERRY)\nfbNewMugshot\\\n(\"Matilde\",\"ranch/lea\",\\\n\"default\",:right)\nfbEnable(true)\n"
+
+  def test_event_script_continued_call
+    out = RetrodexRuby18.fix_event_script(XENO_EVENT)
+    assert_includes out, "fbNewMugshot(\"Matilde\",\"ranch/lea\",\\\n\"default\",:right)"
+    RubyVM::InstructionSequence.compile(out)
+    # scripts that parse are left alone, and so is "foo \\" + newline + "bar"
+    assert_nil RetrodexRuby18.fix_event_script("fbNewMugshot(\"a\",\"b\")\n")
+    assert_nil RetrodexRuby18.fix_event_script("x = 1 + \\\n(2)\n")
+    assert_nil RetrodexRuby18.fix_event_script(42)
+  end
+
+  def test_event_script_hook_on_interpreter
+    RetrodexEventScript18.watch
+    eval(<<~'RUBY', TOPLEVEL_BINDING)
+      class Interpreter
+        def fbNewMugshot(*a) $mugshot = a end
+        def pbExecuteScript(script) eval(script) end
+      end
+    RUBY
+    Interpreter.new.pbExecuteScript("fbNewMugshot\\\n(\"Matilde\",\\\n:right)\n")
+    assert_equal ["Matilde", :right], $mugshot
+    assert_includes Interpreter.ancestors, RetrodexEventScript18
   end
 end
