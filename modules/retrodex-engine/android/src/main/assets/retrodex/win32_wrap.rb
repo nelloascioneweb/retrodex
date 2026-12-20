@@ -990,6 +990,32 @@ module RetrodexRuby18
 		[lines.join("\n"), fixed, err && err[0]]
 	end
 
+	# Event scripts (the "Script" command of an event) run with eval while the
+	# game plays, so fix_script never sees them. Ruby 1.8 read "foo\\" at the
+	# end of a line followed by "(a, b)" on the next one as foo(a, b) (Xenoverse:
+	# "fbNewMugshot\\" + "(\"Matilde\",...)"); current Ruby sees "foo (a, b)" and
+	# rejects the comma. Only a script the parser rejects is changed, and only
+	# if the changed one parses. Returns the fixed script or nil.
+	EVENT_SUSPECT = /\w[?!]?\\\r?\n[ \t]*\(|[a-z_]\w*[?!]?[ \t]+\([^()\n]*,/
+	EVENT_CONTINUED_CALL = /(\w[?!]?)\\\r?\n[ \t]*\(/
+
+	def self.fix_event_script(src)
+		return nil unless src.is_a?(String) && src =~ EVENT_SUSPECT
+		@event_cache ||= {}
+		return @event_cache[src] if @event_cache.key?(src)
+		fixed = nil
+		if error_at(src, '(eval)')
+			out = src.gsub(EVENT_CONTINUED_CALL, '\\1(')
+			if error_at(out, '(eval)')
+				r = fix_script(out, '(eval)')
+				out = r && r[2].nil? ? r[0] : nil
+			end
+			fixed = out if out && out != src
+		end
+		@event_cache.clear if @event_cache.size > 500
+		@event_cache[src.dup.freeze] = fixed
+	end
+
 	# Ruby 1.8: "io.read(1)[0]" was the byte as an Integer, now it is a
 	# one-character String (e.g. Essentials' OGG length reader used for cries).
 	# Only for games that needed the 1.8 syntax fixes (see run_bytes).
@@ -1178,6 +1204,33 @@ module RetrodexStringInput18
 	end
 end
 
+# Runs Interpreter#pbExecuteScript (Essentials' event scripts) through
+# RetrodexRuby18.fix_event_script, for the Ruby 1.8 games only.
+module RetrodexEventScript18
+	def pbExecuteScript(script, *args)
+		fixed = RetrodexRuby18.fix_event_script(script) rescue nil
+		if fixed
+			unless (@retrodex_event18_logged ||= {})[script.hash]
+				@retrodex_event18_logged[script.hash] = true
+				System.puts("[Retrodex] event script fixed for Ruby 1.8: #{script[0, 60].inspect}") rescue nil
+			end
+			script = fixed
+		end
+		super(script, *args)
+	end
+
+	def self.watch
+		@tp = TracePoint.new(:end) do |tp|
+			klass = tp.self
+			next unless klass.is_a?(Class) && klass.name == 'Interpreter'
+			next unless klass.method_defined?(:pbExecuteScript)
+			klass.prepend(self) unless klass.ancestors.include?(self)
+			@tp.disable
+		end
+		@tp.enable
+	end
+end
+
 # Xenoverse is a Ruby 1.8 game too, but its scripts are files
 # (Data/Scripts/*.rb): RetrodexXeno fixes them as the game reads them.
 $RETRODEX_RUBY18_FILES = ((File.read('Game.ini') rescue '') =~ /^\s*Title\s*=\s*Xenoverse/i) ? true : false
@@ -1189,6 +1242,7 @@ if $RETRODEX_RUBY18 || $RETRODEX_RUBY18_FILES
 	RetrodexRuby18.run_procs
 	RetrodexRuby18.run_text_entry
 	RetrodexStringInput18.watch
+	RetrodexEventScript18.watch
 	class Hash
 		alias_method :index, :key unless method_defined?(:index)
 	end
