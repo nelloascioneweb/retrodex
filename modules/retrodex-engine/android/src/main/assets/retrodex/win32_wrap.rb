@@ -1070,8 +1070,19 @@ module RetrodexRuby18
 	# "fbNewMugshot\\" + "(\"Matilde\",...)"); current Ruby sees "foo (a, b)" and
 	# rejects the comma. Only a script the parser rejects is changed, and only
 	# if the changed one parses. Returns the fixed script or nil.
-	EVENT_SUSPECT = /\w[?!]?\\\r?\n[ \t]*\(|[a-z_]\w*[?!]?[ \t]+\([^()\n]*,/
+	# Also typing slips that break the script in the original game too: the
+	# script box wraps long lines, and Xenoverse has calls cut there without
+	# the backslash ("_I" + "(\"Bzz...\",...)", map 94), a symbol cut in two
+	# (":le" + "ft)", the Sagittopoli shop, map 360) and ":INTL(" for
+	# "_INTL(" (map 63). Same rule: only when the script does not parse.
+	EVENT_SUSPECT = /\w[?!]?\\?\r?\n[ \t]*\(|[a-z_]\w*[?!]?[ \t]+\([^()\n]*,|:INTL\(|:[a-z_]\w*\r?\n[a-z_]\w*[,)]/
 	EVENT_CONTINUED_CALL = /(\w[?!]?)\\\r?\n[ \t]*\(/
+	KEYWORDS = %w[and begin case do else elsif end ensure if in not or rescue return then unless until when while yield]
+	EVENT_SLIPS = [
+		[/\b([a-z_]\w*[?!]?)\r?\n[ \t]*\(/, ->(md) { KEYWORDS.include?(md[1]) ? md[0] : "#{md[1]}(" }],
+		[/(?<![\w:]):INTL\(/, '_INTL('],
+		[/(,[ \t]*:[a-z_]\w*)\r?\n([a-z_]\w*[ \t]*[,)])/, '\\1\\2'],
+	]
 
 	def self.fix_event_script(src)
 		return nil unless src.is_a?(String) && src =~ EVENT_SUSPECT
@@ -1080,6 +1091,10 @@ module RetrodexRuby18
 		fixed = nil
 		if error_at(src, '(eval)')
 			out = src.gsub(EVENT_CONTINUED_CALL, '\\1(')
+			EVENT_SLIPS.each do |re, to|
+				break unless error_at(out, '(eval)')
+				out = to.is_a?(Proc) ? out.gsub(re) { to.call($~) } : out.gsub(re, to)
+			end
 			if error_at(out, '(eval)')
 				r = fix_script(out, '(eval)')
 				out = r && r[2].nil? ? r[0] : nil

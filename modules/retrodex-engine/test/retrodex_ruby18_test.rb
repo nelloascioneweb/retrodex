@@ -188,6 +188,21 @@ class RetrodexRuby18Test < Minitest::Test
     assert_nil RetrodexRuby18.fix_event_script(42)
   end
 
+  # Slips that break these scripts in the original game too (map 94, map 360
+  # shop, map 63): call cut without the backslash, symbol cut in two, :INTL.
+  def test_event_script_slips
+    out = RetrodexRuby18.fix_event_script("fbText(_I\n(\"Bzz...\",1))\n")
+    assert_equal "fbText(_I(\"Bzz...\",1))\n", out
+    out = RetrodexRuby18.fix_event_script("fbNewMugshot\n(\"Toy\",\"servizi/market\",\"default\",:le\nft)\nfbEnable(true)\n")
+    assert_equal "fbNewMugshot(\"Toy\",\"servizi/market\",\"default\",:left)\nfbEnable(true)\n", out
+    out = RetrodexRuby18.fix_event_script("$game_variables[5] = :INTL(\"Davide\")\n")
+    assert_equal "$game_variables[5] = _INTL(\"Davide\")\n", out
+    # keywords before "(" are not calls; other lines of a script that parses stay as they are
+    out = RetrodexRuby18.fix_event_script("foo\n(1, 2)\nreturn\n(3)\n")
+    assert_equal "foo(1, 2)\nreturn\n(3)\n", out
+    assert_nil RetrodexRuby18.fix_event_script("pbMessage(\"a\")\n(1)\n")
+  end
+
   def test_event_script_hook_on_interpreter
     RetrodexEventScript18.watch
     eval(<<~'RUBY', TOPLEVEL_BINDING)
