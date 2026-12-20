@@ -3729,6 +3729,13 @@ module RetrodexGSVitro
 	MESSAGES = [
 		["def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n",
 		 "def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n  message = RetrodexGSVitro.fix_text(message)\n"],
+		# Bug of the original game: pbShowCommandsWithHelp(nil, ...) makes its
+		# own window with pbCreateMessageWindow (message_window_showing = true)
+		# and closes it with msgwin.dispose, which leaves the flag on. After
+		# the room PC's Items menu nothing turned it off: the player could not
+		# move or open the menu, only A worked. Same as pbDisposeMessageWindow.
+		["def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n",
+		 "class << Kernel\n  alias retrodex_commands_with_help pbShowCommandsWithHelp\n  def pbShowCommandsWithHelp(msgwindow, *args, &block)\n    was = $game_temp ? $game_temp.message_window_showing : nil\n    retrodex_commands_with_help(msgwindow, *args, &block)\n  ensure\n    $game_temp.message_window_showing = was if !msgwindow && $game_temp && !was\n  end\nend\n\ndef Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n"],
 	]
 
 	def self.draw_controls(b)

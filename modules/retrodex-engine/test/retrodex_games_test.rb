@@ -763,6 +763,29 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes RetrodexSource.apply(field, RetrodexGSVitro::FIELD, "test"), "RetrodexGSVitro.say(:empty_slot)"
   end
 
+  # Room PC > Items: pbShowCommandsWithHelp(nil, ...) left
+  # $game_temp.message_window_showing on (only A worked afterwards).
+  def test_gsvitro_commands_with_help_turn_message_flag_off
+    src = "module Kernel\n  def self.pbCreateMessageWindow; $game_temp.message_window_showing = true; Object.new; end\n" \
+          "  def self.pbShowCommandsWithHelp(msgwindow, commands, help, cmdIfCancel=0, defaultCmd=0)\n" \
+          "    msgwin = msgwindow || Kernel.pbCreateMessageWindow\n    raise 'boom' if commands == :raise\n    1\n  end\nend\n" \
+          "def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n  return if !msgwindow\nend\n"
+    out = RetrodexSource.apply(src, RetrodexGSVitro::MESSAGES, "test")
+    temp = Struct.new(:message_window_showing).new(false)
+    $game_temp = temp
+    eval(out, TOPLEVEL_BINDING)
+    assert_equal 1, Kernel.pbShowCommandsWithHelp(nil, [], [])
+    assert_equal false, temp.message_window_showing
+    assert_raises(RuntimeError) { Kernel.pbShowCommandsWithHelp(nil, :raise, []) }
+    assert_equal false, temp.message_window_showing
+    # A message already open stays open; with the caller's window nothing changes.
+    temp.message_window_showing = true
+    Kernel.pbShowCommandsWithHelp(nil, [], [])
+    assert_equal true, temp.message_window_showing
+  ensure
+    $game_temp = nil
+  end
+
   def test_gsvitro_texts
     assert_equal "Si mantienes pulsado, o pulses el bot\u00f3n L, se saltan.", RetrodexGSVitro.fix_text("Si mantienes pulsado, o pulses la tecla Q, se saltan.")
     assert_equal "Hold or press the L button to skip.", RetrodexGSVitro.fix_text("Hold or press the Q key to skip.")
