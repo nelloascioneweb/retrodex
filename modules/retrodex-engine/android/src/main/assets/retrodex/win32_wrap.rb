@@ -3729,13 +3729,6 @@ module RetrodexGSVitro
 	MESSAGES = [
 		["def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n",
 		 "def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n  message = RetrodexGSVitro.fix_text(message)\n"],
-		# Bug of the original game: pbShowCommandsWithHelp(nil, ...) makes its
-		# own window with pbCreateMessageWindow (message_window_showing = true)
-		# and closes it with msgwin.dispose, which leaves the flag on. After
-		# the room PC's Items menu nothing turned it off: the player could not
-		# move or open the menu, only A worked. Same as pbDisposeMessageWindow.
-		["def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n",
-		 "class << Kernel\n  alias retrodex_commands_with_help pbShowCommandsWithHelp\n  def pbShowCommandsWithHelp(msgwindow, *args, &block)\n    was = $game_temp ? $game_temp.message_window_showing : nil\n    retrodex_commands_with_help(msgwindow, *args, &block)\n  ensure\n    $game_temp.message_window_showing = was if !msgwindow && $game_temp && !was\n  end\nend\n\ndef Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n"],
 	]
 
 	def self.draw_controls(b)
@@ -4143,6 +4136,43 @@ module RetrodexTGOMRankUp
 end
 # <<< retrodex-tgom
 
+# >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Bugs of Pokemon Essentials itself, in every game built on it, fixed in the
+# game's scripts as loaded (files untouched).
+# - Kernel.pbShowCommandsWithHelp(nil, ...) makes its own window with
+#   pbCreateMessageWindow ($game_temp.message_window_showing = true) and closes
+#   it with msgwin.dispose, which leaves the flag on: back on the map the
+#   player cannot move or open the menu, only A works (GS Vitro after the room
+#   PC's Items menu; Opalo has the same code). It now closes the window with
+#   pbDisposeMessageWindow, as the rest of Messages does.
+module RetrodexEssentialsFixes
+	COMMANDS_HELP = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?pbShowCommandsWithHelp\b/
+	NEXT_DEF = /^[ \t]*def[ \t]/
+
+	def self.fix_commands_with_help(src)
+		return nil unless src.is_a?(String) && (i = src =~ COMMANDS_HELP)
+		return nil unless src =~ /def[ \t]+(?:Kernel\.|self\.)?pbDisposeMessageWindow\b/
+		start = src.index("\n", i) || src.length
+		j = src.index(NEXT_DEF, start) || src.length
+		body = src[i...j]
+		return nil unless body.include?('msgwin.dispose')
+		src[0...i] + body.sub('msgwin.dispose', 'Kernel.pbDisposeMessageWindow(msgwin)') + src[j..-1]
+	end
+
+	def self.run
+		($RGSS_SCRIPTS || []).each do |s|
+			next unless s.is_a?(Array) && s[3].is_a?(String)
+			out = fix_commands_with_help(s[3])
+			next unless out
+			s[3] = out
+			System.puts("[Retrodex] #{s[1]}: command window closes its message state") rescue nil
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] Essentials fixes not applied: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-essentials-fixes
+
 # >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
 # Old Essentials (Opalo...) defines a top-level helper using(window) { ... } that
 # disposes the window after the block. In Ruby 2+ Module has its own private
@@ -4190,6 +4220,7 @@ end
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
+RetrodexEssentialsFixes.run
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run

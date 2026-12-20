@@ -69,7 +69,7 @@ end
 PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-delta].each do |name|
+%w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -763,25 +763,23 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes RetrodexSource.apply(field, RetrodexGSVitro::FIELD, "test"), "RetrodexGSVitro.say(:empty_slot)"
   end
 
-  # Room PC > Items: pbShowCommandsWithHelp(nil, ...) left
-  # $game_temp.message_window_showing on (only A worked afterwards).
-  def test_gsvitro_commands_with_help_turn_message_flag_off
-    src = "module Kernel\n  def self.pbCreateMessageWindow; $game_temp.message_window_showing = true; Object.new; end\n" \
-          "  def self.pbShowCommandsWithHelp(msgwindow, commands, help, cmdIfCancel=0, defaultCmd=0)\n" \
-          "    msgwin = msgwindow || Kernel.pbCreateMessageWindow\n    raise 'boom' if commands == :raise\n    1\n  end\nend\n" \
-          "def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n  return if !msgwindow\nend\n"
-    out = RetrodexSource.apply(src, RetrodexGSVitro::MESSAGES, "test")
-    temp = Struct.new(:message_window_showing).new(false)
-    $game_temp = temp
+  # Room PC > Items (GS Vitro, same code in Opalo): pbShowCommandsWithHelp(nil, ...)
+  # left $game_temp.message_window_showing on (only A worked afterwards).
+  def test_essentials_commands_with_help_turn_message_flag_off
+    src = "module Kernel\n  def self.pbCreateMessageWindow; $game_temp.message_window_showing = true; Class.new { def dispose; end }.new; end\n" \
+          "  def self.pbDisposeMessageWindow(w); $game_temp.message_window_showing = false; end\nend\n" \
+          "def Kernel.pbShowCommandsWithHelp(msgwindow,commands,help,cmdIfCancel=0,defaultCmd=0)\n" \
+          "  msgwin=msgwindow\n  if !msgwindow\n    msgwin=Kernel.pbCreateMessageWindow\n  end\n  ret=1\n" \
+          "  if !msgwindow\n    msgwin.dispose\n  end\n  return ret\nend\n\ndef other\n  msgwin.dispose\nend\n"
+    out = RetrodexEssentialsFixes.fix_commands_with_help(src)
+    assert_equal 1, out.scan("Kernel.pbDisposeMessageWindow(msgwin)").length
+    assert_includes out, "def other\n  msgwin.dispose", "other methods untouched"
+    $game_temp = Struct.new(:message_window_showing).new(false)
     eval(out, TOPLEVEL_BINDING)
     assert_equal 1, Kernel.pbShowCommandsWithHelp(nil, [], [])
-    assert_equal false, temp.message_window_showing
-    assert_raises(RuntimeError) { Kernel.pbShowCommandsWithHelp(nil, :raise, []) }
-    assert_equal false, temp.message_window_showing
-    # A message already open stays open; with the caller's window nothing changes.
-    temp.message_window_showing = true
-    Kernel.pbShowCommandsWithHelp(nil, [], [])
-    assert_equal true, temp.message_window_showing
+    assert_equal false, $game_temp.message_window_showing
+    assert_nil RetrodexEssentialsFixes.fix_commands_with_help(out), "already fixed"
+    assert_nil RetrodexEssentialsFixes.fix_commands_with_help("def Kernel.pbShowCommandsWithHelp(a)\n  msgwin.dispose\nend\n"), "no pbDisposeMessageWindow here"
   ensure
     $game_temp = nil
   end
