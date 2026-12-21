@@ -198,10 +198,32 @@ function playPercent(e: { downloaded: number; total: number }): number {
 
 let immediateShown = false;
 
+/**
+ * Answers of Google Play meaning that in-app updates cannot work on this
+ * phone, not that something is broken: the Play Store cannot be reached or is
+ * missing ("Failed to bind to the service", -9), the API or the install is
+ * not available (-3, -5, -6), or Play does not count the app as bought by the
+ * account on the phone (-10, e.g. installed for another account). The Play
+ * Store still updates the app by itself.
+ */
+const PLAY_UNAVAILABLE = /Failed to bind to the service|Install Error\((-3|-5|-6|-9|-10)\)/;
+
+export function isPlayUnavailable(e: unknown): boolean {
+  const message = e instanceof Error ? e.message : String(e ?? '');
+  return PLAY_UNAVAILABLE.test(message);
+}
+
 /** Play build: asks Google Play about a newer version. */
 async function checkPlay(): Promise<boolean> {
   if (!canUsePlayUpdates()) return false;
-  const info = await playUpdateCheck();
+  let info: Awaited<ReturnType<typeof playUpdateCheck>>;
+  try {
+    info = await playUpdateCheck();
+  } catch (e) {
+    if (!isPlayUnavailable(e)) throw e;
+    setState({ play: null });
+    return false;
+  }
   if (!info) {
     setState({ play: null });
     return false;
