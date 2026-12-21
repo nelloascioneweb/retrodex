@@ -163,6 +163,7 @@ public class MainActivity extends SDLActivity
     protected void onCreate(Bundle savedInstanceState)
     {
         super.onCreate(savedInstanceState);
+        ErrorReports.captureStderr(this);
 
         // If SDL failed to initialize (for example a native library could not
         // be loaded), the SDL bootstrap already shows its own error dialog and

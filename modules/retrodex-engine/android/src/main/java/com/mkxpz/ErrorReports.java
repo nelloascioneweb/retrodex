@@ -37,6 +37,11 @@ public final class ErrorReports {
     private static final String PREFS = "retrodex_reports";
     private static final String PREF_LAST_EXIT = "last_exit_ts";
     private static final String GAME_FILE = ".engine-game";
+    /** What the engine process writes to stderr (Ruby's fatal messages). */
+    private static final String STDERR_FILE = ".engine-stderr";
+    private static final long STDERR_MAX_BYTES = 1 << 20;
+    private static final int STDERR_TAIL_CHARS = 8000;
+    private static FileOutputStream stderrOut;
 
     private ErrorReports() {}
 
@@ -100,6 +105,56 @@ public final class ErrorReports {
         } catch (Exception ignored) {
         }
         return null;
+    }
+
+    /**
+     * Engine process: sends its stderr (fd 2, not shown in logcat on Android)
+     * to a file, emptied at every start. Native code that stops the engine
+     * with exit(1) (e.g. Ruby's "[FATAL] failed to allocate memory") prints
+     * the reason there just before; collectExits adds it to the report. The
+     * file is emptied again if it grows past 1 MB (chatty games).
+     */
+    public static void captureStderr(Context ctx) {
+        if (stderrOut != null)
+            return;
+        try {
+            File f = new File(dir(ctx), STDERR_FILE);
+            stderrOut = new FileOutputStream(f, false);
+            stderrOut.close();
+            // Append mode: after a truncate the writes go on at the new end.
+            stderrOut = new FileOutputStream(f, true);
+            android.system.Os.dup2(stderrOut.getFD(), 2);
+            final java.io.FileDescriptor fd = stderrOut.getFD();
+            Thread t = new Thread(() -> {
+                while (true) {
+                    try {
+                        Thread.sleep(5000);
+                        if (android.system.Os.fstat(fd).st_size > STDERR_MAX_BYTES)
+                            android.system.Os.ftruncate(fd, 0);
+                    } catch (Exception e) {
+                        return;
+                    }
+                }
+            }, "retrodex-stderr");
+            t.setDaemon(true);
+            t.start();
+        } catch (Exception e) {
+            Log.w(TAG, "stderr not captured", e);
+        }
+    }
+
+    private static String stderrTail(Context ctx) {
+        try {
+            File f = new File(dir(ctx), STDERR_FILE);
+            if (!f.isFile() || f.length() == 0)
+                return null;
+            String s = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            if (s.length() > STDERR_TAIL_CHARS)
+                s = s.substring(s.length() - STDERR_TAIL_CHARS);
+            return "(engine stderr, last run)\n" + s;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** The last lines this process wrote to logcat (apps can read their own). */
@@ -252,8 +307,10 @@ public final class ErrorReports {
                 r.put("message", reasonName(e.getReason()) + " in " + e.getProcessName()
                         + " (status " + e.getStatus() + ")"
                         + (e.getDescription() != null ? ": " + e.getDescription() : ""));
-                if (e.getProcessName() != null && e.getProcessName().endsWith(":engine"))
+                if (e.getProcessName() != null && e.getProcessName().endsWith(":engine")) {
                     r.put("game_path", lastGame(ctx));
+                    r.put("log_tail", stderrTail(ctx));
+                }
                 JSONObject extra = new JSONObject();
                 extra.put("process", e.getProcessName());
                 extra.put("reason", reasonName(e.getReason()));
