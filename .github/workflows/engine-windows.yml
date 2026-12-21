@@ -1,0 +1,115 @@
+# Builds the mkxp-z engine for Windows (64 bit) with the same Retrodex patches
+# as Android and iOS. The result is a workflow artifact, picked up by
+# desktop.yml; nothing is published.
+name: Build mkxp-z engine (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/engine-windows.yml"
+      - "engine/patches/**"
+      - "engine/windows/**"
+
+permissions:
+  contents: read
+
+env:
+  ENGINE_REPO: https://codeberg.org/warmwinter/mkxp-z.git
+  # Same commit as the frozen Android engine (engine/RELEASE).
+  ENGINE_REF: main
+
+concurrency:
+  group: engine-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: mingw64
+          install: >-
+            base-devel
+            git
+            ruby
+            vim
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-meson
+            mingw-w64-x86_64-autotools
+            mingw-w64-x86_64-gcc
+      - name: Clone engine
+        run: |
+          for i in 1 2 3 4; do
+            git clone --filter=blob:none "$ENGINE_REPO" mkxp-z && break
+            rm -rf mkxp-z; sleep 20
+          done
+          cd mkxp-z && git checkout "$ENGINE_REF"
+          git log -1 --format='%H %ci %s' | tee ../engine-commit.txt
+      - name: Apply Retrodex patches
+        run: |
+          shopt -s nullglob
+          for p in engine/patches/*.patch engine/windows/patches/*.patch; do
+            echo "Applying $p"; git -C mkxp-z apply --verbose "$PWD/$p"
+          done
+      - name: Restore dependency cache
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            mkxp-z/windows/build-mingw64
+            mkxp-z/windows/downloads
+          key: engine-win-${{ hashFiles('mkxp-z/windows/Makefile') }}
+      - name: Build all dependencies
+        run: cd mkxp-z/windows && make
+      - name: Save dependency cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            mkxp-z/windows/build-mingw64
+            mkxp-z/windows/downloads
+          key: engine-win-${{ hashFiles('mkxp-z/windows/Makefile') }}
+      - name: Build mkxp-z.exe
+        run: |
+          cd mkxp-z
+          source windows/vars.sh
+          meson setup build
+          cd build && ninja && strip ./mkxp-z.exe
+      - name: Collect files
+        run: |
+          mkdir -p out && cd out
+          W=../mkxp-z/windows/build-mingw64
+          cp ../mkxp-z/build/mkxp-z.exe .
+          cp "$W/bin/x64-msvcrt-ruby310.dll" .
+          cp -r "$W/lib/ruby/3.1.0" stdlib
+          cp ../mkxp-z/assets/LICENSE.mkxp-z-with-https.txt .
+          cp ../engine-commit.txt .
+          # Every DLL that is not part of Windows must ship next to the exe.
+          for round in 1 2 3; do
+            for f in *.exe *.dll; do
+              ldd "$f" | awk '$3 ~ /^\/mingw64\//{print $3}' | while read -r d; do cp -n "$d" .; done
+            done
+          done
+          ls "$W/bin" | head -50
+          ls -la
+          for f in *.exe *.dll; do ldd "$f" | grep -i "not found" && exit 1; done; true
+      - name: Pack sources (GPL)
+        run: tar --exclude=.git --exclude=windows/downloads --exclude=windows/build-mingw64 --exclude=build -czf engine-windows-src.tar.gz mkxp-z
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-windows
+          path: out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-windows-src
+          path: engine-windows-src.tar.gz
