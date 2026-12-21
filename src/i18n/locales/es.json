@@ -404,5 +404,34 @@
     "keysFullscreen": "Pantalla completa",
     "keysFullscreenKeys": "Alt + Intro",
     "languageWindows": "Igual que Windows"
+  },
+  "pc": {
+    "library": {
+      "coverPick": "Elegir portada del PC"
+    },
+    "add": {
+      "errorInstaller": "Este parche es un instalador que Retrodex todavía no conoce (archivos .bat, .ps1 o .exe): no puedo aplicarlo por ti.",
+      "checkingDownload": "Leyendo el archivo… {{percent}}%",
+      "errorRomNeedsUpdate": "Los juegos de GBA y DS por ahora solo funcionan en Retrodex para teléfono."
+    },
+    "settings": {
+      "reportsBody": "Cuando un juego o la app falla, Retrodex envía a los desarrolladores el mensaje de error, el registro, los nombres del juego y del parche, las versiones y un código aleatorio. Nunca partidas guardadas, archivos de juegos ni datos personales."
+    },
+    "updates": {
+      "apkHintBrowser": "Se descarga en el navegador ({{mb}} MB). Después abre el archivo descargado para instalarlo: los juegos y las partidas se mantienen."
+    },
+    "resolved": {
+      "bodyOneAfter": "? Lo hemos corregido, gracias al informe que envió tu PC.",
+      "bodyManyAfter": " que tuviste, gracias a los informes que envió tu PC."
+    },
+    "guide": {
+      "welcomeBody": "Con Retrodex juegas en el PC a tus fan games favoritos, también con los parches de traducción. Si inicias sesión, sigues tus partidas en el teléfono. Te lo explico todo en un minuto.",
+      "downloadBody": "Descarga el juego (.zip, .rar o .7z), y también el parche de traducción si lo hay. No hace falta extraerlos, lo hace Retrodex.",
+      "downloadWarn": "Espera a que el navegador termine de descargar el archivo antes de añadirlo.",
+      "addBody": "Abre Añadir, pulsa Elegir archivo y selecciona el zip del juego. Si tienes el parche, elígelo en el segundo recuadro. Después pulsa Importar.",
+      "playBody": "En la Biblioteca pulsa Jugar. Puedes usar el teclado o un mando:",
+      "playTip": "Pulsa ⋯ en un juego de la Biblioteca para partidas, portada y parche.",
+      "helpBody": "Si un juego se bloquea, Retrodex envía un informe anónimo para que podamos corregirlo (puedes desactivarlo en Ajustes). Encontrarás esta guía en Ajustes → Guía."
+    }
   }
 }

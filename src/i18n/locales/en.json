@@ -401,5 +401,34 @@
     "keysFullscreen": "Full screen",
     "keysFullscreenKeys": "Alt + Enter",
     "languageWindows": "Same as Windows"
+  },
+  "pc": {
+    "library": {
+      "coverPick": "Choose cover from PC"
+    },
+    "add": {
+      "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
+      "checkingDownload": "Reading the file… {{percent}}%",
+      "errorRomNeedsUpdate": "GBA and DS games only work in Retrodex for phones for now."
+    },
+    "settings": {
+      "reportsBody": "When a game or the app fails, Retrodex sends the developers the error message, the log, the game and patch names, the versions and a random code. Never saves, game files or personal data."
+    },
+    "updates": {
+      "apkHintBrowser": "Downloads in your browser ({{mb}} MB). Then open the downloaded file to install it: games and saves stay."
+    },
+    "resolved": {
+      "bodyOneAfter": "? We fixed it, thanks to the report your PC sent.",
+      "bodyManyAfter": " you had, thanks to the reports your PC sent."
+    },
+    "guide": {
+      "welcomeBody": "Retrodex lets you play your favourite fan games on your PC, translation patches included. Sign in and you can carry on playing on your phone. Here is everything in one minute.",
+      "downloadBody": "Download the game (.zip, .rar or .7z), and the translation patch too if there is one. No need to extract them, Retrodex does it.",
+      "downloadWarn": "Wait for your browser to finish downloading the file before you add it.",
+      "addBody": "Open Add, press Choose file and pick the game zip. If you have a patch, choose it in the second box. Then press Import.",
+      "playBody": "In the Library press Play. You can use the keyboard or a controller:",
+      "playTip": "Press ⋯ on a game in the Library for saves, cover and patch.",
+      "helpBody": "If a game crashes, Retrodex sends an anonymous report so we can fix it (you can turn it off in Settings). You'll find this guide again in Settings → Guide."
+    }
   }
 }

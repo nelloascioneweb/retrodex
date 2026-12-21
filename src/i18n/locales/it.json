@@ -401,5 +401,34 @@
     "keysFullscreen": "Schermo intero",
     "keysFullscreenKeys": "Alt + Invio",
     "languageWindows": "Come Windows"
+  },
+  "pc": {
+    "library": {
+      "coverPick": "Scegli copertina dal PC"
+    },
+    "add": {
+      "errorInstaller": "Questa patch è un programma di installazione che Retrodex non conosce ancora (file .bat, .ps1 o .exe): non posso applicarla al posto tuo.",
+      "checkingDownload": "Leggo il file… {{percent}}%",
+      "errorRomNeedsUpdate": "I giochi GBA e DS per ora funzionano solo su Retrodex per telefono."
+    },
+    "settings": {
+      "reportsBody": "Se un gioco o l'app va in errore, Retrodex invia agli sviluppatori il messaggio d'errore, il registro, i nomi del gioco e della patch, le versioni e un codice casuale. Mai salvataggi, file dei giochi o dati personali."
+    },
+    "updates": {
+      "apkHintBrowser": "Si scarica dal browser ({{mb}} MB). Poi apri il file scaricato per installarlo: giochi e salvataggi restano."
+    },
+    "resolved": {
+      "bodyOneAfter": "? L'abbiamo corretto, grazie al rapporto inviato dal tuo PC.",
+      "bodyManyAfter": " che hai avuto, grazie ai rapporti inviati dal tuo PC."
+    },
+    "guide": {
+      "welcomeBody": "Con Retrodex giochi sul PC ai tuoi fan game preferiti, anche con le patch di traduzione. Se accedi, continui le partite sul telefono. Ti spiego tutto in un minuto.",
+      "downloadBody": "Scarica il gioco (.zip, .rar o .7z), e anche la patch di traduzione se c'è. Non serve estrarli, ci pensa Retrodex.",
+      "downloadWarn": "Aspetta che il browser finisca di scaricare il file prima di aggiungerlo.",
+      "addBody": "Apri Aggiungi, premi Scegli file e seleziona lo zip del gioco. Se hai la patch, sceglila nel secondo riquadro. Poi premi Importa.",
+      "playBody": "Nella Libreria premi Gioca. Puoi usare la tastiera o un controller:",
+      "playTip": "Premi ⋯ su un gioco nella Libreria per salvataggi, copertina e patch.",
+      "helpBody": "Se un gioco si blocca, Retrodex invia un rapporto anonimo così possiamo correggerlo (puoi spegnerlo in Impostazioni). Questa guida la ritrovi in Impostazioni → Guida."
+    }
   }
 }

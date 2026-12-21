@@ -19,6 +19,7 @@ import { isUuid, randomUuid } from './random-id';
 import {
   canReportErrors,
   deleteErrorReport,
+  desktopBridge,
   engineTag,
   listErrorReports,
   listGames,
@@ -100,8 +101,8 @@ export function installJsErrorHandler(): void {
 
 function gameFor(path: unknown, games: InstalledGame[]): InstalledGame | undefined {
   if (typeof path !== 'string' || !path) return undefined;
-  const clean = path.replace(/\/+$/, '');
-  return games.find((g) => g.path.replace(/\/+$/, '') === clean);
+  const clean = path.replace(/[\\/]+$/, '');
+  return games.find((g) => g.path.replace(/[\\/]+$/, '') === clean);
 }
 
 /** Sends the saved reports (oldest first). Safe to call often. */
@@ -131,6 +132,7 @@ export async function flushErrorReports(): Promise<void> {
       interfaceIdiom?: string;
     };
     const ios = Platform.OS === 'ios';
+    const pc = desktopBridge() !== null;
     for (const item of pending) {
       let report: Record<string, unknown>;
       try {
@@ -142,7 +144,7 @@ export async function flushErrorReports(): Promise<void> {
       const game = gameFor(report.game_path, games);
       const folder =
         game?.folder ??
-        (typeof report.game_path === 'string' ? report.game_path.split('/').pop() : undefined);
+        (typeof report.game_path === 'string' ? report.game_path.split(/[\\/]/).pop() : undefined);
       // mkxp-z shows fatal Ruby errors ("Script 'X' line N: Y occurred.")
       // in a plain dialog, so the native side cannot always tell them apart.
       const kind =
@@ -159,13 +161,17 @@ export async function flushErrorReports(): Promise<void> {
         app_version: Constants.expoConfig?.version,
         update_id: Updates.isEmbeddedLaunch ? 'embedded' : Updates.updateId,
         engine_tag: engineTag(),
-        device_model: ios
-          ? `Apple ${constants.interfaceIdiom ?? ''}`.trim()
-          : [constants.Manufacturer, constants.Model].filter(Boolean).join(' '),
-        // On iPhone/iPad the same column holds the iOS version.
-        android_version: ios
-          ? `iOS ${constants.osVersion ?? ''}`
-          : `${constants.Release ?? ''} (API ${Platform.Version})`,
+        device_model: pc
+          ? 'PC'
+          : ios
+            ? `Apple ${constants.interfaceIdiom ?? ''}`.trim()
+            : [constants.Manufacturer, constants.Model].filter(Boolean).join(' '),
+        // On iPhone/iPad the same column holds the iOS version, on a PC the Windows one.
+        android_version: pc
+          ? (/Windows NT [\d.]+/.exec(globalThis.navigator?.userAgent ?? '')?.[0] ?? 'Windows')
+          : ios
+            ? `iOS ${constants.osVersion ?? ''}`
+            : `${constants.Release ?? ''} (API ${Platform.Version})`,
         game_title: game?.title,
         game_folder: folder,
         patch_name: game?.patchLanguage

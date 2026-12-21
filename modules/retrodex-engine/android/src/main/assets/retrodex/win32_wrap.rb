@@ -939,6 +939,56 @@ rescue Exception => e
 	RetrodexPath.log("[Retrodex] temp folder not set: #{e.class}: #{e.message}")
 end
 
+# >>> retrodex-pc (tested by modules/retrodex-engine/test/retrodex_pc_test.rb)
+# The Windows app only ($RETRODEX_DESKTOP, set by desktop/). Two things that a
+# phone never needs:
+# - old games look for "Saved Games" through these variables and would write to
+#   the real one: without them they save in their own folder, as on a phone,
+#   where Retrodex finds the saves;
+# - a 512x384 window is tiny on today's screens: it opens at the biggest zoom
+#   that fits (1, 1.5, 2...). The size asked by the game when it starts is its default,
+#   not a choice, and is skipped; another one (its Options) is the player's.
+module RetrodexPC
+	USER_FOLDERS = %w[USERPROFILE APPDATA LOCALAPPDATA HOMEPATH HOMEDRIVE]
+
+	def self.zoom(width, height, screen)
+		return 1 unless screen && width > 0 && height > 0
+		# 60 pixels: title bar and borders.
+		fits = [screen[0] * 0.95 / width, (screen[1] - 60) * 0.95 / height].min
+		((fits * 2).floor / 2.0).clamp(1, 4)
+	end
+
+	def self.fit
+		w, h = Graphics.width, Graphics.height
+		z = zoom(w, h, $RETRODEX_SCREEN)
+		return if z == 1 || !Graphics.respond_to?(:resize_window)
+		Graphics.resize_window((w * z).to_i, (h * z).to_i, true)
+	rescue Exception => e
+		RetrodexPath.log("[Retrodex] window size not changed: #{e.class}: #{e.message}")
+	end
+
+	module Window
+		def resize_screen(width, height)
+			before = [self.width, self.height]
+			super.tap { RetrodexPC.fit if before != [self.width, self.height] }
+		end
+
+		def scale=(factor)
+			@retrodex_game_scale ||= factor
+			super unless factor == @retrodex_game_scale
+		end
+	end
+
+	def self.run
+		USER_FOLDERS.each { |k| ENV.delete(k) }
+		return unless defined?(Graphics) && Graphics.respond_to?(:resize_screen)
+		Graphics.singleton_class.prepend(Window)
+		fit
+	end
+end
+RetrodexPC.run if $RETRODEX_DESKTOP
+# <<< retrodex-pc
+
 # The engine's own Ruby files (rbconfig.rb), installed by the app: on PC every
 # Ruby finds RbConfig, here the folder must be on the load path. Games made for
 # mkxp-z (e.g. Pokemon Reborn) load rubygems, which needs it.

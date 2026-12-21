@@ -40,7 +40,9 @@ jobs:
           msystem: mingw64
           install: >-
             base-devel
+            bison
             git
+            gperf
             ruby
             vim
             mingw-w64-x86_64-cmake

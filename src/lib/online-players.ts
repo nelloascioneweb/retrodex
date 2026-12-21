@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { addGameEndedListener, setOnlineSession } from '../../modules/retrodex-engine';
+import { addGameEndedListener, desktopBridge, setOnlineSession } from '../../modules/retrodex-engine';
 import { SUPABASE_KEY, SUPABASE_URL } from './error-report';
 import { isUuid, randomUuid } from './random-id';
 
@@ -142,7 +142,7 @@ async function sayBye(id: string): Promise<boolean> {
 
 /** Heartbeat while the app is in the foreground. Call once at start. */
 export function startOnlinePresence(): () => void {
-  if (Platform.OS === 'web') return () => {};
+  if (Platform.OS === 'web' && !desktopBridge()) return () => {};
   void isOnlineEnabled().then(syncEngine);
   const resume = () => {
     inGame = false;

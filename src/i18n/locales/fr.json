@@ -404,5 +404,34 @@
     "keysFullscreen": "Plein écran",
     "keysFullscreenKeys": "Alt + Entrée",
     "languageWindows": "Comme Windows"
+  },
+  "pc": {
+    "library": {
+      "coverPick": "Choisir une jaquette sur le PC"
+    },
+    "add": {
+      "errorInstaller": "Ce patch est un programme d'installation que Retrodex ne connaît pas encore (fichiers .bat, .ps1 ou .exe) : je ne peux pas l'appliquer à ta place.",
+      "checkingDownload": "Lecture du fichier… {{percent}} %",
+      "errorRomNeedsUpdate": "Les jeux GBA et DS ne fonctionnent pour l'instant que sur Retrodex pour téléphone."
+    },
+    "settings": {
+      "reportsBody": "Quand un jeu ou l'app plante, Retrodex envoie aux développeurs le message d'erreur, le journal, les noms du jeu et du patch, les versions et un code aléatoire. Jamais de sauvegardes, de fichiers de jeu ni de données personnelles."
+    },
+    "updates": {
+      "apkHintBrowser": "Se télécharge dans le navigateur ({{mb}} Mo). Ouvre ensuite le fichier téléchargé pour l'installer : les jeux et les sauvegardes sont conservés."
+    },
+    "resolved": {
+      "bodyOneAfter": " ? Nous l'avons corrigée, grâce au rapport envoyé par ton PC.",
+      "bodyManyAfter": " que tu as eues, grâce aux rapports envoyés par ton PC."
+    },
+    "guide": {
+      "welcomeBody": "Avec Retrodex, tu joues sur PC à tes fan games préférés, même avec les patchs de traduction. Si tu te connectes, tu continues tes parties sur le téléphone. Je t'explique tout en une minute.",
+      "downloadBody": "Télécharge le jeu (.zip, .rar ou .7z), et aussi le patch de traduction s'il y en a un. Pas besoin de les extraire, Retrodex s'en charge.",
+      "downloadWarn": "Attends que le navigateur ait fini de télécharger le fichier avant de l'ajouter.",
+      "addBody": "Ouvre Ajouter, clique sur Choisir et sélectionne le zip du jeu. Si tu as le patch, choisis-le dans le deuxième cadre. Puis clique sur Importer.",
+      "playBody": "Dans la Bibliothèque, clique sur Jouer. Tu peux utiliser le clavier ou une manette :",
+      "playTip": "Clique sur ⋯ sur un jeu de la Bibliothèque pour les sauvegardes, la jaquette et le patch.",
+      "helpBody": "Si un jeu se bloque, Retrodex envoie un rapport anonyme pour que nous puissions le corriger (désactivable dans les Réglages). Tu retrouveras ce guide dans Réglages → Guide."
+    }
   }
 }

@@ -18,8 +18,10 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 
+import { desktopBridge } from '../../modules/retrodex-engine';
 import { Button } from '@/components/button';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { useWideWindow } from '@/hooks/use-wide-window';
 
 /**
  * First-run guide: a few swipeable pages that explain, for people who are
@@ -47,6 +49,7 @@ const PAGES: Page[] = ['welcome', 'games', 'download', 'add', 'play', 'help'];
 export function WelcomeGuide() {
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
+  const wide = useWideWindow();
   const [open, setOpen] = useState(guideOpen);
   const [page, setPage] = useState(0);
   const [still, setStill] = useState(false);
@@ -93,7 +96,7 @@ export function WelcomeGuide() {
   return (
     <Modal visible={open} animationType="fade" onRequestClose={close} statusBarTranslucent>
       <View style={styles.root}>
-        <View style={styles.top}>
+        <View style={[styles.top, wide && styles.column]}>
           <View style={styles.dots} accessibilityLabel={`${page + 1} / ${PAGES.length}`}>
             {PAGES.map((p, i) => (
               <View key={p} style={[styles.dot, i === page && styles.dotOn]} />
@@ -114,15 +117,15 @@ export function WelcomeGuide() {
           onMomentumScrollEnd={onScroll}
           style={styles.pager}>
           {PAGES.map((p, i) => (
-            <ScrollView key={p} style={{ width }} contentContainerStyle={styles.page}>
+            <ScrollView key={p} style={{ width }} contentContainerStyle={[styles.page, wide && styles.column]}>
               <GuidePage page={p} active={open && i === page} still={still} />
             </ScrollView>
           ))}
         </ScrollView>
 
-        <View style={styles.bottom}>
+        <View style={[styles.bottom, wide && styles.column]}>
           {page > 0 && (
-            <View style={styles.backButton}>
+            <View style={[styles.backButton, wide && { width: 170 }]}>
               <Button label={t('guide.back')} variant="secondary" onPress={() => go(page - 1)} />
             </View>
           )}
@@ -174,10 +177,10 @@ function GuidePage({ page, active, still }: { page: Page; active: boolean; still
     extra = (
       <>
         <View style={styles.tipBox}>
-          {(['A', 'B', 'X'] as const).map((k) => (
+          {GAME_KEYS.map((k, i) => (
             <View key={k} style={styles.keyRow}>
               <View style={styles.keyCap}>
-                <Text style={styles.keyCapText}>{k}</Text>
+                <Text style={styles.keyCapText}>{shownKeys()[i]}</Text>
               </View>
               <Text style={styles.keyText}>{t(`guide.key${k}`)}</Text>
             </View>
@@ -306,9 +309,17 @@ function AddArt({ active }: { active: boolean }) {
   );
 }
 
+const GAME_KEYS = ['A', 'B', 'X'] as const;
+
+/** The same keys as the player finds them: on the screen of a phone, on the keyboard of a PC. */
+function shownKeys(): readonly string[] {
+  return desktopBridge() ? ['C', 'X', 'Z'] : GAME_KEYS;
+}
+
 /** The on-screen pad with A, B and X lighting up in turn. */
 function PadArt({ active }: { active: boolean }) {
   const turn = useLoop(active, 2400);
+  const [confirm, back, menu] = shownKeys();
   const glow = (from: number) =>
     turn.interpolate({
       inputRange: [0, from, from + 0.12, from + 0.3, 1].map((x) => Math.min(1, x)),
@@ -328,10 +339,10 @@ function PadArt({ active }: { active: boolean }) {
         <View style={[styles.dpadBar, { width: 78, height: 26, left: 0, top: 26 }]} />
       </View>
       <View style={styles.abxy}>
-        {key('X', { left: 31, top: 0 }, glow(0.66))}
-        {key('Y', { left: 0, top: 31 }, null)}
-        {key('A', { right: 0, top: 31 }, glow(0))}
-        {key('B', { left: 31, bottom: 0 }, glow(0.33))}
+        {key(menu, { left: 31, top: 0 }, glow(0.66))}
+        {!desktopBridge() && key('Y', { left: 0, top: 31 }, null)}
+        {key(confirm, { right: 0, top: 31 }, glow(0))}
+        {key(back, { left: 31, bottom: 0 }, glow(0.33))}
       </View>
     </View>
   );
@@ -339,6 +350,8 @@ function PadArt({ active }: { active: boolean }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: Colors.background, paddingTop: 44, paddingBottom: 24 },
+  /** A PC window: the text stays short enough to read. */
+  column: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   top: {
     flexDirection: 'row',
     alignItems: 'center',

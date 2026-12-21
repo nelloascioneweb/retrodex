@@ -4,6 +4,8 @@ import { getLocales } from 'expo-localization';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
+import { desktopBridge } from '../../modules/retrodex-engine';
+
 import en from './locales/en.json';
 import es from './locales/es.json';
 import fr from './locales/fr.json';
@@ -55,6 +57,14 @@ i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
   returnNull: false,
 });
+
+// The Windows app: the texts that talk about the phone have their own version
+// in the `pc` section of each language file.
+if (desktopBridge()) {
+  for (const [code, { translation }] of Object.entries(resources)) {
+    i18n.addResourceBundle(code, 'translation', translation.pc, true, true);
+  }
+}
 
 export async function loadLanguagePreference(): Promise<LanguagePreference> {
   const saved = await AsyncStorage.getItem(STORAGE_KEY);

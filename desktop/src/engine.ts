@@ -61,6 +61,15 @@ type Meta = Record<string, string | number | boolean | undefined>;
 type Prepared = { path: string; inner: string | null; dir: string };
 type Picked = { uri: string; name: string; size: number };
 
+/** First enlarged by whole pixels, then smoothed to the window: sharp at any size. */
+const SCREEN = {
+  winResizable: true,
+  fixedAspectRatio: true,
+  integerScalingActive: true,
+  integerScalingLastMile: true,
+  smoothScaling: 1,
+};
+
 const ART = ['custom', 'hero', 'grid'] as const;
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
@@ -586,7 +595,7 @@ export class Engine {
     writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${this.preload}`);
     // Read by the engine after the game's own settings; the player may change it.
     const conf = join(saves, 'mkxp.json');
-    if (!existsSync(conf)) writeFileSync(conf, JSON.stringify({ winResizable: true, fixedAspectRatio: true }, null, 2));
+    if (!existsSync(conf)) writeFileSync(conf, JSON.stringify(SCREEN, null, 2));
 
     const p = spawn(join(this.paths.engine, 'mkxp-z.exe'), [], {
       cwd: this.paths.engine,
