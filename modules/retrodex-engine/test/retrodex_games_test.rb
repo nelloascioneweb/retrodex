@@ -920,7 +920,9 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "Escribe texto usando el teclado.\nPulsa A para confirmar.", f.("Escribe texto usando el teclado.\nPulsa ENTER para confirmar.")
     assert_equal "Press ENTER to start", f.("Press ENTER to start"), "only typing help"
     assert_equal "Place your wager with the arrows, then press A.", f.("Place your wager with the arrows, then press the C key.")
+    RetrodexKeyTexts.instance_variable_set(:@any, nil)
     RetrodexKeyTexts.instance_variable_set(:@table, RetrodexKeyTexts::COMMON + RetrodexKeyTexts::GAMES.values.flatten(1))
+    assert_equal "Presionar\nB para cancelar o A para confirmar. teclado", f.("Presionar\nESC para cancelar o INTRO para confirmar. teclado")
     assert_equal "\bFeeling slow? Press Y.", f.("\bFeeling slow? Press the 'F' or 'F7' key.")
     assert_equal "Try pressing L or \nR in battle to inspect", f.("Try pressing Q or \nW in battle to inspect")
     assert_equal "Es f\u00e1cil, aprietas el \nbot\u00f3n A.", f.("Es f\u00e1cil, aprietas la \ntecla C.")
@@ -932,6 +934,7 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "Pulsa L.", mt.getFromMapHash(1, "Pulsa la tecla 'Alt' izquierda.")
   ensure
     RetrodexKeyTexts.instance_variable_set(:@table, nil)
+    RetrodexKeyTexts.instance_variable_set(:@any, nil)
   end
 
   def test_reunion_universe_map_legend

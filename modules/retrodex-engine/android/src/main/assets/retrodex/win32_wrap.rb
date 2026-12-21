@@ -2726,6 +2726,10 @@ module RetrodexFireAsh
 		 "      elsif Input.trigger?(Input::JUMPDOWN) || Input.trigger?(Input::L)\n        if @raidlist.length>1 && pkmn!=@raidlist.last\n"],
 	]
 
+	# The details open with USE (phone A); this one line skips _INTL, so
+	# RetrodexKeyTexts does not see it.
+	ENEMY_BUFFS = [['desc = "Press Enter for more details."', 'desc = "Press A for more details."']]
+
 	def self.swap(key)
 		return Input::R if key == Input::Z
 		return Input::Z if key == Input::R
@@ -2744,6 +2748,7 @@ module RetrodexFireAsh
 			end
 		end
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
+		RetrodexSource.patch_script('UI_EnemyBuffs', 'Fire Ash: enemy buffs details on A', ENEMY_BUFFS)
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
 			RetrodexSource.patch_plugins(data, [['Fire Ash: L next species in the Raid Database', RAID_DB]])
 		end
@@ -4594,7 +4599,7 @@ end
 module RetrodexKeyTexts
 	KEYBOARD = /keyboard|tastiera|teclado|clavier|Tastatur/
 	TYPED = [
-		[/\b(?:ENTER|INVIO|Invio|Intro)\b/, 'A'],
+		[/\b(?:ENTER|INVIO|Invio|INTRO|Intro)\b/, 'A'],
 		[/\bEnter(?=\s+(?:to|zum|para|pour|per|for)\b)/, 'A'],
 		[/\b(?:ESC|Esc)\b/, 'B'],
 	]
@@ -4612,6 +4617,8 @@ module RetrodexKeyTexts
 		],
 		# Speed on Y, quick save on L.
 		'RetrodexFireAsh' => [
+			[/Press Enter for more details\./, 'Press A for more details.'],
+			[/Pulsa Enter para m\u00e1s detalles\./, "Pulsa A para m\u00e1s detalles."],
 			[/Press the 'F' or 'F7' key\./, 'Press Y.'],
 			[/utilise la touche 'F' ou 'F7'\./, 'appuie sur Y.'],
 			[/Pulsa la tecla 'F' o 'F7'\./, 'Pulsa Y.'],
@@ -4642,11 +4649,16 @@ module RetrodexKeyTexts
 		end
 	end
 
+	# One test for every line, so most texts cost a single match.
+	def self.any
+		@any ||= Regexp.union(KEYBOARD, *table.map(&:first))
+	end
+
 	def self.fix(text)
-		return text unless text.is_a?(String) && !text.empty?
+		return text unless text.is_a?(String) && !text.empty? && text.match?(any)
 		out = text
-		TYPED.each { |re, to| out = out.gsub(re, to) } if out =~ KEYBOARD
-		table.each { |re, to| out = out.gsub(re, to) if out =~ re }
+		TYPED.each { |re, to| out = out.gsub(re, to) } if out.match?(KEYBOARD)
+		table.each { |re, to| out = out.gsub(re, to) if out.match?(re) }
 		out
 	rescue Exception
 		text
