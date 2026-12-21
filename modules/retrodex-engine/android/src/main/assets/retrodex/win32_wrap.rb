@@ -4874,6 +4874,37 @@ module RetrodexKeyTexts
 		@tp.enable
 	end
 end
+# Essentials' PC: carrying a Pokemon (Move) to an empty slot of the party
+# and choosing "Store" reads .mail of the empty slot and the game closes
+# (Opalo, Pokemon Center PC, in the original game too). On an empty slot
+# the held Pokemon is now put there (as "Place" does); with nothing held,
+# nothing happens.
+module RetrodexStoreGuard
+	module Store
+		def pbStore(selected, heldpoke, *rest)
+			if selected.is_a?(Array) && @storage.respond_to?(:[]) &&
+			   (@storage[selected[0], selected[1]] rescue :unknown).nil?
+				if heldpoke && respond_to?(:pbPlace, true)
+					System.puts("[Retrodex] PC: Store on an empty slot places the held Pokemon") rescue nil
+					return pbPlace(selected)
+				end
+				System.puts("[Retrodex] PC: Store on an empty slot ignored") rescue nil
+				return
+			end
+			super
+		end
+	end
+
+	def self.watch
+		@tp = TracePoint.new(:end) do |tp|
+			klass = tp.self
+			next unless klass.is_a?(Class) && klass.name == 'PokemonStorageScreen' && klass.method_defined?(:pbStore)
+			klass.prepend(Store) unless klass.ancestors.include?(Store)
+			@tp.disable
+		end
+		@tp.enable
+	end
+end
 # <<< retrodex-essentials-fixes
 
 # >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
@@ -4926,6 +4957,7 @@ RetrodexDelta.run
 RetrodexOldApi.watch
 # On a PC the texts already name the right keys.
 RetrodexKeyTexts.watch unless $RETRODEX_DESKTOP
+RetrodexStoreGuard.watch
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run
