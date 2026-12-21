@@ -830,6 +830,23 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil RetrodexEssentialsFixes.fix_text_entry(reborn)
   end
 
+  def test_unbreakable_ties_jumpdown_on_l_and_r_in_plugins
+    raw = Module.new do
+      def self.down; @down ||= []; end
+      def self.trigger?(b, *r) down.include?(b) end
+    end
+    raw.singleton_class.prepend(RetrodexUT::Buttons)
+    raw.down.replace([Input::L])
+    assert raw.trigger?(Input::Y), "L = JUMPDOWN"
+    raw.down.replace([Input::R])
+    assert raw.trigger?(Input::Z), "R = SPECIAL (swap)"
+    refute raw.trigger?(Input::Y)
+    evs = "          elsif Input.trigger?(Input::R)\n            max_addable = 1\n"
+    assert_includes RetrodexSource.apply(evs, RetrodexUT::EVS, "t"), "Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)"
+    gacha = "      if Input.trigger?(Input::R)\r\n        changeBanner(0)\r\n"
+    assert_includes RetrodexSource.apply(gacha, RetrodexUT::GACHA, "t"), "Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)\r\n"
+  end
+
   def test_essentials_fixes_on_plugins
     require 'zlib'
     title = "    if Input.press?(Input::DOWN) && Input.press?(Input::B) && Input.press?(Input::CTRL)\n"

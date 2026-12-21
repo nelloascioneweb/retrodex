@@ -2808,6 +2808,7 @@ module RetrodexUT
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', 'Turbo: accelera il gioco'],
+			['L', "Pagina gi\u00f9 negli elenchi e nei Box"],
 			['R', 'Menu rapido degli oggetti registrati'],
 			['SELECT', 'Salta in cima agli elenchi'],
 		],
@@ -2817,6 +2818,7 @@ module RetrodexUT
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Turbo: speed up the game'],
+			['L', 'Page down in lists and Boxes'],
 			['R', 'Ready menu of registered items'],
 			['SELECT', 'Jump to the top of lists'],
 		],
@@ -2826,6 +2828,7 @@ module RetrodexUT
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', "Turbo: acelera el juego"],
+			['L', "P\u00e1gina abajo en listas y Cajas"],
 			['R', "Men\u00fa r\u00e1pido de objetos registrados"],
 			['SELECT', "Ir al principio de las listas"],
 		],
@@ -2835,6 +2838,7 @@ module RetrodexUT
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi)"],
 			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
+			['L', "Page suivante dans les listes et les Bo\u00eetes"],
 			['R', "Menu rapide des objets enregistr\u00e9s"],
 			['SELECT', "Remonte en haut des listes"],
 		],
@@ -2916,9 +2920,14 @@ module RetrodexUT
 
 	# Phone Y sends Input::Z (SPECIAL) and phone R Input::R (AUX2): swapped, so
 	# Y is the turbo key (AUX2 after the change below) and R the Ready menu.
+	# JUMPDOWN (Input::Y, no phone button: page down in lists, next Box,
+	# next Purify Chamber set) is phone L too, free everywhere it is read.
 	module Buttons
 		%i[trigger? press? repeat? release?].each do |m|
-			define_method(m) { |b, *rest| super(RetrodexUT.swap(b), *rest) }
+			define_method(m) do |b, *rest|
+				hit = super(RetrodexUT.swap(b), *rest)
+				hit || (b == Input::Y ? super(Input::L, *rest) : hit)
+			end
 		end
 	end
 
@@ -2927,6 +2936,13 @@ module RetrodexUT
 		return Input::Z if key == Input::R
 		key
 	end
+
+	# Plugins reading the game's R (AUX2), which the swap puts on phone Y:
+	# phone R (the game's SPECIAL, unused there) too.
+	EVS = [["          elsif Input.trigger?(Input::R)\n            max_addable",
+	        "          elsif Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)\n            max_addable"]]
+	GACHA = [["      if Input.trigger?(Input::R)\n        changeBanner(0)",
+	          "      if Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)\n        changeBanner(0)"]]
 
 	def self.fix_turbo_text(map)
 		RetrodexSource.each_list(map) do |list|
@@ -2968,6 +2984,8 @@ module RetrodexUT
 				['Unbreakable Ties: summary names R', SUMMARY],
 				['Unbreakable Ties: summary names B', SUMMARY_BACK],
 				['Unbreakable Ties: X/START close the menu', MENU],
+				['Unbreakable Ties: EV redistributor, all EVs on R', EVS],
+				['Unbreakable Ties: Gachapon banner on R', GACHA],
 			])
 		end
 		RetrodexSource.on_load_data(/Map022\.rxdata\z/i) { |map| fix_turbo_text(map) }
