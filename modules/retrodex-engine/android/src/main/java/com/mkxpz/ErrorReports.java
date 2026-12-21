@@ -148,7 +148,18 @@ public final class ErrorReports {
             File f = new File(dir(ctx), STDERR_FILE);
             if (!f.isFile() || f.length() == 0)
                 return null;
-            String s = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            String all = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            // Ruby warnings and GL shader notes fill the file in every game:
+            // left out, so the tail keeps what came before the exit.
+            StringBuilder sb = new StringBuilder();
+            for (String line : all.split("\n")) {
+                if (line.contains("warning:") || line.contains("bLocation"))
+                    continue;
+                sb.append(line).append('\n');
+            }
+            String s = sb.toString();
+            if (s.trim().isEmpty())
+                return null;
             if (s.length() > STDERR_TAIL_CHARS)
                 s = s.substring(s.length() - STDERR_TAIL_CHARS);
             return "(engine stderr, last run)\n" + s;
