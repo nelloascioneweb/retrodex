@@ -953,14 +953,15 @@ class RetrodexGamesTest < Minitest::Test
     end
     raw.singleton_class.prepend(RetrodexReborn::Buttons)
     raw.down.replace([Input::Z])
-    $game_temp = Struct.new(:in_battle).new(true)
-    assert raw.trigger?(Input::CTRL), "Y = stat stages in battle"
-    refute raw.trigger?(Input::E), "no turbo in battle"
-    $game_temp.in_battle = false
+    battle = Class.new { def pbStartBattle; yield; end }
+    battle.prepend(RetrodexReborn::Battle)
+    battle.new.pbStartBattle do
+      assert raw.trigger?(Input::CTRL), "Y = stat stages in battle"
+      refute raw.trigger?(Input::E), "no turbo in battle"
+    end
+    refute RetrodexReborn.in_battle?
     refute raw.trigger?(Input::CTRL)
     assert raw.trigger?(Input::E), "turbo outside battle"
-  ensure
-    $game_temp = nil
   end
 
   def test_xenoverse_select_sorts_bag

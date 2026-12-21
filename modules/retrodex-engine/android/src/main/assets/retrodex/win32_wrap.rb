@@ -2494,10 +2494,33 @@ module RetrodexReborn
 		end
 	RUBY
 
+	# Reborn never sets $game_temp.in_battle: a battle is the time spent in
+	# PokeBattle_Battle#pbStartBattle (recorded battles call it with super).
 	def self.in_battle?
-		$game_temp && $game_temp.respond_to?(:in_battle) && $game_temp.in_battle ? true : false
-	rescue StandardError
-		false
+		(@battles || 0) > 0
+	end
+
+	module Battle
+		def pbStartBattle(*args, &block)
+			RetrodexReborn.battle_depth(1)
+			super
+		ensure
+			RetrodexReborn.battle_depth(-1)
+		end
+	end
+
+	def self.battle_depth(d)
+		@battles = [(@battles || 0) + d, 0].max
+	end
+
+	def self.watch_battle
+		@tp = TracePoint.new(:end) do |tp|
+			klass = tp.self
+			next unless klass.is_a?(Class) && klass.name == 'PokeBattle_Battle'
+			klass.prepend(Battle) unless klass.ancestors.include?(Battle)
+			@tp.disable
+		end
+		@tp.enable
 	end
 
 	def self.game?
@@ -2594,6 +2617,7 @@ module RetrodexReborn
 	def self.run
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
+		watch_battle
 		RetrodexSource.patch_file('Updater.rb', 'Reborn: update check only with openssl', UPDATER)
 		RetrodexSource.patch_file('Bag.rb', 'Reborn: PC item storage Withdraw/Toss', [], ITEM_STORAGE)
 		RetrodexSource.patch_file('Scene_Map.rb', 'Reborn: X/START menu, L quick save, R items', SCENE_MAP)
