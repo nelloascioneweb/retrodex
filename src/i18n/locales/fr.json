@@ -72,6 +72,7 @@
   "add": {
     "title": "Ajouter un jeu",
     "intro": "Il te faut seulement deux fichiers, téléchargés depuis les pages officielles des créateurs.",
+    "dropHere": "Dépose ici le jeu ou le patch",
     "gameLabel": "Fichier du jeu",
     "gameHint": "Archive .zip, .rar ou .7z",
     "patchLabel": "Patch de traduction",
@@ -410,6 +411,7 @@
       "coverPick": "Choisir une jaquette sur le PC"
     },
     "add": {
+      "intro": "Il te faut seulement deux fichiers, téléchargés depuis les pages officielles des créateurs. Tu peux aussi les faire glisser dans cette fenêtre.",
       "errorInstaller": "Ce patch est un programme d'installation que Retrodex ne connaît pas encore (fichiers .bat, .ps1 ou .exe) : je ne peux pas l'appliquer à ta place.",
       "checkingDownload": "Lecture du fichier… {{percent}} %",
       "errorRomNeedsUpdate": "Les jeux GBA et DS ne fonctionnent pour l'instant que sur Retrodex pour téléphone."

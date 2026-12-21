@@ -42,6 +42,7 @@ try {
   const press = (text) => page.getByText(text).first().click();
   const picture = (name) => page.screenshot({ path: join(pictures, name + '.png') });
   await press(/^(Salta|Skip)$/);
+  // Dropping a file on the window cannot be imitated; what follows can.
   await press(/^(Aggiungi|Add)$/);
   await press(/^(Scegli file|Choose file)$/);
   await press(/^(Importa|Import)$/);

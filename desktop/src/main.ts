@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, screen, shell } from 'electron';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -70,6 +70,7 @@ function start(): void {
   const secrets = new Secrets(join(data, 'app', 'secrets.json'));
 
   const own: Record<string, (...args: never[]) => unknown> = {
+    dropped: (paths: string[]) => paths.filter((p) => statSync(p).isFile()).slice(0, 2).map(engine.picked),
     getGamesDirectory: () => engine.gamesDir,
     login: (url: string) => {
       if (!/^https:\/\//.test(url) && !process.env.RETRODEX_DATA) throw new Error('Not a sign-in address');

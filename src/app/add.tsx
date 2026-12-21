@@ -46,7 +46,7 @@ export default function AddGameScreen() {
   const [patch, setPatch] = useState<Picked | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   // Opened from the Library's "Apply patch": that game is preselected.
-  const params = useLocalSearchParams<{ target?: string }>();
+  const params = useLocalSearchParams<{ target?: string; dropped?: string; at?: string }>();
   const [installed, setInstalled] = useState<InstalledGame[]>([]);
   const [busy, setBusy] = useState<{ label: string; percent: number } | null>(null);
   // Which slot's zip is being read right now (its index can take a while).
@@ -88,40 +88,6 @@ export default function AddGameScreen() {
       }
     }, [params.target])
   );
-
-  const pick = async (which: 'game' | 'patch') => {
-    let zip: PickedZip | null = null;
-    try {
-      zip = await pickZip();
-      if (!zip) return;
-      clear(which);
-      const entry: Picked = { zip, info: null };
-      if (which === 'game') setGame(entry);
-      else setPatch(entry);
-      if (patches) {
-        setChecking(which);
-        const { size, ...info } = await inspectZip(zip, which, (phase, done, total) =>
-          setPrepare({
-            phase,
-            percent: total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0,
-          })
-        );
-        // The size of the zip really read (the one inside, or the copy), for the bar.
-        const ready: Picked = { zip: { ...zip, size }, info };
-        if (which === 'game') setGame(ready);
-        else setPatch(ready);
-      }
-    } catch (e) {
-      showError(t('add.readErrorTitle'), e, zip);
-      // Nothing usable was read: free the slot instead of importing it blind.
-      releaseZip(zip);
-      if (which === 'game') setGame(null);
-      else setPatch(null);
-    } finally {
-      setChecking(null);
-      setPrepare(null);
-    }
-  };
 
   /** Short title + a message in plain words; the full error goes to the log. */
   const showError = (title: string, e: unknown, picked?: PickedZip | null) => {
@@ -165,6 +131,61 @@ export default function AddGameScreen() {
     const message = (code && messages[code]) || ((e as Error).message ?? String(e));
     Alert.alert(title, message);
   };
+
+  const read = async (which: 'game' | 'patch', zip: PickedZip) => {
+    try {
+      clear(which);
+      const entry: Picked = { zip, info: null };
+      if (which === 'game') setGame(entry);
+      else setPatch(entry);
+      if (patches) {
+        setChecking(which);
+        const { size, ...info } = await inspectZip(zip, which, (phase, done, total) =>
+          setPrepare({
+            phase,
+            percent: total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0,
+          })
+        );
+        // The size of the zip really read (the one inside, or the copy), for the bar.
+        const ready: Picked = { zip: { ...zip, size }, info };
+        if (which === 'game') setGame(ready);
+        else setPatch(ready);
+      }
+    } catch (e) {
+      showError(t('add.readErrorTitle'), e, zip);
+      // Nothing usable was read: free the slot instead of importing it blind.
+      releaseZip(zip);
+      if (which === 'game') setGame(null);
+      else setPatch(null);
+    } finally {
+      setChecking(null);
+      setPrepare(null);
+    }
+  };
+
+  const pick = async (which: 'game' | 'patch') => {
+    try {
+      const zip = await pickZip();
+      if (zip) await read(which, zip);
+    } catch (e) {
+      showError(t('add.readErrorTitle'), e);
+    }
+  };
+
+  /** Files dropped on the window (Windows app): games go in box 1, anything else in box 2. */
+  const receive = async (files: PickedZip[]) => {
+    for (const zip of files) {
+      setChecking('game');
+      const kind = await inspectZip(zip).then((i) => i.kind).catch(() => 'game');
+      await read(['files', 'rompatch', 'installer'].includes(kind) ? 'patch' : 'game', zip);
+    }
+  };
+  const received = useRef('');
+  useEffect(() => {
+    if (!params.dropped || !params.at || received.current === params.at || busy || checking) return;
+    received.current = params.at;
+    void receive(JSON.parse(params.dropped) as PickedZip[]);
+  });
 
   // Is the game a ROM? The picked one, or the Library game the patch goes on.
   const targetGame = installed.find((g) => g.path === target);

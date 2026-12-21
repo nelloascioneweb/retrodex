@@ -72,6 +72,7 @@
   "add": {
     "title": "Añadir juego",
     "intro": "Solo necesitas dos archivos, descargados de las páginas oficiales de sus creadores.",
+    "dropHere": "Suelta aquí el juego o el parche",
     "gameLabel": "Archivo del juego",
     "gameHint": "Archivo .zip, .rar o .7z",
     "patchLabel": "Parche de traducción",
@@ -410,6 +411,7 @@
       "coverPick": "Elegir portada del PC"
     },
     "add": {
+      "intro": "Solo necesitas dos archivos, descargados de las páginas oficiales de sus creadores. También puedes arrastrarlos a esta ventana.",
       "errorInstaller": "Este parche es un instalador que Retrodex todavía no conoce (archivos .bat, .ps1 o .exe): no puedo aplicarlo por ti.",
       "checkingDownload": "Leyendo el archivo… {{percent}}%",
       "errorRomNeedsUpdate": "Los juegos de GBA y DS por ahora solo funcionan en Retrodex para teléfono."

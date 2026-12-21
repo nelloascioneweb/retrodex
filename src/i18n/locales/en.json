@@ -69,6 +69,7 @@
   "add": {
     "title": "Add game",
     "intro": "You only need two files, downloaded from the creators' official pages.",
+    "dropHere": "Drop the game or the patch here",
     "gameLabel": "Game file",
     "gameHint": ".zip, .rar or .7z archive",
     "patchLabel": "Translation patch",
@@ -407,6 +408,7 @@
       "coverPick": "Choose cover from PC"
     },
     "add": {
+      "intro": "You only need two files, downloaded from the creators' official pages. You can also drag them into this window.",
       "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
       "checkingDownload": "Reading the file… {{percent}}%",
       "errorRomNeedsUpdate": "GBA and DS games only work in Retrodex for phones for now."

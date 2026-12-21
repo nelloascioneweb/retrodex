@@ -137,6 +137,8 @@ export type DesktopBridge = {
   outsideSaves(gamePath: string): Promise<{ savedAt: number } | null>;
   takeOutsideSaves(gamePath: string): Promise<void>;
   ignoreOutsideSaves(gamePath: string): Promise<void>;
+  /** Files dragged over the window, then dropped (at most two). */
+  onFiles?(listener: (over: boolean, files?: PickedZip[]) => void): () => void;
 };
 
 export type NativeEngine = {

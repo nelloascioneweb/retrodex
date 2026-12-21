@@ -11,6 +11,7 @@ import { startCloud } from '@/cloud/cloud';
 import { AlertHost } from '@/components/alert-host';
 import AppTabs from '@/components/app-tabs';
 import { CloudScreens } from '@/components/cloud-screens';
+import { DropFiles } from '@/components/drop-files';
 import { UpdatePrompt } from '@/components/update-prompt';
 import { WelcomeGuide } from '@/components/welcome-guide';
 import { Colors } from '@/constants/theme';
@@ -64,6 +65,7 @@ export default function RootLayout() {
         <UpdatePrompt />
         <CloudScreens />
         <AlertHost />
+        <DropFiles />
         <WelcomeGuide />
       </ThemeProvider>
     </LanguageProvider>

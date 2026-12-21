@@ -7,6 +7,7 @@ type Answer = { value?: unknown; error?: { message: string; code?: string } };
 type Host = {
   call(name: string, args: unknown[]): Promise<Answer>;
   callNow(name: string, args: unknown[]): Answer;
+  pathOf(file: File): string;
   onEvent(listener: (event: string, value: unknown) => void): void;
 };
 
@@ -21,6 +22,32 @@ const now = (name: string) => (...args: unknown[]) => open(host.callNow(name, ar
 
 const listeners = new Map<string, Set<(e: unknown) => void>>();
 host.onEvent((event, value) => listeners.get(event)?.forEach((l) => l(value)));
+
+/** Files dropped on the window: the app gets them as if they had been picked. */
+function onFiles(listener: (over: boolean, files?: unknown[]) => void): () => void {
+  const over = (e: DragEvent) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    listener(true);
+  };
+  const leave = (e: DragEvent) => {
+    if (!e.relatedTarget) listener(false);
+  };
+  const drop = async (e: DragEvent) => {
+    e.preventDefault();
+    listener(false);
+    const paths = [...(e.dataTransfer?.files ?? [])].map(host.pathOf).filter(Boolean);
+    if (paths.length) listener(false, (await later('dropped')(paths)) as unknown[]);
+  };
+  window.addEventListener('dragover', over);
+  window.addEventListener('dragleave', leave);
+  window.addEventListener('drop', drop);
+  return () => {
+    window.removeEventListener('dragover', over);
+    window.removeEventListener('dragleave', leave);
+    window.removeEventListener('drop', drop);
+  };
+}
 
 const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries(names.split(' ').map((n) => [n, make(n)]));
 
@@ -37,7 +64,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
   canManageSaves: () => true,
   canManageArt: () => true,
   apkUpdatesAllowed: () => true,
-  desktop: all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves', later),
+  desktop: { ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves', later), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event)!.add(listener);
