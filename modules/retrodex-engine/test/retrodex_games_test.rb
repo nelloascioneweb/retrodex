@@ -161,16 +161,16 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
-  # Reborn's PC Item Storage returned [item, quantity] (Withdraw/Toss closed the game).
-  def test_reborn_item_storage_returns_the_item
-    code = "class ItemStorageScene\n  def initialize(bag) @bag = bag end\n  def pbChooseItem\n    return 0 if @bag.empty?\n    return @bag[0]\n  end\nend\n"
-    out = RetrodexSource.apply(code, [], "test") + "\n" + RetrodexReborn::ITEM_STORAGE
-    m = Module.new
-    m.module_eval(out)
-    assert_equal :POTION, m::ItemStorageScene.new([[:POTION, 1]]).pbChooseItem
-    assert_equal 0, m::ItemStorageScene.new([]).pbChooseItem
-    m.module_eval(RetrodexReborn::ITEM_STORAGE)
-    assert_equal :POTION, m::ItemStorageScene.new([[:POTION, 1]]).pbChooseItem, "added twice: still once"
+  # Reborn/Desolation PC Item Storage: the hook goes on the class when it is
+  # defined (TracePoint :end), once, with no loop.
+  def test_item_storage_hook_on_class_end
+    RetrodexItemPairs.watch
+    eval("class ItemStorageScene; def pbChooseItem; [:POTION, 1]; end; end", TOPLEVEL_BINDING)
+    assert_equal :POTION, ::ItemStorageScene.new.pbChooseItem
+    eval("class ItemStorageScene; def pbChooseItem; [:REPEL, 2]; end; end", TOPLEVEL_BINDING)
+    assert_equal :REPEL, ::ItemStorageScene.new.pbChooseItem
+  ensure
+    Object.send(:remove_const, :ItemStorageScene) rescue nil
   end
 
   def test_reborn_text_entry
@@ -1029,6 +1029,13 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexItemPairs.wrap_name
     assert_equal "POTION", send(:getItemName, [:POTION, 3])
     assert_equal "POTION", send(:getItemName, :POTION)
+    win = Class.new { def initialize(v) @v = v end; def item; @v; end }
+    win.prepend(RetrodexItemPairs::Entry)
+    $cache = Struct.new(:items).new({})
+    assert_nil win.new(0).item
+    assert_equal :POTION, win.new(:POTION).item
+    $cache = nil
+    assert_equal 0, win.new(0).item
   ensure
     Object.class_eval do
       remove_method :getItemName rescue nil
