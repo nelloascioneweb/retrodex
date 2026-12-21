@@ -376,7 +376,7 @@
     "deleteText": "Le compte et toutes les sauvegardes du cloud, versions précédentes comprises, sont supprimés tout de suite et pour toujours.",
     "deleteKeep": "Les sauvegardes sur tes appareils restent où elles sont.",
     "deleted": "Compte supprimé. Les sauvegardes de cet appareil sont toujours là.",
-    "resumed": "Reprise de la sauvegarde d’{{when}}, faite sur {{device}}.",
+    "resumed": "Sauvegarde reprise ({{when}}, faite sur {{device}}).",
     "offlinePlay": "Le cloud ne répond pas : joue, je copie tout quand la connexion revient.",
     "expiredPlay": "Ta connexion a expiré : joue quand même. Pour synchroniser, reconnecte-toi dans les Réglages.",
     "keptLocal": "Tu continues la partie de cet appareil. L’autre est dans les versions précédentes.",

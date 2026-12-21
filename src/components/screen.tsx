@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useWideWindow } from '@/hooks/use-wide-window';
 
 type Props = {
   title: string;
@@ -14,11 +15,12 @@ type Props = {
 
 /** Common page frame: safe area, dark background, big title. */
 export function Screen({ title, headerRight, children }: Props) {
+  const wide = useWideWindow();
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       {/* Scrolls only when the content is taller than the screen, with no bounce or glow. */}
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, wide && styles.wide]}
         bounces={false}
         overScrollMode="never"
         showsVerticalScrollIndicator={false}>
@@ -42,6 +44,7 @@ export function Screen({ title, headerRight, children }: Props) {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.background },
   content: { flexGrow: 1, padding: Spacing.lg },
+  wide: { width: '100%', maxWidth: 960, alignSelf: 'center' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -22,6 +22,9 @@ type Props = {
   onPress: () => void;
   /** Opens the game's options (e.g. delete). */
   onLongPress?: () => void;
+  /** Two in a row, with a visible options button: a mouse has no long press. */
+  wide?: boolean;
+  optionsLabel?: string;
 };
 
 /** A game shown as a pixel-art cartridge: notched shell, ridges, cover label. */
@@ -37,6 +40,8 @@ export function Cartridge({
   disabled,
   onPress,
   onLongPress,
+  wide,
+  optionsLabel,
 }: Props) {
   return (
     <Pressable
@@ -45,7 +50,7 @@ export function Cartridge({
       disabled={disabled}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [styles.shell, pressed && styles.pressed, disabled && styles.disabled]}>
+      style={({ pressed }) => [styles.shell, wide && styles.wide, pressed && styles.pressed, disabled && styles.disabled]}>
       {({ pressed }) => (
         <>
           <View style={styles.ridges}>
@@ -80,6 +85,15 @@ export function Cartridge({
                 )}
               </View>
             </View>
+            {wide && onLongPress && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${optionsLabel} ${title}`}
+                hitSlop={8}
+                onPress={onLongPress}>
+                <Text style={styles.more}>⋯</Text>
+              </Pressable>
+            )}
             <View style={[styles.play, pressed && styles.playPressed]}>
               <Text style={styles.playIcon}>▶</Text>
             </View>
@@ -93,6 +107,8 @@ export function Cartridge({
 const NOTCH = 22;
 
 const styles = StyleSheet.create({
+  wide: { flexBasis: '48%', flexGrow: 1, maxWidth: '49.2%' },
+  more: { color: Colors.text, fontSize: 22, paddingHorizontal: Spacing.xs },
   shell: {
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.sm,

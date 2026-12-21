@@ -3,7 +3,17 @@ import * as Linking from 'expo-linking';
 import type { TFunction } from 'i18next';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  Animated,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -40,6 +50,7 @@ import type { Provider } from '@/cloud/core/api';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { useWideWindow } from '@/hooks/use-wide-window';
 
 /** Everything about the cloud that opens on top of the app: pages, questions, short messages. */
 export function CloudScreens() {
@@ -76,7 +87,11 @@ function PageFrame({ page, children }: { page: Page; children: ReactNode }) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const title =
-    page.name === 'account' ? t('cloud.account') : page.name === 'cloud' ? t('cloud.listTitle') : t('cloud.versions');
+    page.name === 'account'
+      ? t('cloud.account')
+      : page.name === 'cloud'
+        ? t('cloud.listTitle')
+        : t('cloud.versions');
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <ScrollView
@@ -161,7 +176,11 @@ function AccountPage({ cloud }: { cloud: CloudState }) {
   );
 }
 
-const NAMES: Record<Provider, string> = { google: 'Google', apple: 'Apple', dev: 'Test' };
+const NAMES: Record<Provider, string> = {
+  google: 'Google',
+  apple: 'Apple',
+  dev: 'Test',
+};
 
 function PrivacyLink() {
   const { t } = useTranslation();
@@ -189,7 +208,9 @@ function SignInButtons({ providers }: { providers: Provider[] }) {
             {p !== 'dev' && (
               <Image
                 source={
-                  p === 'google' ? require('@/assets/images/google.svg') : require('@/assets/images/apple.svg')
+                  p === 'google'
+                    ? require('@/assets/images/google.svg')
+                    : require('@/assets/images/apple.svg')
                 }
                 style={styles.providerLogo}
                 contentFit="contain"
@@ -222,7 +243,12 @@ function CloudPage({ cloud }: { cloud: CloudState }) {
         <View style={styles.save}>
           <Text style={styles.gameTitle}>{s.title}</Text>
           {!!s.label && <Text style={styles.body}>{t('cloud.version', { label: s.label })}</Text>}
-          <Text style={styles.body}>{t('cloud.savedOn', { when: when(s.savedAt), device: deviceLabel(s) })}</Text>
+          <Text style={styles.body}>
+            {t('cloud.savedOn', {
+              when: when(s.savedAt),
+              device: deviceLabel(s),
+            })}
+          </Text>
           <PlayTime ms={s.playMs} />
           {!place && <Text style={styles.hint}>{t('cloud.notHere')}</Text>}
           {place === 'other' && <Text style={styles.hint}>{t('cloud.otherHere')}</Text>}
@@ -255,28 +281,26 @@ function VersionsPage({ cloud, page }: { cloud: CloudState; page: Extract<Page, 
       ) : (
         <>
           <Card style={styles.list}>
-            {[...list]
-              .sort((a, b) => (a.rev === save.rev ? -1 : b.rev === save.rev ? 1 : b.savedAt - a.savedAt))
-              .map((v, i) => (
-                <View key={v.rev} style={[styles.row, i > 0 && styles.divider]}>
-                  <View style={styles.grow}>
-                    <Text style={styles.rowLabel}>{when(v.savedAt)}</Text>
-                    <Text style={styles.small}>
-                      {deviceLabel(v)}
-                      <PlayTime ms={v.playMs} inline />
-                    </Text>
-                  </View>
-                  {v.rev === save.rev ? (
-                    <Text style={styles.inUse}>{t('cloud.inUse')}</Text>
-                  ) : (
-                    <Pressable accessibilityRole="button" hitSlop={10} onPress={() => askRestore(save, v)}>
-                      <Text style={styles.link}>{t('cloud.restore')}</Text>
-                    </Pressable>
-                  )}
+            {[save, ...[...list].sort((a, b) => b.savedAt - a.savedAt)].map((v, i) => (
+              <View key={v.rev} style={[styles.row, i > 0 && styles.divider]}>
+                <View style={styles.grow}>
+                  <Text style={styles.rowLabel}>{when(v.savedAt)}</Text>
+                  <Text style={styles.small}>
+                    {deviceLabel(v)}
+                    <PlayTime ms={v.playMs} inline />
+                  </Text>
                 </View>
-              ))}
+                {v.rev === save.rev ? (
+                  <Text style={styles.inUse}>{t('cloud.inUse')}</Text>
+                ) : (
+                  <Pressable accessibilityRole="button" hitSlop={10} onPress={() => askRestore(save, v)}>
+                    <Text style={styles.link}>{t('cloud.restore')}</Text>
+                  </Pressable>
+                )}
+              </View>
+            ))}
           </Card>
-          <Text style={styles.body}>{t(list.length > 1 ? 'cloud.versionsKeep' : 'cloud.versionsEmpty')}</Text>
+          <Text style={styles.body}>{t(list.length ? 'cloud.versionsKeep' : 'cloud.versionsEmpty')}</Text>
         </>
       )}
     </>
@@ -287,11 +311,20 @@ function PlayTime({ ms, inline }: { ms: number; inline?: boolean }) {
   const { t } = useTranslation();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return null;
-  const time = t('cloud.hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  const time = t('cloud.hours', {
+    hours: Math.floor(minutes / 60),
+    minutes: minutes % 60,
+  });
   return inline ? ` · ${time}` : <Text style={styles.body}>{t('cloud.playTime', { time })}</Text>;
 }
 
-function Row(props: { label: string; value?: string; divider?: boolean; red?: boolean; onPress?: () => void }) {
+function Row(props: {
+  label: string;
+  value?: string;
+  divider?: boolean;
+  red?: boolean;
+  onPress?: () => void;
+}) {
   const content = (
     <>
       <Text style={[styles.rowLabel, props.red && styles.red]}>{props.label}</Text>
@@ -340,7 +373,11 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
       body = (
         <>
           {shown.map((g) => (
-            <Fact key={g.game.path} title={g.game.title} lines={[t('cloud.savedAt', { when: when(g.savedAt) })]} />
+            <Fact
+              key={g.game.path}
+              title={g.game.title}
+              lines={[t('cloud.savedAt', { when: when(g.savedAt) })]}
+            />
           ))}
           {more > 0 && <Text style={styles.body}>{t('cloud.andMore', { count: more })}</Text>}
           <Text style={styles.body}>{t('cloud.firstText')}</Text>
@@ -368,7 +405,11 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
         <>
           <Fact title={t('cloud.foundCloud')} lines={saveLines(t, d.cloud)} />
           <Button label={t('cloud.foundResume')} onPress={() => void answerFound(d.game, true)} />
-          <Button label={t('cloud.foundNew')} variant="secondary" onPress={() => void answerFound(d.game, false)} />
+          <Button
+            label={t('cloud.foundNew')}
+            variant="secondary"
+            onPress={() => void answerFound(d.game, false)}
+          />
           <Text style={styles.body}>{t('cloud.foundText')}</Text>
         </>
       );
@@ -415,7 +456,10 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
             title={t('cloud.inCloud')}
             lines={[
               d.cloud.label ? t('cloud.version', { label: d.cloud.label }) : t('cloud.versionUnknown'),
-              t('cloud.savedOn', { when: when(d.cloud.savedAt), device: deviceLabel(d.cloud) }),
+              t('cloud.savedOn', {
+                when: when(d.cloud.savedAt),
+                device: deviceLabel(d.cloud),
+              }),
             ]}
           />
           <Fact
@@ -446,7 +490,11 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
           <Fact title={t('cloud.outSave')} lines={[t('cloud.savedAt', { when: when(d.savedAt) })]} />
           <Text style={styles.body}>{t('cloud.outText')}</Text>
           <Button label={t('cloud.outYes')} onPress={() => void answerOutside(d.game, true)} />
-          <Button label={t('cloud.verNew')} variant="secondary" onPress={() => void answerOutside(d.game, false)} />
+          <Button
+            label={t('cloud.verNew')}
+            variant="secondary"
+            onPress={() => void answerOutside(d.game, false)}
+          />
         </>
       );
       break;
@@ -522,12 +570,22 @@ function DeleteButton() {
   );
 }
 
-type SaveInfo = { savedAt: number; playMs: number; device: string; platform: string };
+type SaveInfo = {
+  savedAt: number;
+  playMs: number;
+  device: string;
+  platform: string;
+};
 
 /** "Saved yesterday at 21:30" / "iPhone · 12 h 30 min" */
 function saveLines(t: TFunction, s: SaveInfo): string[] {
   const minutes = Math.floor(s.playMs / 60_000);
-  const time = minutes > 0 && t('cloud.hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  const time =
+    minutes > 0 &&
+    t('cloud.hours', {
+      hours: Math.floor(minutes / 60),
+      minutes: minutes % 60,
+    });
   return [t('cloud.savedAt', { when: when(s.savedAt) }), [deviceLabel(s), time].filter(Boolean).join(' · ')];
 }
 
@@ -590,15 +648,27 @@ function Dots() {
 
 function Toast({ text, aboveTabs }: { text: string; aboveTabs?: boolean }) {
   const insets = useSafeAreaInsets();
+  const wide = useWideWindow();
   const [show] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    Animated.timing(show, { toValue: 1, duration: 180, useNativeDriver: true }).start();
+    Animated.timing(show, {
+      toValue: 1,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
   }, [show]);
   return (
     <Animated.View
       pointerEvents="none"
       accessibilityLiveRegion="polite"
-      style={[styles.toast, { opacity: show, bottom: insets.bottom + (aboveTabs ? 96 : Spacing.lg) }]}>
+      style={[
+        styles.toast,
+        {
+          opacity: show,
+          bottom: insets.bottom + (aboveTabs && !wide ? 96 : Spacing.lg),
+        },
+        wide && styles.toastWide,
+      ]}>
       <Text style={styles.toastText}>{text}</Text>
     </Animated.View>
   );
@@ -608,7 +678,13 @@ const RED = '#FF7A8A';
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: Colors.background },
-  pageContent: { padding: Spacing.lg, gap: Spacing.md, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  pageContent: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+  },
   backRow: { alignSelf: 'flex-start', paddingVertical: Spacing.xs },
   backText: { color: Colors.accent, fontFamily: Fonts.label, fontSize: 14 },
   pageTitle: {
@@ -624,7 +700,12 @@ const styles = StyleSheet.create({
   small: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19 },
   strong: { color: Colors.text, fontWeight: '700' },
   center: { textAlign: 'center' },
-  hint: { color: Colors.accent, fontSize: 14, lineHeight: 20, marginTop: Spacing.xs },
+  hint: {
+    color: Colors.accent,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: Spacing.xs,
+  },
   link: { color: Colors.accent, fontSize: 15, fontWeight: '600' },
   attention: { borderColor: Colors.text },
   list: { paddingVertical: 0, gap: 0 },
@@ -643,7 +724,12 @@ const styles = StyleSheet.create({
   red: { color: RED },
   inUse: { color: Colors.accent, fontFamily: Fonts.label, fontSize: 13 },
   save: { paddingVertical: Spacing.md, gap: 2 },
-  gameTitle: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 17, lineHeight: 24 },
+  gameTitle: {
+    color: Colors.text,
+    fontFamily: Fonts.labelBold,
+    fontSize: 17,
+    lineHeight: 24,
+  },
   buttons: { gap: Spacing.sm + 2, marginTop: Spacing.sm },
   provider: {
     flexDirection: 'row',
@@ -658,7 +744,11 @@ const styles = StyleSheet.create({
   providerText: { color: '#1F1F1F', fontSize: 16, fontWeight: '600' },
   pressed: { opacity: 0.7 },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,5,26,0.72)' },
-  overlayContent: { flexGrow: 1, justifyContent: 'center', padding: Spacing.lg },
+  overlayContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
   box: {
     width: '100%',
     maxWidth: 460,
@@ -678,7 +768,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: Spacing.xs,
   },
-  fact: { backgroundColor: Colors.silhouette, borderRadius: Radius.sm, padding: Spacing.sm + 4, gap: 2 },
+  fact: {
+    backgroundColor: Colors.silhouette,
+    borderRadius: Radius.sm,
+    padding: Spacing.sm + 4,
+    gap: 2,
+  },
   factTitle: { color: Colors.text, fontSize: 15, fontWeight: '700' },
   choice: {
     backgroundColor: Colors.silhouette,
@@ -688,7 +783,12 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: 2,
   },
-  newest: { color: Colors.accent, fontFamily: Fonts.label, fontSize: 13, marginTop: 2 },
+  newest: {
+    color: Colors.accent,
+    fontFamily: Fonts.label,
+    fontSize: 13,
+    marginTop: 2,
+  },
   textButton: { alignItems: 'center', paddingVertical: Spacing.sm + 2 },
   textButtonLabel: { color: Colors.accent, fontSize: 16, fontWeight: '600' },
   redButton: {
@@ -699,8 +799,17 @@ const styles = StyleSheet.create({
     borderBottomWidth: 4,
     borderBottomColor: '#B34A5A',
   },
-  redButtonText: { color: Colors.silhouette, fontFamily: Fonts.labelBold, fontSize: 16 },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm },
+  redButtonText: {
+    color: Colors.silhouette,
+    fontFamily: Fonts.labelBold,
+    fontSize: 16,
+  },
+  dots: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    paddingVertical: Spacing.sm,
+  },
   dot: { width: 12, height: 12, backgroundColor: Colors.border },
   dotOn: { backgroundColor: Colors.accent },
   toast: {
@@ -716,5 +825,11 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm + 4,
     paddingHorizontal: Spacing.md,
   },
-  toastText: { color: Colors.text, fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  toastWide: { left: 'auto', maxWidth: 380 },
+  toastText: {
+    color: Colors.text,
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
+  },
 });

@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   addGameEndedListener,
@@ -62,6 +62,8 @@ import {
   onlineArtAvailable,
   searchArt,
 } from '@/lib/cover-art';
+import { useWideWindow } from '@/hooks/use-wide-window';
+import { Alert } from '@/lib/alert';
 import { guessLanguage } from '@/lib/game-language';
 import {
   addPlayTime,
@@ -86,6 +88,7 @@ export default function LibraryScreen() {
   const [history, setHistory] = useState<PlayHistory>({});
   const engine = isEngineAvailable();
   const cloud = useCloud();
+  const wide = useWideWindow();
 
   // Game currently open in the engine. The engine is another Android screen:
   // Retrodex goes to the background while it runs and comes back when the
@@ -404,7 +407,7 @@ export default function LibraryScreen() {
           onPress={() => play(featured)}
           onLongPress={() => showOptions(featured)}
           style={({ pressed }) => [styles.hero, pressed && styles.heroPressed]}>
-          <GameCover uri={heroCover(featured)} seed={featured.title} style={styles.heroCover} />
+          <GameCover uri={heroCover(featured)} seed={featured.title} style={wide ? styles.heroCoverWide : styles.heroCover} />
           {!!heroCredit(featured) && (
             <Text style={styles.heroCredit} numberOfLines={1}>
               {t('library.coverCredit', { credit: heroCredit(featured) })}
@@ -456,24 +459,30 @@ export default function LibraryScreen() {
       )}
 
       {others.length > 0 && <Text style={styles.section}>{t('library.otherGames')}</Text>}
-      {others.map((game) => (
-        <Cartridge
-          key={game.path}
-          title={game.title}
-          subtitle={lastPlayedText(game)}
-          playTime={playTimeText(game)}
-          status={
-            cloudStatus(cloud, game.path) ? <CloudStatus status={cloudStatus(cloud, game.path)!} short /> : undefined
-          }
-          cover={cartridgeCover(game)}
-          badge={languageOf(game)}
-          system={systemLabel(game)}
-          playLabel={t('library.play')}
-          disabled={extracting !== null}
-          onPress={() => play(game)}
-          onLongPress={() => showOptions(game)}
-        />
-      ))}
+      {others.length > 0 && (
+        <View style={wide ? styles.othersWide : styles.others}>
+          {others.map((game) => (
+            <Cartridge
+              key={game.path}
+              title={game.title}
+              subtitle={lastPlayedText(game)}
+              playTime={playTimeText(game)}
+              status={
+                cloudStatus(cloud, game.path) ? <CloudStatus status={cloudStatus(cloud, game.path)!} short /> : undefined
+              }
+              cover={cartridgeCover(game)}
+              badge={languageOf(game)}
+              system={systemLabel(game)}
+              playLabel={t('library.play')}
+              disabled={extracting !== null}
+              onPress={() => play(game)}
+              onLongPress={() => showOptions(game)}
+              wide={wide}
+              optionsLabel={t('library.options')}
+            />
+          ))}
+        </View>
+      )}
 
       {archives.map((archive) => (
         <Card key={archive.path}>
@@ -610,6 +619,8 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     backgroundColor: Colors.silhouette,
   },
+  others: { gap: Spacing.md },
+  othersWide: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
   heroPressed: { opacity: 0.85 },
   heroCredit: {
     position: 'absolute',
@@ -625,6 +636,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   heroCover: { width: '100%', aspectRatio: 4 / 3 },
+  heroCoverWide: { width: '100%', height: 300 },
   heroShade: { ...StyleSheet.absoluteFill },
   heroText: { position: 'absolute', left: Spacing.md, right: Spacing.md, bottom: Spacing.md },
   heroKicker: {

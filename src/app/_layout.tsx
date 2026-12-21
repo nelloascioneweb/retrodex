@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { startCloud } from '@/cloud/cloud';
+import { AlertHost } from '@/components/alert-host';
 import AppTabs from '@/components/app-tabs';
 import { CloudScreens } from '@/components/cloud-screens';
 import { UpdatePrompt } from '@/components/update-prompt';
@@ -62,6 +63,7 @@ export default function RootLayout() {
         <AppTabs />
         <UpdatePrompt />
         <CloudScreens />
+        <AlertHost />
         <WelcomeGuide />
       </ThemeProvider>
     </LanguageProvider>
