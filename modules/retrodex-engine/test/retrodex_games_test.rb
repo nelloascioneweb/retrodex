@@ -825,6 +825,15 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "UID=abc&type=x", rdx_post_new({ "UID" => "abc", "type" => "x" })
   end
 
+  def test_xenoverse_failed_online_request_answers_empty
+    eval("def pbHttpRequest(host, request, filename = nil, depth = 0) nil.size end", TOPLEVEL_BINDING)
+    out = RetrodexSource.apply("x = 1\n", [], "test") + RetrodexXeno::HTTP_REQUEST
+    eval(out, TOPLEVEL_BINDING)
+    assert_equal "", pbHttpRequest("host", "GET / HTTP/1.1")
+    eval(RetrodexXeno::HTTP_REQUEST, TOPLEVEL_BINDING)
+    assert_equal "", pbHttpRequest("host", "GET"), "added twice: still once"
+  end
+
   def test_xenoverse_item_storage_keeps_its_scene
     bag = "class PokemonBagScreen\r\n\tdef initialize(scene,bag)\r\n\t\t@bag=bag\r\n\t\tif scene.is_a?(NewBagScreen)\r\n" \
           "\t\t\t@scene=scene\r\n\t\telse\r\n\t\t\t@scene=NewBagScreen.new\r\n\t\tend\r\n\tend\r\n\tattr_reader :scene\r\nend\r\n"

@@ -3146,6 +3146,23 @@ module RetrodexXeno
 	POST_STRING = [["    keyString   = key.to_s\n    valueString = value.to_s\n",
 	                "    keyString   = key.to_s.dup\n    valueString = value.to_s.dup\n"]]
 
+	# The game's sockets are Winsock calls through Win32API, which do not exist
+	# on the phone: every online request (lobby, gifts, special skins) failed
+	# inside pbHttpRequest (connect on nil after a failed host lookup) and
+	# the error stopped the game. A failed request now answers "" as when the
+	# server gives nothing, which the game handles (no online here).
+	HTTP_REQUEST = <<~'RUBY'
+		unless defined?(retrodex_http_request)
+			alias retrodex_http_request pbHttpRequest
+			def pbHttpRequest(*args)
+				retrodex_http_request(*args)
+			rescue StandardError => e
+				System.puts("[Retrodex] Xenoverse: online request failed (#{e.class}: #{e.message})") rescue nil
+				""
+			end
+		end
+	RUBY
+
 	NEW_BAG = [["\t\tif scene.is_a?(NewBagScreen)\n", "\t\tif scene.is_a?(NewBagScreen) || (defined?(ItemStorageScene) && scene.is_a?(ItemStorageScene))\n"]]
 
 	def self.game?
@@ -3169,6 +3186,7 @@ module RetrodexXeno
 		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: PC item storage Withdraw/Toss', NEW_BAG)
 		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests with frozen keys', POST_DATA)
 		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests with frozen keys (string)', POST_STRING)
+		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests fail without closing the game', [], HTTP_REQUEST)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
 		RetrodexSource.patch_file('191_Advanced_Fullbox.rb', 'Xenoverse: phone keys in dialogues', FULLBOX)
