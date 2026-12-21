@@ -4802,8 +4802,9 @@ module RetrodexItemPairs
 	end
 
 	def self.wrap_name
-		# A game that defines it again gets the new one wrapped the same way.
-		return if @wrapping
+		# A game that defines it again gets the new one wrapped the same way;
+		# our own wrapper is never wrapped twice (it would call itself).
+		return if @wrapping || (@wrapper && (Object.instance_method(:getItemName) == @wrapper rescue false))
 		@wrapping = true
 		Object.class_eval do
 			alias_method :retrodex_item_name, :getItemName
@@ -4812,6 +4813,7 @@ module RetrodexItemPairs
 			end
 			private :getItemName, :retrodex_item_name
 		end
+		@wrapper = Object.instance_method(:getItemName)
 	ensure
 		@wrapping = false
 	end
