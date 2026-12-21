@@ -841,7 +841,7 @@ class RetrodexGamesTest < Minitest::Test
     raw.down.replace([Input::R])
     assert raw.trigger?(Input::Z), "R = SPECIAL (swap)"
     refute raw.trigger?(Input::Y)
-    evs = "          elsif Input.trigger?(Input::R)\n            max_addable = 1\n"
+    evs = "        elsif Input.trigger?(Input::R)\n          max_addable = 1\n"
     assert_includes RetrodexSource.apply(evs, RetrodexUT::EVS, "t"), "Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)"
     gacha = "      if Input.trigger?(Input::R)\r\n        changeBanner(0)\r\n"
     assert_includes RetrodexSource.apply(gacha, RetrodexUT::GACHA, "t"), "Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)\r\n"

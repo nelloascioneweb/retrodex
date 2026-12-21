@@ -2939,8 +2939,8 @@ module RetrodexUT
 
 	# Plugins reading the game's R (AUX2), which the swap puts on phone Y:
 	# phone R (the game's SPECIAL, unused there) too.
-	EVS = [["          elsif Input.trigger?(Input::R)\n            max_addable",
-	        "          elsif Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)\n            max_addable"]]
+	EVS = [["        elsif Input.trigger?(Input::R)\n          max_addable",
+	        "        elsif Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)\n          max_addable"]]
 	GACHA = [["      if Input.trigger?(Input::R)\n        changeBanner(0)",
 	          "      if Input.trigger?(Input::R) || Input.trigger?(Input::SPECIAL)\n        changeBanner(0)"]]
 
