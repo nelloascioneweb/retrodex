@@ -822,6 +822,31 @@ class RetrodexGamesTest < Minitest::Test
     assert_instance_of m::NewBagScreen, m::PokemonBagScreen.new(Object.new, nil).scene
   end
 
+  # Old Essentials names in events of Essentials 20/21 games (Re:Union Markets,
+  # item balls, trades): they stopped the game with "Script error in event".
+  def test_old_essentials_names_for_events
+    RetrodexOldApi.instance_variable_set(:@installed, nil)
+    RetrodexOldApi.watch
+    eval(<<~'RUBY', TOPLEVEL_BINDING)
+      class Player; def badge_count; 8; end; end
+      class Pokemon; def initialize(species, level, owner = nil) @species = species; @level = level end; attr_reader :species, :level; end
+      class Interpreter
+        def execute_script(script) eval(script) end
+      end
+    RUBY
+    $player = Player.new
+    $bag = :the_bag
+    i = Interpreter.new
+    assert_equal true, i.execute_script("$player.numbadges>=8")
+    assert_equal :RARECANDY, i.execute_script("PBItems::RARECANDY")
+    assert_equal :KECLEON, i.execute_script("PokeBattle_Pokemon.new(PBSpecies::KECLEON, 5).species")
+    assert_equal :the_bag, i.execute_script("$PokemonBag")
+    assert_same $player, i.execute_script("$Trainer")
+    assert_equal "MODEST", PBNatures.getName(:MODEST), "no GameData: the id"
+  ensure
+    RetrodexOldApi.instance_variable_set(:@installed, nil)
+  end
+
   def test_gsvitro_texts
     assert_equal "Si mantienes pulsado, o pulses el bot\u00f3n L, se saltan.", RetrodexGSVitro.fix_text("Si mantienes pulsado, o pulses la tecla Q, se saltan.")
     assert_equal "Hold or press the L button to skip.", RetrodexGSVitro.fix_text("Hold or press the Q key to skip.")

@@ -4227,6 +4227,83 @@ module RetrodexEssentialsFixes
 		System.puts("[Retrodex] Essentials fixes not applied: #{e.class}: #{e.message}") rescue nil
 	end
 end
+
+# Events written for old Essentials left in games made with Essentials 20/21
+# (Re:Union: the Markets check "$player.numbadges>=8", item balls use
+# PBItems::RARECANDY, trades PBSpecies/PokeBattle_Pokemon). Those names are
+# gone since Essentials 20, so the event stops with "Script error in event"
+# and the game closes, in the original game too. Only for games with the new
+# Player (badge_count), and only names the game does not define itself; added
+# when the first event script runs, once every script is loaded.
+module RetrodexOldApi
+	module Names
+		def const_missing(name)
+			name
+		end
+
+		def getName(id)
+			data = Object.const_get(:GameData).const_get(self::DATA)
+			data.get(id).name
+		rescue Exception
+			id.to_s
+		end
+	end
+
+	OLD_NAMES = { PBItems: :Item, PBSpecies: :Species, PBMoves: :Move, PBNatures: :Nature, PBAbilities: :Ability, PBTypes: :Type }
+	GLOBALS = { '$Trainer' => '$player', '$PokemonBag' => '$bag' }
+
+	def self.new_essentials?
+		defined?(::Player) && ::Player.is_a?(Class) && ::Player.method_defined?(:badge_count)
+	end
+
+	def self.install
+		return if @installed
+		@installed = true
+		return unless new_essentials?
+		added = []
+		unless ::Player.method_defined?(:numbadges)
+			::Player.send(:define_method, :numbadges) { badge_count }
+			added << 'numbadges'
+		end
+		OLD_NAMES.each do |name, data|
+			next if Object.const_defined?(name)
+			mod = Module.new
+			mod.const_set(:DATA, data)
+			mod.extend(Names)
+			Object.const_set(name, mod)
+			added << name.to_s
+		end
+		if !Object.const_defined?(:PokeBattle_Pokemon) && Object.const_defined?(:Pokemon) && ::Pokemon.is_a?(Class)
+			Object.const_set(:PokeBattle_Pokemon, ::Pokemon)
+			added << 'PokeBattle_Pokemon'
+		end
+		GLOBALS.each do |old, now|
+			next unless eval(old, TOPLEVEL_BINDING).nil?
+			eval("alias #{old} #{now}", TOPLEVEL_BINDING)
+			added << old
+		end
+		System.puts("[Retrodex] old Essentials names for events: #{added.join(', ')}") rescue nil unless added.empty?
+	rescue Exception => e
+		System.puts("[Retrodex] old Essentials names not added: #{e.class}: #{e.message}") rescue nil
+	end
+
+	module Script
+		def execute_script(*args)
+			RetrodexOldApi.install
+			super
+		end
+	end
+
+	def self.watch
+		@tp = TracePoint.new(:end) do |tp|
+			klass = tp.self
+			next unless klass.is_a?(Class) && klass.name == 'Interpreter' && klass.method_defined?(:execute_script)
+			klass.prepend(Script) unless klass.ancestors.include?(Script)
+			@tp.disable
+		end
+		@tp.enable
+	end
+end
 # <<< retrodex-essentials-fixes
 
 # >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
@@ -4277,6 +4354,7 @@ RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
 RetrodexEssentialsFixes.run
+RetrodexOldApi.watch
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run
