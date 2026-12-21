@@ -1021,6 +1021,21 @@ class RetrodexGamesTest < Minitest::Test
     assert s.stored, "a Pokemon is stored as before"
   end
 
+  def test_item_storage_pairs
+    scene = Class.new { def pbChooseItem; [:POTION, 1]; end }
+    scene.prepend(RetrodexItemPairs::Choose)
+    assert_equal :POTION, scene.new.pbChooseItem
+    Object.class_eval { def getItemName(item) item.to_s end; private :getItemName }
+    RetrodexItemPairs.wrap_name
+    assert_equal "POTION", send(:getItemName, [:POTION, 3])
+    assert_equal "POTION", send(:getItemName, :POTION)
+  ensure
+    Object.class_eval do
+      remove_method :getItemName rescue nil
+      remove_method :retrodex_item_name rescue nil
+    end
+  end
+
   def test_xenoverse_select_sorts_bag
     code = "\t\t\tif Input.trigger?(Input::ALT) && @curPocket.length>1 && !@switching\r\n"
     out = RetrodexSource.apply(code, RetrodexXeno::BAG_SORT, "t")

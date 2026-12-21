@@ -4791,6 +4791,53 @@ module RetrodexStoreGuard
 		@tp.enable
 	end
 end
+# PC item storage of Reborn-like games (Reborn, Desolation): the storage
+# keeps [item, quantity] pairs and ItemStorageScene#pbChooseItem returns
+# the pair, so Withdraw and Toss (getItemName / pbIsKeyItem? of an Array)
+# and sorting the list (getItemName of each pair) close the game, in the
+# original games too. The chosen entry becomes its item, and getItemName
+# takes a pair as its item.
+module RetrodexItemPairs
+	module Choose
+		def pbChooseItem(*args)
+			item = super
+			item.is_a?(Array) ? item[0] : item
+		end
+	end
+
+	module Watch
+		def method_added(name)
+			super
+			RetrodexItemPairs.wrap_name if name == :getItemName && self == Object
+		end
+	end
+
+	def self.wrap_name
+		# A game that defines it again gets the new one wrapped the same way.
+		return if @wrapping
+		@wrapping = true
+		Object.class_eval do
+			alias_method :retrodex_item_name, :getItemName
+			def getItemName(item, *rest)
+				retrodex_item_name(item.is_a?(Array) ? item[0] : item, *rest)
+			end
+			private :getItemName, :retrodex_item_name
+		end
+	ensure
+		@wrapping = false
+	end
+
+	def self.watch
+		Object.singleton_class.prepend(Watch)
+		@tp = TracePoint.new(:end) do |tp|
+			klass = tp.self
+			next unless klass.is_a?(Class) && klass.name == 'ItemStorageScene' && klass.method_defined?(:pbChooseItem)
+			klass.prepend(Choose) unless klass.ancestors.include?(Choose)
+			@tp.disable
+		end
+		@tp.enable
+	end
+end
 # <<< retrodex-essentials-fixes
 
 # >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
@@ -4843,6 +4890,7 @@ RetrodexDelta.run
 RetrodexOldApi.watch
 RetrodexKeyTexts.watch
 RetrodexStoreGuard.watch
+RetrodexItemPairs.watch
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run
