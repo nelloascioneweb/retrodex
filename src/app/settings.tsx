@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canReportErrors, getGamesDirectory, isEngineAvailable } from '../../modules/retrodex-engine';
+import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable } from '../../modules/retrodex-engine';
 
+import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Screen } from '@/components/screen';
@@ -39,19 +40,22 @@ export default function SettingsScreen() {
   };
 
   const options: { value: LanguagePreference; name: string }[] = [
-    { value: 'system', name: t('settings.languageSystem') },
+    { value: 'system', name: t(desktopBridge() ? 'cloud.languageWindows' : 'settings.languageSystem') },
     ...LANGUAGES.map((l) => ({ value: l.code, name: l.name })),
   ];
   // Closed: only the current choice; "Same as phone" also names the language in use.
   const inUse = LANGUAGES.find((l) => l.code === i18n.language)?.name;
   const currentLanguage =
     preference === 'system'
-      ? [t('settings.languageSystem'), inUse].filter(Boolean).join(' · ')
+      ? [t(desktopBridge() ? 'cloud.languageWindows' : 'settings.languageSystem'), inUse].filter(Boolean).join(' · ')
       : (options.find((o) => o.value === preference)?.name ?? '');
 
   return (
     <Screen title={t('settings.title')}>
       <OnlineCard />
+
+      {cloudAvailable && <AccountCard />}
+      {desktopBridge() && <KeysCard />}
 
       <Text style={styles.section}>{t('settings.language')}</Text>
       <Card style={styles.list}>
@@ -148,6 +152,68 @@ export default function SettingsScreen() {
 
       <Credits />
     </Screen>
+  );
+}
+
+/** The optional account of the cloud saves. */
+function AccountCard() {
+  const { t } = useTranslation();
+  const { account, expired } = useCloud();
+  const value = !account
+    ? t('cloud.notConnected')
+    : expired
+      ? t('cloud.signInAgainShort')
+      : account.provider === 'apple'
+        ? 'Apple'
+        : 'Google';
+  return (
+    <>
+      <Text style={styles.section}>{t('cloud.section')}</Text>
+      <Card style={styles.list}>
+        <Pressable accessibilityRole="button" onPress={openAccount} style={styles.row}>
+          <Text style={styles.rowLabel}>{t('cloud.account')}</Text>
+          <Text style={styles.rowValue}>{value} ▶</Text>
+        </Pressable>
+        {account ? (
+          <Pressable accessibilityRole="button" onPress={openCloudList} style={[styles.row, styles.rowDivider]}>
+            <Text style={[styles.rowLabel, styles.shrink]}>{t('cloud.mySaves')}</Text>
+            <Text style={styles.rowValue}>▶</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.folderBody, styles.accountHint]}>{t('cloud.optional')}</Text>
+        )}
+      </Card>
+    </>
+  );
+}
+
+/** Windows app: which keys play the games, or which buttons with a controller connected. */
+function KeysCard() {
+  const { t } = useTranslation();
+  const [pad, setPad] = useState(false);
+  useEffect(() => {
+    const look = () => setPad(navigator.getGamepads?.().some((p) => p?.connected) ?? false);
+    look();
+    const timer = setInterval(look, 1500);
+    return () => clearInterval(timer);
+  }, []);
+  const rows: [string, string, string][] = [
+    [t('cloud.keysMove'), t('cloud.keysArrows'), t('cloud.keysStick')],
+    [t('cloud.keysConfirm'), t('cloud.keysEnter'), 'A'],
+    [t('cloud.keysCancel'), t('cloud.keysEsc'), 'B'],
+    [t('cloud.keysMenu'), 'Z', 'X'],
+    [t('cloud.keysFullscreen'), t('cloud.keysFullscreenKeys'), t('cloud.keysFullscreenKeys')],
+  ];
+  return (
+    <>
+      <Text style={styles.section}>{t('cloud.keysSection')}</Text>
+      <Card style={styles.list}>
+        <InfoRow label={t('cloud.keysUsing')} value={t(pad ? 'cloud.keysPad' : 'cloud.keysKeyboard')} link />
+        {rows.map(([what, key, button]) => (
+          <InfoRow key={what} label={what} value={pad ? button : key} divider />
+        ))}
+      </Card>
+    </>
   );
 }
 
@@ -354,6 +420,8 @@ const styles = StyleSheet.create({
   rowLabel: { color: Colors.text, fontSize: 16 },
   rowValue: { color: Colors.textSecondary, fontSize: 16 },
   link: { color: Colors.accent },
+  shrink: { flexShrink: 1, paddingRight: Spacing.sm },
+  accountHint: { paddingBottom: Spacing.md },
   radio: {
     width: 22,
     height: 22,

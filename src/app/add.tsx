@@ -226,7 +226,7 @@ export default function AddGameScreen() {
       setGame(null);
       setPatch(null);
       setTarget(null);
-      router.navigate('/');
+      router.navigate({ pathname: '/', params: gamePath && game ? { added: gamePath } : {} });
     } catch (e) {
       showError(t('add.importErrorTitle'), e);
     } finally {

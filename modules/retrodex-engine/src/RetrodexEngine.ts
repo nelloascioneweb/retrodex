@@ -125,6 +125,20 @@ export type InstalledGameInfo = {
   romTitle?: string | null;
 };
 
+/** What the Windows app adds to the phone's functions. */
+export type DesktopBridge = {
+  /** Opens the login in the PC's browser; the address it comes back to, or null when cancelled. */
+  login(url: string): Promise<string | null>;
+  cancelLogin(): void;
+  /** Values kept encrypted by Windows for this user. */
+  getSecret(key: string): Promise<string | null>;
+  setSecret(key: string, value: string | null): Promise<void>;
+  /** Saves made by opening Game.exe directly, when Retrodex has none for this game. */
+  outsideSaves(gamePath: string): Promise<{ savedAt: number } | null>;
+  takeOutsideSaves(gamePath: string): Promise<void>;
+  ignoreOutsideSaves(gamePath: string): Promise<void>;
+};
+
 export type NativeEngine = {
   canSyncSaves?(): boolean;
   gameInfo?(gamePath: string): Promise<InstalledGameInfo>;
@@ -133,6 +147,8 @@ export type NativeEngine = {
   replaceSaves?(gamePath: string, files: { name: string; sha: string; data: string }[]): Promise<void>;
   watchSaves?(gamePath: string): void;
   takeLoginReturn?(): string | null;
+  /** Only in the Windows app (desktop/). */
+  desktop?: DesktopBridge;
   getGamesDirectory(): string;
   isEngineInstalled(): boolean;
   listGames(): InstalledGame[];
@@ -370,6 +386,11 @@ export function cloudNative(): Required<
   } catch {
     return null;
   }
+}
+
+/** The Windows app's own functions, or null on phones. */
+export function desktopBridge(): DesktopBridge | null {
+  return native?.desktop ?? null;
 }
 
 /** True when this build has the GBA / GB / DS emulators. */

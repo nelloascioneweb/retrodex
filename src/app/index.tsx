@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
+  addGameEndedListener,
   canApplyPatches,
   canDeleteGames,
   canSetPatchInfo,
@@ -30,11 +31,23 @@ import {
   type GameArchive,
   type InstalledGame,
 } from '../../modules/retrodex-engine';
+import {
+  cloudAvailable,
+  deleteWarning,
+  gameAdded,
+  gameDeleted,
+  gameEnded,
+  openGameVersions,
+  play as playWithCloud,
+  savesChanged,
+  useCloud,
+} from '@/cloud/cloud';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { Badge } from '@/components/badge';
 import { Cartridge } from '@/components/cartridge';
+import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
@@ -72,6 +85,7 @@ export default function LibraryScreen() {
   } | null>(null);
   const [history, setHistory] = useState<PlayHistory>({});
   const engine = isEngineAvailable();
+  const cloud = useCloud();
 
   // Game currently open in the engine. The engine is another Android screen:
   // Retrodex goes to the background while it runs and comes back when the
@@ -80,16 +94,27 @@ export default function LibraryScreen() {
 
   useEffect(() => {
     loadPlayHistory().then(setHistory);
+    const finish = () => {
+      const current = session.current;
+      if (!current) return;
+      session.current = null;
+      void addPlayTime(current.path, current.start).then((h) => {
+        setHistory(h);
+        void gameEnded(current.path, Date.now() - current.start, h[current.path]?.totalMs ?? 0);
+      });
+    };
     const sub = AppState.addEventListener('change', (state) => {
       const current = session.current;
       if (!current) return;
       if (state === 'background') current.left = true;
-      else if (state === 'active' && current.left) {
-        session.current = null;
-        addPlayTime(current.path, current.start).then(setHistory);
-      }
+      else if (state === 'active' && current.left) finish();
     });
-    return () => sub.remove();
+    // iPhone and PC: the app never goes to the background, it is told instead.
+    const ended = addGameEndedListener(finish);
+    return () => {
+      sub.remove();
+      ended.remove();
+    };
   }, []);
 
   const refresh = useCallback(() => {
@@ -118,16 +143,36 @@ export default function LibraryScreen() {
 
   useFocusEffect(refresh);
 
-  const play = (game: InstalledGame) => {
+  const start = (game: InstalledGame): boolean => {
     try {
       launchGame(game.path, i18n.language);
       markInGame();
       session.current = startSession(game.path);
       markPlayed(game.path, session.current.start).then(setHistory);
+      return true;
     } catch (e) {
       Alert.alert(t('library.launchError', { message: (e as Error).message }));
+      return false;
     }
   };
+
+  // With an account the most recent save comes here first.
+  const play = (game: InstalledGame) => {
+    if (cloudAvailable) void playWithCloud(game, () => start(game));
+    else start(game);
+  };
+
+  // Just added: its save may be waiting in the cloud.
+  const { added } = useLocalSearchParams<{ added?: string }>();
+  const startRef = useRef(start);
+  useEffect(() => {
+    startRef.current = start;
+  });
+  useEffect(() => {
+    if (!added) return;
+    router.setParams({ added: undefined });
+    void gameAdded(added, (g) => startRef.current(g));
+  }, [added]);
 
   // Game whose cover search dialog is open.
   const [searchFor, setSearchFor] = useState<InstalledGame | null>(null);
@@ -180,6 +225,9 @@ export default function LibraryScreen() {
           { label: t('library.importSaves'), onPress: () => saveImport(game) },
         ]
       : []),
+    ...(cloud.account
+      ? [{ label: t('cloud.versionsMenu'), onPress: () => void openGameVersions(game) }]
+      : []),
     ...(canApplyPatches()
       ? [
           {
@@ -205,7 +253,7 @@ export default function LibraryScreen() {
             : []),
         ]
       : []),
-    { label: t('library.deleteGame'), destructive: true, onPress: () => confirmDelete(game) },
+    { label: t('library.deleteGame'), destructive: true, onPress: () => void confirmDelete(game) },
   ];
 
   // The game already contains the patch: read language and author from the
@@ -265,6 +313,7 @@ export default function LibraryScreen() {
     try {
       const result = await importSaves(game.path);
       if (!result) return;
+      if (result.imported.length) void savesChanged(game);
       const lines = [
         ...result.imported.map((name) => `✓ ${name}`),
         ...result.skipped.map((name) => `✗ ${name}`),
@@ -285,8 +334,15 @@ export default function LibraryScreen() {
     }
   };
 
-  const confirmDelete = (game: InstalledGame) => {
-    Alert.alert(t('library.deleteTitle', { title: game.title }), t('library.deleteBody'), [
+  const confirmDelete = async (game: InstalledGame) => {
+    const cloudCopy = await deleteWarning(game);
+    const body =
+      cloudCopy === 'safe'
+        ? t('cloud.deleteGameSafe')
+        : cloudCopy === 'risk'
+          ? t('cloud.deleteGameRisk')
+          : t('library.deleteBody');
+    Alert.alert(t('library.deleteTitle', { title: game.title }), body, [
       { text: t('library.cancel'), style: 'cancel' },
       {
         text: t('library.deleteGame'),
@@ -294,6 +350,7 @@ export default function LibraryScreen() {
         onPress: async () => {
           try {
             await deleteGame(game.path);
+            void gameDeleted(game.path);
           } catch (e) {
             Alert.alert(t('library.deleteError', { message: (e as Error).message }));
           }
@@ -373,6 +430,11 @@ export default function LibraryScreen() {
                 {heroMeta(featured)}
               </Text>
             </View>
+            {!!cloudStatus(cloud, featured.path) && (
+              <View style={styles.heroCloud}>
+                <CloudStatus status={cloudStatus(cloud, featured.path)!} />
+              </View>
+            )}
             <View style={styles.heroActions}>
               <View style={styles.continueButton}>
                 <Text style={styles.continueLabel}>
@@ -400,6 +462,9 @@ export default function LibraryScreen() {
           title={game.title}
           subtitle={lastPlayedText(game)}
           playTime={playTimeText(game)}
+          status={
+            cloudStatus(cloud, game.path) ? <CloudStatus status={cloudStatus(cloud, game.path)!} short /> : undefined
+          }
           cover={cartridgeCover(game)}
           badge={languageOf(game)}
           system={systemLabel(game)}
@@ -582,6 +647,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: Spacing.md,
   },
+  heroCloud: { flexDirection: 'row', marginTop: -Spacing.sm, marginBottom: Spacing.md },
   heroMeta: { color: Colors.textSecondary, fontSize: 13, flexShrink: 1 },
   heroActions: { flexDirection: 'row', gap: Spacing.sm },
   moreButton: {

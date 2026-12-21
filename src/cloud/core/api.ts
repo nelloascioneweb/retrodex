@@ -97,7 +97,7 @@ export class CloudApi implements Cloud {
   }
 
   async list(): Promise<CloudSave[]> {
-    return (await this.json<{ saves: CloudSave[] }>('saves', { ms: 8_000 })).data.saves;
+    return (await this.json<{ saves: CloudSave[] }>('saves', { ms: 6_000 })).data.saves;
   }
 
   async commit(slot: string, body: Commit): Promise<CommitResult> {

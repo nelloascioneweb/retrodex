@@ -16,14 +16,34 @@ export default {
     const url = new URL(request.url);
     try {
       if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return json(503, { error: 'setup' });
-      if (url.pathname.startsWith('/v1/')) return await api(request, env, url);
+      if (url.pathname.startsWith('/v1/')) {
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+        return withCors(await api(request, env, url));
+      }
       return await web(request, env, url);
     } catch (e) {
       console.error(e instanceof Error ? e.message : e);
-      return url.pathname.startsWith('/v1/') ? json(500, { error: 'server' }) : html(errorPage(lang(request)), 500);
+      return url.pathname.startsWith('/v1/') ? withCors(json(500, { error: 'server' })) : html(errorPage(lang(request)), 500);
     }
   },
 } satisfies ExportedHandler<Env>;
+
+/**
+ * The PC app is a web page inside a window, so the browser rules apply. Any
+ * origin is fine: a session travels in a header, never in a cookie, and no
+ * other page can know it.
+ */
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Max-Age': '86400',
+};
+
+function withCors(r: Response): Response {
+  for (const [k, v] of Object.entries(CORS)) r.headers.set(k, v);
+  return r;
+}
 
 function json(status: number, body: unknown): Response {
   return Response.json(body ?? {}, { status, headers: { 'Cache-Control': 'no-store' } });

@@ -276,9 +276,40 @@ def get_raw_keystates
 	if $win32KeyStates == nil
 		Input.retrodex_native_update if $retrodex_frames_without_input > 3
 		$win32KeyStates = Input.raw_key_states
+		RetrodexPad.add_keys($win32KeyStates) if $RETRODEX_DESKTOP
 	end
 
 	return $win32KeyStates
+end
+
+# Windows app: games that read the keyboard themselves (Opalo) would ignore a
+# controller. Its buttons press the same keys as the phone's buttons
+# (GamepadConfig.java). The engine binds them the same way (engine/windows).
+module RetrodexPad
+	# SDL button number => key
+	KEYS = {
+		0 => :C, 1 => :X, 2 => :Z, 3 => :D, 4 => :A, 6 => :Z, 9 => :Q, 10 => :W,
+		11 => :UP, 12 => :DOWN, 13 => :LEFT, 14 => :RIGHT
+	}
+
+	def self.connected?
+		Input::Controller.connected? ? true : false
+	rescue StandardError, NameError
+		false
+	end
+
+	def self.add_keys(states)
+		return unless connected?
+		buttons = Input::Controller.raw_button_states
+		KEYS.each { |n, key| states[Scancodes::SDL[key]] = true if buttons[n] }
+		x, y = Input::Controller.axes_left
+		states[Scancodes::SDL[:LEFT]] = true if x < -0.5
+		states[Scancodes::SDL[:RIGHT]] = true if x > 0.5
+		states[Scancodes::SDL[:UP]] = true if y < -0.5
+		states[Scancodes::SDL[:DOWN]] = true if y > 0.5
+	rescue StandardError
+		nil
+	end
 end
 
 def common_keystate(vkey)
@@ -510,7 +541,9 @@ def kappatalize(s)
 end
 
 class Win32API
-	NATIVE_ON_WINDOWS = true unless const_defined?("NATIVE_ON_WINDOWS")
+	# Retrodex on Windows ($RETRODEX_DESKTOP, set by desktop/): the same answers
+	# as on the phone, so that a game behaves, and saves, the same everywhere.
+	NATIVE_ON_WINDOWS = !$RETRODEX_DESKTOP unless const_defined?("NATIVE_ON_WINDOWS")
 	TOLERATE_ERRORS = true unless const_defined?("TOLERATE_ERRORS")
 	LOG_NATIVE = false unless const_defined?("LOG_NATIVE")
 
@@ -534,6 +567,7 @@ class Win32API
 		end
 
 		@mkxp_native_available = false
+		return if $RETRODEX_DESKTOP
 		begin
 			mkxp_native_initialize(@dll, @func, *args)
 			@mkxp_native_available = true
@@ -1352,7 +1386,7 @@ $RETRODEX_RUBY18_FILES = ((File.read('Game.ini') rescue '') =~ /^\s*Title\s*=\s*
 if $RETRODEX_RUBY18 || $RETRODEX_RUBY18_FILES
 	RetrodexRuby18.run_bytes
 	RetrodexRuby18.run_procs
-	RetrodexRuby18.run_text_entry
+	RetrodexRuby18.run_text_entry unless $RETRODEX_DESKTOP
 	RetrodexRuby18.run_fonts
 	RetrodexStringInput18.watch
 	RetrodexEventScript18.watch
@@ -1640,6 +1674,8 @@ module Kernel
 	alias_method :__retrodex_require, :require
 	private :__retrodex_require
 	def require(feature)
+		# The Windows app: the game's extension is made for another Ruby build.
+		return RetrodexDiscord.install if $RETRODEX_DESKTOP && RetrodexDiscord.name?(feature)
 		__retrodex_require(feature)
 	rescue LoadError
 		raise unless RetrodexDiscord.name?(feature)
@@ -1690,8 +1726,33 @@ module RetrodexControls
 		table[lang] || table['en']
 	end
 
+	# On a PC without a controller the pages show the keys instead of the phone
+	# buttons they stand for.
+	PC_KEYS = { 'A' => 'C', 'B' => 'X', 'X' => 'Z', 'Y' => 'D', 'L' => 'Q', 'R' => 'W', 'SELECT' => 'A', 'START' => 'Z' }
+	PC_TEXTS = {
+		'it' => { title: 'COMANDI', back: 'Premi C o X per tornare al gioco', continue: 'Premi C per continuare' },
+		'en' => { title: 'CONTROLS', back: 'Press C or X to go back to the game', continue: 'Press C to continue' },
+		'es' => { title: 'CONTROLES', back: 'Pulsa C o X para volver al juego', continue: 'Pulsa C para continuar' },
+		'fr' => { title: 'COMMANDES', back: 'Appuie sur C ou X pour revenir au jeu', continue: 'Appuie sur C pour continuer' },
+	}
+	PC_TYPE_HELP = {
+		'it' => ["Scrivi con la tastiera.\nInvio conferma, Esc annulla.", "Scrivi con la tastiera.\nInvio per confermare."],
+		'en' => ["Type with the keyboard.\nEnter confirms, Esc cancels.", "Type with the keyboard.\nEnter to confirm."],
+		'es' => ["Escribe con el teclado.\nIntro confirma, Esc cancela.", "Escribe con el teclado.\nIntro para confirmar."],
+		'fr' => ["\u00c9cris avec le clavier.\nEntr\u00e9e confirme, \u00c9chap annule.", "\u00c9cris avec le clavier.\nEntr\u00e9e pour confirmer."],
+	}
+	START_TOO = /[ ]?\([^()]*START[^()]*\)/
+
+	def self.keyboard?
+		$RETRODEX_DESKTOP && !RetrodexPad.connected?
+	end
+
+	def self.label(name)
+		keyboard? ? PC_KEYS.fetch(name, name) : name
+	end
+
 	def self.texts
-		TEXTS[lang]
+		(keyboard? ? PC_TEXTS : TEXTS)[lang]
 	end
 
 	# A full 512x384 page: title, one row per [label, text] (label :dpad for
@@ -1740,6 +1801,7 @@ module RetrodexControls
 			else
 				pill(b, 34, ky, 64, size, label)
 			end
+			desc = desc.sub(START_TOO, '') if keyboard?
 			fit_text(b, 110, y, 366, box, desc, WHITE, compact ? 22 : 24)
 		end
 		if footer
@@ -1817,12 +1879,13 @@ module RetrodexControls
 		b.font.bold = true rescue nil
 		b.font.size = (size * 0.6).round
 		b.font.color = ink
-		b.draw_text(x, y + ink_offset(b, size), size, size, label, 1)
+		b.draw_text(x, y + ink_offset(b, size), size, size, self.label(label), 1)
 		b.font.bold = false rescue nil
 	end
 
 	# A rounded label for L, R, SELECT, START.
 	def self.pill(b, x, y, w, h, label)
+		label = self.label(label)
 		r = 6
 		h.times do |row|
 			d = [row, h - 1 - row].min
@@ -1890,13 +1953,14 @@ module RetrodexControls
 	# presses the C key, but only for one frame (down and up together): count
 	# A as pressed once C has been held for two frames in a row, from a new
 	# press (A still held from the message before the name does not count).
+	# On a PC, Enter and Esc do it: C and X are letters.
 	def self.confirm_text?
-		new_press?(Input::C)
+		!$RETRODEX_DESKTOP && new_press?(Input::C)
 	end
 
 	# Gamepad B cancels typed text, the same way (a typed "x" presses B).
 	def self.cancel_text?
-		new_press?(Input::B)
+		!$RETRODEX_DESKTOP && new_press?(Input::B)
 	end
 
 	def self.new_press?(button)
@@ -2843,7 +2907,7 @@ module RetrodexUT
 			['SELECT', "Remonte en haut des listes"],
 		],
 	}
-	TYPE_HELP = {
+	TYPE_HELP = $RETRODEX_DESKTOP ? RetrodexControls::PC_TYPE_HELP : {
 		'it' => ["Scrivi con la tastiera del telefono.\nA o Invio per confermare.", "Scrivi con la tastiera del telefono.\nA o Invio per confermare."],
 		'en' => ["Type with the phone keyboard.\nA or Enter to confirm.", "Type with the phone keyboard.\nA or Enter to confirm."],
 		'es' => ["Escribe con el teclado del tel\u00e9fono.\nA o Intro para confirmar.", "Escribe con el teclado del tel\u00e9fono.\nA o Intro para confirmar."],
@@ -3066,7 +3130,7 @@ module RetrodexXeno
 		['_INTL("Enter text using the keyboard. Press ENTER to confirm.")',
 		 'RetrodexControls.pick(RetrodexXeno::TYPE_HELP)[1]'],
 	]
-	TYPE_HELP = {
+	TYPE_HELP = $RETRODEX_DESKTOP ? RetrodexControls::PC_TYPE_HELP : {
 		'it' => ["Scrivi con la tastiera del telefono. A conferma, B annulla.", "Scrivi con la tastiera del telefono. A per confermare."],
 		'en' => ["Type with the phone keyboard. A confirms, B cancels.", "Type with the phone keyboard. A to confirm."],
 		'es' => ["Escribe con el teclado del tel\u00e9fono. A confirma, B cancela.", "Escribe con el teclado del tel\u00e9fono. A para confirmar."],
@@ -3094,7 +3158,7 @@ module RetrodexXeno
 	]
 
 	def self.phone_keys(text)
-		return text unless text.is_a?(String)
+		return text if $RETRODEX_DESKTOP || !text.is_a?(String)
 		out = text
 		KEY_TEXTS.each { |re, to| out = out.gsub(re, to) if out =~ re }
 		out
@@ -4057,7 +4121,7 @@ module RetrodexGSVitro
 		RetrodexSource.patch_script('PSystem_Controls', 'GS Vitro: registered items on SELECT and L', CONTROLS)
 		RetrodexSource.patch_script('Atajos Teclado', 'GS Vitro: no keyboard shortcuts option', HOTKEYS)
 		RetrodexSource.patch_script('PScreen_Options', 'GS Vitro: no PC keyboard options', OPTIONS)
-		RetrodexSource.patch_script('TextEntry', 'GS Vitro: names with the letter grid', TEXT_ENTRY)
+		RetrodexSource.patch_script('TextEntry', 'GS Vitro: names with the letter grid', TEXT_ENTRY) unless $RETRODEX_DESKTOP
 		RetrodexSource.patch_script('PScreen_Controls', 'GS Vitro: phone controls page', CONTROLS_PAGE)
 		RetrodexSource.patch_script('PScreen_Bag', 'GS Vitro: register to a button', BAG)
 		RetrodexSource.patch_script('PField_Field', 'GS Vitro: registered item button text', FIELD)
@@ -4239,7 +4303,7 @@ module RetrodexTGOM
 		RetrodexSource.patch_script('Scene_Map', 'This Gym of Mine: X/START menu', SCENE_MAP)
 		RetrodexSource.patch_script('Game_Player_Visuals', 'This Gym of Mine: hold B to run', RUN)
 		RetrodexSource.patch_script('PScreen_Options', 'This Gym of Mine: no PC options', OPTIONS)
-		RetrodexSource.patch_script('TextEntry', 'This Gym of Mine: names with the letter grid', TEXT_ENTRY)
+		RetrodexSource.patch_script('TextEntry', 'This Gym of Mine: names with the letter grid', TEXT_ENTRY) unless $RETRODEX_DESKTOP
 		RetrodexSource.patch_script('PScreen_ReadyMenu', 'This Gym of Mine: Ready menu on SELECT', READY)
 		RetrodexSource.patch_script('PScreen_PauseMenu', 'This Gym of Mine: X/START close the menu', PAUSE_MENU)
 		if RetrodexSource.patch_script('Scene_Controls', 'This Gym of Mine: phone controls page', replace: CONTROLS)
@@ -4390,7 +4454,7 @@ module RetrodexTGOMRankUp
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
 		RetrodexSource.patch_script('UI_Options', 'This Gym of Mine RankUp: no PC options', OPTIONS)
-		RetrodexSource.patch_script('UI_TextEntry', 'This Gym of Mine RankUp: names with the letter grid', TEXT_ENTRY)
+		RetrodexSource.patch_script('UI_TextEntry', 'This Gym of Mine RankUp: names with the letter grid', TEXT_ENTRY) unless $RETRODEX_DESKTOP
 		RetrodexSource.patch_script('UI_ReadyMenu', 'This Gym of Mine RankUp: Ready menu on Y', READY)
 		if RetrodexSource.patch_script('UI_Controls', 'This Gym of Mine RankUp: phone controls page', replace: CONTROLS)
 			RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
@@ -4810,7 +4874,8 @@ RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
 RetrodexOldApi.watch
-RetrodexKeyTexts.watch
+# On a PC the texts already name the right keys.
+RetrodexKeyTexts.watch unless $RETRODEX_DESKTOP
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run

@@ -59,6 +59,8 @@ export class Sync {
   private loaded: Promise<void> | null = null;
   /** One job at a time for each game. */
   private queue = new Map<string, Promise<unknown>>();
+  /** Saves being written on this device right now. */
+  private writing = new Map<string, Promise<unknown>>();
 
   constructor(device: Device, cloud: Cloud, store: MemoryStore, now: () => number = Date.now) {
     this.device = device;
@@ -252,14 +254,18 @@ export class Sync {
   }
 
   /** Brings a save here. The native side keeps a copy of the replaced files. */
-  private async download(path: string, files: CloudFile[]): Promise<void> {
+  private async download(path: string, files: CloudFile[], skipped = () => false): Promise<void> {
     const full: { name: string; sha: string; data: string }[] = [];
     for (const f of files) full.push({ name: f.name, sha: f.sha, data: await this.cloud.get(f.sha) });
-    await this.device.replace(path, full);
+    // The game may have been opened in the meantime: its saves are not touched.
+    if (skipped()) throw new OfflineError('skipped');
+    const write = this.device.replace(path, full);
+    this.writing.set(path, write.catch(() => {}));
+    await write;
   }
 
-  private async take(game: SyncGame, l: Look, e: CloudSave): Promise<void> {
-    await this.download(game.path, e.files);
+  private async take(game: SyncGame, l: Look, e: CloudSave, skipped?: () => boolean): Promise<void> {
+    await this.download(game.path, e.files, skipped);
     await this.remember(game.path, {
       ...l.memory,
       playMs: e.playMs,
@@ -269,8 +275,16 @@ export class Sync {
 
   // ---------- what the screens call ----------
 
-  /** Before a game starts: fetches news, or says what to ask the player. */
-  beforePlay(game: SyncGame): Promise<PlayAnswer> {
+  /** Resolves when no save of this game is being written: only then the game may start. */
+  async written(path: string): Promise<void> {
+    await this.writing.get(path);
+  }
+
+  /**
+   * Before a game starts: fetches news, or says what to ask the player. Once
+   * [skipped] says true (the player did not want to wait) nothing is written here.
+   */
+  beforePlay(game: SyncGame, skipped = () => false): Promise<PlayAnswer> {
     return this.alone(game.path, async (): Promise<PlayAnswer> => {
       try {
         await this.refresh();
@@ -279,7 +293,7 @@ export class Sync {
         const state = this.stateOf(l);
         if (state === 'pick' && e) return { kind: 'pick', local: this.local(l), cloud: e };
         if (state === 'new' && e) {
-          await this.take(game, l, e);
+          await this.take(game, l, e, skipped);
           return { kind: 'go', note: 'resumed', from: e };
         }
         if (state === 'ok' && e) await this.adopt(game.path, l, e);
@@ -421,6 +435,25 @@ export class Sync {
     this.setEntry(current);
     await this.save();
     return current;
+  }
+
+  /** Which cloud saves can be played here: with the same version, or only with another one. */
+  async places(games: SyncGame[]): Promise<Record<string, 'here' | 'other'>> {
+    await this.ready();
+    const looks: Look[] = [];
+    for (const g of games) {
+      try {
+        looks.push(await this.look(g));
+      } catch {
+        // A damaged game: not a reason to hide the others.
+      }
+    }
+    const out: Record<string, 'here' | 'other'> = {};
+    for (const c of this.memory.cloud) {
+      if (looks.some((l) => l.slot === c.slot)) out[c.slot] = 'here';
+      else if (looks.some((l) => l.key === c.game)) out[c.slot] = 'other';
+    }
+    return out;
   }
 
   /** The cloud save that belongs to an installed game. */

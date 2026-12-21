@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Badge } from '@/components/badge';
@@ -9,6 +10,8 @@ type Props = {
   subtitle: string;
   /** Total play time, shown next to the badge. */
   playTime?: string | null;
+  /** Replaces the subtitle, e.g. the state of the save in the cloud. */
+  status?: ReactNode;
   cover?: string;
   /** Language label such as "ITA", when known. */
   badge?: string | null;
@@ -26,6 +29,7 @@ export function Cartridge({
   title,
   subtitle,
   playTime,
+  status,
   cover,
   badge,
   system,
@@ -61,9 +65,11 @@ export function Cartridge({
                 minimumFontScale={0.7}>
                 {title.toUpperCase()}
               </Text>
-              <Text style={styles.subtitle} numberOfLines={1}>
-                {subtitle}
-              </Text>
+              {status ?? (
+                <Text style={styles.subtitle} numberOfLines={1}>
+                  {subtitle}
+                </Text>
+              )}
               <View style={styles.infoRow}>
                 {system && <Badge label={system} tone={system === 'RPG' ? 'muted' : 'main'} />}
                 {badge && <Badge label={badge} />}
