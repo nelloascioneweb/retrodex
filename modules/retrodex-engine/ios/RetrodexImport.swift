@@ -527,6 +527,7 @@ enum RetrodexImport {
     let game = findGameFolder(top) ?? top
     try? FileManager.default.removeItem(at: RetrodexPaths.support.appendingPathComponent("saves").appendingPathComponent(game.lastPathComponent))
     try? FileManager.default.removeItem(at: RetrodexArt.dir(game))
+    try? FileManager.default.removeItem(at: RetrodexPaths.saveBackups(for: game))
     try FileManager.default.removeItem(at: top)
   }
 }

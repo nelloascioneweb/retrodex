@@ -26,7 +26,7 @@ const O = 'https://cloud.test';
 const sha = (d) => createHash('sha256').update(d).digest('hex');
 const go = (path, init = {}) => mf.dispatchFetch(O + path, { redirect: 'manual', ...init });
 
-async function code(as, verifier, redirect = 'retrodex://auth') {
+async function code(as, verifier, redirect = 'retrodex-login://auth') {
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const a = await go(`/auth/start?${new URLSearchParams({ provider: 'dev', challenge, redirect, as })}`);
   assert.equal(a.status, 302);
@@ -133,7 +133,7 @@ test('login: one use, right verifier, allowed return only', async () => {
   assert.equal((await post('wrong')).status, 401);
   assert.equal((await post('v'.repeat(43))).status, 401, 'a failed try burns the code');
   const challenge = 'a'.repeat(43);
-  for (const redirect of ['https://evil.example/auth', 'http://127.0.0.1:80@evil.example/auth', 'retrodex://auth.evil', 'http://127.0.0.1:5000/auth?x=']) {
+  for (const redirect of ['https://evil.example/auth', 'http://127.0.0.1:80@evil.example/auth', 'retrodex-login://auth.evil', 'http://127.0.0.1:5000/auth?x=']) {
     const r = await go(`/auth/start?${new URLSearchParams({ provider: 'dev', challenge, redirect })}`);
     assert.equal(r.status, 400, redirect);
     await r.text();
@@ -185,7 +185,7 @@ test('online the test login is off, and no secret means no service', async () =>
   const live = make({ DEV_LOGIN: '', GOOGLE_CLIENT_ID: 'g', GOOGLE_CLIENT_SECRET: 's' });
   const s = await (await live.dispatchFetch(O + '/v1/status')).json();
   assert.deepEqual(s.providers, ['google']);
-  const q = new URLSearchParams({ challenge: 'a'.repeat(43), redirect: 'retrodex://auth', provider: 'dev' });
+  const q = new URLSearchParams({ challenge: 'a'.repeat(43), redirect: 'retrodex-login://auth', provider: 'dev' });
   const dev = await live.dispatchFetch(`${O}/auth/start?${q}`, { redirect: 'manual' });
   assert.equal(dev.status, 400);
   await dev.text();

@@ -110,7 +110,29 @@ export type ZipInfo = {
   inner?: string | null;
 };
 
-type NativeEngine = {
+/** One of the player's saves (cloud saves). */
+export type SaveItem = { name: string; size: number; mtime: number; sha: string };
+
+/** Which game and version is installed (cloud saves). */
+export type InstalledGameInfo = {
+  fp: string;
+  system: string;
+  iniTitle?: string | null;
+  source?: string | null;
+  patchName?: string | null;
+  patchLanguage?: string | null;
+  romCode?: string | null;
+  romTitle?: string | null;
+};
+
+export type NativeEngine = {
+  canSyncSaves?(): boolean;
+  gameInfo?(gamePath: string): Promise<InstalledGameInfo>;
+  listSaves?(gamePath: string): Promise<SaveItem[]>;
+  readSave?(gamePath: string, name: string): Promise<string>;
+  replaceSaves?(gamePath: string, files: { name: string; sha: string; data: string }[]): Promise<void>;
+  watchSaves?(gamePath: string): void;
+  takeLoginReturn?(): string | null;
   getGamesDirectory(): string;
   isEngineInstalled(): boolean;
   listGames(): InstalledGame[];
@@ -150,6 +172,8 @@ type NativeEngine = {
   completePlayUpdate?(): void;
   addListener(event: 'onExtractProgress', listener: (e: ExtractProgress) => void): EventSubscription;
   addListener(event: 'onPlayUpdate', listener: (e: PlayUpdateState) => void): EventSubscription;
+  addListener(event: 'onSavesChanged', listener: (e: { path: string }) => void): EventSubscription;
+  addListener(event: 'onLoginReturn', listener: () => void): EventSubscription;
   addListener(event: 'onGameEnded', listener: (e: { path: string }) => void): EventSubscription;
 };
 
@@ -333,6 +357,19 @@ export async function exportSaves(gamePath: string): Promise<SavesExport | null>
 export async function importSaves(gamePath: string): Promise<SavesImport | null> {
   if (!native?.importSaves) throw new Error('Engine not available in this build');
   return native.importSaves(gamePath);
+}
+
+/** Functions of the native module used by the cloud saves (src/cloud), or null in builds before 0.2.17. */
+export function cloudNative(): Required<
+  Pick<NativeEngine, 'gameInfo' | 'listSaves' | 'readSave' | 'replaceSaves' | 'watchSaves'>
+> &
+  Pick<NativeEngine, 'takeLoginReturn' | 'addListener'> | null {
+  try {
+    if (!native?.canSyncSaves?.()) return null;
+    return native as ReturnType<typeof cloudNative>;
+  } catch {
+    return null;
+  }
 }
 
 /** True when this build has the GBA / GB / DS emulators. */

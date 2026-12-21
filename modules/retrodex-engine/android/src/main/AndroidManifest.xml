@@ -42,6 +42,23 @@
             android:resizeableActivity="true"
             android:preferMinimalPostProcessing="true"
             android:exported="false" />
+        <!-- Cloud saves: held by a running game so that the app can copy its saves (GameWatch.kt). -->
+        <service
+            android:name="io.github.nelloascioneweb.retrodex.engine.GameWatchService"
+            android:exported="false" />
+        <!-- End of the sign-in in the browser (GameWatch.kt). -->
+        <activity
+            android:name="io.github.nelloascioneweb.retrodex.engine.LoginReturnActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:noHistory="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="retrodex-login" android:host="auth" />
+            </intent-filter>
+        </activity>
         <!-- Hands a downloaded Retrodex update to the system installer (AppUpdater.kt). -->
         <provider
             android:name="io.github.nelloascioneweb.retrodex.engine.UpdateFileProvider"

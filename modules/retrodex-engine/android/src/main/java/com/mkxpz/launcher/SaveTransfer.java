@@ -121,7 +121,13 @@ public final class SaveTransfer
             collectSaveFiles(gameDir, inGame);
             long since = installedAt(gameDir);
             for (File f : inGame.values()) {
-                if (!unique.containsKey(f.getName()) && (since <= 0 || f.lastModified() > since + IMPORT_MARGIN_MS))
+                if (since > 0 && f.lastModified() <= since + IMPORT_MARGIN_MS)
+                    continue;
+                // The same name in both places (saves imported once, then
+                // played in a game that writes next to Game.ini): the last
+                // one written is the player's.
+                File other = unique.get(f.getName());
+                if (other == null || f.lastModified() > other.lastModified())
                     unique.put(f.getName(), f);
             }
         }

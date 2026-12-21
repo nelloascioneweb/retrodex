@@ -33,7 +33,7 @@ function plain(text: string): string {
 export function gameKey(info: GameInfo, title: string): string {
   if (info.romCode) return slug(`${info.romCode} ${info.romTitle ?? ''}`) || 'rom';
   const name = plain(info.iniTitle || title)
-    .replace(/pok[e]?mon/g, ' ')
+    .replace(/pok.?mon/g, ' ')
     .replace(/\bv(er(sion)?)?\.?\s*\d[\w.]*/g, ' ')
     .replace(/\b\d+(\.\d+)+[a-z]?\b/g, ' ')
     .replace(LANGUAGE_WORDS, ' ');

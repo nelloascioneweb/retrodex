@@ -31,7 +31,7 @@ async function device(who, name) {
   d.signIn = async () => {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const a = await mf.dispatchFetch(api.loginUrl('dev', challenge, 'retrodex://auth') + '&as=' + who, { redirect: 'manual' });
+    const a = await mf.dispatchFetch(api.loginUrl('dev', challenge, 'retrodex-login://auth') + '&as=' + who, { redirect: 'manual' });
     const page = await (await mf.dispatchFetch(a.headers.get('location'))).text();
     d.token = (await api.openSession(/code=([\w.-]+)/.exec(page)[1], verifier, name, 'test')).token;
   };

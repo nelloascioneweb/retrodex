@@ -653,6 +653,17 @@ class HandheldActivity : Activity() {
 
   // ---------------------------------------------------------------- lifecycle
 
+  override fun onStart() {
+    super.onStart()
+    // Cloud saves: the app copies them while the game runs.
+    com.mkxpz.GameLink.start(this)
+  }
+
+  override fun onStop() {
+    com.mkxpz.GameLink.stop(this)
+    super.onStop()
+  }
+
   override fun onResume() {
     super.onResume()
     hideSystemBars()

@@ -944,6 +944,49 @@ class RetrodexEngineModule : Module() {
   /** An RPG Maker game (Game.ini) or a GBA/DS game (retrodex.json with a system). */
   private fun isGameDir(dir: File) = File(dir, "Game.ini").isFile || isHandheldGame(dir)
 
+  private var gameWatch: GameWatch? = null
+
+  /** Fingerprints already computed (path -> what they were computed from, result). */
+  private val fingerprints = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+
+  private fun saveBackupsDir(game: File) = File(File(context.filesDir, "save-backups"), game.name)
+
+  private fun cloudSaves(game: File): CloudSaves {
+    if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
+    val meta = readMeta(game)
+    return CloudSaves(
+      game,
+      MainActivity.saveDirFor(context, game.absolutePath),
+      saveBackupsDir(game),
+      isHandheldGame(game),
+      maxOf(meta.optLong("importedAt", 0), meta.optLong("patchedAt", 0))
+    )
+  }
+
+  private fun gameInfo(game: File): Map<String, String?> {
+    if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
+    val meta = readMeta(game)
+    fun text(key: String) = meta.optString(key).ifEmpty { null }
+    val rom = isHandheldGame(game)
+    val fp = if (rom) {
+      text("romCrc") ?: String.format("%08X", RomPatch.crc32(File(game, meta.optString("rom"))))
+    } else {
+      val stamp = GameFingerprint.stamp(game)
+      fingerprints[game.path]?.takeIf { it.first == stamp }?.second
+        ?: GameFingerprint.of(game).also { fingerprints[game.path] = stamp to it }
+    }
+    return mapOf(
+      "fp" to fp,
+      "system" to (if (rom) meta.optString("system") else "rgss"),
+      "iniTitle" to (if (rom) null else readTitle(File(game, "Game.ini"))),
+      "source" to text("source"),
+      "patchName" to text("patchName"),
+      "patchLanguage" to text("patchLanguage"),
+      "romCode" to (if (rom) text("romCode") else null),
+      "romTitle" to (if (rom) text("romTitle") else null)
+    )
+  }
+
   /**
    * Exports the cartridge save of a GBA/DS game as "<title>.sav", the name
    * mGBA, melonDS and most emulators on PC look for next to the ROM.
@@ -1144,10 +1187,11 @@ class RetrodexEngineModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RetrodexEngine")
 
-    Events("onExtractProgress", "onPlayUpdate")
+    Events("onExtractProgress", "onPlayUpdate", "onSavesChanged", "onLoginReturn")
 
-    // Copies left by an import that did not finish (the app was closed).
     OnCreate {
+      LoginReturnActivity.listener = { sendEvent("onLoginReturn", mapOf<String, Any>()) }
+      // Copies left by an import that did not finish (the app was closed).
       try {
         appContext.reactContext?.cacheDir?.let { File(it, "import").deleteRecursively() }
       } catch (e: Exception) {
@@ -1173,6 +1217,57 @@ class RetrodexEngineModule : Module() {
     }
 
     Function("canManageSaves") { true }
+
+    // --- Cloud saves (src/cloud) ---------------------------------------------
+    Function("canSyncSaves") { true }
+
+    // Which game and version this is: { fp, system, iniTitle, source, ... }.
+    AsyncFunction("gameInfo") { gamePath: String -> gameInfo(File(gamePath)) }
+
+    // The player's saves: [{ name, size, mtime, sha }].
+    AsyncFunction("listSaves") { gamePath: String ->
+      cloudSaves(File(gamePath)).list().map { (name, f) ->
+        mapOf(
+          "name" to name,
+          "size" to f.length().toDouble(),
+          "mtime" to f.lastModified().toDouble(),
+          "sha" to CloudSaves.sha256(f)
+        )
+      }
+    }
+
+    // One save, base64.
+    AsyncFunction("readSave") { gamePath: String, name: String ->
+      val file = cloudSaves(File(gamePath)).list()[name] ?: throw IOException("Save not found: $name")
+      android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+    }
+
+    // Puts [{ name, sha, data (base64) }] in place of the current saves; the
+    // old ones are copied to files/save-backups/<game> first.
+    AsyncFunction("replaceSaves") { gamePath: String, files: List<Map<String, String>> ->
+      val content = LinkedHashMap<String, ByteArray>()
+      for (f in files) {
+        val data = android.util.Base64.decode(f["data"] ?: "", android.util.Base64.DEFAULT)
+        val sha = GameFingerprint.hex(GameFingerprint.sha256().digest(data))
+        if (sha != f["sha"]) throw IOException("Damaged download: ${f["name"]}")
+        content[f["name"] ?: ""] = data
+      }
+      cloudSaves(File(gamePath)).replace(content)
+    }
+
+    // While a game runs, "onSavesChanged" { path } when it writes a save.
+    // An empty path stops looking.
+    Function("watchSaves") { gamePath: String ->
+      if (gamePath.isEmpty()) gameWatch?.stop()
+      else {
+        val watch = gameWatch ?: GameWatch(context) { sendEvent("onSavesChanged", mapOf("path" to it)) }
+        gameWatch = watch
+        watch.start(gamePath, cloudSaves(File(gamePath)))
+      }
+    }
+
+    // The address the browser came back with after the sign-in, once.
+    Function("takeLoginReturn") { LoginReturnActivity.take() }
 
     // Copies the player's saves into a folder chosen by the user. Resolves with
     // { exported: names }, or null if the picker was cancelled.
@@ -1570,6 +1665,7 @@ class RetrodexEngineModule : Module() {
         } ?: throw IllegalArgumentException("Not an installed game: $path")
       MainActivity.saveDirFor(context, top.absolutePath).deleteRecursively()
       artDir(top).deleteRecursively()
+      saveBackupsDir(top).deleteRecursively()
       if (!top.deleteRecursively()) throw IOException("Could not delete $top")
     }
 

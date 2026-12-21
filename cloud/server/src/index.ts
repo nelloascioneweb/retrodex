@@ -8,7 +8,7 @@ export { Player } from './player';
 type State = { exp: number; p: Provider; c: string; r: string; n: string; v?: string };
 
 /** Where a finished login may go back to: the app, or Retrodex on this same PC. */
-const REDIRECT = /^(retrodex:\/\/auth|http:\/\/127\.0\.0\.1:\d{4,5}\/auth)$/;
+const REDIRECT = /^(retrodex-login:\/\/auth|http:\/\/127\.0\.0\.1:\d{4,5}\/auth)$/;
 const MAX_BODY = 24 * 1024 * 1024;
 
 export default {

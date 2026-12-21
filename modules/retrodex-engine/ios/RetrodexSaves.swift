@@ -48,10 +48,17 @@ enum RetrodexSaves {
     var inGameOrder: [String] = []
     collect(game, into: &inGame, order: &inGameOrder)
     let since = installedAt(game)
-    for name in inGameOrder where found[name] == nil {
+    func modified(_ url: URL) -> Date {
+      (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+    for name in inGameOrder {
       let url = inGame[name]!
-      let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-      if since == nil || modified > since!.addingTimeInterval(importMargin) {
+      if let since, modified(url) <= since.addingTimeInterval(importMargin) { continue }
+      // The same name in both places (saves imported once, then played in a
+      // game that writes next to Game.ini): the last one written is the player's.
+      if let other = found[name] {
+        if modified(url) > modified(other) { found[name] = url }
+      } else {
         found[name] = url
         order.append(name)
       }

@@ -406,6 +406,8 @@ public class MainActivity extends SDLActivity
 
         // Retrodex: "players online" counter, while the game is on screen.
         if (hasGame(new File(GAME_PATH))) OnlinePresence.start(this);
+        // Cloud saves: the app copies them while the game runs.
+        GameLink.start(this);
 
         if (!mStarted) {
             // Check for main OBB file
@@ -435,6 +437,7 @@ public class MainActivity extends SDLActivity
     protected void onStop()
     {
         OnlinePresence.stop();
+        GameLink.stop(this);
         super.onStop();
     }
 
