@@ -1,0 +1,219 @@
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, screen, shell } from 'electron';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, normalize, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { Engine } from './engine';
+import { Login } from './login';
+
+const ORIGIN = 'app://retrodex';
+const resources = app.isPackaged ? process.resourcesPath : join(__dirname, '..', 'resources');
+const web = join(resources, 'web');
+
+// A normal, secure page address: the app's settings stay between two runs.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+]);
+
+// Everything in one place, not in the folder that Windows copies between PCs: games are big.
+const data = process.env.RETRODEX_DATA || join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Retrodex');
+mkdirSync(data, { recursive: true });
+app.setPath('userData', join(data, 'app'));
+
+let win: BrowserWindow | null = null;
+let quitting = false;
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', show);
+  app.on('before-quit', () => (quitting = true));
+  app.on('window-all-closed', () => app.quit());
+  void app.whenReady().then(start);
+}
+
+function show(): void {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function start(): void {
+  const engine = new Engine(
+    {
+      data,
+      engine: join(resources, 'engine'),
+      sevenZip: join(resources, '7zip', process.platform === 'win32' ? '7z.exe' : '7z'),
+      outside: [join(app.getPath('home'), 'Saved Games'), app.getPath('appData')],
+    },
+    {
+      emit: (event, value) => win?.webContents.send('event', event, value),
+      pickFiles: async ({ folder, many, extensions }) => {
+        const r = await dialog.showOpenDialog(win!, {
+          properties: [folder ? 'openDirectory' : 'openFile', ...(many ? (['multiSelections'] as const) : []), ...(folder ? (['createDirectory'] as const) : [])],
+          filters: extensions ? [{ name: extensions.map((e) => '.' + e).join(', '), extensions }] : undefined,
+        });
+        return r.canceled ? [] : r.filePaths;
+      },
+      screen: () => {
+        const d = screen.getDisplayMatching(win!.getBounds());
+        return {
+          width: Math.floor(d.workAreaSize.width * d.scaleFactor),
+          height: Math.floor(d.workAreaSize.height * d.scaleFactor),
+        };
+      },
+      gameStarted: () => win?.minimize(),
+      gameEnded: show,
+    }
+  );
+  const login = new Login((url) => shell.openExternal(url), show);
+  const secrets = new Secrets(join(data, 'app', 'secrets.json'));
+
+  const own: Record<string, (...args: never[]) => unknown> = {
+    getGamesDirectory: () => engine.gamesDir,
+    login: (url: string) => {
+      if (!/^https:\/\//.test(url) && !process.env.RETRODEX_DATA) throw new Error('Not a sign-in address');
+      return login.start(url, app.getLocale());
+    },
+    cancelLogin: () => login.cancel(),
+    getSecret: (key: string) => secrets.get(key),
+    setSecret: (key: string, value: string | null) => secrets.set(key, value),
+  };
+  const allowed = new Set(
+    'isEngineInstalled listGames launchGame setPreload setOnlineSession engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame pickZip importZip inspectZip prepareZip applyPatch exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves outsideSaves takeOutsideSaves ignoreOutsideSaves'.split(
+      ' '
+    )
+  );
+  const run = (name: string, args: unknown[]): unknown => {
+    if (Object.hasOwn(own, name)) return own[name](...(args as never[]));
+    if (!allowed.has(name)) throw new Error('Unknown function: ' + name);
+    return (engine as unknown as Record<string, (...a: unknown[]) => unknown>)[name](...args);
+  };
+  const failed = (e: unknown) => ({ error: { message: (e as Error).message ?? String(e), code: (e as { code?: string }).code } });
+  const ours = (e: { senderFrame: { url: string } | null }) => !!e.senderFrame?.url.startsWith(ORIGIN + '/');
+  ipcMain.handle('call', async (e, name: string, args: unknown[]) => {
+    if (!ours(e)) return failed(new Error('Not allowed'));
+    try {
+      return { value: await run(name, args) };
+    } catch (x) {
+      return failed(x);
+    }
+  });
+  ipcMain.on('callNow', (e, name: string, args: unknown[]) => {
+    try {
+      e.returnValue = ours(e) ? { value: run(name, args) } : failed(new Error('Not allowed'));
+    } catch (x) {
+      e.returnValue = failed(x);
+    }
+  });
+
+  protocol.handle('app', (req) => page(req, engine));
+
+  win = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 420,
+    minHeight: 520,
+    backgroundColor: '#0F0A24',
+    title: 'Retrodex',
+    icon: join(resources, 'icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      // Behind a game the app goes on copying the saves.
+      backgroundThrottling: false,
+    },
+  });
+  win.removeMenu();
+  // Closed during a game: it waits, so that the last save still goes to the cloud.
+  win.on('close', (e) => {
+    if (engine.isRunning() && !quitting) {
+      e.preventDefault();
+      win?.minimize();
+    }
+  });
+  win.on('closed', () => (win = null));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https|mailto):/.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(ORIGIN + '/')) e.preventDefault();
+  });
+  win.webContents.session.setPermissionRequestHandler((_w, _p, answer) => answer(false));
+  void win.loadURL(ORIGIN + '/');
+}
+
+const TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  json: 'application/json',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  ico: 'image/x-icon',
+  ttf: 'font/ttf',
+  woff2: 'font/woff2',
+};
+
+async function page(req: Request, engine: Engine): Promise<Response> {
+  const url = new URL(req.url);
+  if (url.host !== 'retrodex') return new Response(null, { status: 404 });
+  const path = decodeURIComponent(url.pathname);
+  if (path.startsWith('/_picture/')) {
+    const file = path.slice('/_picture/'.length);
+    if (!engine.isPicture(file)) return new Response(null, { status: 404 });
+    return net.fetch(pathToFileURL(file).href);
+  }
+  if (path === '/_retrodex/bridge.js')
+    return new Response(readFileSync(join(__dirname, 'bridge.js')), { headers: { 'Content-Type': TYPES.js } });
+  let file = normalize(join(web, path));
+  if (!file.startsWith(web + sep) || !existsSync(file) || path.endsWith('/')) file = join(web, 'index.html');
+  const ext = file.slice(file.lastIndexOf('.') + 1);
+  const headers = { 'Content-Type': TYPES[ext] ?? 'application/octet-stream' };
+  if (ext !== 'html') return new Response(readFileSync(file), { headers });
+  const html = readFileSync(file, 'utf8').replace(
+    /<head>/i,
+    `<head><style>html,body{background:#0F0A24}</style><script src="/_retrodex/bridge.js"></script>`
+  );
+  return new Response(html, {
+    headers: {
+      ...headers,
+      'Content-Security-Policy':
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    },
+  });
+}
+
+/** Small secrets encrypted by Windows for this user. */
+class Secrets {
+  constructor(private file: string) {}
+
+  private read(): Record<string, string> {
+    try {
+      return JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+
+  get(key: string): string | null {
+    try {
+      const v = this.read()[key];
+      return v ? safeStorage.decryptString(Buffer.from(v, 'base64')) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  set(key: string, value: string | null): void {
+    const all = this.read();
+    if (value === null) delete all[key];
+    else all[key] = safeStorage.encryptString(value).toString('base64');
+    writeFileSync(this.file, JSON.stringify(all));
+  }
+}
