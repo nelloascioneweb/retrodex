@@ -75,6 +75,7 @@ jobs:
           path: desktop/out/Retrodex-Setup-*.exe
       # This machine has no graphics card: a software OpenGL, only for the trial.
       - uses: msys2/setup-msys2@v2
+        id: msys2
         with:
           msystem: mingw64
           install: mingw-w64-x86_64-mesa mingw-w64-x86_64-gdb
@@ -92,16 +93,10 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
           SDL_AUDIODRIVER: dummy
           ALSOFT_DRIVERS: "null"
+          GDB: ${{ steps.msys2.outputs.msys2-location }}\mingw64\bin\gdb.exe
         run: |
           npm install --no-save playwright-core@1
           node test/window.mjs out/win-unpacked/Retrodex.exe
-      - name: Where the engine is stuck
-        if: failure()
-        shell: msys2 {0}
-        run: |
-          ps -W | grep -i mkxp || { echo 'The engine is closed'; exit 0; }
-          pid=$(ps -W | grep -i mkxp-z | awk '{print $4}' | head -1)
-          timeout 90 gdb -p "$pid" -batch -ex 'info sharedlibrary' -ex 'thread apply all bt 40' 2>&1 | tail -300
       - uses: actions/upload-artifact@v4
         if: always()
         with:

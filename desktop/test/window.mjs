@@ -4,6 +4,7 @@
  *   node test/window.mjs [Retrodex.exe]   (without: Electron with dist/ and resources/)
  * Needs playwright-core. Pictures go to test/pictures.
  */
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +73,15 @@ try {
       return { minimized: w.isMinimized(), visible: w.isVisible(), focused: w.isFocused(), bounds: w.getBounds() };
     });
   console.log('window', JSON.stringify(await state()));
+  if (process.env.GDB && !readFileSync(join(data, 'Retrodex', 'engine.log'), 'utf8').includes('[app] closed')) {
+    // The game is over but its process is not: say where it stopped.
+    const pid = /"mkxp-z\.exe","(\d+)"/.exec(execFileSync('tasklist', ['/fo', 'csv', '/fi', 'imagename eq mkxp-z.exe'], { encoding: 'utf8' }))?.[1];
+    console.log('stuck engine', pid);
+    if (pid) {
+      const r = spawnSync(process.env.GDB, ['-p', pid, '-batch', '-ex', 'thread apply all bt 40'], { encoding: 'utf8', timeout: 90_000 });
+      console.log(String(r.error ?? ''), (r.stdout + r.stderr).slice(-20_000));
+    }
+  }
   console.log(readdirSync(join(data, 'Retrodex'), { recursive: true }).filter((f) => !/[\\/]?(app|stdlib)[\\/]/.test(f)).join('\n'));
   const reports = join(data, 'Retrodex', 'reports');
   for (const f of existsSync(reports) ? readdirSync(reports) : []) console.log(readFileSync(join(reports, f), 'utf8'));
