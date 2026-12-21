@@ -912,6 +912,37 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes RetrodexEssentialsFixes.fix_delete_combo(combo), "Input.press?(Input::BACK) && (Input.press?(Input::CTRL) || Input.press?(Input::L))"
   end
 
+  def test_key_texts_typed_help_and_games
+    f = ->(t) { RetrodexKeyTexts.fix(t) }
+    assert_equal "Enter text using the keyboard. Press\nB to cancel, or A to confirm.", f.("Enter text using the keyboard. Press\nESC to cancel, or ENTER to confirm.")
+    assert_equal "Enter text using the keyboard. Press\nA to confirm, or B to cancel.", f.("Enter text using the keyboard. Press\nEnter to confirm, or Esc to cancel.")
+    assert_equal "Inserisci il testo usando la tastiera. Premi\nA per confermare, o B per annullare.", f.("Inserisci il testo usando la tastiera. Premi\nInvio per confermare, o Esc per annullare.")
+    assert_equal "Escribe texto usando el teclado.\nPulsa A para confirmar.", f.("Escribe texto usando el teclado.\nPulsa ENTER para confirmar.")
+    assert_equal "Press ENTER to start", f.("Press ENTER to start"), "only typing help"
+    assert_equal "Place your wager with the arrows, then press A.", f.("Place your wager with the arrows, then press the C key.")
+    RetrodexKeyTexts.instance_variable_set(:@table, RetrodexKeyTexts::COMMON + RetrodexKeyTexts::GAMES.values.flatten(1))
+    assert_equal "\bFeeling slow? Press Y.", f.("\bFeeling slow? Press the 'F' or 'F7' key.")
+    assert_equal "Try pressing L or \nR in battle to inspect", f.("Try pressing Q or \nW in battle to inspect")
+    assert_equal "Es f\u00e1cil, aprietas el \nbot\u00f3n A.", f.("Es f\u00e1cil, aprietas la \ntecla C.")
+    mt = Module.new do
+      def self.getFromHash(t, s) s end
+      def self.getFromMapHash(m, s) s end
+    end
+    mt.singleton_class.prepend(RetrodexKeyTexts::Lookup)
+    assert_equal "Pulsa L.", mt.getFromMapHash(1, "Pulsa la tecla 'Alt' izquierda.")
+  ensure
+    RetrodexKeyTexts.instance_variable_set(:@table, nil)
+  end
+
+  def test_reunion_universe_map_legend
+    code = "    :FR => 'Shift: Lista',\n    :EN => 'Shift: List'\n    :FR => 'Ctrl +/-: Zoom',\n    :EN => 'Ctrl +/-: Zoom'\n" \
+           "    :FR => 'Invio/Clic: Dettagli',\n    :EN => 'Enter/Clic: Detail'\n"
+    group = RetrodexEssentialsFixes::PLUGINS.find { |w, _| w.include?('legend') }[1]
+    out = RetrodexSource.apply(code, group, "t")
+    assert_equal "    :FR => 'X: Lista',\n    :EN => 'X: List'\n    :FR => 'R +/-: Zoom',\n    :EN => 'R +/-: Zoom'\n" \
+                 "    :FR => 'A: Dettagli',\n    :EN => 'A: Detail'\n", out
+  end
+
   def test_xenoverse_select_sorts_bag
     code = "\t\t\tif Input.trigger?(Input::ALT) && @curPocket.length>1 && !@switching\r\n"
     out = RetrodexSource.apply(code, RetrodexXeno::BAG_SORT, "t")

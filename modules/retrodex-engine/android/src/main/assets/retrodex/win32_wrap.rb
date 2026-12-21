@@ -4458,6 +4458,15 @@ module RetrodexEssentialsFixes
 			["      if Input.press?(Input::CTRL)\n        if Input.trigger?(Input::UP)\n          @sprites['principal'].zoom_x += 0.1\n",
 			 "      if Input.press?(Input::CTRL) || Input.press?(Input::R)\n        if Input.trigger?(Input::UP)\n          @sprites['principal'].zoom_x += 0.1\n"],
 		]],
+		# Its legend (:FR holds the Italian): Shift is X/START, Enter A.
+		['Universe map: phone keys in the legend', [
+			["'Ctrl +/-: Zoom'", "'R +/-: Zoom'"],
+			["'Ctrl +/-: Zoom'", "'R +/-: Zoom'"],
+			["'Shift: Lista'", "'X: Lista'"],
+			["'Shift: List'", "'X: List'"],
+			["'Invio/Clic: Dettagli'", "'A: Dettagli'"],
+			["'Enter/Clic: Detail'", "'A: Detail'"],
+		]],
 	]
 
 	def self.run
@@ -4577,6 +4586,93 @@ module RetrodexOldApi
 		@tp.enable
 	end
 end
+# Texts of the games that name PC keys, rewritten with the phone buttons as
+# the game looks them up (MessageTypes: _INTL texts of the scripts and the
+# texts of map events, in every language file), so what the game says
+# matches the keys Retrodex gives it. Help of typed text (all games):
+# Enter is A, Esc is B. Then the lines of each game.
+module RetrodexKeyTexts
+	KEYBOARD = /keyboard|tastiera|teclado|clavier|Tastatur/
+	TYPED = [
+		[/\b(?:ENTER|INVIO|Invio|Intro)\b/, 'A'],
+		[/\bEnter(?=\s+(?:to|zum|para|pour|per|for)\b)/, 'A'],
+		[/\b(?:ESC|Esc)\b/, 'B'],
+	]
+	# Every game: the roulette (Reborn, Desolation) bets with C, phone A.
+	COMMON = [
+		[/then press the C key\./, 'then press A.'],
+	]
+	GAMES = {
+		# Field Notes on X/START, PULSE Dex on SELECT, inspecting on L/R.
+		'RetrodexReborn' => [
+			[/pressing Q or(\s+)W in battle/, 'pressing L or\1R in battle'],
+			[/Controls can be reconfigured from the menu or by(\s+)pressing F1\./, 'The phone controls are in the menu, under\1Controls.'],
+			[/in battle by pressing S\./, 'in battle by pressing X.'],
+			[/press D in battle to access/, 'press SELECT in battle to access'],
+		],
+		# Speed on Y, quick save on L.
+		'RetrodexFireAsh' => [
+			[/Press the 'F' or 'F7' key\./, 'Press Y.'],
+			[/utilise la touche 'F' ou 'F7'\./, 'appuie sur Y.'],
+			[/Pulsa la tecla 'F' o 'F7'\./, 'Pulsa Y.'],
+			[/Press the left 'Alt' key\./, 'Press L.'],
+			[/Appuie sur la touche 'Alt' gauche\./, 'Appuie sur L.'],
+			[/Pulsa la tecla 'Alt' izquierda\./, 'Pulsa L.'],
+		],
+		# Turbo on Y, fishing with A.
+		'RetrodexOpalo' => [
+			[/pulsando Alt\./, 'pulsando Y.'],
+			[/premendo Alt\./, 'premendo Y.'],
+			[/aprietas la(\s+)tecla C\./, "aprietas el\\1bot\u00f3n A."],
+			[/premi il tasto C\./, 'premi A.'],
+		],
+		'RetrodexGSVitro' => [
+			[/Press C for more information\./, 'Press A for more information.'],
+		],
+	}
+
+	def self.table
+		@table ||= begin
+			rows = COMMON.dup
+			GAMES.each do |mod, list|
+				m = Object.const_get(mod) rescue nil
+				rows.concat(list) if m && m.respond_to?(:game?) && (m.game? rescue false)
+			end
+			rows
+		end
+	end
+
+	def self.fix(text)
+		return text unless text.is_a?(String) && !text.empty?
+		out = text
+		TYPED.each { |re, to| out = out.gsub(re, to) } if out =~ KEYBOARD
+		table.each { |re, to| out = out.gsub(re, to) if out =~ re }
+		out
+	rescue Exception
+		text
+	end
+
+	module Lookup
+		def getFromHash(*args)
+			RetrodexKeyTexts.fix(super)
+		end
+
+		def getFromMapHash(*args)
+			RetrodexKeyTexts.fix(super)
+		end
+	end
+
+	# MessageTypes is defined by the game's scripts: hooked when it is.
+	def self.watch
+		@tp = TracePoint.new(:end) do |tp|
+			mod = tp.self
+			next unless mod.is_a?(Module) && mod.name == 'MessageTypes'
+			mod.singleton_class.prepend(Lookup) unless mod.singleton_class.ancestors.include?(Lookup)
+			@tp.disable
+		end
+		@tp.enable
+	end
+end
 # <<< retrodex-essentials-fixes
 
 # >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
@@ -4627,6 +4723,7 @@ RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
 RetrodexOldApi.watch
+RetrodexKeyTexts.watch
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run
