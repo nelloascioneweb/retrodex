@@ -64,6 +64,9 @@ jobs:
           for p in engine/patches/*.patch engine/windows/patches/*.patch; do
             echo "Applying $p"; git -C mkxp-z apply --verbose "$PWD/$p"
           done
+          # The window and the file carry Retrodex's icon.
+          cp engine/windows/icon.png mkxp-z/assets/icon.png
+          cp engine/windows/icon.ico mkxp-z/windows/icon.ico
       - name: Restore dependency cache
         id: deps
         uses: actions/cache/restore@v4
@@ -95,7 +98,8 @@ jobs:
           cd mkxp-z
           source windows/vars.sh
           meson setup build
-          cd build && ninja && strip ./mkxp-z.exe
+          cd build && ninja
+          objcopy --only-keep-debug mkxp-z.exe ../../mkxp-z.debug && strip ./mkxp-z.exe
       - name: Collect files
         run: |
           mkdir -p out && cd out
@@ -124,3 +128,7 @@ jobs:
         with:
           name: engine-windows-src
           path: engine-windows-src.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-windows-symbols
+          path: mkxp-z.debug
