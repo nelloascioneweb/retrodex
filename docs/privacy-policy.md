@@ -1,6 +1,6 @@
 # Retrodex – Privacy Policy
 
-_Last updated: 18 December 2026 (players online counter)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
+_Last updated: 22 December 2026 (optional account and cloud saves, Windows app)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
 
 Retrodex is a free, open-source app (GPL v3) for playing games made with
 RPG Maker XP that you already own. It is developed by niohammer as a hobby
@@ -8,8 +8,10 @@ project. This page explains which data the app sends over the internet and why.
 
 ## In short
 
-- No account, no ads, no analytics, no tracking.
-- Your games, patches and saves stay on your phone. They are never uploaded.
+- No ads, no analytics, no tracking. No account is needed.
+- Your games and patches stay on your device. They are never uploaded.
+- Your saves stay on your device too, unless **you** choose to sign in to keep a
+  copy in the cloud and continue on another device. You can delete it any time.
 - The app sends only anonymous technical error reports (you can turn them off),
   an anonymous "I'm online" signal for the players counter (you can turn it off),
   game titles to find cover art, and update checks.
@@ -24,7 +26,7 @@ Retrodex sends a technical report so the problem can be fixed. A report contains
 - the error message and the last lines of the technical log;
 - the name of the game folder, the game title and the name of the translation patch, if any;
 - the versions of the app, of the update and of the game engine;
-- the phone model (for example "OPPO CPH2659") and the Android version;
+- the phone model (for example "OPPO CPH2659") and the Android version (on a PC, only the Windows version);
 - a random installation ID, created by the app, that is not linked to you,
   your Google account or your phone's hardware identifiers.
 
@@ -63,12 +65,33 @@ Retrodex checks for small updates of the app (Expo EAS Update). The update serve
 receives the app version and the platform (Android), as with any app download.
 The Google Play version is updated by Google Play.
 
+The Windows app only checks on GitHub whether a newer version exists.
+
+### 5. Account and cloud saves (only if you sign in)
+
+Signing in is optional: without it nothing in this section is sent and the app
+works in full. If you sign in with Google or Apple, our server keeps:
+
+- your **e-mail address**, as given by Google or Apple (with Apple you can hide the
+  real one): it is only shown to you in the app, so you know which account you
+  are using. We never write to you and never give it to anyone;
+- a code made from your Google or Apple account number, to recognise you at the
+  next sign-in. We never see your password, contacts or anything else;
+- **copies of your save files**: the last one and up to five earlier ones for each
+  game, with the game's title, a technical fingerprint of its version and patch,
+  the date and the kind of device they come from;
+- for each device you signed in on: its kind (for example "Android phone") and
+  the last day it was used. Sign-ins not used for 180 days are deleted.
+
+The data travels over HTTPS and is stored by Cloudflare, which processes it on our
+behalf. It is used only to give you your saves back, and is never sold or shared.
+
 As for any internet connection, the servers above see your IP address; it is not
-stored together with error reports.
+stored together with error reports or with your account.
 
 ## Permissions
 
-- **Internet**: error reports, players online counter, cover art and updates.
+- **Internet**: error reports, players online counter, cover art, updates and, if you sign in, cloud saves.
 - **Vibration**: feedback of the on-screen buttons.
 - Games, patches and covers are chosen by you with Android's file picker; the app
   has no access to your other files.
@@ -80,9 +103,14 @@ data from them.
 
 ## Deleting your data
 
-Retrodex (on Google Play: "Retrodex: Retro RPG Player") has no accounts. The only
-data kept on our side are the error reports described above and, for at most
-3 hours, the anonymous code of the players counter.
+Retrodex (on Google Play: "Retrodex: Retro RPG Player") keeps on its side only the
+error reports described above, for at most 3 hours the anonymous code of the
+players counter and, if you signed in, your account and your cloud saves.
+
+- **Delete your account**: in the app, **Settings → Account → Delete account**, or
+  from the web page "Delete your Retrodex account" linked on Google Play. The
+  e-mail, the sign-ins and every save in the cloud, earlier versions included, are
+  deleted at once and for good. The saves on your devices stay where they are.
 
 - **Automatic deletion**: every error report is deleted automatically 90 days
   after it is received.
@@ -91,7 +119,7 @@ data kept on our side are the error reports described above and, for at most
 - **Ask to delete your reports now**: write to the developer e-mail shown on the
   Google Play page of Retrodex, with your phone model and the approximate date of
   the problem. All matching error reports are deleted within 30 days and we
-  confirm by e-mail. No other data about you is kept, so nothing else is retained.
+  confirm by e-mail.
 
 For any other question, write to the same e-mail or open an issue on
 [GitHub](https://github.com/nelloascioneweb/retrodex/issues).
@@ -105,7 +133,7 @@ new date.
 
 # Informativa sulla privacy (italiano)
 
-_Ultimo aggiornamento: 18 dicembre 2026 (contatore giocatori online)_
+_Ultimo aggiornamento: 22 dicembre 2026 (account facoltativo e salvataggi nel cloud, app per Windows)_
 
 Retrodex è un'app gratuita e open source (GPL v3) per giocare ai giochi creati con
 RPG Maker XP che possiedi già. È sviluppata da niohammer come progetto amatoriale.
@@ -113,8 +141,11 @@ Questa pagina spiega quali dati l'app invia su internet e perché.
 
 ## In breve
 
-- Nessun account, nessuna pubblicità, nessuna analisi statistica, nessun tracciamento.
-- Giochi, patch e salvataggi restano sul telefono e non vengono mai caricati.
+- Nessuna pubblicità, nessuna analisi statistica, nessun tracciamento. L'account non è necessario.
+- Giochi e patch restano sul tuo dispositivo e non vengono mai caricati.
+- Anche i salvataggi restano sul tuo dispositivo, a meno che **tu** non scelga di
+  accedere per tenerne una copia nel cloud e continuare su un altro dispositivo.
+  Puoi cancellarla quando vuoi.
 - L'app invia solo rapporti di errore tecnici anonimi (disattivabili), un segnale
   anonimo "sono online" per il contatore dei giocatori (disattivabile), i titoli
   dei giochi per cercare le copertine e i controlli degli aggiornamenti.
@@ -130,7 +161,7 @@ problema. Contiene:
 - il messaggio di errore e le ultime righe del log tecnico;
 - il nome della cartella del gioco, il titolo del gioco e il nome dell'eventuale patch di traduzione;
 - le versioni dell'app, dell'aggiornamento e del motore di gioco;
-- il modello del telefono (per esempio "OPPO CPH2659") e la versione di Android;
+- il modello del telefono (per esempio "OPPO CPH2659") e la versione di Android (su PC solo la versione di Windows);
 - un codice di installazione casuale, creato dall'app, non collegato a te, al tuo
   account Google o agli identificativi del telefono.
 
@@ -171,12 +202,34 @@ Retrodex controlla i piccoli aggiornamenti dell'app (Expo EAS Update). Il server
 riceve la versione dell'app e la piattaforma (Android), come per qualsiasi
 download. La versione del Google Play si aggiorna tramite Google Play.
 
+L'app per Windows controlla soltanto su GitHub se esiste una versione più recente.
+
+### 5. Account e salvataggi nel cloud (solo se accedi)
+
+L'accesso è facoltativo: senza, niente di quanto scritto qui viene inviato e l'app
+funziona per intero. Se accedi con Google o Apple, il nostro server conserva:
+
+- il tuo **indirizzo e-mail**, come lo dà Google o Apple (con Apple puoi nascondere
+  quello vero): serve solo a mostrarti nell'app quale account stai usando. Non ti
+  scriviamo mai e non lo diamo a nessuno;
+- un codice ricavato dal numero del tuo account Google o Apple, per riconoscerti
+  all'accesso successivo. Non vediamo mai la password, i contatti o altro;
+- le **copie dei tuoi salvataggi**: l'ultima e fino a cinque precedenti per ogni
+  gioco, con il titolo del gioco, un'impronta tecnica della versione e della patch,
+  la data e il tipo di dispositivo da cui arrivano;
+- per ogni dispositivo da cui hai fatto l'accesso: il tipo (per esempio "Telefono
+  Android") e l'ultimo giorno di uso. Gli accessi non usati per 180 giorni vengono
+  cancellati.
+
+I dati viaggiano su HTTPS e sono conservati da Cloudflare, che li tratta per nostro
+conto. Servono solo a ridarti i tuoi salvataggi e non vengono mai venduti né condivisi.
+
 Come per ogni connessione a internet, i server vedono il tuo indirizzo IP, che non
-viene salvato insieme ai rapporti di errore.
+viene salvato insieme ai rapporti di errore né all'account.
 
 ## Permessi
 
-- **Internet**: rapporti di errore, contatore dei giocatori online, copertine e aggiornamenti.
+- **Internet**: rapporti di errore, contatore dei giocatori online, copertine, aggiornamenti e, se accedi, salvataggi nel cloud.
 - **Vibrazione**: risposta dei tasti sullo schermo.
 - Giochi, patch e copertine li scegli tu con il selettore file di Android; l'app
   non accede agli altri tuoi file.
@@ -187,9 +240,15 @@ Retrodex non è rivolta ai minori di 13 anni e non raccoglie consapevolmente i l
 
 ## Cancellazione dei dati
 
-Retrodex (sul Google Play: "Retrodex: Retro RPG Player") non ha account. Gli unici
-dati conservati da noi sono i rapporti di errore descritti sopra e, per al massimo
-3 ore, il codice anonimo del contatore dei giocatori.
+Retrodex (sul Google Play: "Retrodex: Retro RPG Player") conserva solo i rapporti di
+errore descritti sopra, per al massimo 3 ore il codice anonimo del contatore dei
+giocatori e, se hai fatto l'accesso, il tuo account e i tuoi salvataggi nel cloud.
+
+- **Eliminare l'account**: nell'app, **Impostazioni → Account → Elimina account**,
+  oppure dalla pagina web "Elimina il tuo account Retrodex" indicata su Google Play.
+  L'e-mail, gli accessi e tutti i salvataggi nel cloud, versioni precedenti
+  comprese, vengono cancellati subito e per sempre. I salvataggi sui tuoi
+  dispositivi restano dove sono.
 
 - **Cancellazione automatica**: ogni rapporto di errore viene cancellato in
   automatico 90 giorni dopo essere stato ricevuto.
@@ -198,8 +257,7 @@ dati conservati da noi sono i rapporti di errore descritti sopra e, per al massi
 - **Chiedere di cancellare subito i tuoi rapporti**: scrivi all'e-mail dello
   sviluppatore indicata nella pagina Google Play di Retrodex, con il modello del
   telefono e la data approssimativa del problema. Tutti i rapporti corrispondenti
-  vengono cancellati entro 30 giorni e te lo confermiamo per e-mail. Non
-  conserviamo altri dati su di te, quindi non resta nient'altro.
+  vengono cancellati entro 30 giorni e te lo confermiamo per e-mail.
 
 Per qualsiasi altra domanda scrivi alla stessa e-mail oppure apri una
 segnalazione su [GitHub](https://github.com/nelloascioneweb/retrodex/issues).
