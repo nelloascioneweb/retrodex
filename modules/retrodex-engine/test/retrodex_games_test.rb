@@ -894,6 +894,16 @@ class RetrodexGamesTest < Minitest::Test
     scene.instance_variable_set(:@retrodex_move, true)
     assert_equal true, RetrodexReborn.take_move(scene)
     assert_equal false, RetrodexReborn.take_move(scene), "only once"
+    # PC > Item Storage > Withdraw has the same pbShowCommands line, with no
+    # "Move" entry: the added check must not raise a NameError there.
+    withdraw = "def retrodex_withdraw(itemname, commands)\n" +
+      RetrodexSource.apply("      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n",
+                           [RetrodexReborn::BAG_MOVE[2]], "t") + "command\nend\n"
+    m = Module.new
+    m.module_eval("def _INTL(*a) a.join end\n" + withdraw)
+    obj = Object.new.extend(m)
+    obj.instance_variable_set(:@scene, Struct.new(:x) { def pbShowCommands(*) 2 end }.new)
+    assert_equal 2, obj.retrodex_withdraw("Potion", [])
   end
 
   def test_fire_ash_raid_database_and_universe_map_plugins

@@ -2385,9 +2385,10 @@ module RetrodexReborn
 		["      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n",
 		 "      cmdRetrodexMove = commands.length\n      commands[cmdRetrodexMove] = RetrodexControls.pick(RetrodexReborn::MOVE_TEXT)\n" \
 		 "      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n"],
+		# The same line is also in pbWithdrawItemScreen, with no "Move" entry.
 		["      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n",
 		 "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n" \
-		 "      @scene.instance_variable_set(:@retrodex_move, true) if command == cmdRetrodexMove\n"],
+		 "      @scene.instance_variable_set(:@retrodex_move, true) if defined?(cmdRetrodexMove) && command == cmdRetrodexMove\n"],
 	]
 	MOVE_TEXT = { 'it' => 'Sposta', 'en' => 'Move', 'es' => 'Mover', 'fr' => "D\u00e9placer" }
 
