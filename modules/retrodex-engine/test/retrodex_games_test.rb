@@ -796,6 +796,48 @@ class RetrodexGamesTest < Minitest::Test
     $game_temp = nil
   end
 
+  # Keys the phone lacks, in code shared by every Essentials game.
+  def test_essentials_text_entry_confirm_and_cancel
+    src = "def pbFreeText(msgwindow,currenttext,passwordbox,maxlength,width=240)\n" \
+          "  loop do\n    if Input.triggerex?(0x1B)\n      ret=currenttext\n      break\n" \
+          "    elsif Input.triggerex?(13)\n      ret=window.text\n      break\n    end\n  end\nend\n" \
+          "class PokemonEntryScene\n  def pbEntry1\n    if Input.triggerex?(:ESCAPE) && @minlength==0\n      x\n" \
+          "    elsif Input.triggerex?(:RETURN) && @sprites[\"entry\"].text.length>=@minlength\n      y\n    end\n  end\n" \
+          "  def pbEntry2\n    if Input.triggerex?(:ESCAPE)\n    end\n  end\nend\n"
+    out = RetrodexEssentialsFixes.fix_text_entry(src)
+    assert_includes out, "if (Input.triggerex?(0x1B) || RetrodexControls.cancel_text?)\n"
+    assert_includes out, "elsif (Input.triggerex?(13) || RetrodexControls.confirm_text?)\n"
+    assert_includes out, "if (Input.triggerex?(:ESCAPE) || RetrodexControls.cancel_text?) && @minlength==0"
+    assert_includes out, "elsif (Input.triggerex?(:RETURN) || RetrodexControls.confirm_text?) && @sprites"
+    assert_includes out, "def pbEntry2\n    if Input.triggerex?(:ESCAPE)\n", "other methods untouched"
+    assert_nil RetrodexEssentialsFixes.fix_text_entry(out), "already fixed"
+    RubyVM::InstructionSequence.compile(out)
+  end
+
+  def test_essentials_text_entry_left_to_game_patch
+    src = "def pbFreeText(a)\n  if Input.triggerex?(0x1B) || RetrodexControls.cancel_text?\n  end\n  if Input.triggerex?(13)\n  end\nend\n"
+    assert_nil RetrodexEssentialsFixes.fix_text_entry(src)
+  end
+
+  def test_essentials_voltorb_notes_and_delete_combo
+    v = "class VoltorbFlip\n  def pbUpdate\n    if Input.trigger?(Input::CTRL)\n      memo\n    end\n  end\nend\n"
+    out = RetrodexEssentialsFixes.fix_voltorb(v)
+    assert_includes out, "if (Input.trigger?(Input::CTRL) || Input.trigger?(Input::A))\n"
+    assert_nil RetrodexEssentialsFixes.fix_voltorb(v.sub("memo", "Input.trigger?(Input::A)")), "Input::A already used"
+    assert_nil RetrodexEssentialsFixes.fix_voltorb("if Input.trigger?(Input::CTRL)\nend\n"), "not Voltorb Flip"
+    t = "    if Input.press?(Input::DOWN) &&\r\n       Input.press?(Input::B) &&\r\n       Input.press?(Input::CTRL)\r\n      delete\r\n    end\r\n"
+    out = RetrodexEssentialsFixes.fix_delete_combo(t)
+    assert_includes out, "Input.press?(Input::B) &&\r\n       (Input.press?(Input::CTRL) || Input.press?(Input::L))\r\n"
+    assert_nil RetrodexEssentialsFixes.fix_delete_combo("if Input.press?(Input::CTRL)\nend\n")
+    assert_equal out, RetrodexEssentialsFixes.fix_script(t, "test")
+  end
+
+  def test_xenoverse_select_sorts_bag
+    code = "\t\t\tif Input.trigger?(Input::ALT) && @curPocket.length>1 && !@switching\r\n"
+    out = RetrodexSource.apply(code, RetrodexXeno::BAG_SORT, "t")
+    assert_includes out, "if (Input.trigger?(Input::ALT) || Input.trigger?(Input::X)) && @curPocket"
+  end
+
   # Scripts loaded from files (Reborn, Xenoverse .rb and Scripts.xvd) get the
   # same Essentials fixes (Xenoverse: PC > Item Storage > Exit, only A worked).
   def test_essentials_fixes_on_script_files

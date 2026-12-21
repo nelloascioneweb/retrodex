@@ -2145,9 +2145,14 @@ module RetrodexSource
 		if text.is_a?(String) && path.is_a?(String) && path =~ /\.rb\z/i && defined?(RetrodexDelta)
 			text = RetrodexDelta.fix(text) || text
 		end
+		text = patched_entries(path, text)
 		if text.is_a?(String) && path.is_a?(String) && path =~ /\.rb\z/i && defined?(RetrodexEssentialsFixes)
 			text = RetrodexEssentialsFixes.fix_script(text, File.basename(path)) || text
 		end
+		text
+	end
+
+	def self.patched_entries(path, text)
 		entries = for_path(path)
 		return text unless entries && text.is_a?(String)
 		entries.each do |changes, what, append|
@@ -3015,13 +3020,13 @@ module RetrodexXeno
 	]
 	CMD_TEXTS = {
 		'it' => [["Muoviti / Scorri", "Interagisci / Conferma", "Annulla / Chiudi", "Tieni premuto per correre", "Menu (anche START)", "Usa lo strumento registrato"],
-		         ["Apri Funzione MN", "Apri lista degli Obiettivi", "Pok\u00e9dex: dal menu", "Mappa / Box: azioni"]],
+		         ["Apri Funzione MN", "Obiettivi / Borsa: ordina", "Pok\u00e9dex: dal menu", "Mappa / Box: azioni"]],
 		'en' => [["Move / Navigate", "Interact / Confirm", "Cancel / Close", "Hold to run", "Menu (START too)", "Use the registered item"],
-		         ["Open MN Function", "Open Achievement list", "Pok\u00e9dex: from the menu", "Map / Box: actions"]],
+		         ["Open MN Function", "Achievements / Bag: sort", "Pok\u00e9dex: from the menu", "Map / Box: actions"]],
 		'es' => [["Moverse / Desplazar", "Interactuar / Confirmar", "Cancelar / Cerrar", "Mantener para correr", "Men\u00fa (tambi\u00e9n START)", "Usar el objeto registrado"],
-		         ["Abrir funci\u00f3n MO", "Abrir lista de logros", "Pok\u00e9dex: desde el men\u00fa", "Mapa / Caja: acciones"]],
+		         ["Abrir funci\u00f3n MO", "Logros / Mochila: ordenar", "Pok\u00e9dex: desde el men\u00fa", "Mapa / Caja: acciones"]],
 		'fr' => [["Se d\u00e9placer / Parcourir", "Interagir / Valider", "Annuler / Fermer", "Maintenir pour courir", "Menu (START aussi)", "Utiliser l'objet enregistr\u00e9"],
-		         ["Ouvrir fonction CS", "Ouvrir la liste des succ\u00e8s", "Pok\u00e9dex : depuis le menu", "Carte / Bo\u00eete : actions"]],
+		         ["Ouvrir fonction CS", "Succ\u00e8s / Sac : trier", "Pok\u00e9dex : depuis le menu", "Carte / Bo\u00eete : actions"]],
 	}
 	CMD_PAGES = [%r{(\A|[/\\])NewCmd[/\\]page1(\.png)?\z}i, %r{(\A|[/\\])NewCmd[/\\]page2(\.png)?\z}i]
 	CMD_SCREEN = [
@@ -3195,6 +3200,10 @@ module RetrodexXeno
 	end
 
 	NEW_BAG = [["\t\tif scene.is_a?(NewBagScreen)\n", "\t\tif scene.is_a?(NewBagScreen) || (defined?(ItemStorageScene) && scene.is_a?(ItemStorageScene))\n"]]
+	# Newer copies (1.5.x) sort the Bag pocket A-Z on Alt, a key the phone
+	# does not have: SELECT (Input::X, unused in the Bag) sorts too.
+	BAG_SORT = [["if Input.trigger?(Input::ALT) && @curPocket.length>1 && !@switching",
+	             "if (Input.trigger?(Input::ALT) || Input.trigger?(Input::X)) && @curPocket.length>1 && !@switching"]]
 
 	def self.game?
 		RetrodexControls.game_title =~ /\AXenoverse/i ? true : false
@@ -3215,6 +3224,7 @@ module RetrodexXeno
 		RetrodexSource.patch_file('046_TextEntry.rb', 'Xenoverse: A confirms typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('225_NewNameEntry.rb', 'Xenoverse: typing help', TEXT_HELP)
 		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: PC item storage Withdraw/Toss', NEW_BAG)
+		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: SELECT sorts the Bag', BAG_SORT)
 		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests with frozen keys', POST_DATA)
 		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests with frozen keys (string)', POST_STRING)
 		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests fail without closing the game', [], HTTP_REQUEST)
@@ -4253,6 +4263,12 @@ end
 #   player cannot move or open the menu, only A works (GS Vitro after the room
 #   PC's Items menu; Opalo has the same code). It now closes the window with
 #   pbDisposeMessageWindow, as the rest of Messages does.
+# And keys a phone does not have, in code every game shares (each game's own
+# changes come first and are left alone):
+# - typed names and texts (pbFreeText, pbEntry1) end only with Enter/Esc:
+#   A confirms and B cancels too;
+# - Voltorb Flip's notes open with Ctrl: X/START too;
+# - the title screen's "delete save data" (Down + B + Ctrl): L instead of Ctrl.
 module RetrodexEssentialsFixes
 	COMMANDS_HELP = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?pbShowCommandsWithHelp\b/
 	NEXT_DEF = /^[ \t]*def[ \t]/
@@ -4267,13 +4283,69 @@ module RetrodexEssentialsFixes
 		src[0...i] + body.sub('msgwin.dispose', 'Kernel.pbDisposeMessageWindow(msgwin)') + src[j..-1]
 	end
 
+	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1)\b/
+	ESC_KEY = /Input\.triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE)\)/
+	ENTER_KEY = /Input\.triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN)\)/
+
+	# Text typed with the keyboard: A confirms, B cancels (bodies a game's own
+	# change already handles are left as they are).
+	def self.fix_text_entry(src)
+		return nil unless src.is_a?(String) && src =~ TEXT_DEFS
+		out = +''
+		rest = src
+		changed = false
+		while (i = rest =~ TEXT_DEFS)
+			start = rest.index("\n", i) || rest.length
+			j = rest.index(NEXT_DEF, start) || rest.length
+			body = rest[i...j]
+			unless body.include?('RetrodexControls')
+				fixed = body.gsub(ESC_KEY) { "(#{$&} || RetrodexControls.cancel_text?)" }
+				fixed = fixed.gsub(ENTER_KEY) { "(#{$&} || RetrodexControls.confirm_text?)" }
+				changed ||= fixed != body
+				body = fixed
+			end
+			out << rest[0...i] << body
+			rest = rest[j..-1]
+		end
+		changed ? out << rest : nil
+	end
+
+	VOLTORB_NOTES = /Input\.(trigger|press)\?\(Input::CTRL\)/
+
+	# Voltorb Flip: the notes (Ctrl) on X/START too, if the game uses it for
+	# nothing else there.
+	def self.fix_voltorb(src)
+		return nil unless src.is_a?(String) && src.include?('class VoltorbFlip') && src =~ VOLTORB_NOTES
+		return nil if src.include?('Input::A)')
+		src.gsub(VOLTORB_NOTES) { "(#{$&} || Input.#{$1}?(Input::A))" }
+	end
+
+	DELETE_COMBO = /(Input\.press\?\(Input::B\)[ \t]*&&\s*)Input\.press\?\(Input::CTRL\)/
+
+	# Title screen: Down + B + Ctrl asks to delete the save data; L for Ctrl.
+	def self.fix_delete_combo(src)
+		return nil unless src.is_a?(String) && src =~ DELETE_COMBO
+		src.gsub(DELETE_COMBO) { "#{$1}(Input.press?(Input::CTRL) || Input.press?(Input::L))" }
+	end
+
+	FIXES = [
+		[:fix_commands_with_help, 'command window closes its message state'],
+		[:fix_text_entry, 'A confirms and B cancels typed text'],
+		[:fix_voltorb, 'Voltorb Flip notes on X/START'],
+		[:fix_delete_combo, 'delete save data with Down + B + L'],
+	]
+
 	# All the fixes on one script's code: the new code, or nil if unchanged.
 	# Also used on scripts loaded from files (RetrodexSource.patched: Reborn,
 	# Xenoverse's Data/Scripts/*.rb and its Scripts.xvd).
 	def self.fix_script(src, name)
-		out = fix_commands_with_help(src)
-		return nil unless out
-		System.puts("[Retrodex] #{name}: command window closes its message state") rescue nil
+		out = nil
+		FIXES.each do |fix, what|
+			fixed = send(fix, out || src)
+			next unless fixed
+			out = fixed
+			System.puts("[Retrodex] #{name}: #{what}") rescue nil
+		end
 		out
 	rescue Exception => e
 		System.puts("[Retrodex] Essentials fixes not applied to #{name}: #{e.class}: #{e.message}") rescue nil
@@ -4445,7 +4517,6 @@ end
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
-RetrodexEssentialsFixes.run
 RetrodexOldApi.watch
 RetrodexOpalo.run
 RetrodexReborn.run
@@ -4457,3 +4528,5 @@ RetrodexDesolation.run
 RetrodexGSVitro.run
 RetrodexTGOM.run
 RetrodexTGOMRankUp.run
+# After the games' own changes, which look for the original code.
+RetrodexEssentialsFixes.run
