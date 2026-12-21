@@ -2316,7 +2316,7 @@ module RetrodexReborn
 			['X', 'Apri il menu (anche START). In lotta: Appunti campo'],
 			['Y', 'Turbo: accelera il gioco'],
 			['L', 'Salvataggio rapido'],
-			['R', 'Oggetti registrati. Nella Borsa: sposta'],
+			['R', 'Oggetti registrati (Usa oggetto)'],
 			['SELECT', 'In lotta: Megaevoluzione e PULSE Dex'],
 		],
 		'en' => [
@@ -2326,7 +2326,7 @@ module RetrodexReborn
 			['X', 'Open the menu (START too). Battle: Field Notes'],
 			['Y', 'Turbo: speed up the game'],
 			['L', 'Quick save'],
-			['R', 'Registered items. In the Bag: move'],
+			['R', 'Registered items (Use Item)'],
 			['SELECT', 'Battle: Mega Evolution and PULSE Dex'],
 		],
 		'es' => [
@@ -2336,7 +2336,7 @@ module RetrodexReborn
 			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: Notas de campo"],
 			['Y', "Turbo: acelera el juego"],
 			['L', "Guardado r\u00e1pido"],
-			['R', "Objetos registrados. En la Mochila: mover"],
+			['R', "Objetos registrados (Usar objeto)"],
 			['SELECT', "Combate: Megaevoluci\u00f3n y PULSE Dex"],
 		],
 		'fr' => [
@@ -2346,7 +2346,7 @@ module RetrodexReborn
 			['X', "Ouvre le menu (START aussi). Combat : notes de terrain"],
 			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
 			['L', "Sauvegarde rapide"],
-			['R', "Objets enregistr\u00e9s. Dans le Sac : d\u00e9placer"],
+			['R', "Objets enregistr\u00e9s (Utiliser un objet)"],
 			['SELECT', "Combat : M\u00e9ga-\u00e9volution et PULSE Dex"],
 		],
 	}
@@ -2377,11 +2377,26 @@ module RetrodexReborn
 		["        elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n",
 		 "        elsif (Input.trigger?(Input::Z) || Input.trigger?(Input::X)) && canCheckPulseDex?(pulsenotes)\n"],
 	]
-	# Bag: moving an item to another place started with Y (S on a PC): R too.
+	# Bag: moving an item to another place started with Y (S on a PC; R and
+	# L page the list): a "Move" entry in the item's menu starts it instead.
 	BAG_MOVE = [
 		["        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y)\n",
-		 "        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y) || Input.trigger?(Input::R)\n"],
+		 "        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y) || RetrodexReborn.take_move(self)\n"],
+		["      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n",
+		 "      cmdRetrodexMove = commands.length\n      commands[cmdRetrodexMove] = RetrodexControls.pick(RetrodexReborn::MOVE_TEXT)\n" \
+		 "      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n"],
+		["      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n",
+		 "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n" \
+		 "      @scene.instance_variable_set(:@retrodex_move, true) if command == cmdRetrodexMove\n"],
 	]
+	MOVE_TEXT = { 'it' => 'Sposta', 'en' => 'Move', 'es' => 'Mover', 'fr' => "D\u00e9placer" }
+
+	# The Bag scene starts moving the chosen item once, after "Move".
+	def self.take_move(scene)
+		return false unless scene.instance_variable_get(:@retrodex_move)
+		scene.instance_variable_set(:@retrodex_move, false)
+		true
+	end
 	CHOICE = {
 		'it' => 'Comandi telefono',
 		'en' => 'Phone controls',
@@ -2580,7 +2595,7 @@ module RetrodexReborn
 		RetrodexSource.patch_file('Battle_Scene.rb', 'Reborn: Field Notes on X/START, PULSE Dex on SELECT (battle menu)', BATTLE_MENU)
 		RetrodexSource.patch_file('Battle_Scene.rb', 'Reborn: Field Notes on X/START (moves)', BATTLE_MOVES)
 		RetrodexSource.patch_file('Battle_Inspect.rb', 'Reborn: Field Notes on X/START, PULSE Dex on SELECT (inspect)', BATTLE_INSPECT)
-		RetrodexSource.patch_file('Bag.rb', 'Reborn: R moves Bag items', BAG_MOVE)
+		RetrodexSource.patch_file('Bag.rb', 'Reborn: Move entry in the Bag', BAG_MOVE)
 		RetrodexSource.on_load_data(/Map051\.rxdata\z/i) do |map|
 			RetrodexSource.log(fix_intro(map) ? 'Reborn: opening choice is now Phone controls' : 'Reborn: opening choice differs, left as it is')
 		end

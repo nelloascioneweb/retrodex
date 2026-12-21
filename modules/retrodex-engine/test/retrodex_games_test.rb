@@ -847,8 +847,17 @@ class RetrodexGamesTest < Minitest::Test
     insp = "        if Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n          x\n" \
            "        elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n"
     assert RetrodexSource.apply(insp.gsub(/^        if/, "          if"), RetrodexReborn::BATTLE_INSPECT, "t")
-    bag = "        # Select item for switching if A is pressed\r\n        if Input.trigger?(Input::Y)\r\n"
-    assert_includes RetrodexSource.apply(bag, RetrodexReborn::BAG_MOVE, "t"), "Input.trigger?(Input::Y) || Input.trigger?(Input::R)\r\n"
+    bag = "        # Select item for switching if A is pressed\r\n        if Input.trigger?(Input::Y)\r\n" \
+          "      commands[commands.length] = _INTL(\"Cancel\")\r\n      # Show commands generated above\r\n" \
+          "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\r\n"
+    out = RetrodexSource.apply(bag, RetrodexReborn::BAG_MOVE, "t")
+    assert_includes out, "if Input.trigger?(Input::Y) || RetrodexReborn.take_move(self)\r\n"
+    assert_includes out, "commands[cmdRetrodexMove] = RetrodexControls.pick(RetrodexReborn::MOVE_TEXT)\r\n      commands[commands.length] = _INTL(\"Cancel\")"
+    scene = Object.new
+    assert_equal false, RetrodexReborn.take_move(scene)
+    scene.instance_variable_set(:@retrodex_move, true)
+    assert_equal true, RetrodexReborn.take_move(scene)
+    assert_equal false, RetrodexReborn.take_move(scene), "only once"
   end
 
   def test_fire_ash_raid_database_and_universe_map_plugins
@@ -871,12 +880,13 @@ class RetrodexGamesTest < Minitest::Test
   end
 
   def test_opalo_f5_on_select_and_r_on_phone_r
+    eval(SRC[/^module RetrodexOpalo\n.*?^end\n/m], TOPLEVEL_BINDING) unless defined?(::RetrodexOpalo)
     Input.const_set(:F5, 40)
     Input.const_set(:W, 41)
-    assert_equal Input::X, RetrodexOpalo.phone_button(Input::F5)
-    assert_equal Input::W, RetrodexOpalo.phone_button(Input::R)
-    assert_nil RetrodexOpalo.phone_button(Input::C)
-    assert_equal 8, RetrodexControls.pick(RetrodexOpalo::ROWS).length
+    assert_equal Input::X, ::RetrodexOpalo.phone_button(Input::F5)
+    assert_equal Input::W, ::RetrodexOpalo.phone_button(Input::R)
+    assert_nil ::RetrodexOpalo.phone_button(Input::C)
+    assert_equal 8, RetrodexControls.pick(::RetrodexOpalo::ROWS).length
   ensure
     Input.send(:remove_const, :F5) if Input.const_defined?(:F5, false)
     Input.send(:remove_const, :W) if Input.const_defined?(:W, false)
