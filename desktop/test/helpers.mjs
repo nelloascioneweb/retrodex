@@ -71,7 +71,9 @@ export function zip(path, files) {
 
 export const scripts = (code) => {
   const z = deflateSync(Buffer.from(code));
-  return Buffer.concat([Buffer.from([4, 8, 0x5b, 6, 0x5b, 8, 0x69, 6, 0x22, 6, 0x61, 0x22, z.length + 5]), z]);
+  // Marshal's way to write a number.
+  const n = z.length < 123 ? [z.length + 5] : z.length < 256 ? [1, z.length] : [2, z.length & 255, z.length >> 8];
+  return Buffer.concat([Buffer.from([4, 8, 0x5b, 6, 0x5b, 8, 0x69, 6, 0x22, 6, 0x61, 0x22, ...n]), z]);
 };
 export const GAME = (top = '') => [
   [top + 'Game.ini', '[Game]\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Prova: Rossa\r\n'],

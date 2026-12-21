@@ -1,0 +1,105 @@
+# The Windows app: tests, then the installer as a workflow artifact, tried with
+# the real engine. Nothing is published: the installer is attached by hand to
+# the GitHub release, next to the APK.
+name: Windows app
+
+on:
+  workflow_dispatch:
+    inputs:
+      cloud_url:
+        description: "Address of the cloud saves server (empty: cloud saves hidden)"
+        required: false
+  push:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Same variable as the phone builds (repository settings, Variables).
+      EXPO_PUBLIC_CLOUD_URL: ${{ inputs.cloud_url || vars.EXPO_PUBLIC_CLOUD_URL }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Same version as the phone app
+        run: node -e "const a=require('../app.json').expo.version,b=require('./package.json').version;if(a!==b)throw Error('app.json '+a+', desktop/package.json '+b)"
+      - run: npm ci
+      - run: npm run check
+      - name: Tests (with the 7-Zip that ships in the app)
+        env:
+          RETRODEX_7Z: C:\Program Files\7-Zip\7z.exe
+        run: npm test
+      - name: Engine of the last good build
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/engine-windows.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
+          [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No Windows engine yet: run engine-windows.yml first"; exit 1; }
+          mkdir -p resources/7zip
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n engine-windows -D resources/engine
+          cat resources/engine/engine-commit.txt
+      - name: 7-Zip, icon and licences
+        run: |
+          cp "/c/Program Files/7-Zip/7z.exe" "/c/Program Files/7-Zip/7z.dll" "/c/Program Files/7-Zip/License.txt" resources/7zip/
+          cp build/icon.png resources/icon.png
+          cp ../LICENSE resources/LICENSE-Retrodex.txt
+      - name: The app's pages
+        working-directory: .
+        run: |
+          npm ci --ignore-scripts
+          npx expo export -p web --output-dir desktop/resources/web
+      - name: Installer
+        run: npm run build && npx electron-builder --win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retrodex-windows
+          path: desktop/out/Retrodex-Setup-*.exe
+      # This machine has no graphics card: a software OpenGL, only for the trial.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: mingw64
+          install: mingw-w64-x86_64-mesa
+      - name: Software OpenGL
+        shell: msys2 {0}
+        run: |
+          cd out/win-unpacked/resources/engine
+          cp /mingw64/bin/opengl32.dll .
+          for round in 1 2 3 4; do
+            for f in *.dll; do ldd "$f" | awk '$3 ~ /^\/mingw64\//{print $3}' | while read -r d; do cp -n "$d" .; done; done
+          done
+      - name: Play a game with the finished app
+        timeout-minutes: 6
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          SDL_AUDIODRIVER: dummy
+          ALSOFT_DRIVERS: "null"
+        run: |
+          npm install --no-save playwright-core@1
+          node test/window.mjs out/win-unpacked/Retrodex.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retrodex-windows-pictures
+          path: |
+            desktop/test/pictures
+          if-no-files-found: ignore

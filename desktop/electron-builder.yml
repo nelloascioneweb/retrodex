@@ -1,0 +1,28 @@
+# The installer: one file, double click, no questions, no administrator.
+# Games, saves and settings are in %LOCALAPPDATA%\Retrodex and stay after an
+# update and after removing the app.
+appId: io.github.nelloascioneweb.retrodex
+productName: Retrodex
+copyright: GPL-3.0-or-later, niohammer
+directories:
+  output: out
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - from: resources
+    to: .
+electronLanguages: [it, en-US, es, fr]
+publish: null
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: x64
+nsis:
+  artifactName: Retrodex-Setup-${version}.${ext}
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  deleteAppDataOnUninstall: false
