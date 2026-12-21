@@ -2314,7 +2314,7 @@ module RetrodexReborn
 			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START). In lotta: Appunti campo'],
-			['Y', 'Turbo: accelera il gioco'],
+			['Y', 'Turbo. In lotta: stadi di tutti i Pok\u00e9mon'],
 			['L', 'Salvataggio rapido'],
 			['R', 'Oggetti registrati (Usa oggetto)'],
 			['SELECT', 'In lotta: Megaevoluzione e PULSE Dex'],
@@ -2324,7 +2324,7 @@ module RetrodexReborn
 			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too). Battle: Field Notes'],
-			['Y', 'Turbo: speed up the game'],
+			['Y', 'Turbo. In battle: everyone\'s stat stages'],
 			['L', 'Quick save'],
 			['R', 'Registered items (Use Item)'],
 			['SELECT', 'Battle: Mega Evolution and PULSE Dex'],
@@ -2334,7 +2334,7 @@ module RetrodexReborn
 			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: Notas de campo"],
-			['Y', "Turbo: acelera el juego"],
+			['Y', "Turbo. En combate: niveles de todos"],
 			['L', "Guardado r\u00e1pido"],
 			['R', "Objetos registrados (Usar objeto)"],
 			['SELECT', "Combate: Megaevoluci\u00f3n y PULSE Dex"],
@@ -2344,7 +2344,7 @@ module RetrodexReborn
 			['A', "Interagis et confirme (textes aussi)"],
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi). Combat : notes de terrain"],
-			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
+			['Y', "Turbo. En combat : niveaux de tous"],
 			['L', "Sauvegarde rapide"],
 			['R', "Objets enregistr\u00e9s (Utiliser un objet)"],
 			['SELECT', "Combat : M\u00e9ga-\u00e9volution et PULSE Dex"],
@@ -2494,6 +2494,12 @@ module RetrodexReborn
 		end
 	RUBY
 
+	def self.in_battle?
+		$game_temp && $game_temp.respond_to?(:in_battle) && $game_temp.in_battle ? true : false
+	rescue StandardError
+		false
+	end
+
 	def self.game?
 		File.file?('Scripts/Reborn/Bootstrap.rb') && File.file?('Scripts/Controls.rb')
 	end
@@ -2504,15 +2510,20 @@ module RetrodexReborn
 
 	# Phone Y sends Input::Z: here it is the turbo key (Input::E), and Z's own
 	# uses (quick save, PULSE notes) are off, so one press does one thing.
+	# In battle phone Y shows everyone's stat stages (Ctrl on a PC) instead
+	# of the turbo.
 	module Buttons
 		%i[trigger? press? repeat? release?].each do |m|
 			define_method(m) do |b, *rest|
 				return false if b == Input::Z
+				battle = RetrodexReborn.in_battle?
+				return super(b, *rest) || super(Input::Z, *rest) if b == Input::CTRL && battle
+				return false if b == Input::E && battle
 				super(b == Input::E ? Input::Z : b, *rest)
 			end
 		end
 		def time?(b, *rest)
-			return 0 if b == Input::Z
+			return 0 if b == Input::Z || (b == Input::E && RetrodexReborn.in_battle?)
 			super(b == Input::E ? Input::Z : b, *rest)
 		end
 	end
@@ -4614,6 +4625,7 @@ module RetrodexKeyTexts
 			[/Controls can be reconfigured from the menu or by(\s+)pressing F1\./, 'The phone controls are in the menu, under\1Controls.'],
 			[/in battle by pressing S\./, 'in battle by pressing X.'],
 			[/press D in battle to access/, 'press SELECT in battle to access'],
+			[/you can press Control in battle to toggle/, 'you can press Y in battle to toggle'],
 		],
 		# Speed on Y, quick save on L.
 		'RetrodexFireAsh' => [
