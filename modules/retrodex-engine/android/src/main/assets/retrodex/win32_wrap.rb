@@ -2036,6 +2036,9 @@ module RetrodexOpalo
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', 'Turbo: accelera il gioco'],
+			['L', 'Pagina su negli elenchi'],
+			['R', "Pagina gi\u00f9 negli elenchi"],
+			['SELECT', "Strumento registrato. Pok\u00e9dex: cerca"],
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
@@ -2043,6 +2046,9 @@ module RetrodexOpalo
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Turbo: speed up the game'],
+			['L', 'Page up in lists'],
+			['R', 'Page down in lists'],
+			['SELECT', "Registered item. Pok\u00e9dex: search"],
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
@@ -2050,6 +2056,9 @@ module RetrodexOpalo
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', "Turbo: acelera el juego"],
+			['L', "P\u00e1gina arriba en las listas"],
+			['R', "P\u00e1gina abajo en las listas"],
+			['SELECT', "Objeto registrado. Pok\u00e9dex: buscar"],
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
@@ -2057,11 +2066,35 @@ module RetrodexOpalo
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi)"],
 			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
+			['L', "Page pr\u00e9c\u00e9dente dans les listes"],
+			['R', 'Page suivante dans les listes'],
+			['SELECT', "Objet enregistr\u00e9. Pok\u00e9dex : chercher"],
 		],
 	}
 
 	def self.game?
 		RetrodexControls.game_title =~ /Opalo/i ? true : false
+	end
+
+	# Opalo's own Input (OpaloCard's buttonToKey) reads F5 (registered item,
+	# Pokedex search, letter-grid tabs, skipping scenes) and R (page down in
+	# lists, next Purify Chamber set) from keys the phone lacks: F5 is phone
+	# SELECT (Input::X) too, R is phone R (Input::W) too.
+	def self.phone_button(b)
+		if defined?(Input::F5) && b == Input::F5 && defined?(Input::X)
+			Input::X
+		elsif defined?(Input::R) && b == Input::R && defined?(Input::W)
+			Input::W
+		end
+	end
+
+	module Buttons
+		%i[trigger? press? repeat?].each do |m|
+			define_method(m) do |b, *rest|
+				alt = RetrodexOpalo.phone_button(b)
+				super(b, *rest) || (alt ? super(alt) : false)
+			end
+		end
 	end
 
 	# Keyboard Z (0x5A), read through Opalo's own Input module.
@@ -2076,6 +2109,7 @@ module RetrodexOpalo
 	def self.run
 		return unless game?
 		$RETRODEX_Y_IS_ALT = true
+		Input.singleton_class.prepend(Buttons)
 		$RGSS_SCRIPTS.each do |s|
 			next unless s.is_a?(Array) && s[3].is_a?(String) && s[3] =~ MENU_ON_B
 			s[3] = s[3].sub(MENU_ON_B) { "if RetrodexOpalo.menu_trigger?#{$1}" }
@@ -4331,8 +4365,9 @@ module RetrodexEssentialsFixes
 
 	# handle_input: Pokemon Z's Bag search (DP Scripting Utilities).
 	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1|handle_input)\b/
-	ESC_KEY = /Input\.triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE|ESCAPE)\)/
-	ENTER_KEY = /Input\.triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN|RETURN)\)/
+	# trigger?(Input::ESC / ENTER): This Gym of Mine's own Input module.
+	ESC_KEY = /Input\.(?:triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE|ESCAPE)\)|trigger\?\(Input::ESC\))/
+	ENTER_KEY = /Input\.(?:triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN|RETURN)\)|trigger\?\(Input::ENTER\))/
 
 	# Text typed with the keyboard: A confirms, B cancels (bodies a game's own
 	# change already handles are left as they are).
@@ -4367,7 +4402,7 @@ module RetrodexEssentialsFixes
 		src.gsub(VOLTORB_NOTES) { "(#{$&} || Input.#{$1}?(Input::A))" }
 	end
 
-	DELETE_COMBO = /(Input\.press\?\(Input::B\)[ \t]*&&\s*)Input\.press\?\(Input::CTRL\)/
+	DELETE_COMBO = /(Input\.press\?\(Input::(?:B|BACK)\)[ \t]*&&\s*)Input\.press\?\(Input::CTRL\)/
 
 	# Title screen: Down + B + Ctrl asks to delete the save data; L for Ctrl.
 	def self.fix_delete_combo(src)

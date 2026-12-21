@@ -870,6 +870,28 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes out, "elsif (Input.triggerex?(RETURN) || RetrodexControls.confirm_text?)\n"
   end
 
+  def test_opalo_f5_on_select_and_r_on_phone_r
+    Input.const_set(:F5, 40)
+    Input.const_set(:W, 41)
+    assert_equal Input::X, RetrodexOpalo.phone_button(Input::F5)
+    assert_equal Input::W, RetrodexOpalo.phone_button(Input::R)
+    assert_nil RetrodexOpalo.phone_button(Input::C)
+    assert_equal 8, RetrodexControls.pick(RetrodexOpalo::ROWS).length
+  ensure
+    Input.send(:remove_const, :F5) if Input.const_defined?(:F5, false)
+    Input.send(:remove_const, :W) if Input.const_defined?(:W, false)
+  end
+
+  def test_tgom_mail_text_and_rankup_delete_combo
+    src = "def pbFreeText(msgwindow,currenttext,passwordbox,maxlength,width=240)\n" \
+          "    if Input.trigger?(Input::ESC)\n      ret=currenttext\n    elsif Input.trigger?(Input::ENTER)\n      ret=window.text\n    end\nend\n"
+    out = RetrodexEssentialsFixes.fix_text_entry(src)
+    assert_includes out, "if (Input.trigger?(Input::ESC) || RetrodexControls.cancel_text?)\n"
+    assert_includes out, "elsif (Input.trigger?(Input::ENTER) || RetrodexControls.confirm_text?)\n"
+    combo = "if Input.press?(Input::DOWN) && Input.press?(Input::BACK) && Input.press?(Input::CTRL)\n"
+    assert_includes RetrodexEssentialsFixes.fix_delete_combo(combo), "Input.press?(Input::BACK) && (Input.press?(Input::CTRL) || Input.press?(Input::L))"
+  end
+
   def test_xenoverse_select_sorts_bag
     code = "\t\t\tif Input.trigger?(Input::ALT) && @curPocket.length>1 && !@switching\r\n"
     out = RetrodexSource.apply(code, RetrodexXeno::BAG_SORT, "t")
