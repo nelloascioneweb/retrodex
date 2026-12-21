@@ -3137,6 +3137,15 @@ module RetrodexXeno
 	# the Bag (@bag.pockets), so Withdraw and Toss with items in the storage
 	# stop the game ("undefined method `pockets' for PCItemStorage").
 	# Keep the storage scenes (165_Bag): they have the same methods.
+	# Ruby 1.8 left a frozen String alone when gsub! changed nothing; Ruby 3
+	# raises. pbPostData/pbPostToString (005_Sockets) escape each key with
+	# key.to_s.gsub!, and String keys of a Hash are frozen: the online lobby
+	# of the Pokemon Centers stopped the game (FrozenError "UID", map 656).
+	POST_DATA = [["      keyString   = key.to_s\n      valueString = value.to_s\n",
+	              "      keyString   = key.to_s.dup\n      valueString = value.to_s.dup\n"]]
+	POST_STRING = [["    keyString   = key.to_s\n    valueString = value.to_s\n",
+	                "    keyString   = key.to_s.dup\n    valueString = value.to_s.dup\n"]]
+
 	NEW_BAG = [["\t\tif scene.is_a?(NewBagScreen)\n", "\t\tif scene.is_a?(NewBagScreen) || (defined?(ItemStorageScene) && scene.is_a?(ItemStorageScene))\n"]]
 
 	def self.game?
@@ -3158,6 +3167,8 @@ module RetrodexXeno
 		RetrodexSource.patch_file('046_TextEntry.rb', 'Xenoverse: A confirms typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('225_NewNameEntry.rb', 'Xenoverse: typing help', TEXT_HELP)
 		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: PC item storage Withdraw/Toss', NEW_BAG)
+		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests with frozen keys', POST_DATA)
+		RetrodexSource.patch_file('005_Sockets.rb', 'Xenoverse: online requests with frozen keys (string)', POST_STRING)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
 		RetrodexSource.patch_file('191_Advanced_Fullbox.rb', 'Xenoverse: phone keys in dialogues', FULLBOX)
