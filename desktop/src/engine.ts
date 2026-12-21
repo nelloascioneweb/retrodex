@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
+  createWriteStream,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -610,12 +611,18 @@ export class Engine {
     });
     this.running = { path: game, process: p };
     let log = '';
-    const keep = (d: string) => (log = (log + d).slice(-60_000));
+    // The last game's log, to look at when something goes wrong.
+    const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
+    const keep = (d: string) => {
+      log = (log + d).slice(-60_000);
+      file.write(d);
+    };
     p.stdout!.setEncoding('utf8').on('data', keep);
     p.stderr!.setEncoding('utf8').on('data', keep);
     const end = (code: number | null, error?: Error) => {
       if (this.running?.process !== p) return;
       this.running = null;
+      file.end();
       if (error || code) this.reportCrash(game, code, error, log);
       this.host.gameEnded();
       this.host.emit('onGameEnded', { path: game });

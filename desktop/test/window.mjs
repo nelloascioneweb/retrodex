@@ -4,7 +4,7 @@
  *   node test/window.mjs [Retrodex.exe]   (without: Electron with dist/ and resources/)
  * Needs playwright-core. Pictures go to test/pictures.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,15 @@ try {
   }, game);
   const press = (text) => page.getByText(text).first().click();
   const picture = (name) => page.screenshot({ path: join(pictures, name + '.png') });
+  // The whole screen, game included; also in the log, where artifacts cannot be opened.
+  const wholeScreen = async (name) => {
+    const jpg = await app.evaluate(async ({ desktopCapturer }) => {
+      const [s] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 800, height: 600 } });
+      return s.thumbnail.toJPEG(50).toString('base64');
+    });
+    writeFileSync(join(pictures, name + '.jpg'), Buffer.from(jpg, 'base64'));
+    if (process.env.CI) console.log(`picture ${name}: ${jpg}`);
+  };
   await press(/^(Salta|Skip)$/);
   // Dropping a file on the window cannot be imitated; what follows can.
   await press(/^(Aggiungi|Add)$/);
@@ -52,21 +61,25 @@ try {
   await press(/^\W*(Gioca|Play)\W*$/i);
   const saves = join(data, 'Retrodex', 'saves', 'Test game');
   const log = join(saves, 'Game.rxdata');
+  await page.waitForTimeout(4000);
+  await wholeScreen('2-game');
   for (let i = 0; i < 120 && !existsSync(log); i++) await page.waitForTimeout(500);
   await page.waitForTimeout(3000);
-  await picture('2-after');
+  await wholeScreen('3-after');
   console.log(readdirSync(join(data, 'Retrodex'), { recursive: true }).filter((f) => !/[\\/]?(app|stdlib)[\\/]/.test(f)).join('\n'));
   const reports = join(data, 'Retrodex', 'reports');
   for (const f of existsSync(reports) ? readdirSync(reports) : []) console.log(readFileSync(join(reports, f), 'utf8'));
+  console.log(readFileSync(join(data, 'Retrodex', 'engine.log'), 'utf8').slice(-6000));
   if (!existsSync(log)) throw new Error('The game did not save');
   const text = readFileSync(log, 'utf8');
   console.log(text);
   if (/ERROR/.test(text)) throw new Error('The game found an error');
   await page.getByText(/^\W*(Continua|Continue)\W*$/i).first().waitFor();
+  await picture('4-library');
   if (errors.length) throw new Error(errors.join('\n'));
 } catch (e) {
   failed = e;
-  await page.screenshot({ path: join(pictures, 'failed.png') }).catch(() => {});
+  await page.screenshot({ path: join(pictures, 'failed.png'), timeout: 5000 }).catch(() => {});
 }
 await app.close();
 if (failed) throw failed;
