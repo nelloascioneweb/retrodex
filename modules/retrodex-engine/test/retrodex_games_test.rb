@@ -834,6 +834,16 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "", pbHttpRequest("host", "GET"), "added twice: still once"
   end
 
+  # PC key S (Input::Y) had no phone button: the phone Y (Input::Z) in the Box,
+  # the menu's Mystery Gift, the dex and the options.
+  def test_xenoverse_y_screens
+    box = "\t\t\tif Input.trigger?(Input::Y) && (@selIndex>=0&& @selIndex<=15 ? a : b) #actions menu\r\n"
+    code, = RetrodexXeno::Y_SCREENS['227_NewStorage.rb']
+    out = RetrodexSource.apply(box, [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]], "test")
+    assert_includes out, "if RetrodexXeno.y_button? && (@selIndex"
+    RetrodexXeno::Y_SCREENS.each_value { |c, _| assert_includes c, "Input.trigger?(Input::Y)" }
+  end
+
   def test_xenoverse_item_storage_keeps_its_scene
     bag = "class PokemonBagScreen\r\n\tdef initialize(scene,bag)\r\n\t\t@bag=bag\r\n\t\tif scene.is_a?(NewBagScreen)\r\n" \
           "\t\t\t@scene=scene\r\n\t\telse\r\n\t\t\t@scene=NewBagScreen.new\r\n\t\tend\r\n\tend\r\n\tattr_reader :scene\r\nend\r\n"
