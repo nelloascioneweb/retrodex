@@ -1005,6 +1005,8 @@ class RetrodexGamesTest < Minitest::Test
       attr_reader :stored
       def initialize(storage) @storage = storage end
       def pbStore(selected, heldpoke) @stored = true; @storage[selected[0], selected[1]].mail end
+      def pbPlace(selected) @placed = selected end
+      attr_reader :placed
     end
     screen.prepend(RetrodexStoreGuard::Store)
     storage = Object.new
@@ -1012,6 +1014,9 @@ class RetrodexGamesTest < Minitest::Test
     s = screen.new(storage)
     assert_nil s.pbStore([-1, 3], nil)
     assert_nil s.stored, "empty slot: nothing stored"
+    s.pbStore([-1, 3], :held)
+    assert_equal [-1, 3], s.placed, "held Pokemon placed on the empty slot"
+    assert_nil s.stored
     s.pbStore([-1, 0], nil)
     assert s.stored, "a Pokemon is stored as before"
   end
