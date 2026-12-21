@@ -276,6 +276,7 @@
     "hours": "{{hours}} h {{minutes}} min",
     "noSave": "No save",
     "notHere": "Not on this device: add the game and you’ll find your save.",
+    "phoneOnly": "For now this game only opens on the phone.",
     "otherHere": "You have another version of the game here.",
     "versions": "Previous versions",
     "versionsMenu": "Previous versions from the cloud",

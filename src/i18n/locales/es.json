@@ -279,6 +279,7 @@
     "hours": "{{hours}} h {{minutes}} min",
     "noSave": "Ninguna partida",
     "notHere": "No está en este dispositivo: añade el juego y recuperas la partida.",
+    "phoneOnly": "Por ahora este juego solo se abre en el teléfono.",
     "otherHere": "Aquí tienes otra versión del juego.",
     "versions": "Versiones anteriores",
     "versionsMenu": "Versiones anteriores de la nube",

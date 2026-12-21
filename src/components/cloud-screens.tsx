@@ -16,6 +16,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { desktopBridge } from '../../modules/retrodex-engine';
+
 import {
   answerFound,
   answerOutside,
@@ -250,7 +252,11 @@ function CloudPage({ cloud }: { cloud: CloudState }) {
             })}
           </Text>
           <PlayTime ms={s.playMs} />
-          {!place && <Text style={styles.hint}>{t('cloud.notHere')}</Text>}
+          {!place && (
+            <Text style={styles.hint}>
+              {t(desktopBridge() && s.system !== 'rgss' ? 'cloud.phoneOnly' : 'cloud.notHere')}
+            </Text>
+          )}
           {place === 'other' && <Text style={styles.hint}>{t('cloud.otherHere')}</Text>}
         </View>
         <Row
