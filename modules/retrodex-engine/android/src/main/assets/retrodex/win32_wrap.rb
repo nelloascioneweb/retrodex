@@ -2379,16 +2379,21 @@ module RetrodexReborn
 	]
 	# Bag: moving an item to another place started with Y (S on a PC; R and
 	# L page the list): a "Move" entry in the item's menu starts it instead.
+	SHOW_ITEM_COMMANDS = "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n"
+	BAG_MOVE_CHOSEN = "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands) # Retrodex\n" \
+		"      @scene.instance_variable_set(:@retrodex_move, true) if defined?(cmdRetrodexMove) && command == cmdRetrodexMove\n"
 	BAG_MOVE = [
 		["        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y)\n",
 		 "        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y) || RetrodexReborn.take_move(self)\n"],
 		["      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n",
 		 "      cmdRetrodexMove = commands.length\n      commands[cmdRetrodexMove] = RetrodexControls.pick(RetrodexReborn::MOVE_TEXT)\n" \
 		 "      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n"],
-		# The same line is also in pbWithdrawItemScreen, with no "Move" entry.
-		["      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n",
-		 "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n" \
-		 "      @scene.instance_variable_set(:@retrodex_move, true) if defined?(cmdRetrodexMove) && command == cmdRetrodexMove\n"],
+		[SHOW_ITEM_COMMANDS, BAG_MOVE_CHOSEN],
+		# The same line comes first in pbWithdrawItemScreen (no "Move" entry
+		# there, hence defined?) and then in the Bag's menu: a change only
+		# touches the first match, and the changed line no longer matches,
+		# so the second change reaches the Bag's line.
+		[SHOW_ITEM_COMMANDS, BAG_MOVE_CHOSEN],
 	]
 	MOVE_TEXT = { 'it' => 'Sposta', 'en' => 'Move', 'es' => 'Mover', 'fr' => "D\u00e9placer" }
 

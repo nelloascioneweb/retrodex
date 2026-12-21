@@ -883,10 +883,14 @@ class RetrodexGamesTest < Minitest::Test
     insp = "        if Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n          x\n" \
            "        elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n"
     assert RetrodexSource.apply(insp.gsub(/^        if/, "          if"), RetrodexReborn::BATTLE_INSPECT, "t")
-    bag = "        # Select item for switching if A is pressed\r\n        if Input.trigger?(Input::Y)\r\n" \
+    # Reborn Bag.rb order: pbWithdrawItemScreen (1068), Bag switching, the
+    # Bag's menu (Cancel 1182, pbShowCommands 1185).
+    show = "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\r\n"
+    bag = show + "        # Select item for switching if A is pressed\r\n        if Input.trigger?(Input::Y)\r\n" \
           "      commands[commands.length] = _INTL(\"Cancel\")\r\n      # Show commands generated above\r\n" \
-          "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\r\n"
+          "      itemname = x\r\n" + show
     out = RetrodexSource.apply(bag, RetrodexReborn::BAG_MOVE, "t")
+    assert_equal 2, out.scan("if defined?(cmdRetrodexMove) && command == cmdRetrodexMove").length, "Withdraw and the Bag's menu"
     assert_includes out, "if Input.trigger?(Input::Y) || RetrodexReborn.take_move(self)\r\n"
     assert_includes out, "commands[cmdRetrodexMove] = RetrodexControls.pick(RetrodexReborn::MOVE_TEXT)\r\n      commands[commands.length] = _INTL(\"Cancel\")"
     scene = Object.new
@@ -898,7 +902,7 @@ class RetrodexGamesTest < Minitest::Test
     # "Move" entry: the added check must not raise a NameError there.
     withdraw = "def retrodex_withdraw(itemname, commands)\n" +
       RetrodexSource.apply("      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n",
-                           [RetrodexReborn::BAG_MOVE[2]], "t") + "command\nend\n"
+                           [RetrodexReborn::BAG_MOVE[2]], "t").sub(" # Retrodex", "") + "command\nend\n"
     m = Module.new
     m.module_eval("def _INTL(*a) a.join end\n" + withdraw)
     obj = Object.new.extend(m)
