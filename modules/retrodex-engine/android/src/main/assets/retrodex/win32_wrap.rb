@@ -2477,10 +2477,28 @@ module RetrodexReborn
 		end
 	end
 
+	# Bug of the game itself: the PC's Item Storage list (Bag.rb,
+	# ItemStorageScene#pbChooseItem) returns the storage entry [item, quantity]
+	# instead of the item, so Withdraw and Toss stop the game (getItemName /
+	# pbIsImportantItem? on an Array). Every player has a Potion stored there
+	# from the start. Added after Bag.rb: the chosen entry becomes its item.
+	ITEM_STORAGE = <<~'RUBY'
+		class ItemStorageScene
+			unless method_defined?(:retrodex_choose_entry)
+				alias_method :retrodex_choose_entry, :pbChooseItem
+				def pbChooseItem(*args)
+					item = retrodex_choose_entry(*args)
+					item.is_a?(Array) ? item[0] : item
+				end
+			end
+		end if defined?(ItemStorageScene) && ItemStorageScene.method_defined?(:pbChooseItem)
+	RUBY
+
 	def self.run
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
 		RetrodexSource.patch_file('Updater.rb', 'Reborn: update check only with openssl', UPDATER)
+		RetrodexSource.patch_file('Bag.rb', 'Reborn: PC item storage Withdraw/Toss', [], ITEM_STORAGE)
 		RetrodexSource.patch_file('Scene_Map.rb', 'Reborn: X/START menu, L quick save, R items', SCENE_MAP)
 		RetrodexSource.patch_file('Walk_Run.rb', 'Reborn: hold B to run', WALK_RUN)
 		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: A confirms typed text', TEXT_ENTRY)

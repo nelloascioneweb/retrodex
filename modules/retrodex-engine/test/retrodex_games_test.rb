@@ -161,6 +161,18 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # Reborn's PC Item Storage returned [item, quantity] (Withdraw/Toss closed the game).
+  def test_reborn_item_storage_returns_the_item
+    code = "class ItemStorageScene\n  def initialize(bag) @bag = bag end\n  def pbChooseItem\n    return 0 if @bag.empty?\n    return @bag[0]\n  end\nend\n"
+    out = RetrodexSource.apply(code, [], "test") + "\n" + RetrodexReborn::ITEM_STORAGE
+    m = Module.new
+    m.module_eval(out)
+    assert_equal :POTION, m::ItemStorageScene.new([[:POTION, 1]]).pbChooseItem
+    assert_equal 0, m::ItemStorageScene.new([]).pbChooseItem
+    m.module_eval(RetrodexReborn::ITEM_STORAGE)
+    assert_equal :POTION, m::ItemStorageScene.new([[:POTION, 1]]).pbChooseItem, "added twice: still once"
+  end
+
   def test_reborn_text_entry
     src = "      elsif (Input.triggerex?(Input::KEY_RETURN) || ($joiplay && Input.trigger?(Input::C))) && @sprites[\"entry\"].text.length >= @minlength\n"
     out = RetrodexSource.apply(src, RetrodexReborn::TEXT_ENTRY, "test")
