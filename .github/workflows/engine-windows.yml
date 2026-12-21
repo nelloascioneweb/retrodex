@@ -47,6 +47,7 @@ jobs:
             mingw-w64-x86_64-meson
             mingw-w64-x86_64-autotools
             mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-gcc-libs
       - name: Clone engine
         run: |
           for i in 1 2 3 4; do
@@ -68,17 +69,25 @@ jobs:
           path: |
             mkxp-z/windows/build-mingw64
             mkxp-z/windows/downloads
-          key: engine-win-${{ hashFiles('mkxp-z/windows/Makefile') }}
+          key: engine-win-${{ hashFiles('mkxp-z/windows/Makefile') }}-${{ github.run_id }}
+          restore-keys: engine-win-${{ hashFiles('mkxp-z/windows/Makefile') }}-
       - name: Build all dependencies
-        run: cd mkxp-z/windows && make
+        id: build
+        run: |
+          # The Makefile copies GCC's OpenMP library (used by FluidSynth) and
+          # asks "cc" where it is; without an answer it looks in this folder.
+          g=$(find /mingw64 -name 'libgomp.a' -o -name 'libgomp.dll.a' | sort | head -1)
+          echo "OpenMP: $g"; ls -la /mingw64/lib/gcc/*/*/ | grep -i gomp || true
+          [ -n "$g" ] && cp "$g" mkxp-z/windows/libgomp.a
+          cd mkxp-z/windows && make
       - name: Save dependency cache
-        if: steps.deps.outputs.cache-hit != 'true'
+        if: always() && steps.build.outcome != 'skipped'
         uses: actions/cache/save@v4
         with:
           path: |
             mkxp-z/windows/build-mingw64
             mkxp-z/windows/downloads
-          key: engine-win-${{ hashFiles('mkxp-z/windows/Makefile') }}
+          key: engine-win-${{ hashFiles('mkxp-z/windows/Makefile') }}-${{ github.run_id }}
       - name: Build mkxp-z.exe
         run: |
           cd mkxp-z
