@@ -826,12 +826,14 @@ class RetrodexGamesTest < Minitest::Test
   end
 
   def test_xenoverse_failed_online_request_answers_empty
-    eval("def pbHttpRequest(host, request, filename = nil, depth = 0) nil.size end", TOPLEVEL_BINDING)
+    eval("def pbHttpRequest(host, request, filename = nil, depth = 0) nil.size end\nclass Socket; def connect(a) a.size end; end", TOPLEVEL_BINDING)
     out = RetrodexSource.apply("x = 1\n", [], "test") + RetrodexXeno::HTTP_REQUEST
     eval(out, TOPLEVEL_BINDING)
     assert_equal "", pbHttpRequest("host", "GET / HTTP/1.1")
     eval(RetrodexXeno::HTTP_REQUEST, TOPLEVEL_BINDING)
     assert_equal "", pbHttpRequest("host", "GET"), "added twice: still once"
+    assert_raises(Errno::ECONNREFUSED) { Socket.allocate.connect(nil) }
+    assert_equal 3, Socket.allocate.connect("abc")
   end
 
   # PC key S (Input::Y) had no phone button: the phone Y (Input::Z) in the Box,

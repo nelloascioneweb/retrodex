@@ -3151,7 +3151,21 @@ module RetrodexXeno
 	# inside pbHttpRequest (connect on nil after a failed host lookup) and
 	# the error stopped the game. A failed request now answers "" as when the
 	# server gives nothing, which the game handles (no online here).
+	# The lobby (pbOnlineLobby) has its own message for a server it cannot
+	# reach (Errno::ECONNREFUSED: "You cannot access the Dimensional Corridor
+	# now"); the failed host lookup gave connect(nil) and a NoMethodError, so
+	# the player saw the error window first. Connecting without an address
+	# now is a refused connection.
 	HTTP_REQUEST = <<~'RUBY'
+		class Socket
+			unless method_defined?(:retrodex_connect)
+				alias retrodex_connect connect
+				def connect(sockaddr, *args)
+					raise Errno::ECONNREFUSED, 'no network for the game here' if sockaddr.nil?
+					retrodex_connect(sockaddr, *args)
+				end
+			end
+		end if defined?(Socket) && Socket.method_defined?(:connect) && !Socket.method_defined?(:retrodex_connect)
 		unless defined?(retrodex_http_request)
 			alias retrodex_http_request pbHttpRequest
 			def pbHttpRequest(*args)
