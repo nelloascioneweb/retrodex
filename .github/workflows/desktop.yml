@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       cloud_url:
-        description: "Address of the cloud saves server (empty: cloud saves hidden)"
+        description: "Address of the cloud saves server (empty: the one in src/cloud/config.ts)"
         required: false
   push:
     paths:
@@ -32,8 +32,7 @@ jobs:
         working-directory: desktop
     env:
       GH_TOKEN: ${{ github.token }}
-      # Same variable as the phone builds (repository settings, Variables).
-      EXPO_PUBLIC_CLOUD_URL: ${{ inputs.cloud_url || vars.EXPO_PUBLIC_CLOUD_URL }}
+      EXPO_PUBLIC_CLOUD_URL: ${{ inputs.cloud_url }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - name: Keep line endings

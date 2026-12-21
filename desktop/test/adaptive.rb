@@ -1,4 +1,5 @@
 # Writes an invented game and patch as RPG Maker does ("make"), then reads the patched game ("read").
+$stdout.binmode # the same line ends on Windows
 require 'zlib'
 require 'fileutils'
 what, root = ARGV

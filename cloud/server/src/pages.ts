@@ -2,7 +2,7 @@ import type { Provider } from './providers';
 
 type Texts = Record<
   | 'back' | 'backBody' | 'open' | 'error' | 'errorBody' | 'home' | 'homeBody' | 'del' | 'delBody' | 'delKeep'
-  | 'with' | 'sure' | 'sureBody' | 'yes' | 'done' | 'doneBody',
+  | 'with' | 'sure' | 'sureBody' | 'yes' | 'done' | 'doneBody' | 'privacy',
   string
 >;
 
@@ -13,7 +13,7 @@ const TEXTS: Record<string, Texts> = {
     home: 'Retrodex', homeBody: 'Qui vivono le copie dei salvataggi di chi ha scelto di accedere.',
     del: 'Elimina il tuo account Retrodex', delBody: 'Accedi come fai nell\'app. Poi ti chiediamo conferma e cancelliamo subito e per sempre l\'account, l\'e-mail e tutti i salvataggi nel cloud, versioni precedenti comprese.',
     delKeep: 'I salvataggi sui tuoi dispositivi restano dove sono.', with: 'Continua con', sure: 'Eliminare questo account?',
-    sureBody: 'Non si può annullare.', yes: 'Elimina account', done: 'Account eliminato', doneBody: 'Nel cloud non è rimasto niente.',
+    sureBody: 'Non si può annullare.', yes: 'Elimina account', done: 'Account eliminato', doneBody: 'Nel cloud non è rimasto niente.', privacy: 'Informativa sulla privacy',
   },
   en: {
     back: 'You are signed in', backBody: 'Go back to Retrodex to continue. You can close this page.', open: 'Back to Retrodex',
@@ -21,7 +21,7 @@ const TEXTS: Record<string, Texts> = {
     home: 'Retrodex', homeBody: 'This is where the save copies of players who chose to sign in live.',
     del: 'Delete your Retrodex account', delBody: 'Sign in as you do in the app. We then ask you to confirm and delete at once, and for good, the account, the e-mail and every save in the cloud, previous versions included.',
     delKeep: 'The saves on your devices stay where they are.', with: 'Continue with', sure: 'Delete this account?',
-    sureBody: 'This cannot be undone.', yes: 'Delete account', done: 'Account deleted', doneBody: 'Nothing is left in the cloud.',
+    sureBody: 'This cannot be undone.', yes: 'Delete account', done: 'Account deleted', doneBody: 'Nothing is left in the cloud.', privacy: 'Privacy policy',
   },
   es: {
     back: 'Has iniciado sesión', backBody: 'Vuelve a Retrodex para continuar. Puedes cerrar esta página.', open: 'Volver a Retrodex',
@@ -29,7 +29,7 @@ const TEXTS: Record<string, Texts> = {
     home: 'Retrodex', homeBody: 'Aquí están las copias de las partidas de quien ha elegido iniciar sesión.',
     del: 'Elimina tu cuenta de Retrodex', delBody: 'Inicia sesión como en la app. Después te pedimos confirmación y borramos al momento y para siempre la cuenta, el correo y todas las partidas de la nube, incluidas las versiones anteriores.',
     delKeep: 'Las partidas de tus dispositivos se quedan donde están.', with: 'Continuar con', sure: '¿Eliminar esta cuenta?',
-    sureBody: 'No se puede deshacer.', yes: 'Eliminar cuenta', done: 'Cuenta eliminada', doneBody: 'No queda nada en la nube.',
+    sureBody: 'No se puede deshacer.', yes: 'Eliminar cuenta', done: 'Cuenta eliminada', doneBody: 'No queda nada en la nube.', privacy: 'Política de privacidad',
   },
   fr: {
     back: 'Connexion réussie', backBody: 'Retourne dans Retrodex pour continuer. Tu peux fermer cette page.', open: 'Retour à Retrodex',
@@ -37,7 +37,7 @@ const TEXTS: Record<string, Texts> = {
     home: 'Retrodex', homeBody: 'Ici se trouvent les copies des sauvegardes de ceux qui ont choisi de se connecter.',
     del: 'Supprimer ton compte Retrodex', delBody: 'Connecte-toi comme dans l\'app. Nous demandons ensuite confirmation et supprimons aussitôt et pour toujours le compte, l\'e-mail et toutes les sauvegardes du cloud, versions précédentes comprises.',
     delKeep: 'Les sauvegardes sur tes appareils restent où elles sont.', with: 'Continuer avec', sure: 'Supprimer ce compte ?',
-    sureBody: 'C\'est irréversible.', yes: 'Supprimer le compte', done: 'Compte supprimé', doneBody: 'Il ne reste rien dans le cloud.',
+    sureBody: 'C\'est irréversible.', yes: 'Supprimer le compte', done: 'Compte supprimé', doneBody: 'Il ne reste rien dans le cloud.', privacy: 'Politique de confidentialité',
   },
 };
 
@@ -57,7 +57,7 @@ a,button{display:block;box-sizing:border-box;width:100%;margin:12px 0;padding:14
 const p = (text: string) => `<p>${esc(text)}</p>`;
 
 export const homePage = (l: string) =>
-  page(l, T(l).home, `${p(T(l).homeBody)}<p><a href="/account/delete">${esc(T(l).del)}</a></p>`);
+  page(l, T(l).home, `${p(T(l).homeBody)}<p><a href="/privacy">${esc(T(l).privacy)}</a><a href="/account/delete">${esc(T(l).del)}</a></p>`);
 export const errorPage = (l: string) => page(l, T(l).error, p(T(l).errorBody));
 export const donePage = (l: string) => page(l, T(l).done, p(T(l).doneBody) + p(T(l).delKeep));
 

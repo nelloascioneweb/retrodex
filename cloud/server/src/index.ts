@@ -9,6 +9,7 @@ type State = { exp: number; p: Provider; c: string; r: string; n: string; v?: st
 
 /** Where a finished login may go back to: the app, or Retrodex on this same PC. */
 const REDIRECT = /^(retrodex-login:\/\/auth|http:\/\/127\.0\.0\.1:\d{4,5}\/auth)$/;
+const PRIVACY = 'https://github.com/nelloascioneweb/retrodex/blob/main/docs/privacy-policy.md';
 const MAX_BODY = 24 * 1024 * 1024;
 
 export default {
@@ -125,6 +126,7 @@ async function web(request: Request, env: Env, url: URL): Promise<Response> {
   const l = lang(request);
   const path = url.pathname;
   if (path === '/') return html(homePage(l));
+  if (path === '/privacy') return new Response(null, { status: 302, headers: { Location: PRIVACY } });
   if (path === '/auth/start') return start(env, url, l);
   if (path.startsWith('/auth/callback/')) return callback(request, env, url, l);
   if (path === '/account/delete' && request.method === 'GET') return html(deletePage(l, providersOn(env)));
