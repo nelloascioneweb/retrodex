@@ -1,0 +1,19 @@
+{
+  "name": "retrodex-cloud",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "dev": "wrangler dev --var DEV_LOGIN:1",
+    "check": "tsc --noEmit",
+    "test": "esbuild src/index.ts --bundle --format=esm --external:cloudflare:* --outfile=dist/index.js --log-level=error --tsconfig=tsconfig.json && node --test --test-timeout=40000 test/*.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^4.20260730.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.176.2"
+  }
+}
