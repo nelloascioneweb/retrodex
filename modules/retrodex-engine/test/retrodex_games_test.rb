@@ -612,14 +612,14 @@ class RetrodexGamesTest < Minitest::Test
 
   def test_pages_follow_the_app_language
     $RETRODEX_LANG = "it"
-    assert_equal "Salvataggio rapido", RetrodexControls.pick(RetrodexFireAsh::ROWS)[5][1]
+    assert_equal "Velocit\u00e0 del gioco (1x, 2x, 3x)", RetrodexControls.pick(RetrodexFireAsh::ROWS)[4][1]
     $RETRODEX_LANG = "es"
-    assert_equal "Guardado r\u00e1pido", RetrodexControls.pick(RetrodexFireAsh::ROWS)[5][1]
+    assert_equal "Velocidad del juego (1x, 2x, 3x)", RetrodexControls.pick(RetrodexFireAsh::ROWS)[4][1]
     $RETRODEX_LANG = "fr"
-    assert_equal "Sauvegarde rapide", RetrodexControls.pick(RetrodexFireAsh::ROWS)[5][1]
+    assert_equal "Vitesse du jeu (1x, 2x, 3x)", RetrodexControls.pick(RetrodexFireAsh::ROWS)[4][1]
     assert_equal "COMMANDES", RetrodexControls.texts[:title]
     $RETRODEX_LANG = "de"
-    assert_equal "Quick save", RetrodexControls.pick(RetrodexFireAsh::ROWS)[5][1]
+    assert_equal "Game speed (1x, 2x, 3x)", RetrodexControls.pick(RetrodexFireAsh::ROWS)[4][1]
     $RETRODEX_LANG = nil
     assert_equal "CONTROLS", RetrodexControls.texts[:title]
   ensure
@@ -830,6 +830,44 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes out, "Input.press?(Input::B) &&\r\n       (Input.press?(Input::CTRL) || Input.press?(Input::L))\r\n"
     assert_nil RetrodexEssentialsFixes.fix_delete_combo("if Input.press?(Input::CTRL)\nend\n")
     assert_equal out, RetrodexEssentialsFixes.fix_script(t, "test")
+  end
+
+  def test_reborn_field_notes_pulse_dex_and_bag_move
+    menu = "        cw.index += 2\n        tts(texts[cw.index + 1])\n        update_menu = true\n" \
+           "      elsif Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n        pbPlayCursorSE()\n" \
+           "        infoscene = Scene_FieldNotes_Battle.new\n        pbCheckPokegearScene(infoscene, fieldnotes)\n" \
+           "        update_menu = true\n      elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n"
+    moves = "        ttsMove(battler, cw.index, cw.zButton == 2)\n        update_menu = true\n" \
+            "      elsif Input.trigger?(Input::DOWN) && (cw.index & 2) == 0\n" \
+            "        ttsMove(battler, cw.index, cw.zButton == 2)\n        update_menu = true\n" \
+            "      elsif Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n"
+    out = RetrodexSource.apply(RetrodexSource.apply(menu + moves, RetrodexReborn::BATTLE_MENU, "t"), RetrodexReborn::BATTLE_MOVES, "t")
+    assert_equal 2, out.scan("(Input.trigger?(Input::Y) || Input.trigger?(Input::A)) && canCheckFieldApp?").length
+    assert_includes out, "(Input.trigger?(Input::Z) || Input.trigger?(Input::X)) && canCheckPulseDex?"
+    insp = "        if Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n          x\n" \
+           "        elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n"
+    assert RetrodexSource.apply(insp.gsub(/^        if/, "          if"), RetrodexReborn::BATTLE_INSPECT, "t")
+    bag = "        # Select item for switching if A is pressed\r\n        if Input.trigger?(Input::Y)\r\n"
+    assert_includes RetrodexSource.apply(bag, RetrodexReborn::BAG_MOVE, "t"), "Input.trigger?(Input::Y) || Input.trigger?(Input::R)\r\n"
+  end
+
+  def test_fire_ash_raid_database_and_universe_map_plugins
+    raid = "      elsif Input.trigger?(Input::JUMPDOWN)\n        if @raidlist.length>1 && pkmn!=@raidlist.last\n"
+    assert_includes RetrodexSource.apply(raid, RetrodexFireAsh::RAID_DB, "t"), "Input.trigger?(Input::JUMPDOWN) || Input.trigger?(Input::L)"
+    map = "      if Input.press?(Input::CTRL)\r\n        if Input.trigger?(Input::UP)\r\n          @sprites['principal'].zoom_x += 0.1\r\n"
+    require 'zlib'
+    data = [["Universe", {}, [["a.rb", Zlib::Deflate.deflate(map)]]], ["Other", {}, [["b.rb", Zlib::Deflate.deflate("x = 1\n")]]]]
+    RetrodexSource.patch_plugins(data, RetrodexEssentialsFixes::PLUGINS)
+    assert_includes Zlib::Inflate.inflate(data[0][2][0][1]), "if Input.press?(Input::CTRL) || Input.press?(Input::R)\r\n"
+    assert_equal "x = 1\n", Zlib::Inflate.inflate(data[1][2][0][1])
+  end
+
+  def test_pokemon_z_bag_search_text
+    src = "ESCAPE = 0x1B\nRETURN = 13\n\ndef handle_input(window, msg_window, current_text = '')\n  Graphics.update\n" \
+          "  if Input.triggerex?(ESCAPE)\n    window.text = current_text\n    return true\n  elsif Input.triggerex?(RETURN)\n    return true\n  end\nend\n"
+    out = RetrodexEssentialsFixes.fix_text_entry(src)
+    assert_includes out, "if (Input.triggerex?(ESCAPE) || RetrodexControls.cancel_text?)\n"
+    assert_includes out, "elsif (Input.triggerex?(RETURN) || RetrodexControls.confirm_text?)\n"
   end
 
   def test_xenoverse_select_sorts_bag

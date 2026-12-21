@@ -2279,43 +2279,75 @@ module RetrodexReborn
 			[:dpad, 'Muoviti e scorri gli elenchi'],
 			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
-			['X', 'Apri il menu (anche START)'],
+			['X', 'Apri il menu (anche START). In lotta: Appunti campo'],
 			['Y', 'Turbo: accelera il gioco'],
 			['L', 'Salvataggio rapido'],
-			['R', 'Oggetti registrati (Usa oggetto)'],
-			['SELECT', 'Megaevoluzione e azioni speciali in lotta'],
+			['R', 'Oggetti registrati. Nella Borsa: sposta'],
+			['SELECT', 'In lotta: Megaevoluzione e PULSE Dex'],
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
 			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
-			['X', 'Open the menu (START too)'],
+			['X', 'Open the menu (START too). Battle: Field Notes'],
 			['Y', 'Turbo: speed up the game'],
 			['L', 'Quick save'],
-			['R', 'Registered items (Use Item)'],
-			['SELECT', 'Mega Evolution and special battle actions'],
+			['R', 'Registered items. In the Bag: move'],
+			['SELECT', 'Battle: Mega Evolution and PULSE Dex'],
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
 			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
-			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: Notas de campo"],
 			['Y', "Turbo: acelera el juego"],
 			['L', "Guardado r\u00e1pido"],
-			['R', "Objetos registrados (Usar objeto)"],
-			['SELECT', "Megaevoluci\u00f3n y acciones en combate"],
+			['R', "Objetos registrados. En la Mochila: mover"],
+			['SELECT', "Combate: Megaevoluci\u00f3n y PULSE Dex"],
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
 			['A', "Interagis et confirme (textes aussi)"],
 			['B', "Retour. Maintiens-le pour courir"],
-			['X', "Ouvre le menu (START aussi)"],
+			['X', "Ouvre le menu (START aussi). Combat : notes de terrain"],
 			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
 			['L', "Sauvegarde rapide"],
-			['R', "Objets enregistr\u00e9s (Utiliser un objet)"],
-			['SELECT', "M\u00e9ga-\u00e9volution et actions en combat"],
+			['R', "Objets enregistr\u00e9s. Dans le Sac : d\u00e9placer"],
+			['SELECT', "Combat : M\u00e9ga-\u00e9volution et PULSE Dex"],
 		],
 	}
+	# Battle: Field Notes were on Y (S on a PC, no phone button) and the PULSE
+	# Dex on Z (phone Y is the turbo here): X/START and SELECT instead (SELECT
+	# is Mega Evolution in the moves list, so only the notes there).
+	BATTLE_MENU = [
+		["        cw.index += 2\n        tts(texts[cw.index + 1])\n        update_menu = true\n" \
+		 "      elsif Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n" \
+		 "        pbPlayCursorSE()\n        infoscene = Scene_FieldNotes_Battle.new\n" \
+		 "        pbCheckPokegearScene(infoscene, fieldnotes)\n        update_menu = true\n" \
+		 "      elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n",
+		 "        cw.index += 2\n        tts(texts[cw.index + 1])\n        update_menu = true\n" \
+		 "      elsif (Input.trigger?(Input::Y) || Input.trigger?(Input::A)) && canCheckFieldApp?(fieldnotes)\n" \
+		 "        pbPlayCursorSE()\n        infoscene = Scene_FieldNotes_Battle.new\n" \
+		 "        pbCheckPokegearScene(infoscene, fieldnotes)\n        update_menu = true\n" \
+		 "      elsif (Input.trigger?(Input::Z) || Input.trigger?(Input::X)) && canCheckPulseDex?(pulsenotes)\n"],
+	]
+	BATTLE_MOVES = [
+		["        ttsMove(battler, cw.index, cw.zButton == 2)\n        update_menu = true\n" \
+		 "      elsif Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n",
+		 "        ttsMove(battler, cw.index, cw.zButton == 2)\n        update_menu = true\n" \
+		 "      elsif (Input.trigger?(Input::Y) || Input.trigger?(Input::A)) && canCheckFieldApp?(fieldnotes)\n"],
+	]
+	BATTLE_INSPECT = [
+		["          if Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n",
+		 "          if (Input.trigger?(Input::Y) || Input.trigger?(Input::A)) && canCheckFieldApp?(fieldnotes)\n"],
+		["        elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n",
+		 "        elsif (Input.trigger?(Input::Z) || Input.trigger?(Input::X)) && canCheckPulseDex?(pulsenotes)\n"],
+	]
+	# Bag: moving an item to another place started with Y (S on a PC): R too.
+	BAG_MOVE = [
+		["        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y)\n",
+		 "        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y) || Input.trigger?(Input::R)\n"],
+	]
 	CHOICE = {
 		'it' => 'Comandi telefono',
 		'en' => 'Phone controls',
@@ -2511,6 +2543,10 @@ module RetrodexReborn
 		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: B cancels typed text', TEXT_CANCEL)
 		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: A and B in free text', FREE_TEXT)
 		RetrodexSource.patch_file('Controls.rb', 'Reborn: phone controls page', [], CONTROLS)
+		RetrodexSource.patch_file('Battle_Scene.rb', 'Reborn: Field Notes on X/START, PULSE Dex on SELECT (battle menu)', BATTLE_MENU)
+		RetrodexSource.patch_file('Battle_Scene.rb', 'Reborn: Field Notes on X/START (moves)', BATTLE_MOVES)
+		RetrodexSource.patch_file('Battle_Inspect.rb', 'Reborn: Field Notes on X/START, PULSE Dex on SELECT (inspect)', BATTLE_INSPECT)
+		RetrodexSource.patch_file('Bag.rb', 'Reborn: R moves Bag items', BAG_MOVE)
 		RetrodexSource.on_load_data(/Map051\.rxdata\z/i) do |map|
 			RetrodexSource.log(fix_intro(map) ? 'Reborn: opening choice is now Phone controls' : 'Reborn: opening choice differs, left as it is')
 		end
@@ -2535,7 +2571,7 @@ module RetrodexFireAsh
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', "Velocit\u00e0 del gioco (1x, 2x, 3x)"],
-			['L', 'Salvataggio rapido'],
+			['L', 'Salvataggio rapido. Database Raid: avanti'],
 			['R', 'Menu rapido degli oggetti registrati'],
 			['SELECT', 'Salta in cima agli elenchi'],
 		],
@@ -2545,7 +2581,7 @@ module RetrodexFireAsh
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Game speed (1x, 2x, 3x)'],
-			['L', 'Quick save'],
+			['L', 'Quick save. Raid Database: next'],
 			['R', 'Ready menu of registered items'],
 			['SELECT', 'Jump to the top of lists'],
 		],
@@ -2555,7 +2591,7 @@ module RetrodexFireAsh
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', "Velocidad del juego (1x, 2x, 3x)"],
-			['L', "Guardado r\u00e1pido"],
+			['L', "Guardado r\u00e1pido. Incursiones: siguiente"],
 			['R', "Men\u00fa r\u00e1pido de objetos registrados"],
 			['SELECT', "Ir al principio de las listas"],
 		],
@@ -2565,7 +2601,7 @@ module RetrodexFireAsh
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi)"],
 			['Y', "Vitesse du jeu (1x, 2x, 3x)"],
-			['L', "Sauvegarde rapide"],
+			['L', "Sauvegarde rapide. Base des Raids : suivant"],
 			['R', "Menu rapide des objets enregistr\u00e9s"],
 			['SELECT', "Remonte en haut des listes"],
 		],
@@ -2634,6 +2670,13 @@ module RetrodexFireAsh
 		RetrodexControls.game_title =~ /\AFire Ash/i ? true : false
 	end
 
+	# Max Raid Database (plugin): the next species was on JUMPDOWN (Input::Y,
+	# no phone button); L too.
+	RAID_DB = [
+		["      elsif Input.trigger?(Input::JUMPDOWN)\n        if @raidlist.length>1 && pkmn!=@raidlist.last\n",
+		 "      elsif Input.trigger?(Input::JUMPDOWN) || Input.trigger?(Input::L)\n        if @raidlist.length>1 && pkmn!=@raidlist.last\n"],
+	]
+
 	def self.swap(key)
 		return Input::R if key == Input::Z
 		return Input::Z if key == Input::R
@@ -2652,6 +2695,9 @@ module RetrodexFireAsh
 			end
 		end
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
+			RetrodexSource.patch_plugins(data, [['Fire Ash: L next species in the Raid Database', RAID_DB]])
+		end
 	rescue Exception => e
 		RetrodexSource.log("Fire Ash controls not set: #{e.class}: #{e.message}")
 	end
@@ -4283,9 +4329,10 @@ module RetrodexEssentialsFixes
 		src[0...i] + body.sub('msgwin.dispose', 'Kernel.pbDisposeMessageWindow(msgwin)') + src[j..-1]
 	end
 
-	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1)\b/
-	ESC_KEY = /Input\.triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE)\)/
-	ENTER_KEY = /Input\.triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN)\)/
+	# handle_input: Pokemon Z's Bag search (DP Scripting Utilities).
+	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1|handle_input)\b/
+	ESC_KEY = /Input\.triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE|ESCAPE)\)/
+	ENTER_KEY = /Input\.triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN|RETURN)\)/
 
 	# Text typed with the keyboard: A confirms, B cancels (bodies a game's own
 	# change already handles are left as they are).
@@ -4352,12 +4399,23 @@ module RetrodexEssentialsFixes
 		nil
 	end
 
+	# Plugins (Data/PluginScripts.rxdata), changed only where the code is
+	# exactly this. Universe map (Re:Union's Story Line): zoom was Ctrl held
+	# with Up/Down (reset: Ctrl + X/START); R held too.
+	PLUGINS = [
+		['Universe map: hold R to zoom', [
+			["      if Input.press?(Input::CTRL)\n        if Input.trigger?(Input::UP)\n          @sprites['principal'].zoom_x += 0.1\n",
+			 "      if Input.press?(Input::CTRL) || Input.press?(Input::R)\n        if Input.trigger?(Input::UP)\n          @sprites['principal'].zoom_x += 0.1\n"],
+		]],
+	]
+
 	def self.run
 		($RGSS_SCRIPTS || []).each do |s|
 			next unless s.is_a?(Array) && s[3].is_a?(String)
 			out = fix_script(s[3], s[1])
 			s[3] = out if out
 		end
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
 	rescue Exception => e
 		System.puts("[Retrodex] Essentials fixes not applied: #{e.class}: #{e.message}") rescue nil
 	end
