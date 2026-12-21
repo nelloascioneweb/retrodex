@@ -814,9 +814,28 @@ class RetrodexGamesTest < Minitest::Test
     RubyVM::InstructionSequence.compile(out)
   end
 
+  # A key a game patch already pairs is left; the other one is added
+  # (Unbreakable Ties: its patch only confirmed with A, B did not cancel).
   def test_essentials_text_entry_left_to_game_patch
     src = "def pbFreeText(a)\n  if Input.triggerex?(0x1B) || RetrodexControls.cancel_text?\n  end\n  if Input.triggerex?(13)\n  end\nend\n"
-    assert_nil RetrodexEssentialsFixes.fix_text_entry(src)
+    assert_equal "def pbFreeText(a)\n  if Input.triggerex?(0x1B) || RetrodexControls.cancel_text?\n  end\n  if (Input.triggerex?(13) || RetrodexControls.confirm_text?)\n  end\nend\n",
+                 RetrodexEssentialsFixes.fix_text_entry(src)
+    ut = "  def pbEntry1\n      if Input.triggerex?(:ESCAPE) && @minlength==0\n        x\n" \
+         "      elsif (Input.triggerex?(:RETURN) || RetrodexControls.confirm_text?) && @sprites[\"entry\"].text.length>=@minlength\n  end\n"
+    out = RetrodexEssentialsFixes.fix_text_entry(ut)
+    assert_includes out, "if (Input.triggerex?(:ESCAPE) || RetrodexControls.cancel_text?) && @minlength==0"
+    assert_equal 1, out.scan("confirm_text?").length
+    assert_nil RetrodexEssentialsFixes.fix_text_entry(out), "already fixed"
+    reborn = "def pbFreeText(a)\n  Input.triggerex?(Input::KEY_RETURN) || RetrodexReborn.confirm_text?\nend\n"
+    assert_nil RetrodexEssentialsFixes.fix_text_entry(reborn)
+  end
+
+  def test_essentials_fixes_on_plugins
+    require 'zlib'
+    title = "    if Input.press?(Input::DOWN) && Input.press?(Input::B) && Input.press?(Input::CTRL)\n"
+    data = [["Modular Title Screen", {}, [["Scene Intro.rb", Zlib::Deflate.deflate(title)]]]]
+    RetrodexEssentialsFixes.fix_plugins(data)
+    assert_includes Zlib::Inflate.inflate(data[0][2][0][1]), "(Input.press?(Input::CTRL) || Input.press?(Input::L))"
   end
 
   def test_essentials_voltorb_notes_and_delete_combo

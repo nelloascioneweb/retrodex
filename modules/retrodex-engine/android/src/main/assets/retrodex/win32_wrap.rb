@@ -4422,10 +4422,13 @@ module RetrodexEssentialsFixes
 	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1|handle_input)\b/
 	# trigger?(Input::ESC / ENTER): This Gym of Mine's own Input module;
 	# events.any?{...VK_ESCAPE}: GS Vitro's KeyboardText.
-	ESC_KEY = /Input\.(?:triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE|ESCAPE)\)|trigger\?\(Input::ESC\))|events\.any\?\{\|e\| e\[0\]==KeyboardText::VK_ESCAPE\}/
-	ENTER_KEY = /Input\.(?:triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN|RETURN)\)|trigger\?\(Input::ENTER\))|events\.any\?\{\|e\| e\[0\]==KeyboardText::VK_RETURN\}/
+	# A key a game's own change already pairs with a phone button
+	# ("|| RetrodexControls...") is left as it is.
+	DONE = /(?![ \t]*\|\|[ \t]*Retrodex\w*\.)/
+	ESC_KEY = /(?:Input\.(?:triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE|ESCAPE)\)|trigger\?\(Input::ESC\))|events\.any\?\{\|e\| e\[0\]==KeyboardText::VK_ESCAPE\})#{DONE}/
+	ENTER_KEY = /(?:Input\.(?:triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN|RETURN)\)|trigger\?\(Input::ENTER\))|events\.any\?\{\|e\| e\[0\]==KeyboardText::VK_RETURN\})#{DONE}/
 
-	# Text typed with the keyboard: A confirms, B cancels (bodies a game's own
+	# Text typed with the keyboard: A confirms, B cancels (keys a game's own
 	# change already handles are left as they are).
 	def self.fix_text_entry(src)
 		return nil unless src.is_a?(String) && src =~ TEXT_DEFS
@@ -4436,12 +4439,10 @@ module RetrodexEssentialsFixes
 			start = rest.index("\n", i) || rest.length
 			j = rest.index(NEXT_DEF, start) || rest.length
 			body = rest[i...j]
-			unless body.include?('RetrodexControls')
-				fixed = body.gsub(ESC_KEY) { "(#{$&} || RetrodexControls.cancel_text?)" }
-				fixed = fixed.gsub(ENTER_KEY) { "(#{$&} || RetrodexControls.confirm_text?)" }
-				changed ||= fixed != body
-				body = fixed
-			end
+			fixed = body.gsub(ESC_KEY) { "(#{$&} || RetrodexControls.cancel_text?)" }
+			fixed = fixed.gsub(ENTER_KEY) { "(#{$&} || RetrodexControls.confirm_text?)" }
+			changed ||= fixed != body
+			body = fixed
 			out << rest[0...i] << body
 			rest = rest[j..-1]
 		end
@@ -4509,13 +4510,33 @@ module RetrodexEssentialsFixes
 		]],
 	]
 
+	# The same fixes on the plugins (Data/PluginScripts.rxdata), after the
+	# games' own changes to them (Unbreakable Ties: its title screen plugin,
+	# BW_TextEntry).
+	def self.fix_plugins(data)
+		require 'zlib' unless defined?(Zlib)
+		data.each do |plugin|
+			next unless plugin.is_a?(Array) && plugin[2].is_a?(Array)
+			plugin[2].each do |scr|
+				next unless scr.is_a?(Array) && scr[1].is_a?(String)
+				code = Zlib::Inflate.inflate(scr[1]).force_encoding(Encoding::UTF_8) rescue next
+				out = fix_script(code, "#{plugin[0]}/#{scr[0]}")
+				scr[1] = Zlib::Deflate.deflate(out) if out
+			end
+		end
+		data
+	end
+
 	def self.run
 		($RGSS_SCRIPTS || []).each do |s|
 			next unless s.is_a?(Array) && s[3].is_a?(String)
 			out = fix_script(s[3], s[1])
 			s[3] = out if out
 		end
-		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
+			RetrodexSource.patch_plugins(data, PLUGINS)
+			fix_plugins(data)
+		end
 	rescue Exception => e
 		System.puts("[Retrodex] Essentials fixes not applied: #{e.class}: #{e.message}") rescue nil
 	end
