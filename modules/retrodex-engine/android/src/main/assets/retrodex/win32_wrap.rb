@@ -4236,9 +4236,13 @@ end
 # Player (badge_count), and only names the game does not define itself; added
 # when the first event script runs, once every script is loaded.
 module RetrodexOldApi
+	# Items renamed by Essentials 20 that old shop lists still use
+	# (Re:Union's Markets from 3 badges: "Unknown ID PARLYZHEAL").
+	ITEM_RENAMES = { PARLYZHEAL: :PARALYZEHEAL, XSPECIAL: :XSPATK, ELIXER: :ELIXIR, MAXELIXER: :MAXELIXIR }
+
 	module Names
 		def const_missing(name)
-			name
+			self::DATA == :Item ? ITEM_RENAMES.fetch(name, name) : name
 		end
 
 		def getName(id)
@@ -4277,6 +4281,16 @@ module RetrodexOldApi
 			Object.const_set(:PokeBattle_Pokemon, ::Pokemon)
 			added << 'PokeBattle_Pokemon'
 		end
+		if Object.private_method_defined?(:pbPokemonMart) && !Object.private_method_defined?(:retrodex_mart)
+			Object.class_eval do
+				alias_method :retrodex_mart, :pbPokemonMart
+				def pbPokemonMart(stock, *args, &block)
+					retrodex_mart(RetrodexOldApi.shop_items(stock), *args, &block)
+				end
+				private :pbPokemonMart, :retrodex_mart
+			end
+			added << 'shop lists'
+		end
 		GLOBALS.each do |old, now|
 			next unless eval(old, TOPLEVEL_BINDING).nil?
 			eval("alias #{old} #{now}", TOPLEVEL_BINDING)
@@ -4285,6 +4299,21 @@ module RetrodexOldApi
 		System.puts("[Retrodex] old Essentials names for events: #{added.join(', ')}") rescue nil unless added.empty?
 	rescue Exception => e
 		System.puts("[Retrodex] old Essentials names not added: #{e.class}: #{e.message}") rescue nil
+	end
+
+	# A shop list with an old name or an item the game does not have: the
+	# renamed item, and the unknown ones left out instead of closing the game.
+	def self.shop_items(stock)
+		return stock unless stock.is_a?(Array) && defined?(::GameData::Item)
+		stock.filter_map do |item|
+			next item unless item.is_a?(Symbol)
+			item = ITEM_RENAMES.fetch(item, item)
+			next item if ::GameData::Item.exists?(item)
+			System.puts("[Retrodex] shop: unknown item #{item} left out") rescue nil
+			nil
+		end
+	rescue Exception
+		stock
 	end
 
 	module Script

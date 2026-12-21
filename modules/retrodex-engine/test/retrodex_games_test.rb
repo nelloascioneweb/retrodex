@@ -829,6 +829,8 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexOldApi.watch
     eval(<<~'RUBY', TOPLEVEL_BINDING)
       class Player; def badge_count; 8; end; end
+      module GameData; class Item; def self.exists?(id) [:POTION, :PARALYZEHEAL].include?(id) end; end; end
+      def pbPokemonMart(stock, speech = nil) $mart = stock end
       class Pokemon; def initialize(species, level, owner = nil) @species = species; @level = level end; attr_reader :species, :level; end
       class Interpreter
         def execute_script(script) eval(script) end
@@ -843,6 +845,9 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal :the_bag, i.execute_script("$PokemonBag")
     assert_same $player, i.execute_script("$Trainer")
     assert_equal "MODEST", PBNatures.getName(:MODEST), "no GameData: the id"
+    i.execute_script("pbPokemonMart([:POTION, :PARLYZHEAL, :NOSUCHITEM])")
+    assert_equal [:POTION, :PARALYZEHEAL], $mart
+    assert_equal :PARALYZEHEAL, PBItems::PARLYZHEAL
   ensure
     RetrodexOldApi.instance_variable_set(:@installed, nil)
   end
