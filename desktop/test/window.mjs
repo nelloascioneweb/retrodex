@@ -61,11 +61,17 @@ try {
   await press(/^\W*(Gioca|Play)\W*$/i);
   const saves = join(data, 'Retrodex', 'saves', 'Test game');
   const log = join(saves, 'Game.rxdata');
-  await page.waitForTimeout(4000);
+  await page.waitForTimeout(6000);
   await wholeScreen('2-game');
   for (let i = 0; i < 120 && !existsSync(log); i++) await page.waitForTimeout(500);
   await page.waitForTimeout(3000);
   await wholeScreen('3-after');
+  const state = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const [w] = BrowserWindow.getAllWindows();
+      return { minimized: w.isMinimized(), visible: w.isVisible(), focused: w.isFocused(), bounds: w.getBounds() };
+    });
+  console.log('window', JSON.stringify(await state()));
   console.log(readdirSync(join(data, 'Retrodex'), { recursive: true }).filter((f) => !/[\\/]?(app|stdlib)[\\/]/.test(f)).join('\n'));
   const reports = join(data, 'Retrodex', 'reports');
   for (const f of existsSync(reports) ? readdirSync(reports) : []) console.log(readFileSync(join(reports, f), 'utf8'));
@@ -76,6 +82,7 @@ try {
   if (/ERROR/.test(text)) throw new Error('The game found an error');
   await page.getByText(/^\W*(Continua|Continue)\W*$/i).first().waitFor();
   await picture('4-library');
+  if ((await state()).minimized) throw new Error('The library did not come back after the game');
   if (errors.length) throw new Error(errors.join('\n'));
 } catch (e) {
   failed = e;

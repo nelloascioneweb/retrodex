@@ -11,7 +11,7 @@ begin
   back.bitmap.fill_rect(0, 0, 512, 384, Color.new(91, 63, 217))
   back.bitmap.font.size = 40
   back.bitmap.draw_text(0, 150, 512, 60, 'Retrodex', 1)
-  120.times do
+  320.times do
     Graphics.update
     Input.update
   end

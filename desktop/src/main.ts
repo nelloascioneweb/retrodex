@@ -35,6 +35,9 @@ function show(): void {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
+  // Windows leaves a window behind the others when another program had the focus.
+  win.setAlwaysOnTop(true);
+  win.setAlwaysOnTop(false);
   win.focus();
 }
 

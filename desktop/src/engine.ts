@@ -622,7 +622,7 @@ export class Engine {
     const end = (code: number | null, error?: Error) => {
       if (this.running?.process !== p) return;
       this.running = null;
-      file.end();
+      file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       if (error || code) this.reportCrash(game, code, error, log);
       this.host.gameEnded();
       this.host.emit('onGameEnded', { path: game });
