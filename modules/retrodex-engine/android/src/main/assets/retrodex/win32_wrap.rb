@@ -4760,6 +4760,32 @@ module RetrodexKeyTexts
 		@tp.enable
 	end
 end
+# Essentials' PC: "Store" on an empty slot of the party (the cursor left on
+# it after the party got smaller) reads .mail of nil and the game closes
+# (Opalo, Pokemon Center PC, in the original game too). Storing nothing now
+# does nothing, as the PC does for other empty slots.
+module RetrodexStoreGuard
+	module Store
+		def pbStore(selected, heldpoke, *rest)
+			if heldpoke.nil? && selected.is_a?(Array) && @storage.respond_to?(:[]) &&
+			   (@storage[selected[0], selected[1]] rescue :unknown).nil?
+				System.puts("[Retrodex] PC: Store on an empty slot ignored") rescue nil
+				return
+			end
+			super
+		end
+	end
+
+	def self.watch
+		@tp = TracePoint.new(:end) do |tp|
+			klass = tp.self
+			next unless klass.is_a?(Class) && klass.name == 'PokemonStorageScreen' && klass.method_defined?(:pbStore)
+			klass.prepend(Store) unless klass.ancestors.include?(Store)
+			@tp.disable
+		end
+		@tp.enable
+	end
+end
 # <<< retrodex-essentials-fixes
 
 # >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
@@ -4811,6 +4837,7 @@ RetrodexSnapshot.run
 RetrodexDelta.run
 RetrodexOldApi.watch
 RetrodexKeyTexts.watch
+RetrodexStoreGuard.watch
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run
