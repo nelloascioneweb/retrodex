@@ -4380,9 +4380,10 @@ module RetrodexEssentialsFixes
 
 	# handle_input: Pokemon Z's Bag search (DP Scripting Utilities).
 	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1|handle_input)\b/
-	# trigger?(Input::ESC / ENTER): This Gym of Mine's own Input module.
-	ESC_KEY = /Input\.(?:triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE|ESCAPE)\)|trigger\?\(Input::ESC\))/
-	ENTER_KEY = /Input\.(?:triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN|RETURN)\)|trigger\?\(Input::ENTER\))/
+	# trigger?(Input::ESC / ENTER): This Gym of Mine's own Input module;
+	# events.any?{...VK_ESCAPE}: GS Vitro's KeyboardText.
+	ESC_KEY = /Input\.(?:triggerex\?\((?::ESCAPE|0x1[bB]|27|Input::KEY_ESCAPE|ESCAPE)\)|trigger\?\(Input::ESC\))|events\.any\?\{\|e\| e\[0\]==KeyboardText::VK_ESCAPE\}/
+	ENTER_KEY = /Input\.(?:triggerex\?\((?::RETURN|0x0[dD]|13|Input::KEY_RETURN|RETURN)\)|trigger\?\(Input::ENTER\))|events\.any\?\{\|e\| e\[0\]==KeyboardText::VK_RETURN\}/
 
 	# Text typed with the keyboard: A confirms, B cancels (bodies a game's own
 	# change already handles are left as they are).

@@ -892,6 +892,16 @@ class RetrodexGamesTest < Minitest::Test
     Input.send(:remove_const, :W) if Input.const_defined?(:W, false)
   end
 
+  def test_gs_vitro_mail_text
+    src = "def Kernel.pbFreeText(msgwindow,currenttext,passwordbox,maxlength,width=240)\n  loop do\n    events=KeyboardText.poll\n" \
+          "    if events.any?{|e| e[0]==KeyboardText::VK_ESCAPE}\n      ret=currenttext\n      break\n    end\n" \
+          "    if events.any?{|e| e[0]==KeyboardText::VK_RETURN}\n      ret=window.text\n      break\n    end\n  end\nend\n"
+    out = RetrodexEssentialsFixes.fix_text_entry(src)
+    assert_includes out, "if (events.any?{|e| e[0]==KeyboardText::VK_ESCAPE} || RetrodexControls.cancel_text?)\n"
+    assert_includes out, "if (events.any?{|e| e[0]==KeyboardText::VK_RETURN} || RetrodexControls.confirm_text?)\n"
+    RubyVM::InstructionSequence.compile(out)
+  end
+
   def test_tgom_mail_text_and_rankup_delete_combo
     src = "def pbFreeText(msgwindow,currenttext,passwordbox,maxlength,width=240)\n" \
           "    if Input.trigger?(Input::ESC)\n      ret=currenttext\n    elsif Input.trigger?(Input::ENTER)\n      ret=window.text\n    end\nend\n"
