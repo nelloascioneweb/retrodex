@@ -115,6 +115,10 @@ All trademarks belong to their owners. Retrodex does not distribute copyrighted 
 
 [GNU General Public License v3.0](LICENSE). The mkxp-z engine is also GPL-licensed.
 
+Retrodex is made of the work of many people: the mkxp-z engine for RPG Maker games, mGBA, melonDS and melonDS DS
+for GBA and DS, and the libraries they need. The full list, with authors and licences, is in
+[`src/constants/credits.ts`](src/constants/credits.ts) and in the app under Settings, "Components and licences".
+
 Games with MIDI music and no sound bank of their own use
 [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) by S. Christian Collins, downloaded by the app when needed
 ([licence](src/lib/spare-sound/LICENSE-GeneralUser-GS.txt)).

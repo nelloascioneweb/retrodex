@@ -4,7 +4,7 @@ import * as Linking from 'expo-linking';
 import * as Updates from 'expo-updates';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable } from '../../modules/retrodex-engine';
 
@@ -12,6 +12,7 @@ import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cl
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Screen } from '@/components/screen';
+import { COMPONENTS, CREDITS } from '@/constants/credits';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { LANGUAGES, type LanguagePreference } from '@/i18n';
 import { useLanguage } from '@/i18n/language-context';
@@ -125,6 +126,7 @@ export default function SettingsScreen() {
         <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
         </Pressable>
+        <ComponentsRows />
       </Card>
       {isEngineAvailable() && (
         <Card style={styles.list}>
@@ -299,15 +301,47 @@ function OnlineCard() {
   );
 }
 
-/** End-of-game style credits roll at the bottom of Settings. */
-const CREDITS: { role: string; names: string[] }[] = [
-  { role: 'settings.creditsIdea', names: ['niohammer'] },
-  { role: 'settings.creditsPatches', names: ['itsDEEZ'] },
-  { role: 'settings.creditsEngine', names: ['mkxp-z', 'Ancurio · Struma · warmwinter'] },
-  { role: 'settings.creditsMidi', names: ['FluidSynth', 'GeneralUser GS · S. Christian Collins'] },
-  { role: 'settings.creditsCode', names: ['Claude'] },
-];
+/** What the app is made of, with authors and licences; closed until asked. */
+function ComponentsRows() {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const app = desktopBridge() ? 'desktop' : Platform.OS === 'ios' ? 'ios' : 'android';
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        style={[styles.row, styles.rowDivider]}>
+        <Text style={[styles.rowLabel, styles.shrink]}>{t('settings.components')}</Text>
+        <Text style={styles.rowValue}>{open ? '▲' : '▼'}</Text>
+      </Pressable>
+      {open &&
+        COMPONENTS.map(({ group, items }) => (
+          <View key={group}>
+            <Text style={[styles.expertTitle, styles.rowDivider, styles.componentGroup]}>{t(group)}</Text>
+            {items
+              .filter((c) => !c.only || c.only.includes(app))
+              .map((c) => (
+                <Pressable
+                  key={c.name}
+                  accessibilityRole="link"
+                  onPress={() => Linking.openURL(c.url)}
+                  style={[styles.row, styles.component]}>
+                  <View style={styles.shrink}>
+                    <Text style={styles.componentName}>{c.name}</Text>
+                    <Text style={styles.componentBy}>{`${c.by} · ${c.license}`}</Text>
+                  </View>
+                  <Text style={[styles.rowValue, styles.link]}>↗</Text>
+                </Pressable>
+              ))}
+          </View>
+        ))}
+    </>
+  );
+}
 
+/** End-of-game style credits roll at the bottom of Settings. */
 function Credits() {
   const { t } = useTranslation();
   const blink = useBlink(CURSOR_BLINK);
@@ -322,8 +356,8 @@ function Credits() {
         <Text style={styles.creditsTitle}>★ {t('settings.credits').toUpperCase()} ★</Text>
         <PixelDivider />
         {CREDITS.map((c) => (
-          <View key={c.role} style={styles.creditBlock}>
-            <Text style={styles.creditRole}>{t(c.role)}</Text>
+          <View key={c.names[0]} style={styles.creditBlock}>
+            {c.role !== '' && <Text style={styles.creditRole}>{t(c.role)}</Text>}
             {c.names.map((n, i) => (
               <Text key={n} style={i === 0 ? styles.creditName : styles.creditSub}>
                 {n}
@@ -464,6 +498,10 @@ const styles = StyleSheet.create({
   updatesStatus: { color: Colors.accent, fontFamily: Fonts.labelBold, fontSize: 15, textAlign: 'center' },
   expertBody: { paddingVertical: Spacing.md, gap: Spacing.sm },
   expertTitle: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 14 },
+  componentGroup: { paddingTop: Spacing.md, paddingBottom: Spacing.xs },
+  component: { paddingVertical: Spacing.xs, minHeight: 48 },
+  componentName: { color: Colors.text, fontSize: 15 },
+  componentBy: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18 },
   folderBody: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
   folderPath: { color: Colors.text, fontSize: 13, fontFamily: 'monospace' },
   creditsFrame: {
