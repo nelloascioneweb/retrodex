@@ -44,6 +44,12 @@ grep -q "fps=" "$work/nds-1.log" || fail "no speed"
 play nds-2 nds RetrodexDS.nds "wait 120;shot $work/nds-again.png;quit"
 grep -q "resume: ok" "$work/nds-2.log" || fail "DS did not go on from where it was"
 
+# A controller connected while playing: its buttons, its menu, its page of the
+# controls (and the keyboard's again once it is gone).
+play pad nds RetrodexDS.nds "wait 60;pad on;wait 20;pad down a;pad down dpup;wait 20;shot $work/pad-play.png;pad up a;pad up dpup;wait 10;pad down rightstick;wait 5;pad up rightstick;wait 5;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down a;wait 3;pad up a;wait 5;shot $work/pad-keys.png;pad off;wait 20;shot $work/pad-gone.png;quit"
+grep -q "controller ok" "$work/pad.log" || fail "no controller"
+! cmp -s "$work/pad-keys.png" "$work/pad-gone.png" || fail "the controls page does not follow the controller"
+
 echo "== patches"
 p="$work/gàme"
 printf 'hello world' >"$p/src"

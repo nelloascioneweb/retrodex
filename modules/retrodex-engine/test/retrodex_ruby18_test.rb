@@ -150,7 +150,15 @@ class RetrodexRuby18Test < Minitest::Test
     $RGSS_SCRIPTS = s
     RetrodexRuby18.run_text_entry
     assert_includes s[0][3], "USEKEYBOARDTEXTENTRY = false"
+    # On a PC the keyboard is there: the grid only while a controller is connected.
+    $RETRODEX_DESKTOP = true
+    s = [[0, "Settings", nil, "USEKEYBOARDTEXTENTRY = true\n"], [1, "TextEntry", nil, "  if USEKEYBOARDTEXTENTRY\n"]]
+    $RGSS_SCRIPTS = s
+    RetrodexRuby18.run_text_entry
+    assert_equal "USEKEYBOARDTEXTENTRY = true\n", s[0][3]
+    assert_equal "  if (USEKEYBOARDTEXTENTRY && RetrodexControls.keyboard?)\n", s[1][3]
   ensure
+    $RETRODEX_DESKTOP = nil
     $RGSS_SCRIPTS = nil
   end
 

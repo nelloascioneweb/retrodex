@@ -660,8 +660,13 @@ static const char *t(const char *key) {
       {"restartTitle", {"Ricominciare il gioco?", "Start the game over?", "¿Empezar el juego de nuevo?", "Recommencer le jeu ?"}},
       {"restartBody", {"I salvataggi e gli slot restano come sono", "Your saves and the slots stay as they are", "Tus partidas y las ranuras se quedan como están", "Tes sauvegardes et les emplacements restent tels quels"}},
       {"resumed", {"Ripreso da dove eri. Esc: menu e comandi", "Back where you left off. Esc: menu and controls", "Has vuelto a donde lo dejaste. Esc: menú", "De retour là où tu étais. Échap : menu"}},
+      {"resumedPad", {"Ripreso da dove eri. Levetta destra premuta: menu", "Back where you left off. Click the right stick: menu", "Has vuelto a donde lo dejaste. Pulsa el stick derecho: menú", "De retour là où tu étais. Clic du stick droit : menu"}},
       {"back", {"Indietro", "Back", "Atrás", "Retour"}},
       {"hint", {"Esc: menu e comandi", "Esc: menu and controls", "Esc: menú y controles", "Échap : menu et commandes"}},
+      {"hintPad", {"Levetta destra premuta: menu e comandi", "Click the right stick: menu and controls", "Pulsa el stick derecho: menú y controles", "Clic du stick droit : menu et commandes"}},
+      {"stick", {"Croce o levetta sinistra", "D-pad or left stick", "Cruceta o stick izquierdo", "Croix ou stick gauche"}},
+      {"stickL", {"Levetta sin. (L3)", "Left stick (L3)", "Stick izq. (L3)", "Stick gauche (L3)"}},
+      {"stickR", {"Levetta destra (R3)", "Right stick (R3)", "Stick der. (R3)", "Stick droit (R3)"}},
       {"move", {"Muoviti", "Move", "Moverse", "Se déplacer"}},
       {"arrows", {"Frecce", "Arrow keys", "Flechas", "Flèches"}},
       {"a", {"C o Invio", "C or Enter", "C o Intro", "C ou Entrée"}},
@@ -733,6 +738,7 @@ class Window {
   bool ds() const { return gSystem == "nds"; }
   void events();
   void press(SDL_Keysym key, bool down);
+  void openPad();
   void padButton(int button, bool down);
   void menuMove(int by);
   void menuPick();
@@ -807,7 +813,8 @@ bool Window::open(bool resumed) {
       at = end + 1;
     }
   }
-  say(t(resumed ? "resumed" : "hint"), 5000);
+  openPad();
+  say(t(pad ? (resumed ? "resumedPad" : "hintPad") : (resumed ? "resumed" : "hint")), 5000);
   return true;
 }
 
@@ -1036,20 +1043,28 @@ void Window::drawMenu() {
 
   std::vector<std::pair<string, string>> keys;
   if (page == Page::Keys) {
-    keys = {{t("move"), t("arrows")}, {"A", t("a")}, {"B", "X"}};
-    if (ds()) {
-      keys.push_back({"X", "S"});
-      keys.push_back({"Y", ui.keyName(SDL_SCANCODE_Z)});
+    // The keyboard's keys, or with a controller only what is not written on it.
+    keys = {{t("move"), t(pad ? "stick" : "arrows")}};
+    if (!pad) {
+      keys.push_back({"A", t("a")});
+      keys.push_back({"B", "X"});
+      if (ds()) {
+        keys.push_back({"X", "S"});
+        keys.push_back({"Y", ui.keyName(SDL_SCANCODE_Z)});
+      }
+      if (ds() || gSystem == "gba") keys.push_back({"L / R", ui.keyName(SDL_SCANCODE_Q) + " / " + ui.keyName(SDL_SCANCODE_W)});
+      keys.push_back({"START", t("space")});
+      keys.push_back({"SELECT", "Backspace"});
+    } else {
+      if (ds() || gSystem == "gba") keys.push_back({"L / R", "L1 / R1, L2 / R2"});
+      keys.push_back({"SELECT", "Back / Share"});
     }
-    if (ds() || gSystem == "gba") keys.push_back({"L / R", ui.keyName(SDL_SCANCODE_Q) + " / " + ui.keyName(SDL_SCANCODE_W)});
-    keys.push_back({"START", t("space")});
-    keys.push_back({"SELECT", "Backspace"});
     if (ds()) {
       keys.push_back({t("touch"), t("mouse")});
-      keys.push_back({t("swapKey"), "Tab"});
+      keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
     }
     keys.push_back({t("full"), "F11"});
-    keys.push_back({"Menu", "Esc"});
+    keys.push_back({"Menu", pad ? t("stickR") : "Esc"});
   }
 
   const int gap = u * 2 / 3;
@@ -1195,9 +1210,19 @@ void Window::press(SDL_Keysym key, bool down) {
   else gKeys &= ~(1u << b);
 }
 
+/** One controller plays: the first there is, until it goes away. */
+void Window::openPad() {
+  for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
+    if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+}
+
 void Window::padButton(int button, bool down) {
   if (down && (button == SDL_CONTROLLER_BUTTON_GUIDE || button == SDL_CONTROLLER_BUTTON_RIGHTSTICK))
     return page == Page::None ? show(Page::Main) : show(Page::None);
+  if (down && button == SDL_CONTROLLER_BUTTON_LEFTSTICK && ds() && page == Page::None) {
+    swapped = !swapped;
+    return;
+  }
   if (page != Page::None) {
     if (!down) return;
     switch (button) {
@@ -1278,15 +1303,18 @@ void Window::events() {
         else if (gPointerDown) pointer(e.motion.x, e.motion.y, true);
         break;
       case SDL_CONTROLLERDEVICEADDED:
-        if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which);
+        if (!pad) {
+          openPad();
+          if (pad) say(t("hintPad"), 5000);
+        }
         break;
       case SDL_CONTROLLERDEVICEREMOVED:
         if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
           SDL_GameControllerClose(pad);
           pad = nullptr;
           gPad = 0;
-          for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
-            if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+          stickX = stickY = 0;
+          openPad();
         }
         break;
       case SDL_CONTROLLERBUTTONDOWN:
@@ -1352,6 +1380,20 @@ void Window::runScript() {
     if (word == "key") waiting = 6;
     if (word == "key") script.insert(script.begin() + step, "up " + rest);
     if (word == "up") press(k, false);
+  } else if (word == "pad") {
+    // A controller that is not there: "pad on", "pad off", "pad down a", "pad up a".
+    static SDL_Joystick *joystick = nullptr;
+    if (rest == "on") {
+      const int at = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+      joystick = SDL_JoystickOpen(at);
+      ::say("controller %s", joystick ? "ok" : SDL_GetError());
+    } else if (rest == "off") {
+      SDL_JoystickDetachVirtual(SDL_NumJoysticks() - 1);
+      SDL_JoystickClose(joystick);
+    } else {
+      const bool down = rest.rfind("down ", 0) == 0;
+      SDL_JoystickSetVirtualButton(joystick, SDL_GameControllerGetButtonFromString(rest.c_str() + rest.find(' ') + 1), down);
+    }
   } else if (word == "click" || word == "touch") {
     double x = 0, y = 0;
     sscanf(rest.c_str(), "%lf %lf", &x, &y);

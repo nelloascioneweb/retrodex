@@ -318,39 +318,24 @@ def get_raw_keystates
 	if $win32KeyStates == nil
 		Input.retrodex_native_update if $retrodex_frames_without_input > 3
 		$win32KeyStates = Input.raw_key_states
-		RetrodexPad.add_keys($win32KeyStates) if $RETRODEX_DESKTOP
 	end
 
 	return $win32KeyStates
 end
 
-# Windows app: games that read the keyboard themselves (Opalo) would ignore a
-# controller. Its buttons press the same keys as the phone's buttons
-# (GamepadConfig.java). The engine binds them the same way (engine/windows).
+# The computer app: a controller plays with the phone's buttons. The engine makes
+# it press the keys that the phone's buttons send (engine/windows/patches,
+# 0206), so here only the texts and the typed names need to know about it.
 module RetrodexPad
-	# SDL button number => key
-	KEYS = {
-		0 => :C, 1 => :X, 2 => :Z, 3 => :D, 4 => :A, 6 => :Z, 9 => :Q, 10 => :W,
-		11 => :UP, 12 => :DOWN, 13 => :LEFT, 14 => :RIGHT
-	}
-
 	def self.connected?
 		Input::Controller.connected? ? true : false
 	rescue StandardError, NameError
 		false
 	end
 
-	def self.add_keys(states)
-		return unless connected?
-		buttons = Input::Controller.raw_button_states
-		KEYS.each { |n, key| states[Scancodes::SDL[key]] = true if buttons[n] }
-		x, y = Input::Controller.axes_left
-		states[Scancodes::SDL[:LEFT]] = true if x < -0.5
-		states[Scancodes::SDL[:RIGHT]] = true if x > 0.5
-		states[Scancodes::SDL[:UP]] = true if y < -0.5
-		states[Scancodes::SDL[:DOWN]] = true if y > 0.5
-	rescue StandardError
-		nil
+	# A new press of a button by its SDL name (:A, :B...), never a typed letter.
+	def self.trigger?(button)
+		connected? && Input::Controller.triggerex?(button)
 	end
 end
 
@@ -1348,13 +1333,21 @@ module RetrodexRuby18
 
 	# No PC keyboard on a phone (Opalo confirms names only with Enter): use
 	# Essentials' on-screen grid of letters, driven by the d-pad.
+	# On a PC only while a controller is connected: checked each time.
 	KEYBOARD_ENTRY = /^([ \t]*USEKEYBOARDTEXTENTRY[ \t]*=[ \t]*)true\b/
+	KEYBOARD_ENTRY_USED = /^([ \t]*(?:els)?if[ \t(]*)USEKEYBOARDTEXTENTRY\b/
 
 	def self.run_text_entry
 		$RGSS_SCRIPTS.each do |s|
-			next unless s.is_a?(Array) && s[3].is_a?(String) && s[3] =~ KEYBOARD_ENTRY
-			s[3] = s[3].sub(KEYBOARD_ENTRY) { "#{$1}false" }
-			System.puts("[Retrodex] names are entered with the letter grid") rescue nil
+			next unless s.is_a?(Array) && s[3].is_a?(String)
+			fixed = if $RETRODEX_DESKTOP
+				s[3].gsub(KEYBOARD_ENTRY_USED) { "#{$1}(USEKEYBOARDTEXTENTRY && RetrodexControls.keyboard?)" }
+			else
+				s[3].sub(KEYBOARD_ENTRY) { "#{$1}false" }
+			end
+			next if fixed == s[3]
+			s[3] = fixed
+			System.puts("[Retrodex] names are entered with the letter grid#{' when a controller is connected' if $RETRODEX_DESKTOP}") rescue nil
 		end
 	rescue Exception => e
 		System.puts("[Retrodex] letter grid not set: #{e.class}: #{e.message}") rescue nil
@@ -1487,7 +1480,7 @@ $RETRODEX_RUBY18_FILES = ((File.read('Game.ini') rescue '') =~ /^\s*Title\s*=\s*
 if $RETRODEX_RUBY18 || $RETRODEX_RUBY18_FILES
 	RetrodexRuby18.run_bytes
 	RetrodexRuby18.run_procs
-	RetrodexRuby18.run_text_entry unless $RETRODEX_DESKTOP
+	RetrodexRuby18.run_text_entry
 	RetrodexStringInput18.watch
 	RetrodexEventScript18.watch
 	class Hash
@@ -1864,6 +1857,11 @@ module RetrodexControls
 		$RETRODEX_DESKTOP && !RetrodexPad.connected?
 	end
 
+	# Text with the phone's buttons, or the game's own where its keys are played.
+	def self.keys_or(phone, pc)
+		keyboard? ? pc : phone
+	end
+
 	def self.label(name)
 		keyboard? ? PC_KEYS.fetch(name, name) : name
 	end
@@ -2070,14 +2068,15 @@ module RetrodexControls
 	# presses the C key, but only for one frame (down and up together): count
 	# A as pressed once C has been held for two frames in a row, from a new
 	# press (A still held from the message before the name does not count).
-	# On a PC, Enter and Esc do it: C and X are letters.
+	# On a PC, Enter and Esc do it, or the controller's own A and B: C and X are
+	# letters.
 	def self.confirm_text?
-		!$RETRODEX_DESKTOP && new_press?(Input::C)
+		$RETRODEX_DESKTOP ? RetrodexPad.trigger?(:A) : new_press?(Input::C)
 	end
 
 	# Gamepad B cancels typed text, the same way (a typed "x" presses B).
 	def self.cancel_text?
-		!$RETRODEX_DESKTOP && new_press?(Input::B)
+		$RETRODEX_DESKTOP ? RetrodexPad.trigger?(:B) : new_press?(Input::B)
 	end
 
 	def self.new_press?(button)
@@ -4105,7 +4104,7 @@ module RetrodexGSVitro
 		['  "condition"   => proc { next $MKXP },', '  "condition"   => proc { next false },'],
 	]
 	TEXT_ENTRY = [
-		['  if $PokemonSystem.keyboardEntry == 0 #USEKEYBOARDTEXTENTRY', '  if false'],
+		['  if $PokemonSystem.keyboardEntry == 0 #USEKEYBOARDTEXTENTRY', '  if RetrodexControls.keyboard? && $PokemonSystem.keyboardEntry == 0'],
 	]
 	CONTROLS_PAGE = [
 		['  PAGES = 2', '  PAGES = 1'],
@@ -4233,7 +4232,7 @@ module RetrodexGSVitro
 		RetrodexSource.patch_script('PSystem_Controls', 'GS Vitro: registered items on SELECT and L', CONTROLS)
 		RetrodexSource.patch_script('Atajos Teclado', 'GS Vitro: no keyboard shortcuts option', HOTKEYS)
 		RetrodexSource.patch_script('PScreen_Options', 'GS Vitro: no PC keyboard options', OPTIONS)
-		RetrodexSource.patch_script('TextEntry', 'GS Vitro: names with the letter grid', TEXT_ENTRY) unless $RETRODEX_DESKTOP
+		RetrodexSource.patch_script('TextEntry', 'GS Vitro: names with the letter grid', TEXT_ENTRY)
 		RetrodexSource.patch_script('PScreen_Controls', 'GS Vitro: phone controls page', CONTROLS_PAGE)
 		RetrodexSource.patch_script('PScreen_Controls', 'GS Vitro: A closes the controls page', CONTROLS_CLOSE)
 		RetrodexSource.patch_script('PScreen_Bag', 'GS Vitro: register to a button', BAG)
@@ -4338,7 +4337,7 @@ module RetrodexTGOM
 		 "    @PokemonOptions = pbAddOnOptions(@PokemonOptions)\n    @PokemonOptions = @PokemonOptions.reject { |o| o.nil? }\n"],
 	]
 	TEXT_ENTRY = [
-		['  if ($PokemonSystem.textinput==1 rescue false)   # Keyboard', '  if false   # Keyboard'],
+		['  if ($PokemonSystem.textinput==1 rescue false)   # Keyboard', '  if RetrodexControls.keyboard? && ($PokemonSystem.textinput==1 rescue false)   # Keyboard'],
 	]
 	READY = [
 		['pbMessage(_INTL("An item in the Bag can be registered to this key for instant use."))',
@@ -4415,7 +4414,7 @@ module RetrodexTGOM
 		RetrodexSource.patch_script('Scene_Map', 'This Gym of Mine: X/START menu', SCENE_MAP)
 		RetrodexSource.patch_script('Game_Player_Visuals', 'This Gym of Mine: hold B to run', RUN)
 		RetrodexSource.patch_script('PScreen_Options', 'This Gym of Mine: no PC options', OPTIONS)
-		RetrodexSource.patch_script('TextEntry', 'This Gym of Mine: names with the letter grid', TEXT_ENTRY) unless $RETRODEX_DESKTOP
+		RetrodexSource.patch_script('TextEntry', 'This Gym of Mine: names with the letter grid', TEXT_ENTRY)
 		RetrodexSource.patch_script('PScreen_ReadyMenu', 'This Gym of Mine: Ready menu on SELECT', READY)
 		RetrodexSource.patch_script('PScreen_PauseMenu', 'This Gym of Mine: X/START close the menu', PAUSE_MENU)
 		if RetrodexSource.patch_script('Scene_Controls', 'This Gym of Mine: phone controls page', replace: CONTROLS)
@@ -4496,7 +4495,7 @@ module RetrodexTGOMRankUp
 		["  \"name\"        => _INTL(\"Screen Size\"),\n", "  \"name\"        => _INTL(\"Screen Size\"),\n  \"condition\"   => proc { next false },\n"],
 	]
 	TEXT_ENTRY = [
-		['  if ($PokemonSystem.textinput == 1 rescue false)   # Keyboard', '  if false   # Keyboard'],
+		['  if ($PokemonSystem.textinput == 1 rescue false)   # Keyboard', '  if RetrodexControls.keyboard? && ($PokemonSystem.textinput == 1 rescue false)   # Keyboard'],
 	]
 	READY = [
 		['pbMessage(_INTL("An item in the Bag can be registered to this key for instant use."))',
@@ -4566,7 +4565,7 @@ module RetrodexTGOMRankUp
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
 		RetrodexSource.patch_script('UI_Options', 'This Gym of Mine RankUp: no PC options', OPTIONS)
-		RetrodexSource.patch_script('UI_TextEntry', 'This Gym of Mine RankUp: names with the letter grid', TEXT_ENTRY) unless $RETRODEX_DESKTOP
+		RetrodexSource.patch_script('UI_TextEntry', 'This Gym of Mine RankUp: names with the letter grid', TEXT_ENTRY)
 		RetrodexSource.patch_script('UI_ReadyMenu', 'This Gym of Mine RankUp: Ready menu on Y', READY)
 		if RetrodexSource.patch_script('UI_Controls', 'This Gym of Mine RankUp: phone controls page', replace: CONTROLS)
 			RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
@@ -4823,12 +4822,12 @@ module RetrodexEssentialsFixes
 		]],
 		# Its legend (:FR holds the Italian): Shift is X/START, Enter A.
 		['Universe map: phone keys in the legend', [
-			["'Ctrl +/-: Zoom'", "'R +/-: Zoom'"],
-			["'Ctrl +/-: Zoom'", "'R +/-: Zoom'"],
-			["'Shift: Lista'", "'X: Lista'"],
-			["'Shift: List'", "'X: List'"],
-			["'Invio/Clic: Dettagli'", "'A: Dettagli'"],
-			["'Enter/Clic: Detail'", "'A: Detail'"],
+			["'Ctrl +/-: Zoom'", "RetrodexControls.keys_or('R +/-: Zoom', \"Ctrl +/-: Zoom\")"],
+			["'Ctrl +/-: Zoom'", "RetrodexControls.keys_or('R +/-: Zoom', \"Ctrl +/-: Zoom\")"],
+			["'Shift: Lista'", "RetrodexControls.keys_or('X: Lista', \"Shift: Lista\")"],
+			["'Shift: List'", "RetrodexControls.keys_or('X: List', \"Shift: List\")"],
+			["'Invio/Clic: Dettagli'", "RetrodexControls.keys_or('A: Dettagli', \"Invio/Clic: Dettagli\")"],
+			["'Enter/Clic: Detail'", "RetrodexControls.keys_or('A: Detail', \"Enter/Clic: Detail\")"],
 		]],
 	]
 
@@ -4856,8 +4855,7 @@ module RetrodexEssentialsFixes
 			s[3] = out if out
 		end
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
-			# On a PC its own keys work: the legend stays as it is.
-			RetrodexSource.patch_plugins(data, $RETRODEX_DESKTOP ? PLUGINS[0, 1] : PLUGINS)
+			RetrodexSource.patch_plugins(data, PLUGINS)
 			fix_plugins(data)
 		end
 	rescue Exception => e
@@ -4990,7 +4988,7 @@ module RetrodexKeyTexts
 		# Field Notes on X/START, PULSE Dex on SELECT, inspecting on L/R.
 		'RetrodexReborn' => [
 			[/pressing Q or(\s+)W in battle/, 'pressing L or\1R in battle'],
-			[/Controls can be reconfigured from the menu or by(\s+)pressing F1\./, 'The phone controls are in the menu, under\1Controls.'],
+			[/Controls can be reconfigured from the menu or by(\s+)pressing F1\./, 'The controls are in the menu, under\1Controls.'],
 			[/in battle by pressing S\./, 'in battle by pressing X.'],
 			[/press D in battle to access/, 'press SELECT in battle to access'],
 			[/you can press Control in battle to toggle/, 'you can press Y in battle to toggle'],
@@ -5038,6 +5036,8 @@ module RetrodexKeyTexts
 
 	def self.fix(text)
 		return text unless text.is_a?(String) && !text.empty? && text.match?(any)
+		# On a PC without a controller the texts already name the right keys.
+		return text if RetrodexControls.keyboard?
 		out = text
 		TYPED.each { |re, to| out = out.gsub(re, to) } if out.match?(KEYBOARD)
 		table.each { |re, to| out = out.gsub(re, to) if out.match?(re) }
@@ -5218,8 +5218,7 @@ RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
 RetrodexOldApi.watch
-# On a PC the texts already name the right keys.
-RetrodexKeyTexts.watch unless $RETRODEX_DESKTOP
+RetrodexKeyTexts.watch
 RetrodexStoreGuard.watch
 RetrodexItemPairs.watch
 RetrodexOpalo.run

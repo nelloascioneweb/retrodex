@@ -2,9 +2,10 @@
  * The whole app, as a player uses it: opens the window, adds a small game,
  * plays it with the real engine and finds the save.
  *   node test/window.mjs [Retrodex.exe | Retrodex.app/Contents/MacOS/Retrodex]   (without: Electron with dist/ and resources/)
+ * CONTROLLER=<folder with vgamepad>: a virtual controller plays the first game (Windows, controller.py).
  * Needs playwright-core. Pictures go to test/pictures.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,12 +28,16 @@ const game = zip(join(data, 'Test game.zip'), [
   ['Test game/Graphics/Titles/title.png', readFileSync(join(desktop, 'build', 'icon.png'))],
 ]);
 
+const controller = process.env.CONTROLLER
+  ? spawn('python', [join(desktop, 'test', 'controller.py'), process.env.CONTROLLER], { stdio: 'inherit' })
+  : null;
 const app = await _electron.launch({
   ...(packed ? { executablePath: packed, args: [] } : { args: ['--no-sandbox', desktop] }),
   // The GBA player plays by itself: a picture, a save state in slot 1, then back to the Library.
   env: {
     ...process.env,
     RETRODEX_DATA: join(data, 'Retrodex'),
+    ...(controller && { RETRODEX_TEST_CONTROLLER: '1' }),
     RETRODEX_HANDHELD_SCRIPT: 'wait 600;key Escape;key Down;key Return;wait 5;key Return;wait 60;quit',
   },
 });
@@ -79,6 +84,7 @@ try {
   await page.waitForTimeout(6000);
   await wholeScreen('2-game');
   for (let i = 0; i < 120 && !existsSync(log); i++) await page.waitForTimeout(500);
+  controller?.kill();
   await page.waitForTimeout(3000);
   await wholeScreen('3-after');
   const state = () =>
@@ -139,6 +145,7 @@ try {
   failed = e;
   await page.screenshot({ path: join(pictures, 'failed.png'), timeout: 5000 }).catch(() => {});
 }
+controller?.kill();
 await app.close();
 if (failed) throw failed;
 console.log('The app works.');

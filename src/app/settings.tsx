@@ -201,7 +201,7 @@ function KeysCard() {
     [t('cloud.keysMove'), t('cloud.keysArrows'), t('cloud.keysStick')],
     [t('cloud.keysConfirm'), t('cloud.keysEnter'), 'A'],
     [t('cloud.keysCancel'), t('cloud.keysEsc'), 'B'],
-    [t('cloud.keysMenu'), 'Z', 'X'],
+    [t('cloud.keysMenu'), 'Z', 'X / START'],
     [t('cloud.keysFullscreen'), t('cloud.keysFullscreenKeys'), t('cloud.keysFullscreenKeys')],
   ];
   return (

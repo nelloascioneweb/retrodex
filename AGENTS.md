@@ -46,3 +46,15 @@ Docs: https://docs.expo.dev/eas/index.md
 - Never use the word "Pokémon" in the app name, UI, icons or package identifiers. Never bundle or link games or patches.
 - Android package: `io.github.nelloascioneweb.retrodex`. Single dark theme, colours in `src/constants/theme.ts`.
 - The SDK registry hosts (api.expo.dev, docs.expo.dev) may be blocked in sandboxes: pick versions from `node_modules/expo/bundledNativeModules.json`.
+
+### Before calling a feature done
+
+Go through these without waiting to be asked, fix what is missing, and say what was not tried:
+
+- **Devices**: Android, iPhone and iPad, Windows, Mac.
+- **Input**: touch, keyboard, mouse, controller (there from the start, connected later, unplugged while playing). A controller has the phone's buttons, and texts name what the player is using now.
+- **Games**: RPG Maker (old and new Essentials), GBA, DS; with and without a patch; another version or patch.
+- **First steps**: empty Library, no account, a new device whose saves are already in the cloud. Every screen says what to do next.
+- **Trouble**: no network, slow server, app closed or battery dead half way, full disk, wrong file. Never lose a save; never start from zero without saying so.
+- **Current players**: an update changes nothing they did not ask for.
+- **Coherence**: the same thing has the same name and place everywhere, and one implementation.

@@ -397,9 +397,10 @@ export default function LibraryScreen() {
   const sorted = [...games].sort((a, b) => (history[b.path]?.last ?? 0) - (history[a.path]?.last ?? 0));
   const [featured, ...others] = sorted;
   const soundComing = useSoundComing(featured?.path);
-  // A new device: which games have a save in the cloud, waiting for their file.
+  // A new device: which games (and which version and patch) have a save in the
+  // cloud, waiting for their file. Two playthroughs of one game are one line.
   const waiting = cloud.account
-    ? [...new Set([...cloud.saves].sort((a, b) => b.savedAt - a.savedAt).map((c) => c.title))]
+    ? [...new Map([...cloud.saves].sort((a, b) => b.savedAt - a.savedAt).map((c) => [`${c.title}\n${c.label}`, c])).entries()]
     : [];
 
   const lastPlayedText = (game: InstalledGame) => {
@@ -563,10 +564,17 @@ export default function LibraryScreen() {
           {waiting.length > 0 && (
             <View style={styles.waiting}>
               <Text style={styles.waitingTitle}>{t('library.waitingTitle')}</Text>
-              {waiting.slice(0, 5).map((title) => (
-                <Text key={title} style={styles.waitingGame} numberOfLines={1}>
-                  {title}
-                </Text>
+              {waiting.slice(0, 5).map(([key, save]) => (
+                <View key={key}>
+                  <Text style={styles.waitingGame} numberOfLines={1}>
+                    {save.title}
+                  </Text>
+                  {!!save.label && (
+                    <Text style={styles.waitingText} numberOfLines={1}>
+                      {t('library.waitingVersion', { version: save.label })}
+                    </Text>
+                  )}
+                </View>
               ))}
               {waiting.length > 5 && (
                 <Text style={styles.waitingText}>{t('cloud.andMore', { count: waiting.length - 5 })}</Text>

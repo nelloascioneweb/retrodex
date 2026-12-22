@@ -15,6 +15,43 @@ begin
     Graphics.update
     Input.update
   end
+  # test/controller.py presses every button of a controller: each must arrive as
+  # the phone's button, for the engine's Input, for its raw keys and for games
+  # that ask Windows (GetAsyncKeyState, through the preload).
+  if ENV['RETRODEX_TEST_CONTROLLER']
+    pad = Input::Controller
+    axis = ->(name, i, sign) { -> { pad.send(name)[i] * sign > 0.6 } }
+    button = ->(name) { -> { pad.pressex?(name) } }
+    expected = {
+      'A' => [button[:A], Input::C, :C], 'B' => [button[:B], Input::B, :X],
+      'X' => [button[:X], Input::A, :Z], 'Y' => [button[:Y], Input::Z, :D],
+      'L1' => [button[:LEFTSHOULDER], Input::L, :Q], 'R1' => [button[:RIGHTSHOULDER], Input::R, :W],
+      'SELECT' => [button[:BACK], Input::X, :A], 'START' => [button[:START], Input::A, :Z],
+      'UP' => [button[:DPAD_UP], Input::UP, :UP], 'DOWN' => [button[:DPAD_DOWN], Input::DOWN, :DOWN],
+      'LEFT' => [button[:DPAD_LEFT], Input::LEFT, :LEFT], 'RIGHT' => [button[:DPAD_RIGHT], Input::RIGHT, :RIGHT],
+      'L2' => [axis[:axes_trigger, 0, 1], Input::L, :Q], 'R2' => [axis[:axes_trigger, 1, 1], Input::R, :W],
+      'stick left' => [axis[:axes_left, 0, -1], Input::LEFT, :LEFT], 'stick right' => [axis[:axes_left, 0, 1], Input::RIGHT, :RIGHT],
+      'stick up' => [axis[:axes_left, 1, -1], Input::UP, :UP], 'stick down' => [axis[:axes_left, 1, 1], Input::DOWN, :DOWN],
+    }
+    windows = { UP: 0x26, DOWN: 0x28, LEFT: 0x25, RIGHT: 0x27 }
+    async = Win32API.new('user32', 'GetAsyncKeyState', 'i', 'i')
+    before = RetrodexControls.keyboard?
+    seen = {}
+    1500.times do
+      break if seen.size == expected.size
+      Graphics.update
+      Input.update
+      next unless pad.connected?
+      expected.each do |name, (down, code, key)|
+        next if seen[name] || !down.call
+        ok = Input.press?(code) && Input.pressex?(key) && async.call(windows[key] || key.to_s.ord) != 0
+        seen[name] = true if ok
+      end
+    end
+    missing = expected.keys - seen.keys
+    log << "controller #{pad.connected? ? pad.name : 'ERROR not there'}, #{seen.size} of #{expected.size} buttons as on the phone#{" ERROR #{missing.join(', ')}" unless missing.empty?}"
+    log << "texts name #{RetrodexControls.keyboard? ? 'the keyboard ERROR' : "the phone's buttons"} (at the start: #{before ? 'keyboard' : 'buttons'})"
+  end
   log << "game screen #{Graphics.width}x#{Graphics.height}, window scale #{Graphics.scale}"
   shot = Graphics.snap_to_bitmap
   c = shot.get_pixel(5, 5)

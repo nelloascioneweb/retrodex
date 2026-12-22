@@ -95,6 +95,15 @@ jobs:
           for round in 1 2 3 4; do
             for f in *.dll; do ldd "$f" | awk '$3 ~ /^\/mingw64\//{print $3}' | while read -r d; do cp -n "$d" .; done; done
           done
+      # Only on this machine, for the trial: a driver that makes virtual controllers.
+      - name: Virtual controller
+        shell: bash
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/vgamepad.tar.gz" https://files.pythonhosted.org/packages/06/a5/990701a89ea8d7528a269c2be1ba71d888de38a762a1b0f8d8eae4c2be62/vgamepad-0.2.0.tar.gz
+          cd "$RUNNER_TEMP"
+          echo "6ac247e6441e194a0277b46f6f9abc02d7995de5ed8dc495b67eddd214364a88  vgamepad.tar.gz" | sha256sum -c
+          tar -xzf vgamepad.tar.gz
+          MSYS2_ARG_CONV_EXCL='*' msiexec.exe /i "$(cygpath -w vgamepad-0.2.0/vgamepad/win/vigem/install/x64/ViGEmBusSetup_x64.msi)" /qn /norestart
       - name: Play a game with the finished app
         timeout-minutes: 6
         env:
@@ -105,7 +114,7 @@ jobs:
         run: |
           npm install --no-save playwright-core@1
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
-          GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs out/win-unpacked/Retrodex.exe
+          CONTROLLER="$RUNNER_TEMP/vgamepad-0.2.0" GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs out/win-unpacked/Retrodex.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
