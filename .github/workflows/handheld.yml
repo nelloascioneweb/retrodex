@@ -100,7 +100,8 @@ jobs:
 
   mac:
     needs: roms
-    runs-on: macos-15
+    # GitHub has few Macs with an Apple chip: the Intel ones start at once.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -136,9 +137,9 @@ jobs:
         run: |
           for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -i "$f")"; done; true
 
-  intel:
+  apple-chip:
     needs: mac
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -149,7 +150,7 @@ jobs:
         with:
           name: handheld-test-roms
           path: roms
-      - name: Try it on an Intel Mac
+      - name: Try it on a Mac with an Apple chip
         timeout-minutes: 8
         run: |
           mkdir out && tar -xzf handheld-macos.tar.gz -C out
