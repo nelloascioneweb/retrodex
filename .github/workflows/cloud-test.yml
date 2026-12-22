@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "cloud/**"
+      - "cloud/server/**"
       - "src/cloud/core/**"
       - "modules/retrodex-engine/test/cloud/**"
       - "modules/retrodex-engine/ios/RetrodexCloudSaves.swift"
