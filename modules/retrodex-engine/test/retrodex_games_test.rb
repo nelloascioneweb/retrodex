@@ -785,6 +785,8 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "  if false\n", RetrodexSource.apply(entry, RetrodexGSVitro::TEXT_ENTRY, "test")
     page = "  PAGES = 2\n  def drawPage(id=0)\n    @overlay.clear\n"
     assert_includes RetrodexSource.apply(page, RetrodexGSVitro::CONTROLS_PAGE, "test"), "return RetrodexGSVitro.draw_controls(@overlay)"
+    close = "      if Input.trigger?(Input::B)\n        break\n"
+    assert_includes RetrodexSource.apply(close, RetrodexGSVitro::CONTROLS_CLOSE, "test"), "Input.trigger?(Input::C)"
     msg = "def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n  return if !msgwindow\n"
     assert_includes RetrodexSource.apply(msg, RetrodexGSVitro::MESSAGES, "test"), "message = RetrodexGSVitro.fix_text(message)"
     field = "def pbUseKeyItem(itemKeyNumber)\n"

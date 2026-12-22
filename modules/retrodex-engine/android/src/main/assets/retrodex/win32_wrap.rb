@@ -4110,7 +4110,10 @@ module RetrodexGSVitro
 	CONTROLS_PAGE = [
 		['  PAGES = 2', '  PAGES = 1'],
 		["  def drawPage(id=0)\n    @overlay.clear", "  def drawPage(id=0)\n    @overlay.clear\n    return RetrodexGSVitro.draw_controls(@overlay)"],
-		# The page says A closes it too; the game only knows B.
+	]
+	# The page says A closes it too; the game only knows B. On its own, so that
+	# a script that differs here still gets the page.
+	CONTROLS_CLOSE = [
 		["      if Input.trigger?(Input::B)\n        break\n", "      if Input.trigger?(Input::B) || Input.trigger?(Input::C)\n        break\n"],
 	]
 	BAG = [
@@ -4232,6 +4235,7 @@ module RetrodexGSVitro
 		RetrodexSource.patch_script('PScreen_Options', 'GS Vitro: no PC keyboard options', OPTIONS)
 		RetrodexSource.patch_script('TextEntry', 'GS Vitro: names with the letter grid', TEXT_ENTRY) unless $RETRODEX_DESKTOP
 		RetrodexSource.patch_script('PScreen_Controls', 'GS Vitro: phone controls page', CONTROLS_PAGE)
+		RetrodexSource.patch_script('PScreen_Controls', 'GS Vitro: A closes the controls page', CONTROLS_CLOSE)
 		RetrodexSource.patch_script('PScreen_Bag', 'GS Vitro: register to a button', BAG)
 		RetrodexSource.patch_script('PField_Field', 'GS Vitro: registered item button text', FIELD)
 		RetrodexControls.replace_picture(TITLE_PICTURE, 174, 18) { |b| draw_title(b) }
