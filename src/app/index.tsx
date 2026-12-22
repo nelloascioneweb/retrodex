@@ -42,6 +42,7 @@ import {
   openGameVersions,
   play as playWithCloud,
   savesChanged,
+  openAccount,
   useCloud,
 } from '@/cloud/cloud';
 import { Button } from '@/components/button';
@@ -396,6 +397,10 @@ export default function LibraryScreen() {
   const sorted = [...games].sort((a, b) => (history[b.path]?.last ?? 0) - (history[a.path]?.last ?? 0));
   const [featured, ...others] = sorted;
   const soundComing = useSoundComing(featured?.path);
+  // A new device: which games have a save in the cloud, waiting for their file.
+  const waiting = cloud.account
+    ? [...new Set([...cloud.saves].sort((a, b) => b.savedAt - a.savedAt).map((c) => c.title))]
+    : [];
 
   const lastPlayedText = (game: InstalledGame) => {
     const stats = history[game.path];
@@ -555,7 +560,26 @@ export default function LibraryScreen() {
           />
           <Text style={styles.emptyTitle}>{t('library.emptyTitle')}</Text>
           <Text style={styles.emptyBody}>{t('library.emptyBody')}</Text>
+          {waiting.length > 0 && (
+            <View style={styles.waiting}>
+              <Text style={styles.waitingTitle}>{t('library.waitingTitle')}</Text>
+              {waiting.slice(0, 5).map((title) => (
+                <Text key={title} style={styles.waitingGame} numberOfLines={1}>
+                  {title}
+                </Text>
+              ))}
+              {waiting.length > 5 && (
+                <Text style={styles.waitingText}>{t('cloud.andMore', { count: waiting.length - 5 })}</Text>
+              )}
+              <Text style={styles.waitingText}>{t('library.waitingText')}</Text>
+            </View>
+          )}
           <Button label={t('library.addFirst')} onPress={() => router.navigate('/add')} />
+          {cloudAvailable && !cloud.account && (
+            <Pressable accessibilityRole="button" onPress={openAccount} style={styles.signIn}>
+              <Text style={styles.signInLabel}>{t('library.signIn')}</Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -739,6 +763,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
   },
   logo: { width: 132, height: 132, marginBottom: Spacing.sm },
+  waiting: {
+    alignSelf: 'stretch',
+    maxWidth: 420,
+    marginHorizontal: 'auto',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+  waitingTitle: { color: Colors.accent, fontSize: 14, fontWeight: '700' },
+  waitingGame: { color: Colors.text, fontSize: 16, fontWeight: '600' },
+  waitingText: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  signIn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.md },
+  signInLabel: { color: Colors.accent, fontSize: 15, fontWeight: '600', textAlign: 'center' },
   emptyTitle: { color: Colors.text, fontSize: 22, fontWeight: '700', textAlign: 'center' },
   emptyBody: {
     color: Colors.textSecondary,

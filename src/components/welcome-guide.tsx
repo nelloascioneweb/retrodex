@@ -412,7 +412,7 @@ const styles = StyleSheet.create({
   keyCapText: { color: Colors.accent, fontFamily: Fonts.title, fontSize: 10, marginLeft: 2 },
   keyText: { color: Colors.text, fontSize: 15, flex: 1 },
   bottom: { flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Spacing.lg, paddingTop: Spacing.sm },
-  backButton: { width: 130 },
+  backButton: { width: 150 },
   logo: { width: 150, height: 150 },
   bigGlyph: { color: Colors.accent, fontSize: 96, lineHeight: 110, fontFamily: Fonts.title },
   dlRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
