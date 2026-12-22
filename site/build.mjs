@@ -33,7 +33,7 @@ cpSync(join(HERE, 'static'), OUT, { recursive: true });
 const write = (p, s) => { mkdirSync(dirname(join(OUT, p)), { recursive: true }); writeFileSync(join(OUT, p), s); };
 
 // Scripts live in a folder named after their content, so browsers can keep them forever.
-const scripts = ['live.js', 'client.js', 'pages-shared.js', 'sprites.js', 'world.js'];
+const scripts = ['live.js', 'client.js', 'pages-shared.js', 'sprites.js', 'world.js', 'game.js', 'game-art.js', 'game-map.js'];
 const stamp = createHash('sha256').update(scripts.map((f) => read('src/' + f)).join()).digest('hex').slice(0, 10);
 for (const f of scripts) write(`js/${stamp}/${f}`, read('src/' + f));
 const css = read('src/style.css').replace(/\n+/g, '\n').trim();
@@ -43,7 +43,8 @@ const url = (page, lang) => ORIGIN + (link(page, lang) === '/' ? '/' : link(page
 const attr = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 const LOCALES = { it: 'it_IT', en: 'en_US', es: 'es_ES', fr: 'fr_FR' };
 // The words the browser needs for its own windows; everything else is already in the page.
-const CLIENT = /^(close|yours|getFor|btnIos|install|dl|discord|dex|meet|pad|creatures|hints)/;
+const CLIENT = /^(close|yours|getFor|btnIos|install|dl|discord|dex|meet|online|pad|creatures|hints)/;
+const GAME = /^(story|getApp)$/;
 
 function data(page, lang, s) {
   const [title, description] = META[page][LANGS.indexOf(lang)];
@@ -68,7 +69,7 @@ function html(page, lang) {
   const s = site({ lang, release, link, asset: (p) => p });
   const [title, description] = META[page][LANGS.indexOf(lang)];
   const lost = page === 'persi';
-  const words = Object.fromEntries(Object.entries(s.text).filter(([k]) => CLIENT.test(k)));
+  const words = Object.fromEntries(Object.entries(s.text).filter(([k]) => CLIENT.test(k) || (page === 'home' && GAME.test(k))));
   const head = lost ? '<meta name="robots" content="noindex">' : `<meta name="description" content="${attr(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="${url(page, lang)}">
@@ -101,7 +102,7 @@ ${head}
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/jersey-15-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-${['client', 'pages-shared', 'sprites', 'world'].map((f) => `<link rel="modulepreload" href="/js/${stamp}/${f}.js">`).join('\n')}
+${['client', 'pages-shared', 'sprites', 'world', ...(page === 'home' ? ['game', 'game-art', 'game-map'] : [])].map((f) => `<link rel="modulepreload" href="/js/${stamp}/${f}.js">`).join('\n')}
 <style>${css}</style>
 </head>
 <body>

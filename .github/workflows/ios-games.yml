@@ -1,8 +1,9 @@
 # Compatibility check of real games on the iPhone simulator.
 #
 # The games are copyrighted fan games, so they are never stored in the clear:
-# release "ios-test-games" holds them encrypted (AES-256, made on Nello's PC),
-# and only this workflow can open them with the IOS_GAMES_KEY secret. Each job
+# release "ios-test-games" of the private repository in GAMES_REPO holds them
+# encrypted (AES-256), and only this workflow can open them with the
+# IOS_GAMES_KEY secret. TEST_FILES_TOKEN reads that repository. Each job
 # imports one game through the real zip import (plus its patch), starts it,
 # and keeps screenshots and logs. The decrypted files are deleted at the end.
 name: iOS games check
@@ -23,6 +24,9 @@ on:
 permissions:
   contents: write
 
+env:
+  GAMES_REPO: nelloascioneweb/retrodex-test-files
+
 concurrency:
   group: ios-games-${{ github.sha }}
 
@@ -35,13 +39,14 @@ jobs:
       - id: list
         env:
           GH_TOKEN: ${{ github.token }}
+          GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
           WANTED: ${{ inputs.games }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             WANTED=$(gh api "repos/$GITHUB_REPOSITORY/contents/engine/ios/test/GAMES?ref=$GITHUB_SHA" --jq .content | base64 -d | grep -v '^#' | tr '\n' ' ')
           fi
           # Game slugs = the encrypted zips that are not patches.
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/ios-test-games" --jq '.assets[].name' > names.txt
+          GH_TOKEN=$GAMES_TOKEN gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[].name' > names.txt
           ALL=$(sed -nE 's/^(.+)\.zip\.enc(\.part00)?$/\1/p' names.txt | grep -v -- '-patch$' | sort -u)
           if [ -n "$WANTED" ]; then ALL=$(for g in $WANTED; do echo "$ALL" | grep -qx "$g" && echo "$g"; done); fi
           echo "games: $ALL"
@@ -99,13 +104,13 @@ jobs:
           name: retrodex-sim-app
       - name: Decrypt the game
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
           GAME: ${{ matrix.game }}
         run: |
           mkdir -p enc games
-          gh release download ios-test-games -R "$GITHUB_REPOSITORY" -D enc -p "$GAME.zip.enc*" -p "$GAME-patch.zip.enc*"
+          gh release download ios-test-games -R "$GAMES_REPO" -D enc -p "$GAME.zip.enc*" -p "$GAME-patch.zip.enc*"
           ls -l enc
           OPENSSL=$(brew --prefix openssl@3)/bin/openssl
           # Games added later may use the second key (IOS_GAMES_KEY2): try both.

@@ -11,7 +11,8 @@ node build.mjs --preview  # writes dist-preview/, one page with a bar to try eve
 - `src/strings.js`: every text, page address, title and description, plus the news and the questions
 - `src/pages.js`: the pages
 - `src/credits.js`: people, components and licences, the same as `src/constants/credits.ts` in the app
-- `src/client.js`, `src/world.js`, `src/sprites.js`: animations, windows and the little game
+- `src/client.js`, `src/world.js`, `src/sprites.js`: windows, animated scenes, characters and creatures
+- `src/game.js`, `src/game-map.js`, `src/game-art.js`, `src/story.js`: the little game on the home page. Places are drawn as text in `game-map.js`; every word is in `story.js`, in the four languages
 - `src/live.js`: starts a page; `preview/`: the preview
 - `release.json`: version, download links and Discord invite
 - `vercel.json`: how Vercel builds and serves it. It rebuilds only when this folder changes on `main`.

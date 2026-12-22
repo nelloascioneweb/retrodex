@@ -14,3 +14,6 @@ export function icon(name) {
   const cells = DRAWINGS[name].flatMap((row, y) => [...row.matchAll(/#+/g)].map((m) => `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`));
   return `<svg viewBox="0 0 12 12" class="icon" aria-hidden="true" shape-rendering="crispEdges" fill="#160B3A"><path d="${cells.join('')}"/></svg>`;
 }
+
+/** The same counter as the app (src/lib/online-players.ts). The key is the public one the app ships with. */
+export const COUNTER = { url: 'https://ycwtscqmegwdqnyuhpvk.supabase.co/rest/v1/rpc/retrodex_online', key: 'sb_publishable_EEne7_2f4HuOAM813AmDdA_LvNPrCsx' };

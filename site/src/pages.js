@@ -64,6 +64,7 @@ export function site({ lang, release, link, asset }) {
           <p>${t('heroText')}</p>
           <div class="row"><a class="btn big" id="cta" href="${to('scarica')}">${t('getApp')}</a><a class="btn quiet big" href="${to('guida')}">${t('howLink')}</a></div>
           <small>${t('heroNote')}</small>
+          <p class="online" hidden></p>
         </div></div>
         <p class="hint"><span class="keys-hint">${t('worldHintKeys')}</span><span class="touch-hint">${t('worldHint')}</span></p>
       </section>
@@ -169,7 +170,7 @@ export function site({ lang, release, link, asset }) {
   const footer = (page) => `${scene('camp', 400, 90)}
     <div class="ground"><div class="wrap">
       <div class="cols">
-        <div>${brand(48)}<p>${t('footText')}</p>
+        <div>${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>
           <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button></div>
         <div><h2>${t('footSite')}</h2>${[['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
         <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>
