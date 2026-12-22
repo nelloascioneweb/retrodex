@@ -2,7 +2,7 @@
 # (modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb,
 # sections retrodex-controls, retrodex-source, retrodex-snapshot, retrodex-reborn,
 # retrodex-fireash, retrodex-ut, retrodex-xeno, retrodex-silent-midi, retrodex-pokez,
-# retrodex-desolation, retrodex-gsvitro, retrodex-tgom, retrodex-delta). The script lines below are the few lines
+# retrodex-desolation, retrodex-gsvitro, retrodex-tgom, retrodex-reunion, retrodex-delta). The script lines below are the few lines
 # of each game that the preload expects, as they are in Reborn 19.5.0, Fire Ash 3.7.1,
 # Pokemon Z 2.13, Pokemon Desolation 6.0.0, Pokemon GS Vitro 2.0.3 and
 # Pokemon This Gym of Mine 4.2.3.
@@ -69,7 +69,7 @@ end
 PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1033,6 +1033,36 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil s.stored
     s.pbStore([-1, 0], nil)
     assert s.stored, "a Pokemon is stored as before"
+  end
+
+  # Re:Union (Auto Multi Save 'Auto Multi Save.rb' lines 280-285, 332).
+  def test_reunion_title_controls
+    src = "      commands[cmd_update=commands.length]=_INTL(\"Check for Update\") #plugin auto update\n" \
+          "      commands[cmd_debug = commands.length]     = _INTL('Debug') if $DEBUG\n" \
+          "      commands[cmd_quit = commands.length]      = _INTL('Quit Game')\n" \
+          "        when cmd_update  #plugin auto update\n          validate_game_version_and_update(true)\n" \
+          "        when cmd_debug\n          pbFadeOutIn { pbDebugMenu(false) }\n"
+    out = RetrodexSource.apply(src, RetrodexReunion::TITLE_MENU, "t")
+    assert_includes out, "commands[cmd_retrodex_controls] = RetrodexControls.pick(RetrodexReunion::MENU)\n      commands[cmd_quit"
+    assert_includes out, "when cmd_retrodex_controls\n          pbFadeOutIn { RetrodexReunion.show_controls }\n        when cmd_debug\n"
+    RubyVM::InstructionSequence.compile("def x\ncase 1\n" + out.lines.grep(/^        when|^          /).join + "end\nend\n") rescue flunk("compile")
+    rows = RetrodexReunion::ROWS
+    assert_equal %w[it en es fr], rows.keys
+    assert rows.values.all? { |r| r.map(&:first) == rows['it'].map(&:first) }
+  end
+
+  def test_reunion_page_down_on_r
+    input = Module.new do
+      def self.press?(b) b == Input::R end
+    end
+    input.singleton_class.prepend(RetrodexReunion::Buttons)
+    $game_temp = Struct.new(:in_battle).new(false)
+    assert input.press?(Input::Y), "phone R pages down outside battles"
+    $game_temp.in_battle = true
+    assert !input.press?(Input::Y), "R is the type chart in battle"
+    assert input.press?(Input::R)
+  ensure
+    $game_temp = nil
   end
 
   def test_item_storage_pairs
