@@ -132,6 +132,16 @@ jobs:
           sleep 20; xcrun simctl io "$DEVICE" screenshot shots/report.png >/dev/null 2>&1 || true
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
           grep -h "error report saved" shots/report-stdout.txt || { echo "::error::no error report for the engine dialog"; tail -60 shots/report-stdout.txt; exit 1; }
+      - name: Updates reach the app
+        run: |
+          # Without a channel the update server answers 400 and the app never
+          # gets an update (TestFlight 216.x until 22/12): the request needs
+          # expo-channel-name (app.json expo.updates.requestHeaders).
+          if grep -q 'channel-name.*Required' app.log; then
+            grep -m1 'channel-name.*Required' app.log | cut -c1-300
+            echo "::error::the app asks for updates without a channel"; exit 1
+          fi
+          grep -m1 -o 'Updates state change: state = [a-z]*, event = [a-zA-Z]*' app.log || true
       - name: Handheld test ROMs
         continue-on-error: true
         uses: actions/download-artifact@v4
