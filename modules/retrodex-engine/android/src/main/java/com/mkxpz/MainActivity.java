@@ -262,6 +262,7 @@ public class MainActivity extends SDLActivity
         mSideMenu.setFpsOverlayEnabled(fpsOverlayEnabled);
         mSideMenu.setOnFpsOverlayToggleListener(this::setFpsOverlayEnabled);
         mSideMenu.setOnLoadArchiveListener(this::backToLibrary);
+        mSideMenu.setOnControlsListener(this::showControls);
         mSideMenu.setOnImportSavesListener(this::pickImportSaves);
         mSideMenu.setOnExportSavesListener(this::pickExportSaves);
         mSideMenu.setOnReportProblemListener(this::reportProblem);
@@ -277,6 +278,13 @@ public class MainActivity extends SDLActivity
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 this::toggleSideMenu);
         }
+    }
+
+    /** Retrodex: the preload opens the page of the controls with F1, as on a computer. */
+    private void showControls()
+    {
+        onNativeKeyDown(KeyEvent.KEYCODE_F1);
+        mMainHandler.postDelayed(() -> onNativeKeyUp(KeyEvent.KEYCODE_F1), 100);
     }
 
     private void toggleSideMenu()

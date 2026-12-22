@@ -5,6 +5,7 @@
     <string name="import_saves">Importa salvataggi</string>
     <string name="export_saves">Esporta salvataggi</string>
     <string name="show_fps">Mostra FPS</string>
+    <string name="controls">Comandi</string>
     <string name="report_problem">Segnala un problema</string>
     <string name="report_saved">Segnalazione salvata: verrà inviata quando torni alla Libreria.</string>
 

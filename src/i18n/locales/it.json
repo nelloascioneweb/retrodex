@@ -254,7 +254,7 @@
     "keyA": "conferma e parla",
     "keyB": "indietro (tienilo premuto per correre)",
     "keyX": "apre il menu (nei giochi GBA e DS: START)",
-    "playTip": "Tieni premuto un gioco nella Libreria per salvataggi, copertina e patch.",
+    "playTip": "Tieni premuto un gioco nella Libreria per salvataggi, copertina e patch. Ogni gioco ti mostra i suoi comandi la prima volta. Li rivedi dal menu Retrodex durante il gioco.",
     "cloudTitle": "4. Continua dove vuoi",
     "cloudBody": "Salva dal menu del gioco, come sempre. Se accedi con Google o Apple, i salvataggi vanno nel cloud da soli: inizi sul telefono e continui sul computer, o su un telefono nuovo.",
     "cloudTip": "È facoltativo: trovi Account in Impostazioni. Senza account i salvataggi restano su questo dispositivo.",
@@ -466,7 +466,13 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Schermo intero",
     "keysFullscreenKeys": "Alt + Invio",
-    "keysHandheld": "Nei giochi GBA e DS premi Esc: nel menu trovi tutti i comandi e i salvataggi di stato.",
+    "keysPhone": "{{what}} ({{button}} sul telefono)",
+    "keysSpecial": "Turbo o menu rapido",
+    "keysPages": "Pagine degli elenchi",
+    "keysItem": "Strumento registrato",
+    "keysHelp": "Vedi i comandi durante il gioco",
+    "keysHelpPad": "Levetta destra premuta",
+    "keysHandheld": "I tasti speciali cambiano da gioco a gioco: la prima volta che apri un gioco vedi i suoi. Nei giochi GBA e DS premi Esc per il menu con i salvataggi di stato.",
     "languageWindows": "Come Windows",
     "matchText": "Sono due partite diverse dello stesso gioco. Quale vuoi continuare su questo dispositivo?",
     "matchSafe": "L’altra resta nel cloud, al suo posto: puoi riprenderla da «I miei salvataggi nel cloud».",
@@ -504,9 +510,10 @@
       "downloadWarn": "Aspetta che il browser finisca di scaricare il file prima di aggiungerlo.",
       "addBody": "Apri Aggiungi, premi Scegli file e seleziona il file del gioco. Se il gioco è già in una cartella, scegli il suo Game.exe. Se hai la patch, sceglila nel secondo riquadro. Poi premi Importa.",
       "playBody": "Nella Libreria premi Gioca. Puoi usare la tastiera o un controller:",
-      "playTip": "Premi ⋯ su un gioco nella Libreria per salvataggi, copertina e patch.",
+      "playTip": "Premi ⋯ su un gioco nella Libreria per salvataggi, copertina e patch. Ogni gioco ti mostra i suoi tasti la prima volta. Li rivedi con F1.",
       "cloudBody": "Salva dal menu del gioco, come sempre. Se accedi con Google o Apple, i salvataggi vanno nel cloud da soli: inizi sul computer e continui sul telefono, o al contrario.",
-      "helpReport": "Hai notato un problema? Premi ⋯ sul gioco nella Libreria e scegli «Segnala un problema»: scrivi cosa è successo."
+      "helpReport": "Hai notato un problema? Premi ⋯ sul gioco nella Libreria e scegli «Segnala un problema»: scrivi cosa è successo.",
+      "keyX": "apre il menu (nei giochi GBA e DS: Spazio)"
     }
   },
   "mac": {
@@ -535,7 +542,8 @@
       "outTitle": "Hai già giocato a {{title}} su questo Mac"
     },
     "guide": {
-      "welcomeBody": "Con Retrodex giochi sul Mac ai tuoi fan game preferiti, anche con le patch di traduzione, e ai giochi GBA e DS. Ti spiego tutto in un minuto."
+      "welcomeBody": "Con Retrodex giochi sul Mac ai tuoi fan game preferiti, anche con le patch di traduzione, e ai giochi GBA e DS. Ti spiego tutto in un minuto.",
+      "playTip": "Premi ⋯ su un gioco nella Libreria per salvataggi, copertina e patch. Ogni gioco ti mostra i suoi tasti la prima volta. Li rivedi con Fn + F1."
     }
   }
 }

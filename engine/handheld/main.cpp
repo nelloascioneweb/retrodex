@@ -695,6 +695,7 @@ static const char *t(const char *key) {
       {"swap", {"Scambia schermi", "Swap screens", "Intercambiar pantallas", "Inverser les écrans"}},
       {"keys", {"Comandi", "Controls", "Controles", "Commandes"}},
       {"full", {"Schermo intero", "Full screen", "Pantalla completa", "Plein écran"}},
+      {"play", {"Gioca", "Play", "Jugar", "Jouer"}},
       {"library", {"Torna alla libreria", "Back to library", "Volver a la biblioteca", "Retour à la bibliothèque"}},
       {"saved", {"Stato salvato nello slot %d", "State saved in slot %d", "Estado guardado en la ranura %d", "État sauvegardé dans l’emplacement %d"}},
       {"loaded", {"Caricato lo slot %d", "Slot %d loaded", "Ranura %d cargada", "Emplacement %d chargé"}},
@@ -752,6 +753,7 @@ struct Slot {
 class Window {
  public:
   bool open(bool resumed);
+  void showKeys();
   void loop();
   void close();
   /** Leaving takes a moment (saves, antivirus): the window does not stay there. */
@@ -780,6 +782,7 @@ class Window {
   bool quit = false, swapped = false;
   string layout = "top-bottom";
   Page page = Page::None;
+  bool keysOnly = false; // the page of the keys opened over the game, not from the menu
   int chosen = 0, replacing = 0;
   std::vector<Item> items;
   Slot slots[SLOTS + 1];
@@ -997,6 +1000,7 @@ void Window::readSlots() {
 
 void Window::show(Page p) {
   page = p;
+  if (p != Page::Keys) keysOnly = false;
   items.clear();
   chosen = 0;
   // Nothing stays pressed in the game while the menu is open.
@@ -1026,7 +1030,7 @@ void Window::show(Page p) {
       items.push_back({t("library"), [this] { quit = true; }});
       break;
     case Page::Keys:
-      items.push_back({t("back"), cancel});
+      items.push_back({t(keysOnly ? "play" : "back"), [this] { menuBack(); }});
       break;
     case Page::Save:
     case Page::Load:
@@ -1081,7 +1085,14 @@ void Window::menuPick() {
   }
 }
 
+/** Over the game, and from there back to it. */
+void Window::showKeys() {
+  keysOnly = true;
+  show(Page::Keys);
+}
+
 void Window::menuBack() {
+  if (keysOnly) return show(Page::None);
   show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : Page::Main);
 }
 
@@ -1122,6 +1133,11 @@ void Window::drawMenu() {
       keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
     }
     keys.push_back({t("full"), "F11"});
+#ifdef __APPLE__
+    keys.push_back({t("keys"), "Fn + F1"}); // F1 alone changes the brightness
+#else
+    keys.push_back({t("keys"), "F1"});
+#endif
     keys.push_back({"Menu", pad ? t("stickR") : "Esc"});
   }
 
@@ -1129,16 +1145,18 @@ void Window::drawMenu() {
   const int cardW = (bw - u * 2 - gap * (SLOTS - 1)) / SLOTS;
   const int cardH = cardW * 2 / 3 + u * 4;
   const bool note = page == Page::Restart;
-  int bh = u * 4 + (int)keys.size() * u * 2 + (keys.empty() ? 0 : u) + (note ? u * 5 / 2 : 0) + u;
+  // Closer together when the window is low: the DS has many.
+  const int row = keys.empty() ? 0 : std::min(u * 2, (h - u * 9) / (int)keys.size());
+  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + (note ? u * 5 / 2 : 0) + u;
   bh += cards ? cardH + gap + line : (int)items.size() * (line + gap / 2);
   SDL_Rect box = {(w - bw) / 2, std::max(0, (h - bh) / 2), bw, bh};
   ui.panel(box, 0x1B1340, 0x5B3FD9);
   ui.text(title, w / 2, box.y + u * 2, u * 5 / 4, 0xFFFFFF, Ui::Center, bw - u * 2);
   int y = box.y + u * 4;
   for (auto &k : keys) {
-    ui.text(k.first, box.x + u * 2, y + u, u, 0xB9B0E0, Ui::Left);
-    ui.text(k.second, box.x + bw - u * 2, y + u, u, 0xFFFFFF, Ui::Right);
-    y += u * 2;
+    ui.text(k.first, box.x + u * 2, y + row / 2, u, 0xB9B0E0, Ui::Left);
+    ui.text(k.second, box.x + bw - u * 2, y + row / 2, u, 0xFFFFFF, Ui::Right);
+    y += row;
   }
   if (!keys.empty()) y += u;
   if (note) {
@@ -1241,6 +1259,7 @@ void Window::press(SDL_Keysym key, bool down) {
   if (down) {
     const bool alt = key.mod & (KMOD_ALT | KMOD_GUI);
     if (key.scancode == SDL_SCANCODE_F11 || (alt && key.scancode == SDL_SCANCODE_RETURN)) return fullscreen();
+    if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : showKeys();
     if (page != Page::None) {
       switch (key.scancode) {
         case SDL_SCANCODE_UP:
@@ -1537,6 +1556,7 @@ int main(int argc, char **argv) {
 #endif
   if (argc == 5 && !strcmp(argv[1], "--patch")) return applyPatch(argv[2], argv[3], argv[4]);
   string rom;
+  bool firstTime = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     const string k = argv[i], v = argv[i + 1];
     if (k == "--system") gSystem = v;
@@ -1546,9 +1566,10 @@ int main(int argc, char **argv) {
     else if (k == "--data") gData = v;
     else if (k == "--title") gTitle = v;
     else if (k == "--lang") gLang = v;
+    else if (k == "--keys") firstTime = v == "first";
   }
   if (gSystem.empty() || rom.empty() || gSaves.empty() || gData.empty()) {
-    fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--copies DIR] [--title TEXT] [--lang it]\n", stderr);
+    fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--copies DIR] [--title TEXT] [--lang it] [--keys first]\n", stderr);
     return 2;
   }
   string error;
@@ -1564,6 +1585,8 @@ int main(int argc, char **argv) {
     say("cannot open the window: %s", SDL_GetError());
     return 1;
   }
+  // Never played on this computer: which key is which button.
+  if (firstTime) window.showKeys();
   SDL_AudioDeviceID sound = 0;
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
     SDL_AudioSpec want = {}, got;

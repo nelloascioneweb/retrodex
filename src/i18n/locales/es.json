@@ -257,7 +257,7 @@
     "keyA": "confirmar y hablar",
     "keyB": "atrás (mantenlo para correr)",
     "keyX": "abre el menú (juegos de GBA y DS: START)",
-    "playTip": "Mantén pulsado un juego en la Biblioteca para partidas guardadas, portada y parche.",
+    "playTip": "Mantén pulsado un juego en la Biblioteca para partidas guardadas, portada y parche. Cada juego te enseña sus controles la primera vez. Vuelve a verlos en el menú de Retrodex mientras juegas.",
     "cloudTitle": "4. Sigue donde quieras",
     "cloudBody": "Guarda desde el menú del juego, como siempre. Si inicias sesión con Google o Apple, tus partidas van solas a la nube: empiezas en el móvil y sigues en el ordenador, o en un móvil nuevo.",
     "cloudTip": "Es opcional: encuentras Cuenta en Ajustes. Sin cuenta, las partidas se quedan en este dispositivo.",
@@ -469,7 +469,13 @@
     "keysMenu": "Menú",
     "keysFullscreen": "Pantalla completa",
     "keysFullscreenKeys": "Alt + Intro",
-    "keysHandheld": "En los juegos de GBA y DS pulsa Esc: en el menú están todos los controles y los estados guardados.",
+    "keysPhone": "{{what}} ({{button}} en el teléfono)",
+    "keysSpecial": "Turbo o menú rápido",
+    "keysPages": "Páginas de las listas",
+    "keysItem": "Objeto registrado",
+    "keysHelp": "Ver los controles mientras juegas",
+    "keysHelpPad": "Pulsa el stick derecho",
+    "keysHandheld": "Las teclas especiales cambian de un juego a otro: la primera vez que abres un juego ves las suyas. En los juegos de GBA y DS pulsa Esc para el menú con los estados guardados.",
     "languageWindows": "Igual que Windows",
     "matchText": "Son dos partidas distintas del mismo juego. ¿Cuál quieres continuar en este dispositivo?",
     "matchSafe": "La otra queda en la nube, en su sitio: puedes retomarla desde «Mis partidas en la nube».",
@@ -507,9 +513,10 @@
       "downloadWarn": "Espera a que el navegador termine de descargar el archivo antes de añadirlo.",
       "addBody": "Abre Añadir, pulsa Elegir archivo y selecciona el archivo del juego. Si el juego ya está en una carpeta, elige su Game.exe. Si tienes el parche, elígelo en el segundo recuadro. Después pulsa Importar.",
       "playBody": "En la Biblioteca pulsa Jugar. Puedes usar el teclado o un mando:",
-      "playTip": "Pulsa ⋯ en un juego de la Biblioteca para partidas, portada y parche.",
+      "playTip": "Pulsa ⋯ en un juego de la Biblioteca para partidas, portada y parche. Cada juego te enseña sus teclas la primera vez. Vuelve a verlas con F1.",
       "cloudBody": "Guarda desde el menú del juego, como siempre. Si inicias sesión con Google o Apple, tus partidas van solas a la nube: empiezas en el ordenador y sigues en el móvil, o al revés.",
-      "helpReport": "¿Has notado un problema? Pulsa ⋯ en el juego de la Biblioteca y elige «Informar de un problema»: escribe qué ha pasado."
+      "helpReport": "¿Has notado un problema? Pulsa ⋯ en el juego de la Biblioteca y elige «Informar de un problema»: escribe qué ha pasado.",
+      "keyX": "abre el menú (juegos de GBA y DS: Espacio)"
     }
   },
   "mac": {
@@ -538,7 +545,8 @@
       "outTitle": "Ya has jugado a {{title}} en este Mac"
     },
     "guide": {
-      "welcomeBody": "Con Retrodex juegas en el Mac a tus fan games favoritos, también con los parches de traducción, y a los juegos de GBA y DS. Te lo explico todo en un minuto."
+      "welcomeBody": "Con Retrodex juegas en el Mac a tus fan games favoritos, también con los parches de traducción, y a los juegos de GBA y DS. Te lo explico todo en un minuto.",
+      "playTip": "Pulsa ⋯ en un juego de la Biblioteca para partidas, portada y parche. Cada juego te enseña sus teclas la primera vez. Vuelve a verlas con Fn + F1."
     }
   }
 }

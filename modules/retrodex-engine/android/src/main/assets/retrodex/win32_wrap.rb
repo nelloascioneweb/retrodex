@@ -1885,6 +1885,17 @@ module RetrodexControls
 		'es' => { title: 'CONTROLES', back: 'Pulsa C o X para volver al juego', continue: 'Pulsa C para continuar' },
 		'fr' => { title: 'COMMANDES', back: 'Appuie sur C ou X pour revenir au jeu', continue: 'Appuie sur C pour continuer' },
 	}
+	# Page with both columns: the title of each, and the keys with two names.
+	PC_COLUMNS = {
+		'it' => %w[Tastiera Telefono], 'en' => %w[Keyboard Phone],
+		'es' => ['Teclado', "Tel\u00e9fono"], 'fr' => ['Clavier', "T\u00e9l\u00e9phone"],
+	}
+	PC_LONG = {
+		'it' => { :dpad => 'Frecce', 'A' => 'C / Invio', 'B' => 'X / Esc' },
+		'en' => { :dpad => 'Arrows', 'A' => 'C / Enter', 'B' => 'X / Esc' },
+		'es' => { :dpad => 'Flechas', 'A' => 'C / Intro', 'B' => 'X / Esc' },
+		'fr' => { :dpad => "Fl\u00e8ches", 'A' => "C / Entr\u00e9e", 'B' => "X / \u00c9chap" },
+	}
 	PC_TYPE_HELP = {
 		'it' => ["Scrivi con la tastiera.\nInvio conferma, Esc annulla.", "Scrivi con la tastiera.\nInvio per confermare."],
 		'en' => ["Type with the keyboard.\nEnter confirms, Esc cancels.", "Type with the keyboard.\nEnter to confirm."],
@@ -1904,8 +1915,11 @@ module RetrodexControls
 		keyboard? ? pc : phone
 	end
 
+	# The key's own name: on a French keyboard the key at Q's place is A. The app
+	# reads the names from the keyboard in use ($RETRODEX_KEYS).
 	def self.label(name)
-		keyboard? ? PC_KEYS.fetch(name, name) : name
+		return name unless keyboard?
+		($RETRODEX_KEYS.is_a?(Hash) && $RETRODEX_KEYS[name]) || PC_KEYS.fetch(name, name)
 	end
 
 	def self.texts
@@ -1918,7 +1932,10 @@ module RetrodexControls
 	# rows (it never covers them).
 	# height < 384 leaves the bottom of the picture empty, for pages that the
 	# game shows under a message box (Desolation's intro).
-	def self.draw_page(b, rows, footer = nil, height: 384)
+	# note replaces the footer's text. phone: on a keyboard, a column at the right
+	# with the phone's button of each row, for who comes from the phone.
+	def self.draw_page(b, rows, footer = nil, height: 384, note: nil, phone: false)
+		phone &&= keyboard?
 		h = height
 		b.fill_rect(0, 0, 512, h, BG)
 		seed = 7
@@ -1942,6 +1959,12 @@ module RetrodexControls
 		b.fill_rect(200, line_y, 112, 4, MINT)
 		b.font.bold = false rescue nil
 
+		if phone
+			b.font.size = 16
+			text(b, 26, title_y + 10, 108, 24, PC_COLUMNS[lang][0], WHITE, 1)
+			text(b, 398, title_y + 10, 90, 24, PC_COLUMNS[lang][1], WHITE, 1)
+		end
+
 		top = line_y + 10
 		bottom = footer ? h - 44 : h - 18
 		step = [(bottom - top) / [rows.length, 1].max, 56].min
@@ -1951,19 +1974,30 @@ module RetrodexControls
 			y = top + i * step
 			b.fill_rect(28, y, 456, box, DARK)
 			ky = y + (box - size) / 2
-			if label == :dpad
-				dpad(b, 34 + (64 - size) / 2, ky, size)
-			elsif BUTTON_COLORS.key?(label)
-				button(b, 34 + (64 - size) / 2, ky, label, size)
-			else
-				pill(b, 34, ky, 64, size, label)
-			end
 			desc = desc.sub(PHONE_ONLY, '') if keyboard?
-			fit_text(b, 110, y, 366, box, desc, WHITE, compact ? 22 : 24)
+			if phone
+				pill(b, 34, ky, 92, size, label, PC_LONG[lang][label] || label(label))
+				symbol(b, 412, ky, 64, size, label, label)
+				fit_text(b, 138, y, 266, box, desc, WHITE, 19)
+			else
+				symbol(b, 34, ky, 64, size, label)
+				fit_text(b, 110, y, 366, box, desc, WHITE, compact ? 22 : 24)
+			end
 		end
 		if footer
 			b.fill_rect(28, h - 38, 456, 2, INNER)
-			fit_text(b, 28, h - 34, 456, 24, texts[footer] || texts[:back], MINT, 18, 1)
+			fit_text(b, 28, h - 34, 456, 24, note || texts[footer] || texts[:back], MINT, 18, 1)
+		end
+	end
+
+	# The cross, a round button or a pill, in the middle of a w wide space.
+	def self.symbol(b, x, y, w, size, label, name = nil)
+		if label == :dpad
+			dpad(b, x + (w - size) / 2, y, size)
+		elsif BUTTON_COLORS.key?(label)
+			button(b, x + (w - size) / 2, y, label, size, name)
+		else
+			pill(b, x, y, w, size, label, name)
 		end
 	end
 
@@ -2018,7 +2052,7 @@ module RetrodexControls
 	end
 
 	# A round button of the given size, drawn row by row.
-	def self.button(b, x, y, label, size = 40)
+	def self.button(b, x, y, label, size = 40, name = nil)
 		fill, ink = BUTTON_COLORS[label]
 		shade = Color.new(fill.red * 0.7, fill.green * 0.7, fill.blue * 0.7)
 		r = size / 2.0
@@ -2036,13 +2070,13 @@ module RetrodexControls
 		b.font.bold = true rescue nil
 		b.font.size = (size * 0.6).round
 		b.font.color = ink
-		b.draw_text(x, y + ink_offset(b, size), size, size, self.label(label), 1)
+		b.draw_text(x, y + ink_offset(b, size), size, size, name || self.label(label), 1)
 		b.font.bold = false rescue nil
 	end
 
 	# A rounded label for L, R, SELECT, START.
-	def self.pill(b, x, y, w, h, label)
-		label = self.label(label)
+	def self.pill(b, x, y, w, h, label, name = nil)
+		label = name || self.label(label)
 		r = 6
 		h.times do |row|
 			d = [row, h - 1 - row].min
@@ -3383,6 +3417,50 @@ module RetrodexXeno
 	# pictures become the phone buttons, and the labels (drawn by the script)
 	# say what each button does on the phone. Page 2 shows with the PokeWES.
 	# [button, top of the label]; the button is drawn centred on the label.
+	# The same, for the page of the keys (retrodex-keys-page).
+	ROWS = {
+		'it' => [
+			[:dpad, "Muoviti e scorri gli elenchi"],
+			['A', "Interagisci e conferma (anche i testi)"],
+			['B', "Indietro. Tienilo premuto per correre"],
+			['X', "Apri il menu (anche START). Pok\u00e9dex"],
+			['Y', "Mappa: azioni. Box: azioni"],
+			['L', "Usa lo strumento registrato"],
+			['R', "Apri Funzione MN"],
+			['SELECT', "Obiettivi. Borsa: ordina"],
+		],
+		'en' => [
+			[:dpad, "Move and scroll through lists"],
+			['A', "Interact and confirm (typed text too)"],
+			['B', "Back. Hold it to run"],
+			['X', "Open the menu (START too). Pok\u00e9dex"],
+			['Y', "Map: actions. Box: actions"],
+			['L', "Use the registered item"],
+			['R', "Open MN Function"],
+			['SELECT', "Achievements. Bag: sort"],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Pok\u00e9dex"],
+			['Y', "Mapa: acciones. Caja: acciones"],
+			['L', "Usa el objeto registrado"],
+			['R', "Abrir funci\u00f3n MO"],
+			['SELECT', "Logros. Mochila: ordenar"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', "Interagis et confirme (textes aussi)"],
+			['B', "Retour. Maintiens-le pour courir"],
+			['X', "Ouvre le menu (START aussi). Pok\u00e9dex"],
+			['Y', "Carte : actions. Bo\u00eete : actions"],
+			['L', "Utilise l'objet enregistr\u00e9"],
+			['R', "Ouvrir fonction CS"],
+			['SELECT', "Succ\u00e8s. Sac : trier"],
+		],
+	}
+
 	CMD_ROWS = [
 		[[:dpad, 40], ['A', 87], ['B', 134], ['B', 181], ['X', 228], ['L', 275]],
 		[['R', 84], ['SELECT', 140], ['X', 194], ['Y', 245]],
@@ -5256,6 +5334,240 @@ module RetrodexUsing
 end
 # <<< retrodex-using
 
+# >>> retrodex-keys-page (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# "Which key does what?": who goes on with a game started on another device has
+# never seen its controls, which games explain only at the beginning. The page
+# opens by itself the first time a game starts on a device ($RETRODEX_FIRST_TIME,
+# from the app) and then whenever the player wants: F1 on a keyboard, the right
+# stick pressed on a computer's controller, "Controls" in the phone's side menu
+# (which sends F1). On a keyboard it also shows the phone's button of each key.
+# It works in every game: it uses only the engine's own methods, kept here before
+# the game changes them, and the game does not see the keys pressed meanwhile.
+module RetrodexKeysPage
+	# For a game that Retrodex does not know.
+	GENERIC = {
+		'it' => [
+			[:dpad, "Muoviti e scorri gli elenchi"],
+			['A', "Interagisci e conferma"],
+			['B', "Indietro. A volte menu o corsa"],
+			['X', "Menu o azione speciale"],
+			['Y', "Azione speciale"],
+			['L', "Pagina su negli elenchi"],
+			['R', "Pagina gi\u00f9 negli elenchi"],
+			['SELECT', "Azione speciale"],
+		],
+		'en' => [
+			[:dpad, "Move and scroll through lists"],
+			['A', "Interact and confirm"],
+			['B', "Back. Sometimes menu or run"],
+			['X', "Menu or special action"],
+			['Y', "Special action"],
+			['L', "Page up in lists"],
+			['R', "Page down in lists"],
+			['SELECT', "Special action"],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. A veces men\u00fa o correr"],
+			['X', "Men\u00fa o acci\u00f3n especial"],
+			['Y', "Acci\u00f3n especial"],
+			['L', "P\u00e1gina arriba en las listas"],
+			['R', "P\u00e1gina abajo en las listas"],
+			['SELECT', "Acci\u00f3n especial"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', "Interagis et confirme"],
+			['B', "Retour. Parfois menu ou course"],
+			['X', "Menu ou action sp\u00e9ciale"],
+			['Y', "Action sp\u00e9ciale"],
+			['L', "Page pr\u00e9c\u00e9dente dans les listes"],
+			['R', "Page suivante dans les listes"],
+			['SELECT', "Action sp\u00e9ciale"],
+		],
+	}
+	FIRST = {
+		'it' => { pc: 'C: gioca. Li rivedi quando vuoi con {F1}', pad: 'A: gioca. Li rivedi con la levetta destra premuta o F1',
+		          android: 'A: gioca. Li rivedi con Indietro del telefono, poi Comandi', ios: 'A: gioca. Li rivedi dal pulsante in alto, poi Comandi' },
+		'en' => { pc: 'C: play. See them again anytime with {F1}', pad: 'A: play. See them again: click the right stick or F1',
+		          android: "A: play. See them again: the phone's Back, then Controls", ios: 'A: play. See them again: the button at the top, then Controls' },
+		'es' => { pc: "C: jugar. M\u00edralos cuando quieras con {F1}", pad: "A: jugar. M\u00edralos otra vez: pulsa el stick derecho o F1",
+		          android: "A: jugar. M\u00edralos otra vez: Atr\u00e1s del tel\u00e9fono y Controles", ios: "A: jugar. M\u00edralos otra vez: bot\u00f3n de arriba y Controles" },
+		'fr' => { pc: "C : jouer. Revois-les quand tu veux avec {F1}", pad: 'A : jouer. Revois-les : clic du stick droit ou F1',
+		          android: "A : jouer. Revois-les : Retour du t\u00e9l\u00e9phone, puis Commandes", ios: 'A : jouer. Revois-les : bouton en haut, puis Commandes' },
+	}
+	TITLE = { 'it' => '{F1}: comandi', 'en' => '{F1}: controls', 'es' => '{F1}: controles', 'fr' => '{F1} : commandes' }
+	CLOSE = %i[C X RETURN ESCAPE SPACE F1]
+	# Some games write their own Sprite and Viewport on top of these.
+	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= dispose], Viewport => %i[initialize z= dispose] }
+		.map { |k, names| [k, names.map { |n| [n, k.instance_method(n)] }.to_h] }.to_h
+	KEY = Input.method(:pressex?)
+	APPLE = RUBY_PLATFORM =~ /darwin/ ? true : false
+
+	def self.games
+		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion]
+	end
+
+	def self.rows
+		game = games.find { |m| m.game? }
+		RetrodexControls.pick(game ? game::ROWS : GENERIC)
+	end
+
+	# On a Mac F1 changes the brightness, unless Fn is held.
+	def self.words(text)
+		text.gsub('{F1}', APPLE ? 'Fn + F1' : 'F1')
+	end
+
+	def self.note(first)
+		return nil unless first
+		kind = $RETRODEX_DESKTOP ? (RetrodexControls.keyboard? ? :pc : :pad) : (APPLE ? :ios : :android)
+		words(FIRST[RetrodexControls.lang][kind])
+	end
+
+	def self.make(kind, *args)
+		kind.allocate.tap { |o| set(o, :initialize, *args) }
+	end
+
+	def self.set(object, name, *args)
+		RAW[object.class][name].bind(object).call(*args)
+	end
+
+	def self.down?(keys)
+		keys.any? { |k| KEY.call(k) } || RETRODEX_NATIVE_PRESS.call(Input::MOUSELEFT) || stick?
+	end
+
+	def self.stick?
+		$RETRODEX_DESKTOP && RetrodexPad.connected? && Input::Controller.pressex?(:RIGHTSTICK) ? true : false
+	end
+
+	# After every frame of the game.
+	def self.frame
+		return if @open || @off || @frozen
+		asked = KEY.call(:F1) || stick?
+		new = asked && !@asked
+		@asked = asked
+		return unless new || $RETRODEX_FIRST_TIME
+		first = $RETRODEX_FIRST_TIME
+		$RETRODEX_FIRST_TIME = false
+		show(first)
+	rescue Exception => e
+		raise if e.is_a?(SystemExit) || e.is_a?(Interrupt) || e.class.name =~ /Reset|Hangup/
+		@off = true
+		System.puts("[Retrodex] keys page: #{e.class}: #{e.message}") rescue nil
+	end
+
+	# While the picture is frozen for a transition nothing new can be seen.
+	def self.frozen=(value)
+		@frozen = value
+	end
+
+	def self.tick
+		Graphics.win32wrap_update
+		Input.retrodex_native_update
+	end
+
+	def self.show(first = false)
+		return if @open
+		@open = true
+		frames = Graphics.frame_count
+		light = Graphics.brightness
+		w = RetrodexScreen::WIDTH.call
+		h = RetrodexScreen::HEIGHT.call
+		viewport = make(Viewport, 0, 0, w, h)
+		set(viewport, :z=, 999_999)
+		back = make(Sprite, viewport)
+		set(back, :bitmap=, dark = Bitmap.new(w, h))
+		dark.fill_rect(0, 0, w, h, RetrodexControls::BG)
+		page = make(Sprite, viewport)
+		zoom = [w / 512.0, h / 384.0].min
+		set(page, :zoom_x=, zoom)
+		set(page, :zoom_y=, zoom)
+		set(page, :x=, ((w - 512 * zoom) / 2).to_i)
+		set(page, :y=, ((h - 384 * zoom) / 2).to_i)
+		set(page, :z=, 1)
+		set(page, :bitmap=, picture = Bitmap.new(512, 384))
+		Graphics.brightness = 255
+		drawn = nil
+		ready = false
+		loop do
+			# A controller connected or taken away while the page is open.
+			if drawn != (now = RetrodexControls.keyboard? ? 1 : 0)
+				drawn = now
+				picture.clear
+				RetrodexControls.draw_page(picture, rows, :back, note: note(first), phone: true)
+			end
+			tick
+			pressed = down?(CLOSE)
+			break if ready && pressed
+			ready ||= !pressed
+		end
+		# The game must not see the key that closed the page.
+		120.times { down?(CLOSE) ? tick : break }
+		tick
+	ensure
+		if @open
+			[page, back, viewport].each { |o| set(o, :dispose) if o }
+			[picture, dark].each { |o| o.dispose if o }
+			Graphics.brightness = light if light
+			Graphics.frame_count = frames if frames
+			$win32KeyStates = nil
+			@asked = true
+			@open = false
+		end
+	end
+
+	def self.title(text)
+		mark = words(RetrodexControls.pick(TITLE))
+		text = text.to_s
+		text.include?(mark) ? text : "#{text}  \u00b7  #{mark}"
+	end
+
+	def self.run
+		class << Graphics
+			alias_method(:retrodex_update_before_keys, :update)
+			def update
+				retrodex_update_before_keys
+				RetrodexKeysPage.frame
+			end
+
+			alias_method(:retrodex_freeze_before_keys, :freeze)
+			def freeze
+				retrodex_freeze_before_keys
+				RetrodexKeysPage.frozen = true
+			end
+
+			alias_method(:retrodex_transition_before_keys, :transition)
+			def transition(*args)
+				retrodex_transition_before_keys(*args)
+				RetrodexKeysPage.frozen = false
+			end
+		end
+		class << System
+			# The engine's own window of the keys: in English, and none on a phone.
+			def show_settings
+				RetrodexKeysPage.show
+			end
+
+			if $RETRODEX_DESKTOP
+				alias_method(:retrodex_set_window_title, :set_window_title)
+				def set_window_title(text)
+					retrodex_set_window_title(RetrodexKeysPage.title(text))
+				end
+
+				def window_title=(text)
+					set_window_title(text)
+				end
+			end
+		end
+		System.set_window_title(System.window_title) if $RETRODEX_DESKTOP
+	rescue Exception => e
+		System.puts("[Retrodex] keys page not ready: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-keys-page
+
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
@@ -5276,3 +5588,4 @@ RetrodexTGOMRankUp.run
 RetrodexReunion.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
+RetrodexKeysPage.run

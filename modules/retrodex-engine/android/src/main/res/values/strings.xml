@@ -9,6 +9,7 @@
     <string name="import_saves">Import saves</string>
     <string name="export_saves">Export saves</string>
     <string name="show_fps">Show FPS counter</string>
+    <string name="controls">Controls</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_saved">Report saved: it will be sent when you go back to the Library.</string>
 

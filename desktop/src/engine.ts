@@ -110,7 +110,19 @@ const SCREEN = {
   integerScalingActive: true,
   integerScalingLastMile: true,
   smoothScaling: 1,
+  // F1 shows the controls (retrodex-keys-page in the preload), not the engine's own window.
+  enableSettings: false,
 };
+
+/** The same in a file written before, whatever else the player put in it. */
+function withoutSettings(file: string): void {
+  try {
+    const conf = JSON.parse(readFileSync(file, 'utf8'));
+    if (!('enableSettings' in conf)) writeFileSync(file, JSON.stringify({ ...conf, enableSettings: false }, null, 2));
+  } catch {
+    // Not plain JSON: the player's own.
+  }
+}
 
 const ART = ['custom', 'hero', 'grid'] as const;
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
@@ -935,6 +947,9 @@ export class Engine {
   /** The app's language: it comes with the preload before every game. */
   private language = () => /^\$RETRODEX_LANG = '(\w+)'/.exec(this.preload)?.[1] ?? 'en';
 
+  /** Never played on this computer: the game opens on the page of its controls. */
+  private firstTime = () => /^\$RETRODEX_FIRST_TIME = true$/m.test(this.preload.slice(0, 200));
+
   isRunning = () => !!this.running;
 
   launchGame(path: string): void {
@@ -953,7 +968,7 @@ export class Engine {
       const own = join(this.paths.data, 'handheld');
       mkdirSync(own, { recursive: true });
       const title = String(this.meta(game).title || basename(game));
-      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language() };
+      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '' };
       this.run(
         game,
         this.emulator(...Object.entries(args).flatMap(([name, value]) => ['--' + name, value])),
@@ -969,6 +984,7 @@ export class Engine {
     // Read by the engine after the game's own settings; the player may change it.
     const conf = join(saves, 'mkxp.json');
     if (!existsSync(conf)) writeFileSync(conf, JSON.stringify(SCREEN, null, 2));
+    else withoutSettings(conf);
     try {
       setSpare(disk, saves, needsSpare(disk, game) ? this.soundFile() : null);
     } catch {

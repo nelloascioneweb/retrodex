@@ -32,7 +32,7 @@ extern "C" int SDL_SendQuit(void);
 
 enum {
   kScanA = 4, kScanC = 6, kScanD = 7, kScanQ = 20, kScanW = 26, kScanX = 27, kScanZ = 29,
-  kScanRight = 79, kScanLeft = 80, kScanDown = 81, kScanUp = 82,
+  kScanF1 = 58, kScanRight = 79, kScanLeft = 80, kScanDown = 81, kScanUp = 82,
 };
 
 static const CGFloat kOpacity = 0.45;
@@ -47,13 +47,13 @@ static NSString *MenuText(NSString *key)
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     table = @{
-      @"it": @{ @"title": @"Menu", @"library": @"Torna alla libreria", @"import": @"Importa salvataggi",
+      @"it": @{ @"title": @"Menu", @"library": @"Torna alla libreria", @"controls": @"Comandi", @"import": @"Importa salvataggi",
                 @"export": @"Esporta salvataggi", @"close": @"Chiudi" },
-      @"en": @{ @"title": @"Menu", @"library": @"Back to library", @"import": @"Import saves",
+      @"en": @{ @"title": @"Menu", @"library": @"Back to library", @"controls": @"Controls", @"import": @"Import saves",
                 @"export": @"Export saves", @"close": @"Close" },
-      @"es": @{ @"title": @"Menú", @"library": @"Volver a la biblioteca", @"import": @"Importar partidas",
+      @"es": @{ @"title": @"Menú", @"library": @"Volver a la biblioteca", @"controls": @"Controles", @"import": @"Importar partidas",
                 @"export": @"Exportar partidas", @"close": @"Cerrar" },
-      @"fr": @{ @"title": @"Menu", @"library": @"Retour à la bibliothèque", @"import": @"Importer les sauvegardes",
+      @"fr": @{ @"title": @"Menu", @"library": @"Retour à la bibliothèque", @"controls": @"Commandes", @"import": @"Importer les sauvegardes",
                 @"export": @"Exporter les sauvegardes", @"close": @"Fermer" },
     };
   });
@@ -327,6 +327,7 @@ static CGFloat RetrodexGameScale(CGSize size)
   UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
     title,
     [self menuItem:MenuText(@"library") action:@selector(backToLibrary)],
+    [self menuItem:MenuText(@"controls") action:@selector(showControls)],
     [self menuItem:MenuText(@"import") action:@selector(importSaves)],
     [self menuItem:MenuText(@"export") action:@selector(exportSaves)],
     [self menuItem:MenuText(@"close") action:@selector(closeMenu)],
@@ -394,6 +395,15 @@ static CGFloat RetrodexGameScale(CGSize size)
                                                   userInfo:@{ @"action": action }];
 }
 
+// The preload opens the page of the controls with F1, as on a computer.
+- (void)showControls
+{
+  [self closeMenu];
+  SDL_SendKeyboardKey(1, kScanF1);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
+    SDL_SendKeyboardKey(0, kScanF1);
+  });
+}
 - (void)importSaves { [self postMenuAction:@"import"]; }
 - (void)exportSaves { [self postMenuAction:@"export"]; }
 

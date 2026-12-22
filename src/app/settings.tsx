@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable } from '../../modules/retrodex-engine';
+import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
@@ -20,6 +20,7 @@ import { ApkBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates } from '@/lib/app-updates';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
+import { keyNames } from '@/lib/key-names';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
 
 const SOURCE_URL = 'https://github.com/nelloascioneweb/retrodex';
@@ -199,11 +200,18 @@ function KeysCard() {
     const timer = setInterval(look, 1500);
     return () => clearInterval(timer);
   }, []);
+  const names = keyNames();
+  // On the keyboard, who comes from the phone also reads the button they know.
+  const known = (what: string, button: string) => (pad ? what : t('cloud.keysPhone', { what, button }));
   const rows: [string, string, string][] = [
     [t('cloud.keysMove'), t('cloud.keysArrows'), t('cloud.keysStick')],
-    [t('cloud.keysConfirm'), t('cloud.keysEnter'), 'A'],
-    [t('cloud.keysCancel'), t('cloud.keysEsc'), 'B'],
-    [t('cloud.keysMenu'), 'Z', 'X / START'],
+    [known(t('cloud.keysConfirm'), 'A'), t('cloud.keysEnter'), 'A'],
+    [known(t('cloud.keysCancel'), 'B'), t('cloud.keysEsc'), 'B'],
+    [known(t('cloud.keysMenu'), 'X'), names.X, 'X / START'],
+    [known(t('cloud.keysSpecial'), 'Y'), names.Y, 'Y'],
+    [known(t('cloud.keysPages'), 'L, R'), `${names.L}, ${names.R}`, 'L1 / R1'],
+    [known(t('cloud.keysItem'), 'SELECT'), names.SELECT, 'Back / Share'],
+    [t('cloud.keysHelp'), isMac() ? 'Fn + F1' : 'F1', t('cloud.keysHelpPad')],
     [t('cloud.keysFullscreen'), t('cloud.keysFullscreenKeys'), t('cloud.keysFullscreenKeys')],
   ];
   return (

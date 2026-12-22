@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="controls">Controles</string>
     <string name="report_problem">Informar de un problema</string>
     <string name="report_saved">Informe guardado: se enviará cuando vuelvas a la Biblioteca.</string>
 

@@ -32,6 +32,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_save_check_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_reload_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_pc_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_keys_page_test.rb
       # The copy of the preload inside the JS bundle (sent with EAS Update)
       # must match the .rb file.
       - run: node scripts/gen-preload.mjs && git diff --exit-code modules/retrodex-engine/src/preload.generated.ts

@@ -462,14 +462,26 @@ export async function deleteGame(path: string): Promise<void> {
 /**
  * Starts the engine on the given game folder (opens a full-screen activity).
  * `language` is the app's language (e.g. "it"): pages that Retrodex draws
- * inside the game, such as the phone controls, use it.
+ * inside the game, such as the phone controls, use it. `firstTime`: never
+ * played on this device, so the game opens on the page of its controls. `keys`:
+ * the names of the keys on this computer's keyboard, by phone button.
  */
-export function launchGame(path: string, language?: string): void {
+export function launchGame(
+  path: string,
+  language?: string,
+  { firstTime = false, keys = {} }: { firstTime?: boolean; keys?: Record<string, string> } = {}
+): void {
   if (!native) throw new Error('Engine not available in this build');
   // Hand the engine the preload script from this JS bundle, so fixes to it
   // arrive with EAS Update. Older APKs without setPreload use their own copy.
   const lang = /^[a-z]{2,3}$/.test(language ?? '') ? language : 'en';
-  native.setPreload?.(`$RETRODEX_LANG = '${lang}'\n${PRELOAD_SOURCE}`);
+  const names = Object.entries(keys).filter(([button, key]) => /^[A-Z]+$/.test(button) && /^[A-Z0-9]$/.test(key));
+  const start = [
+    `$RETRODEX_LANG = '${lang}'`,
+    `$RETRODEX_FIRST_TIME = ${firstTime}`,
+    `$RETRODEX_KEYS = {${names.map(([button, key]) => `'${button}' => '${key}'`).join(', ')}}`,
+  ];
+  native.setPreload?.(`${start.join('\n')}\n${PRELOAD_SOURCE}`);
   native.launchGame(path);
 }
 

@@ -11,6 +11,13 @@ begin
   back.bitmap.fill_rect(0, 0, 512, 384, Color.new(91, 63, 217))
   back.bitmap.font.size = 40
   back.bitmap.draw_text(0, 150, 512, 60, 'Retrodex', 1)
+  # The first time, the page of the controls is over the game: shown for a while,
+  # then closed as with a key.
+  log << "keys page #{$RETRODEX_FIRST_TIME ? 'asked' : 'ERROR not asked'}, F1 window #{RetrodexKeysPage.title('x')}"
+  ticks = 0
+  RetrodexKeysPage.define_singleton_method(:down?) { |_| (ticks += 1).between?(480, 490) }
+  Graphics.update
+  log << "keys page #{ticks > 480 && !$RETRODEX_FIRST_TIME ? "closed after #{ticks} frames" : "ERROR not shown (#{ticks})"}, brightness #{Graphics.brightness}"
   320.times do
     Graphics.update
     Input.update

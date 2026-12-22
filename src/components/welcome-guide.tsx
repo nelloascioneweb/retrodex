@@ -24,6 +24,7 @@ import { CLOUD_URL } from '@/cloud/config';
 import { Button } from '@/components/button';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useWideWindow } from '@/hooks/use-wide-window';
+import { keyNames } from '@/lib/key-names';
 
 /**
  * First-run guide: a few swipeable pages that explain, for people who are
@@ -398,7 +399,9 @@ const GAME_KEYS = ['A', 'B', 'X'] as const;
 
 /** The same keys as the player finds them: on the screen of a phone, on the keyboard of a PC. */
 function shownKeys(): readonly string[] {
-  return desktopBridge() ? ['C', 'X', 'Z'] : GAME_KEYS;
+  if (!desktopBridge()) return GAME_KEYS;
+  const names = keyNames();
+  return GAME_KEYS.map((button) => names[button]);
 }
 
 /** The on-screen pad with A, B and X lighting up in turn. */

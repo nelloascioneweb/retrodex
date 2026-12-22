@@ -86,6 +86,7 @@ import {
   playTime,
   type PlayHistory,
 } from '@/lib/play-history';
+import { keyNames } from '@/lib/key-names';
 import { markInGame } from '@/lib/online-players';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
 
@@ -192,7 +193,7 @@ export default function LibraryScreen() {
   const start = (game: InstalledGame): boolean => {
     prepareSpareSound(game);
     try {
-      launchGame(game.path, i18n.language);
+      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {} });
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);

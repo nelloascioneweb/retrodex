@@ -254,7 +254,7 @@
     "keyA": "confirm and talk",
     "keyB": "back (hold it to run)",
     "keyX": "opens the menu (GBA and DS games: START)",
-    "playTip": "Press and hold a game in the Library for saves, cover and patch.",
+    "playTip": "Press and hold a game in the Library for saves, cover and patch. Each game shows its controls the first time. See them again from the Retrodex menu while you play.",
     "cloudTitle": "4. Carry on anywhere",
     "cloudBody": "Save from the game's menu, as always. If you sign in with Google or Apple, your saves go to the cloud by themselves: start on your phone and continue on your computer, or on a new phone.",
     "cloudTip": "It's optional: you'll find Account in Settings. Without an account your saves stay on this device.",
@@ -466,7 +466,13 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Full screen",
     "keysFullscreenKeys": "Alt + Enter",
-    "keysHandheld": "In GBA and DS games press Esc: the menu has all the controls and the save states.",
+    "keysPhone": "{{what}} ({{button}} on the phone)",
+    "keysSpecial": "Turbo or ready menu",
+    "keysPages": "Pages of lists",
+    "keysItem": "Registered item",
+    "keysHelp": "See the controls while you play",
+    "keysHelpPad": "Right stick click",
+    "keysHandheld": "Special keys change from game to game: the first time you open a game you see its own. In GBA and DS games press Esc for the menu with the save states.",
     "languageWindows": "Same as Windows",
     "matchText": "These are two different playthroughs of the same game. Which one do you want to continue on this device?",
     "matchSafe": "The other one stays in the cloud, in its own place: you can pick it up from “My saves in the cloud”.",
@@ -504,9 +510,10 @@
       "downloadWarn": "Wait for your browser to finish downloading the file before you add it.",
       "addBody": "Open Add, press Choose file and pick the game file. If the game is already in a folder, pick its Game.exe. If you have a patch, choose it in the second box. Then press Import.",
       "playBody": "In the Library press Play. You can use the keyboard or a controller:",
-      "playTip": "Press ⋯ on a game in the Library for saves, cover and patch.",
+      "playTip": "Press ⋯ on a game in the Library for saves, cover and patch. Each game shows its keys the first time. See them again with F1.",
       "cloudBody": "Save from the game's menu, as always. If you sign in with Google or Apple, your saves go to the cloud by themselves: start on your computer and continue on your phone, or the other way round.",
-      "helpReport": "Noticed a problem? Press ⋯ on the game in the Library and choose “Report a problem”: write what happened."
+      "helpReport": "Noticed a problem? Press ⋯ on the game in the Library and choose “Report a problem”: write what happened.",
+      "keyX": "opens the menu (GBA and DS games: Space)"
     }
   },
   "mac": {
@@ -535,7 +542,8 @@
       "outTitle": "You’ve already played {{title}} on this Mac"
     },
     "guide": {
-      "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included, and GBA and DS games too. Here is everything in one minute."
+      "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included, and GBA and DS games too. Here is everything in one minute.",
+      "playTip": "Press ⋯ on a game in the Library for saves, cover and patch. Each game shows its keys the first time. See them again with Fn + F1."
     }
   }
 }

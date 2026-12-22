@@ -10,12 +10,12 @@ export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy}
 rm -rf "$work"; mkdir -p "$work/data"
 fail() { echo "FAILED: $*"; tail -n 30 "$work"/*.log; exit 1; }
 
-play() { # name system rom script
+play() { # name system rom script [other options]
   local saves="$work/sàve ñ $2-${3%%.*}"
   mkdir -p "$saves"
   echo "== $1"
   RETRODEX_HANDHELD_SCRIPT=$4 "$player" --system "$2" --rom "$work/gàme/$3" --saves "$saves" \
-    --copies "$work/còpie $2-${3%%.*}" --data "$work/data" --title "Prova é" --lang it >"$work/$1.log" 2>&1 || fail "$1: exit $?"
+    --copies "$work/còpie $2-${3%%.*}" --data "$work/data" --title "Prova é" --lang it "${@:5}" >"$work/$1.log" 2>&1 || fail "$1: exit $?"
   cat "$work/$1.log"
   grep -q "window open" "$work/$1.log" || fail "$1: no window"
   ! grep -q "shot .* failed" "$work/$1.log" || fail "$1: no picture"
@@ -51,6 +51,13 @@ grep -q "fps=" "$work/nds-1.log" || fail "no speed"
 ! grep -qE "undefined ARM|abort" "$work/nds-1.log" || fail "the DS emulator runs the program wrong"
 play nds-2 nds RetrodexDS.nds "wait 120;shot $work/nds-again.png;quit"
 grep -q "resume: ok" "$work/nds-2.log" || fail "DS did not go on from where it was"
+
+# The first time the page of the controls is over the game: its button starts it, F1 shows it again.
+play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 20;shot $work/first-game.png;key F1;wait 5;shot $work/first-again.png;key F1;wait 20;shot $work/first-back.png;quit" --keys first
+cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the controls"
+! cmp -s "$work/first-keys.png" "$work/first-game.png" || fail "the controls do not go away"
+cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the controls"
+play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
 
 # A controller connected while playing: its buttons, its menu, its page of the
 # controls (and the keyboard's again once it is gone).

@@ -221,7 +221,7 @@ test('a patch makes the hack, a wrong one leaves the game as it was', async () =
 test('it starts with its own folders, and tells when it cannot', async () => {
   const app = make({ player, data: 'dati di Niccolò' });
   const [, game] = await add(app, put(join(app.dir, 'Città.gba'), gba()));
-  app.engine.setPreload("$RETRODEX_LANG = 'it'\n");
+  app.engine.setPreload("$RETRODEX_LANG = 'it'\n$RETRODEX_FIRST_TIME = true\n");
   app.engine.launchGame(game);
   assert.throws(() => app.engine.launchGame(game), /già aperto/);
   assert.deepEqual(await ended(app), { path: game });
@@ -235,6 +235,7 @@ test('it starts with its own folders, and tells when it cannot', async () => {
     data: join(data, 'handheld'),
     title: 'Città',
     lang: 'it',
+    keys: 'first',
   });
   assert.deepEqual(app.host.events.filter(([e]) => e !== 'onExtractProgress').map(([e]) => e), ['started', 'onGameOpened', 'ended', 'onGameEnded']);
   // Nothing of the RPG Maker engine; save states are not saves.
