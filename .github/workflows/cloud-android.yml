@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - "cloud/phone-test/**"
+      - "src/cloud/**"
+      - "modules/retrodex-engine/android/**"
       - ".github/workflows/cloud-android.yml"
 
 permissions:

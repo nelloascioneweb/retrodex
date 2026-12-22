@@ -45,6 +45,10 @@ static BOOL RetrodexEmuControllerConnected(void)
 
 
 static NSString *const kSramFile = @"game.sav";
+// Where the player left, kept when leaving the game (as on Android).
+static NSString *const kResumeFile = @"resume.state";
+// A resume state this much older than the cartridge save still counts.
+static const NSTimeInterval kResumeSlack = 5;
 static const int kSlots = 3;
 static const CGFloat kButtonAlpha = 0.55;
 static const CGFloat kThumbMax = 320;
@@ -70,7 +74,10 @@ static NSString *T(NSString *key)
         @"replaceTitle": @"Sostituire lo slot %d?",
         @"replaceBody": @"Il salvataggio di prima in questo slot verrà sostituito.",
         @"replace": @"Sostituisci", @"cancel": @"Annulla",
-        @"startError": @"Non è stato possibile avviare questo gioco", @"menu": @"Menu",
+        @"startError": @"Non è stato possibile avviare questo gioco",
+        @"restart": @"Ricomincia da capo", @"restartTitle": @"Ricominciare il gioco?",
+        @"restartBody": @"Il gioco riparte dall'inizio. I salvataggi del gioco e gli slot restano come sono.",
+        @"resumed": @"Ripreso da dove eri rimasto", @"menu": @"Menu",
       },
       @"en": @{
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
@@ -82,7 +89,10 @@ static NSString *T(NSString *key)
         @"replaceTitle": @"Replace slot %d?",
         @"replaceBody": @"The state saved in this slot before will be replaced.",
         @"replace": @"Replace", @"cancel": @"Cancel",
-        @"startError": @"This game could not be started", @"menu": @"Menu",
+        @"startError": @"This game could not be started",
+        @"restart": @"Start over", @"restartTitle": @"Start the game over?",
+        @"restartBody": @"The game restarts from its beginning. Your in-game saves and the slots stay as they are.",
+        @"resumed": @"Back where you left off", @"menu": @"Menu",
       },
       @"es": @{
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
@@ -94,7 +104,10 @@ static NSString *T(NSString *key)
         @"replaceTitle": @"¿Reemplazar la ranura %d?",
         @"replaceBody": @"Se reemplazará el estado guardado antes en esta ranura.",
         @"replace": @"Reemplazar", @"cancel": @"Cancelar",
-        @"startError": @"No se pudo iniciar este juego", @"menu": @"Menú",
+        @"startError": @"No se pudo iniciar este juego",
+        @"restart": @"Empezar de nuevo", @"restartTitle": @"¿Empezar el juego de nuevo?",
+        @"restartBody": @"El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.",
+        @"resumed": @"Has vuelto a donde lo dejaste", @"menu": @"Menú",
       },
       @"fr": @{
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
@@ -106,7 +119,10 @@ static NSString *T(NSString *key)
         @"replaceTitle": @"Remplacer l'emplacement %d ?",
         @"replaceBody": @"L'état sauvegardé avant dans cet emplacement sera remplacé.",
         @"replace": @"Remplacer", @"cancel": @"Annuler",
-        @"startError": @"Impossible de lancer ce jeu", @"menu": @"Menu",
+        @"startError": @"Impossible de lancer ce jeu",
+        @"restart": @"Recommencer", @"restartTitle": @"Recommencer le jeu ?",
+        @"restartBody": @"Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.",
+        @"resumed": @"De retour là où tu t'étais arrêté", @"menu": @"Menu",
       },
     };
   });
@@ -144,6 +160,7 @@ struct Core {
   void (*set_input_state)(retro_input_state_t);
   void (*set_controller_port_device)(unsigned, unsigned);
   void (*run)(void);
+  void (*reset)(void);
   size_t (*serialize_size)(void);
   bool (*serialize)(void *, size_t);
   bool (*unserialize)(const void *, size_t);
@@ -456,6 +473,7 @@ static bool LoadCore(NSString *name, NSString **error)
   SYM(set_input_state, retro_set_input_state);
   SYM(set_controller_port_device, retro_set_controller_port_device);
   SYM(run, retro_run);
+  SYM(reset, retro_reset);
   SYM(serialize_size, retro_serialize_size);
   SYM(serialize, retro_serialize);
   SYM(unserialize, retro_unserialize);
@@ -536,6 +554,49 @@ static void LoadSramOnCore(void)
     return;
   memcpy(mem, data.bytes, MIN(size, data.length));
   EmuLog(@"cartridge save loaded (%lu bytes)", (unsigned long)data.length);
+}
+
+// The resume point is written only once the start has tried to load it.
+static std::atomic<bool> gResumeChecked{false};
+
+static NSString *ResumePath(void)
+{
+  return [@(gSaveDir.c_str()) stringByAppendingPathComponent:kResumeFile];
+}
+
+// Newest cartridge save in the game's folder (ours, or the core's own files).
+static NSDate *NewestCartridgeSave(void)
+{
+  NSString *dir = @(gSaveDir.c_str());
+  NSDate *newest = NSDate.distantPast;
+  for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
+    if ([name hasSuffix:@".state"] || [name hasSuffix:@".png"] || [name hasSuffix:@".part"]) continue;
+    NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:[dir stringByAppendingPathComponent:name] error:nil];
+    if ([a.fileType isEqualToString:NSFileTypeRegular] && [a.fileModificationDate compare:newest] == NSOrderedDescending)
+      newest = a.fileModificationDate;
+  }
+  return newest;
+}
+
+// The resume state, if it is the newest progress (else the game starts normally).
+static NSData *UsableResume(void)
+{
+  NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:ResumePath() error:nil];
+  if (!a || a.fileSize == 0) return nil;
+  if ([a.fileModificationDate timeIntervalSinceDate:NewestCartridgeSave()] < -kResumeSlack) {
+    EmuLog(@"resume state older than the cartridge save: normal start");
+    return nil;
+  }
+  return [NSData dataWithContentsOfFile:ResumePath()];
+}
+
+static void SaveResumeOnCore(void)
+{
+  if (!gResumeChecked.load() || !gCore.serialize) return;
+  size_t size = gCore.serialize_size();
+  NSMutableData *d = [NSMutableData dataWithLength:size];
+  if (size && gCore.serialize(d.mutableBytes, size)) WriteAtomically(d, ResumePath());
+  else EmuLog(@"resume state not saved");
 }
 
 @interface RetrodexEmuThread : NSObject
@@ -1432,6 +1493,9 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
       [weak closeMenu];
     }]];
   }
+  [menu addAction:[UIAlertAction actionWithTitle:T(@"restart") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [weak confirmRestart];
+  }]];
   [menu addAction:[UIAlertAction actionWithTitle:T(@"library") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
     [weak exitGame];
   }]];
@@ -1566,6 +1630,24 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   });
 }
 
+- (void)confirmRestart
+{
+  UIAlertController *ask = [UIAlertController alertControllerWithTitle:T(@"restartTitle") message:T(@"restartBody")
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+  __weak RetrodexEmuViewController *weak = self;
+  [ask addAction:[UIAlertAction actionWithTitle:T(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+    [weak closeMenu];
+  }]];
+  [ask addAction:[UIAlertAction actionWithTitle:T(@"restart") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+    [NSFileManager.defaultManager removeItemAtPath:ResumePath() error:nil];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      RunOnCore(^{ if (gCore.reset) gCore.reset(); });
+      dispatch_async(dispatch_get_main_queue(), ^{ [weak closeMenu]; });
+    });
+  }]];
+  [self presentViewController:ask animated:YES completion:nil];
+}
+
 - (void)toast:(NSString *)text
 {
   [_toast removeFromSuperview];
@@ -1595,7 +1677,7 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   if (_exiting) return;
   [self releaseButtons];
   [self setGamePaused:YES];
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ RunOnCore(^{ SaveSramOnCore(); }); });
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); }); });
 }
 
 - (void)appResumed
@@ -1616,7 +1698,8 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   void (^onExit)(void) = _onExit;
   RetrodexEmuAudio *audio = _audio;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    RunOnCore(^{ SaveSramOnCore(); });
+    RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); });
+    gResumeChecked.store(false);
     gPaused.store(false);
     gRunning.store(false);
     for (int i = 0; i < 300 && !gThreadDone.load(); i++) usleep(10000);
@@ -1846,6 +1929,21 @@ static void CoreOptions(NSString *system)
   window.windowLevel = UIWindowLevelNormal + 1;
   [window makeKeyAndVisible];
   sWindow = window;
+
+  // Goes on from where the player left (after a few frames: some cores
+  // load a state only once they have run).
+  gResumeChecked.store(false);
+  NSData *resume = UsableResume();
+  __weak RetrodexEmuViewController *weakVc = vc;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    __block BOOL ok = NO;
+    if (!gRunning.load()) return; // left already
+    if (resume) RunOnCore(^{ if (gRunning.load() && gCore.unserialize) ok = gCore.unserialize(resume.bytes, resume.length); });
+    gResumeChecked.store(true);
+    if (resume) EmuLog(@"resume: %@", ok ? @"ok" : @"failed");
+    if (ok) dispatch_async(dispatch_get_main_queue(), ^{ [weakVc toast:T(@"resumed")]; });
+  });
   sRunning = YES;
   app.hidden = YES;
   if (@available(iOS 16.0, *)) {
