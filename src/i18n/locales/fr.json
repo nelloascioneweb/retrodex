@@ -251,7 +251,7 @@
     "signInAgainShort": "Reconnecte-toi",
     "optional": "Facultatif : sert seulement à retrouver tes parties sur d’autres appareils.",
     "mySaves": "Mes sauvegardes dans le cloud",
-    "intro": "Connecte-toi pour continuer tes parties sur un autre téléphone ou sur PC, et pour ne pas les perdre si tu changes d’appareil.",
+    "intro": "Connecte-toi pour continuer tes parties sur un autre téléphone ou sur ordinateur, et pour ne pas les perdre si tu changes d’appareil.",
     "withGoogle": "Se connecter avec Google",
     "withApple": "Se connecter avec Apple",
     "optionalTitle": "C’est facultatif.",
@@ -301,6 +301,7 @@
     "deviceAndroid": "Téléphone Android",
     "deviceBrand": "Téléphone {{brand}}",
     "deviceWindows": "PC Windows",
+    "deviceMac": "Mac",
     "deviceOther": "un autre appareil",
     "chipOk": "Dans le cloud",
     "chipWait": "À copier dans le cloud",
@@ -441,6 +442,38 @@
       "playBody": "Dans la Bibliothèque, clique sur Jouer. Tu peux utiliser le clavier ou une manette :",
       "playTip": "Clique sur ⋯ sur un jeu de la Bibliothèque pour les sauvegardes, la jaquette et le patch.",
       "helpBody": "Si un jeu se bloque, Retrodex envoie un rapport anonyme pour que nous puissions le corriger (désactivable dans les Réglages). Tu retrouveras ce guide dans Réglages → Guide."
+    }
+  },
+  "mac": {
+    "library": {
+      "coverPick": "Choisir une jaquette sur le Mac",
+      "noGraphics": "Le jeu ne peut pas démarrer sur ce Mac",
+      "noGraphicsHint": "La carte graphique ne répond pas. Redémarre le Mac, installe les mises à jour de macOS et réessaie.",
+      "openingHint": "La première fois, le Mac peut le vérifier avant de le laisser démarrer : cela prend environ une demi-minute. Le jeu s'ouvrira tout seul."
+    },
+    "add": {
+      "errorPassword": "L'archive est protégée par un mot de passe et Retrodex ne peut pas l'ouvrir. Extrais-la et compresse-la à nouveau en .zip sans mot de passe.",
+      "errorUnsupported": "Cette archive utilise un type de compression que Retrodex ne connaît pas. Extrais-la et compresse-la à nouveau en .zip normal."
+    },
+    "settings": {
+      "gamesFolderBody": "Pour les experts : tu peux aussi copier ici le dossier d'un jeu (avec Game.ini) ou son .zip. La Bibliothèque le trouve toute seule."
+    },
+    "updates": {
+      "apkHintBrowser": "Le téléchargement se fait dans le navigateur ({{mb}} Mo). Ouvre ensuite le fichier téléchargé, ferme Retrodex et glisse la nouvelle version dans Applications : les jeux et les sauvegardes restent."
+    },
+    "resolved": {
+      "bodyOneAfter": " ? Nous l'avons corrigée, grâce au rapport envoyé par ton Mac.",
+      "bodyManyAfter": " que tu as eues, grâce aux rapports envoyés par ton Mac."
+    },
+    "cloud": {
+      "languageWindows": "Comme le Mac",
+      "outTitle": "Tu as déjà joué à {{title}} sur ce Mac",
+      "outSave": "Sauvegarde hors de Retrodex",
+      "outText": "Je l’importe dans Retrodex ? J’en fais une copie : l’originale reste où elle est."
+    },
+    "guide": {
+      "welcomeBody": "Avec Retrodex, tu joues sur Mac à tes fan games préférés, même avec les patchs de traduction. Je t'explique tout en une minute.",
+      "welcomeCloudBody": "Avec Retrodex, tu joues sur Mac à tes fan games préférés, même avec les patchs de traduction. Si tu te connectes, tu continues tes parties sur le téléphone. Je t'explique tout en une minute."
     }
   }
 }

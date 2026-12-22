@@ -1,7 +1,7 @@
 /**
  * The whole app, as a player uses it: opens the window, adds a small game,
  * plays it with the real engine and finds the save.
- *   node test/window.mjs [Retrodex.exe]   (without: Electron with dist/ and resources/)
+ *   node test/window.mjs [Retrodex.exe | Retrodex.app/Contents/MacOS/Retrodex]   (without: Electron with dist/ and resources/)
  * Needs playwright-core. Pictures go to test/pictures.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -44,6 +44,13 @@ try {
   const picture = (name) => page.screenshot({ path: join(pictures, name + '.png') });
   // The whole screen, game included; also in the log, where artifacts cannot be opened.
   const wholeScreen = async (name) => {
+    if (process.platform === 'darwin') {
+      const file = join(pictures, name + '.jpg');
+      spawnSync('screencapture', ['-x', '-t', 'jpg', file]);
+      spawnSync('sips', ['-Z', '900', '-s', 'formatOptions', '50', file]);
+      if (process.env.CI && existsSync(file)) console.log(`picture ${name}: ${readFileSync(file).toString('base64')}`);
+      return;
+    }
     const jpg = await app.evaluate(async ({ desktopCapturer }) => {
       const [s] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 800, height: 600 } });
       return s.thumbnail.toJPEG(50).toString('base64');
@@ -92,7 +99,8 @@ try {
   if (/ERROR/.test(text)) throw new Error('The game found an error');
   await page.getByText(/^\W*(Continua|Continue)\W*$/i).first().waitFor();
   await picture('4-library');
-  if ((await state()).minimized) throw new Error('The library did not come back after the game');
+  const now = await state();
+  if (now.minimized || !now.visible) throw new Error('The library did not come back after the game');
   if (errors.length) throw new Error(errors.join('\n'));
 } catch (e) {
   failed = e;

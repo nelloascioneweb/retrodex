@@ -20,6 +20,7 @@ import {
   canReportErrors,
   deleteErrorReport,
   desktopBridge,
+  isMac,
   engineTag,
   listErrorReports,
   listGames,
@@ -162,13 +163,15 @@ export async function flushErrorReports(): Promise<void> {
         update_id: Updates.isEmbeddedLaunch ? 'embedded' : Updates.updateId,
         engine_tag: engineTag(),
         device_model: pc
-          ? 'PC'
+          ? isMac()
+            ? 'Mac'
+            : 'PC'
           : ios
             ? `Apple ${constants.interfaceIdiom ?? ''}`.trim()
             : [constants.Manufacturer, constants.Model].filter(Boolean).join(' '),
-        // On iPhone/iPad the same column holds the iOS version, on a PC the Windows one.
+        // On iPhone/iPad the same column holds the iOS version, on a computer its system.
         android_version: pc
-          ? (/Windows NT [\d.]+/.exec(globalThis.navigator?.userAgent ?? '')?.[0] ?? 'Windows')
+          ? (/Windows NT [\d.]+|Mac OS X [\d_.]+/.exec(globalThis.navigator?.userAgent ?? '')?.[0] ?? (isMac() ? 'macOS' : 'Windows'))
           : ios
             ? `iOS ${constants.osVersion ?? ''}`
             : `${constants.Release ?? ''} (API ${Platform.Version})`,

@@ -1,11 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { Engine } from './engine';
 import { Login } from './login';
+import { macMenu } from './mac-menu';
 
+const MAC = process.platform === 'darwin';
 const ORIGIN = 'app://retrodex';
 const resources = app.isPackaged ? process.resourcesPath : join(__dirname, '..', 'resources');
 const web = join(resources, 'web');
@@ -16,6 +18,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // Everything in one place, not in the folder that Windows copies between PCs: games are big.
+// On a Mac: Library/Application Support.
 const data = process.env.RETRODEX_DATA || join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Retrodex');
 mkdirSync(data, { recursive: true });
 app.setPath('userData', join(data, 'app'));
@@ -26,6 +29,7 @@ let quitting = false;
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', show);
+  app.on('activate', show);
   app.on('before-quit', () => (quitting = true));
   app.on('window-all-closed', () => app.quit());
   void app.whenReady().then(start);
@@ -33,12 +37,14 @@ else {
 
 function show(): void {
   if (!win) return;
+  if (MAC) app.show();
   if (win.isMinimized()) win.restore();
   win.show();
   // Windows leaves a window behind the others when another program had the focus.
   win.setAlwaysOnTop(true);
   win.setAlwaysOnTop(false);
   win.focus();
+  if (MAC) app.focus({ steal: true });
 }
 
 function start(): void {
@@ -46,7 +52,7 @@ function start(): void {
     {
       data,
       engine: join(resources, 'engine'),
-      sevenZip: join(resources, '7zip', process.platform === 'win32' ? '7z.exe' : '7z'),
+      sevenZip: join(resources, '7zip', process.platform === 'win32' ? '7z.exe' : MAC ? '7zz' : '7z'),
       outside: [join(app.getPath('home'), 'Saved Games'), app.getPath('appData')],
     },
     {
@@ -60,12 +66,11 @@ function start(): void {
       },
       screen: () => {
         const d = screen.getDisplayMatching(win!.getBounds());
-        return {
-          width: Math.floor(d.workAreaSize.width * d.scaleFactor),
-          height: Math.floor(d.workAreaSize.height * d.scaleFactor),
-        };
+        const scale = MAC ? 1 : d.scaleFactor;
+        return { width: Math.floor(d.workAreaSize.width * scale), height: Math.floor(d.workAreaSize.height * scale) };
       },
-      gameStarted: () => win?.minimize(),
+      // Hidden on a Mac, where a minimized window would fly to the Dock over the game.
+      gameStarted: () => (MAC ? app.hide() : win?.minimize()),
       gameEnded: show,
     }
   );
@@ -131,12 +136,14 @@ function start(): void {
       backgroundThrottling: false,
     },
   });
-  win.removeMenu();
+  if (MAC) Menu.setApplicationMenu(macMenu(app.getLocale()));
+  else win.removeMenu();
   // Closed during a game: it waits, so that the last save still goes to the cloud.
   win.on('close', (e) => {
     if (engine.isRunning() && !quitting) {
       e.preventDefault();
-      win?.minimize();
+      if (MAC) app.hide();
+      else win?.minimize();
     }
   });
   win.on('closed', () => (win = null));
@@ -193,7 +200,7 @@ async function page(req: Request, engine: Engine): Promise<Response> {
   });
 }
 
-/** Small secrets encrypted by Windows for this user. */
+/** Small secrets encrypted by the system for this user. */
 class Secrets {
   constructor(private file: string) {}
 

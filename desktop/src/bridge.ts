@@ -5,6 +5,7 @@
  */
 type Answer = { value?: unknown; error?: { message: string; code?: string } };
 type Host = {
+  os: 'windows' | 'mac';
   call(name: string, args: unknown[]): Promise<Answer>;
   callNow(name: string, args: unknown[]): Answer;
   pathOf(file: File): string;
@@ -64,7 +65,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
   canManageSaves: () => true,
   canManageArt: () => true,
   apkUpdatesAllowed: () => true,
-  desktop: { ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves', later), onFiles },
+  desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves', later), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event)!.add(listener);

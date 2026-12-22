@@ -248,7 +248,7 @@
     "signInAgainShort": "Sign in again",
     "optional": "Optional: only needed to find your games on other devices.",
     "mySaves": "My saves in the cloud",
-    "intro": "Sign in to continue your games on another phone or on your PC, and to keep them if you change device.",
+    "intro": "Sign in to continue your games on another phone or on your computer, and to keep them if you change device.",
     "withGoogle": "Sign in with Google",
     "withApple": "Sign in with Apple",
     "optionalTitle": "It’s optional.",
@@ -298,6 +298,7 @@
     "deviceAndroid": "Android phone",
     "deviceBrand": "{{brand}} phone",
     "deviceWindows": "Windows PC",
+    "deviceMac": "Mac",
     "deviceOther": "another device",
     "chipOk": "In the cloud",
     "chipWait": "To be copied to the cloud",
@@ -438,6 +439,38 @@
       "playBody": "In the Library press Play. You can use the keyboard or a controller:",
       "playTip": "Press ⋯ on a game in the Library for saves, cover and patch.",
       "helpBody": "If a game crashes, Retrodex sends an anonymous report so we can fix it (you can turn it off in Settings). You'll find this guide again in Settings → Guide."
+    }
+  },
+  "mac": {
+    "library": {
+      "coverPick": "Choose cover from Mac",
+      "noGraphics": "The game cannot start on this Mac",
+      "noGraphicsHint": "The graphics card is not answering. Restart the Mac, install the macOS updates and try again.",
+      "openingHint": "The first time, your Mac may check it before letting it start: it takes about half a minute. The game will open by itself."
+    },
+    "add": {
+      "errorPassword": "The archive is password-protected and Retrodex can't open it. Extract it and compress it again as a .zip without a password.",
+      "errorUnsupported": "This archive uses a compression type Retrodex doesn't know. Extract it and compress it again as a regular .zip."
+    },
+    "settings": {
+      "gamesFolderBody": "For advanced users: you can also copy a game folder (with Game.ini) or its .zip here. The Library finds it by itself."
+    },
+    "updates": {
+      "apkHintBrowser": "It downloads in your browser ({{mb}} MB). Then open the downloaded file, close Retrodex and drag the new version to Applications: games and saves stay."
+    },
+    "resolved": {
+      "bodyOneAfter": "? We fixed it, thanks to the report your Mac sent.",
+      "bodyManyAfter": " you had, thanks to the reports your Mac sent."
+    },
+    "cloud": {
+      "languageWindows": "Same as the Mac",
+      "outTitle": "You’ve already played {{title}} on this Mac",
+      "outSave": "Save made outside Retrodex",
+      "outText": "Bring it into Retrodex? It makes a copy: the original stays where it is."
+    },
+    "guide": {
+      "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included. Here is everything in one minute.",
+      "welcomeCloudBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included. Sign in and you can carry on playing on your phone. Here is everything in one minute."
     }
   }
 }

@@ -89,7 +89,12 @@ export class SevenZip {
   private run(args: string[], onOut: (text: string) => void): Promise<void> {
     return new Promise((done, fail) => {
       // An empty password: a protected archive answers with an error instead of asking.
-      const p = spawn(this.exe, [...args, '-p', '-sccUTF-8'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const p = spawn(this.exe, [...args, '-p', '-sccUTF-8'], {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        // A Mac app starts with no language set, and 7-Zip would write accented names wrong.
+        env: process.platform === 'darwin' ? { ...process.env, LC_ALL: 'en_US.UTF-8' } : process.env,
+      });
       let err = '';
       p.stdout.setEncoding('utf8').on('data', onOut);
       p.stderr.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-4000)));

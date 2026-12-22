@@ -7,7 +7,7 @@ import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
 
-import { cloudNative, desktopBridge } from '../../modules/retrodex-engine';
+import { cloudNative, desktopBridge, isMac } from '../../modules/retrodex-engine';
 
 import type { Account, CloudApi, Provider } from './core/api';
 import { getSecret, setSecret } from './secrets';
@@ -32,7 +32,7 @@ function base64(bytes: Uint8Array): string {
 }
 
 export function deviceName(): { device: string; platform: string } {
-  if (desktopBridge()) return { device: '', platform: 'windows' };
+  if (desktopBridge()) return { device: '', platform: isMac() ? 'mac' : 'windows' };
   if (Platform.OS === 'ios') return { device: Platform.isPad ? 'iPad' : 'iPhone', platform: 'ios' };
   if (Platform.OS !== 'android') return { device: '', platform: 'web' };
   const brand = (Platform.constants as { Brand?: string }).Brand ?? '';

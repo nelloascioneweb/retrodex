@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 contextBridge.exposeInMainWorld('__retrodexHost', {
+  os: process.platform === 'darwin' ? 'mac' : 'windows',
   call: (name: string, args: unknown[]) => ipcRenderer.invoke('call', name, args),
   callNow: (name: string, args: unknown[]) => ipcRenderer.sendSync('callNow', name, args) as unknown,
   pathOf: (file: File) => webUtils.getPathForFile(file),

@@ -34,6 +34,7 @@ import {
   canUsePlayUpdates,
   completePlayUpdate,
   desktopBridge,
+  isMac,
   downloadApk,
   installApk,
   openInstallPermission,
@@ -172,11 +173,11 @@ type GitHubRelease = {
   assets: { name: string; size: number; browser_download_url: string }[];
 };
 
-/** Newest app release with an .apk (on a PC, the .exe that installs it), if newer than the installed one. */
+/** Newest app release with an .apk (for a computer, the .exe or .dmg), if newer than the installed one. */
 async function fetchNewerApk(): Promise<ApkRelease | null> {
   const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
-  const wanted = desktopBridge() ? '.exe' : '.apk';
+  const wanted = isMac() ? '.dmg' : desktopBridge() ? '.exe' : '.apk';
   const releases = (await res.json()) as GitHubRelease[];
   let best: ApkRelease | null = null;
   for (const r of releases) {

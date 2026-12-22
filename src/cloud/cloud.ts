@@ -154,6 +154,7 @@ export function when(time: number): string {
 
 export function deviceLabel(s: { device: string; platform: string }): string {
   if (s.platform === 'windows') return t('cloud.deviceWindows');
+  if (s.platform === 'mac') return t('cloud.deviceMac');
   if (s.platform === 'ios') return s.device || 'iPhone';
   if (s.platform === 'android') return s.device ? t('cloud.deviceBrand', { brand: s.device }) : t('cloud.deviceAndroid');
   return s.device || t('cloud.deviceOther');

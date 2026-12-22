@@ -40,9 +40,9 @@ import { child, fingerprint, fingerprintStamp } from './fingerprint';
 import { collect, isSaveName, Saves, sha256 } from './saves';
 
 export type Paths = {
-  /** Games, saves, covers: %LOCALAPPDATA%\Retrodex. */
+  /** Games, saves, covers: %LOCALAPPDATA%\Retrodex, on a Mac Library/Application Support/Retrodex. */
   data: string;
-  /** mkxp-z.exe, its DLLs and stdlib. */
+  /** mkxp-z.exe, its DLLs and stdlib; on a Mac a program of its own, Retrodex.app. */
   engine: string;
   sevenZip: string;
   /** Folders where Game.exe keeps saves: "Saved Games" and %APPDATA%. */
@@ -52,12 +52,14 @@ export type Paths = {
 export type Host = {
   emit(event: string, value: unknown): void;
   pickFiles(options: { title?: string; folder?: boolean; many?: boolean; extensions?: string[] }): Promise<string[]>;
-  /** Free space for the game's window, in pixels. */
+  /** Free space for the game's window, in the engine's units: pixels, on a Mac points. */
   screen(): { width: number; height: number };
   /** The game's window is open. */
   gameStarted(): void;
   gameEnded(): void;
 };
+
+const MAC = process.platform === 'darwin';
 
 type Meta = Record<string, string | number | boolean | undefined>;
 type Prepared = { path: string; inner: string | null; dir: string };
@@ -108,11 +110,21 @@ export class Engine {
 
   // ---------- library ----------
 
-  isEngineInstalled = () => existsSync(join(this.paths.engine, 'mkxp-z.exe'));
+  /** The program that plays the games, and Ruby's own files. */
+  private program(): { exe: string; ruby: string } {
+    if (!MAC) return { exe: join(this.paths.engine, 'mkxp-z.exe'), ruby: join(this.paths.engine, 'stdlib') };
+    const inside = join(this.paths.engine, 'Retrodex.app', 'Contents');
+    // The engine finds the library by itself, not the folder with rbconfig.rb.
+    const lib = join(inside, 'Resources', 'Ruby', '3.1.0');
+    const arch = existsSync(lib) ? readdirSync(lib).find((d) => existsSync(join(lib, d, 'rbconfig.rb'))) : undefined;
+    return { exe: join(inside, 'MacOS', 'Retrodex'), ruby: join(lib, arch ?? '') };
+  }
+
+  isEngineInstalled = () => existsSync(this.program().exe);
 
   engineTag(): string | null {
     try {
-      return 'engine-windows-' + readFileSync(join(this.paths.engine, 'engine-commit.txt'), 'utf8').slice(0, 7);
+      return `engine-${MAC ? 'mac' : 'windows'}-` + readFileSync(join(this.paths.engine, 'engine-commit.txt'), 'utf8').slice(0, 7);
     } catch {
       return null;
     }
@@ -592,6 +604,7 @@ export class Engine {
     if (this.running) throw new Error(ALREADY_OPEN[/^\$RETRODEX_LANG = '(\w+)'/.exec(this.preload)?.[1] ?? ''] ?? ALREADY_OPEN.en);
     const saves = this.saveDir(game);
     mkdirSync(saves, { recursive: true });
+    const { exe, ruby } = this.program();
     const { width, height } = this.host.screen();
     const preload = join(this.paths.data, 'retrodex-preload.rb');
     writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${this.preload}`);
@@ -604,14 +617,16 @@ export class Engine {
     const p = new Worker(STARTER, {
       eval: true,
       workerData: {
-        exe: join(this.paths.engine, 'mkxp-z.exe'),
+        exe,
         cwd: this.paths.engine,
         env: {
           ...process.env,
+          // Ruby reads the encoding of the game's files from here; a Mac app has none set.
+          ...(MAC && { LC_ALL: 'en_US.UTF-8' }),
           RETRODEX_GAME_DIR: game,
           RETRODEX_SAVE_DIR: saves,
           RETRODEX_PRELOAD: preload,
-          RETRODEX_RUBYLIB: join(this.paths.engine, 'stdlib'),
+          RETRODEX_RUBYLIB: ruby,
         },
       },
     });
@@ -662,7 +677,7 @@ export class Engine {
     this.saveErrorReport(
       JSON.stringify({
         kind: 'native',
-        message: error ? `Windows: ${error.message}` : `Windows: engine closed with code ${code}`,
+        message: `${MAC ? 'Mac' : 'Windows'}: ${error ? error.message : `engine closed with code ${code}`}`,
         game_path: game.replaceAll('\\', '/'),
         log_tail: tail,
       })

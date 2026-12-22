@@ -248,7 +248,7 @@
     "signInAgainShort": "Accedi di nuovo",
     "optional": "Facoltativo: serve solo per ritrovare le partite su altri dispositivi.",
     "mySaves": "I miei salvataggi nel cloud",
-    "intro": "Accedi per continuare le tue partite su un altro telefono o sul PC, e per non perderle se cambi dispositivo.",
+    "intro": "Accedi per continuare le tue partite su un altro telefono o sul computer, e per non perderle se cambi dispositivo.",
     "withGoogle": "Accedi con Google",
     "withApple": "Accedi con Apple",
     "optionalTitle": "È facoltativo.",
@@ -298,6 +298,7 @@
     "deviceAndroid": "Telefono Android",
     "deviceBrand": "Telefono {{brand}}",
     "deviceWindows": "PC Windows",
+    "deviceMac": "Mac",
     "deviceOther": "un altro dispositivo",
     "chipOk": "Nel cloud",
     "chipWait": "Da copiare nel cloud",
@@ -438,6 +439,38 @@
       "playBody": "Nella Libreria premi Gioca. Puoi usare la tastiera o un controller:",
       "playTip": "Premi ⋯ su un gioco nella Libreria per salvataggi, copertina e patch.",
       "helpBody": "Se un gioco si blocca, Retrodex invia un rapporto anonimo così possiamo correggerlo (puoi spegnerlo in Impostazioni). Questa guida la ritrovi in Impostazioni → Guida."
+    }
+  },
+  "mac": {
+    "library": {
+      "coverPick": "Scegli copertina dal Mac",
+      "noGraphics": "Il gioco non può partire su questo Mac",
+      "noGraphicsHint": "La scheda grafica non risponde. Riavvia il Mac, installa gli aggiornamenti di macOS e riprova.",
+      "openingHint": "La prima volta il Mac può controllarlo prima di lasciarlo partire: ci vuole circa mezzo minuto. Il gioco si aprirà da solo."
+    },
+    "add": {
+      "errorPassword": "L'archivio è protetto da password e Retrodex non può aprirlo. Estrailo e comprimilo di nuovo come .zip senza password.",
+      "errorUnsupported": "Questo archivio usa un tipo di compressione che Retrodex non conosce. Estrailo e comprimilo di nuovo come .zip normale."
+    },
+    "settings": {
+      "gamesFolderBody": "Per esperti: puoi anche copiare qui la cartella di un gioco (con Game.ini) o il suo .zip. La Libreria la trova da sola."
+    },
+    "updates": {
+      "apkHintBrowser": "Si scarica dal browser ({{mb}} MB). Poi apri il file scaricato, chiudi Retrodex e trascina la nuova versione in Applicazioni: giochi e salvataggi restano."
+    },
+    "resolved": {
+      "bodyOneAfter": "? L'abbiamo corretto, grazie al rapporto inviato dal tuo Mac.",
+      "bodyManyAfter": " che hai avuto, grazie ai rapporti inviati dal tuo Mac."
+    },
+    "cloud": {
+      "languageWindows": "Come il Mac",
+      "outTitle": "Hai già giocato a {{title}} su questo Mac",
+      "outSave": "Salvataggio fuori da Retrodex",
+      "outText": "Lo porto dentro Retrodex? Ne faccio una copia: l’originale resta dov’è."
+    },
+    "guide": {
+      "welcomeBody": "Con Retrodex giochi sul Mac ai tuoi fan game preferiti, anche con le patch di traduzione. Ti spiego tutto in un minuto.",
+      "welcomeCloudBody": "Con Retrodex giochi sul Mac ai tuoi fan game preferiti, anche con le patch di traduzione. Se accedi, continui le partite sul telefono. Ti spiego tutto in un minuto."
     }
   }
 }
