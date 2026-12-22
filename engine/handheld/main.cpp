@@ -357,8 +357,9 @@ static string roomFile() { return gData + "/save-room"; }
 
 static void keepRoom() {
   const size_t size = 2 * 1024 * 1024;
+  struct stat st;
+  if (!stat(roomFile().c_str(), &st) && size_t(st.st_size) >= size) return;
   std::vector<uint8_t> data;
-  if (readFile(roomFile(), data) && data.size() >= size) return;
   // Not zeros: some disks would not give them any space.
   std::mt19937 any{std::random_device{}()};
   data.resize(size);
@@ -389,6 +390,7 @@ static void saveCartridge() {
   if (!there && std::all_of(mem, mem + size, [&](uint8_t b) { return b == mem[0]; })) return;
   const bool ok = writeSave(mem, size);
   if (!ok) say("cannot write the save: %s", strerror(errno));
+  else keepRoom();
   if (!ok && !gNotSaved) gWarnNotSaved = true;
   gNotSaved = !ok;
 }
@@ -406,10 +408,10 @@ static void keepCopy() {
 }
 
 // A game takes seconds to write its save: a file copied half way through is a
-// damaged save. It is whole once the memory has been still for STILL_SECONDS
+// damaged save. It is whole once the memory has been still for STILL_SECONDS (DS games stop for seconds between its parts)
 // of the game (not of the clock: a paused game writes nothing). Games that
 // never stop writing are not waited for longer than SAVING_SECONDS.
-static const double STILL_SECONDS = 2, SAVING_SECONDS = 30;
+static const double STILL_SECONDS = 2, STILL_SECONDS_DS = 6, SAVING_SECONDS = 30;
 static uint64_t gFrames = 0; // run by the core
 static struct {
   std::vector<uint8_t> seen;
@@ -428,7 +430,7 @@ static bool cartridgeWriting() {
     c.changed = gFrames;
     if (!c.writing) c.since = gFrames;
     c.writing = true;
-  } else if (gFrames - c.changed >= STILL_SECONDS * gFps) {
+  } else if (gFrames - c.changed >= (gSystem == "nds" ? STILL_SECONDS_DS : STILL_SECONDS) * gFps) {
     c.writing = false;
   }
   return c.writing && gFrames - c.since < SAVING_SECONDS * gFps;

@@ -613,6 +613,7 @@ static void SaveSramOnCore(void)
   if ([old isEqualToData:data])
     return;
   bool ok = WriteSave(data, path);
+  if (ok) KeepSaveRoom();
   // The game believes it has saved: the player must know.
   if (!ok && !gNotSaved)
     WarnNotSaved();
@@ -620,10 +621,11 @@ static void SaveSramOnCore(void)
 }
 
 // A game takes seconds to write its save: a file copied half way through is a
-// damaged save. It is whole once the memory has been still for kStill seconds
+// damaged save. It is whole once the memory has been still for gStill seconds
 // of the game (not of the clock: a paused game writes nothing). Games that
 // never stop writing are not waited for longer than kSavingMax.
-static const double kStill = 2, kSavingMax = 30;
+static const double kSavingMax = 30;
+static double gStill = 2; // DS games stop for seconds between the parts of a save: 6
 static uint64_t gFramesRun = 0; // core thread only
 static struct {
   std::vector<uint8_t> seen;
@@ -646,7 +648,7 @@ static bool CartridgeWriting(void)
     c.changed = gFramesRun;
     if (!c.writing) c.since = gFramesRun;
     c.writing = true;
-  } else if (gFramesRun - c.changed >= kStill * gFps) {
+  } else if (gFramesRun - c.changed >= gStill * gFps) {
     c.writing = false;
   }
   return c.writing && gFramesRun - c.since < kSavingMax * gFps;
@@ -2056,6 +2058,7 @@ static void CoreOptions(NSString *system)
   [NSFileManager.defaultManager createDirectoryAtPath:saveDir withIntermediateDirectories:YES attributes:nil error:nil];
   gSystemDir = systemDir.fileSystemRepresentation;
   gSaveDir = saveDir.fileSystemRepresentation;
+  gStill = [system isEqualToString:@"nds"] ? 6 : 2;
   CoreOptions(system);
   gPixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
   gTouchButtons.store(0);

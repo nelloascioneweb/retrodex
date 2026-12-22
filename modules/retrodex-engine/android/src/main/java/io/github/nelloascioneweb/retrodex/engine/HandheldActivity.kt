@@ -107,8 +107,9 @@ class HandheldActivity : Activity() {
     }
   }
   // A game takes seconds to write its save: a file copied half way through is
-  // a damaged save. It is whole once the memory has been still for STILL_MS of
-  // the game (not of the clock: a paused game writes nothing). Games that
+  // a damaged save. It is whole once the memory has been still for [stillMs] of
+  // the game (not of the clock: a paused game writes nothing, and a slow phone
+  // stretches the pauses the game makes between one part and the next). Games that
   // never stop writing are not waited for longer than SAVING_MAX_MS.
   private var sramSeen: ByteArray? = null
   private var sramWriting = false
@@ -118,13 +119,26 @@ class HandheldActivity : Activity() {
   private var sramChanged = 0L
   private var leaving = false
 
-  /** How long the game has run, without the pauses. */
+  /** DS games stop for seconds between the parts of a save. */
+  private val stillMs get() = if (system == "nds") 6_000L else 2_000L
+
+  /** How long the game has run, in its own time: at most what the clock says, less when the phone is slow. */
   private var ranMs = 0L
   private var runningFrom: Long? = null
-  private fun ran() = ranMs + (runningFrom?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+  private var stepsFrom = 0
+  private fun ran(): Long {
+    val from = runningFrom ?: return ranMs
+    val now = SystemClock.elapsedRealtime()
+    val steps = LibretroDroidSession.steps
+    ranMs += minOf(now - from, (steps - stepsFrom) * 1000L / 60) * LibretroDroidSession.frameSpeed
+    runningFrom = now
+    stepsFrom = steps
+    return ranMs
+  }
 
   private fun setRunning(on: Boolean) {
-    ranMs = ran()
+    ran()
+    stepsFrom = LibretroDroidSession.steps
     runningFrom = if (on) SystemClock.elapsedRealtime() else null
     if (on) LibretroDroidSession.start() else LibretroDroidSession.stop()
   }
@@ -722,7 +736,7 @@ class HandheldActivity : Activity() {
       sramChanged = now
       if (!sramWriting) sramSince = now
       sramWriting = true
-    } else if (now - sramChanged >= STILL_MS) {
+    } else if (now - sramChanged >= stillMs) {
       sramWriting = false
     }
     return sramWriting && now - sramSince < SAVING_MAX_MS
@@ -786,6 +800,7 @@ class HandheldActivity : Activity() {
     if (!file.isFile && data.all { it == data[0] }) return
     SaveRoom.write(file, data, saveRoom)
     if (file == sramFile) notSaved = false
+    SaveRoom.keep(saveRoom)
   }
 
   /** The game believes it has saved: if the storage did not take it, the player must know. */
@@ -943,7 +958,6 @@ class HandheldActivity : Activity() {
     const val RESUME_FILE = "resume.state"
     /** A resume state this much older than the cartridge save still counts (both are written on leaving). */
     private const val AUTOSAVE_MS = 3_000L
-    private const val STILL_MS = 2_000L
     private const val SAVING_MAX_MS = 30_000L
     private const val SLOTS = 3
     /** Largest side of a slot's picture, in pixels. */
