@@ -459,12 +459,13 @@ export async function restore(cloud: CloudSave, revision: CloudRevision): Promis
   set({ dialog: null });
   try {
     await sync.restore(cloud.slot, revision.rev);
-    set({ versions: await api.versions(cloud.slot) });
     say(t('cloud.restored'));
   } catch (e) {
     failed(e);
-    say(t(e instanceof OfflineError ? 'cloud.offlineTry' : 'cloud.tryAgain'));
+    say(t(e instanceof OfflineError ? 'cloud.offlineTry' : 'cloud.notWritten'));
   }
+  // Also after an error: the cloud may have gone on, and only this device not.
+  await api.versions(cloud.slot).then((versions) => set({ versions }), () => {});
   await redraw();
 }
 
@@ -558,7 +559,9 @@ async function check(game: SyncGame): Promise<void> {
         ? t('cloud.expiredPlay')
         : answer.note === 'offline'
           ? t('cloud.offlinePlay')
-          : undefined;
+          : answer.note === 'failed'
+            ? t('cloud.notWritten')
+            : undefined;
   await go(game, message);
 }
 
