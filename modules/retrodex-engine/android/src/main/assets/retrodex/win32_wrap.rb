@@ -2493,15 +2493,21 @@ module RetrodexReborn
 	]
 	# Bag: moving an item to another place started with Y (S on a PC; R and
 	# L page the list): a "Move" entry in the item's menu starts it instead.
+	SHOW_ITEM_COMMANDS = "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n"
+	BAG_MOVE_CHOSEN = "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands) # Retrodex\n" \
+		"      @scene.instance_variable_set(:@retrodex_move, true) if defined?(cmdRetrodexMove) && command == cmdRetrodexMove\n"
 	BAG_MOVE = [
 		["        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y)\n",
 		 "        # Select item for switching if A is pressed\n        if Input.trigger?(Input::Y) || RetrodexReborn.take_move(self)\n"],
 		["      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n",
 		 "      cmdRetrodexMove = commands.length\n      commands[cmdRetrodexMove] = RetrodexControls.pick(RetrodexReborn::MOVE_TEXT)\n" \
 		 "      commands[commands.length] = _INTL(\"Cancel\")\n      # Show commands generated above\n"],
-		["      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n",
-		 "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n" \
-		 "      @scene.instance_variable_set(:@retrodex_move, true) if command == cmdRetrodexMove\n"],
+		[SHOW_ITEM_COMMANDS, BAG_MOVE_CHOSEN],
+		# The same line comes first in pbWithdrawItemScreen (no "Move" entry
+		# there, hence defined?) and then in the Bag's menu: a change only
+		# touches the first match, and the changed line no longer matches,
+		# so the second change reaches the Bag's line.
+		[SHOW_ITEM_COMMANDS, BAG_MOVE_CHOSEN],
 	]
 	MOVE_TEXT = { 'it' => 'Sposta', 'en' => 'Move', 'es' => 'Mover', 'fr' => "D\u00e9placer" }
 
@@ -2716,24 +2722,12 @@ module RetrodexReborn
 	# instead of the item, so Withdraw and Toss stop the game (getItemName /
 	# pbIsImportantItem? on an Array). Every player has a Potion stored there
 	# from the start. Added after Bag.rb: the chosen entry becomes its item.
-	ITEM_STORAGE = <<~'RUBY'
-		class ItemStorageScene
-			unless method_defined?(:retrodex_choose_entry)
-				alias_method :retrodex_choose_entry, :pbChooseItem
-				def pbChooseItem(*args)
-					item = retrodex_choose_entry(*args)
-					item.is_a?(Array) ? item[0] : item
-				end
-			end
-		end if defined?(ItemStorageScene) && ItemStorageScene.method_defined?(:pbChooseItem)
-	RUBY
 
 	def self.run
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
 		watch_battle
 		RetrodexSource.patch_file('Updater.rb', 'Reborn: update check only with openssl', UPDATER)
-		RetrodexSource.patch_file('Bag.rb', 'Reborn: PC item storage Withdraw/Toss', [], ITEM_STORAGE)
 		RetrodexSource.patch_file('Scene_Map.rb', 'Reborn: X/START menu, L quick save, R items', SCENE_MAP)
 		RetrodexSource.patch_file('Walk_Run.rb', 'Reborn: hold B to run', WALK_RUN)
 		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: A confirms typed text', TEXT_ENTRY)
@@ -4905,6 +4899,76 @@ module RetrodexStoreGuard
 		@tp.enable
 	end
 end
+# PC item storage of Reborn-like games (Reborn, Desolation): the storage
+# keeps [item, quantity] pairs and ItemStorageScene#pbChooseItem returns
+# the pair, so Withdraw and Toss (getItemName / pbIsKeyItem? of an Array)
+# and sorting the list (getItemName of each pair) close the game, in the
+# original games too (and the CANCEL row, see Entry). The chosen entry becomes its item, and getItemName
+# takes a pair as its item.
+module RetrodexItemPairs
+	module Choose
+		def pbChooseItem(*args)
+			item = super
+			item.is_a?(Array) ? item[0] : item
+		end
+	end
+
+	module Watch
+		def method_added(name)
+			super
+			RetrodexItemPairs.wrap_name if name == :getItemName && self == Object
+		end
+	end
+
+	def self.wrap_name
+		# A game that defines it again gets the new one wrapped the same way;
+		# our own wrapper is never wrapped twice (it would call itself).
+		return if @wrapping || (@wrapper && (Object.instance_method(:getItemName) == @wrapper rescue false))
+		@wrapping = true
+		Object.class_eval do
+			alias_method :retrodex_item_name, :getItemName
+			def getItemName(item, *rest)
+				retrodex_item_name(item.is_a?(Array) ? item[0] : item, *rest)
+			end
+			private :getItemName, :retrodex_item_name
+		end
+		@wrapper = Object.instance_method(:getItemName)
+	ensure
+		@wrapping = false
+	end
+
+	# Window_PokemonItemStorage#item answers 0 on the CANCEL row (and on an
+	# empty list), while ItemStorageScene#pbRefresh of these games waits for
+	# nil ("Close storage.", the empty icon): pbItemIconFile(0) closes the
+	# game. Only in games whose items are symbols in $cache.items; older
+	# Essentials (numbers) really check for 0.
+	module Entry
+		def item
+			value = super
+			value == 0 && RetrodexItemPairs.symbol_items? ? nil : value
+		end
+	end
+
+	def self.symbol_items?
+		defined?($cache) && $cache.respond_to?(:items)
+	end
+
+	HOOKS = { 'ItemStorageScene' => [:pbChooseItem, Choose], 'Window_PokemonItemStorage' => [:item, Entry] }
+
+	def self.watch
+		Object.singleton_class.prepend(Watch)
+		done = {}
+		@tp = TracePoint.new(:end) do |tp|
+			klass = tp.self
+			hook = klass.is_a?(Class) && HOOKS[klass.name]
+			next unless hook && klass.method_defined?(hook[0])
+			klass.prepend(hook[1]) unless klass.ancestors.include?(hook[1])
+			done[klass.name] = true
+			@tp.disable if done.size == HOOKS.size
+		end
+		@tp.enable
+	end
+end
 # <<< retrodex-essentials-fixes
 
 # >>> retrodex-using (tested by modules/retrodex-engine/test/retrodex_using_test.rb)
@@ -4958,6 +5022,7 @@ RetrodexOldApi.watch
 # On a PC the texts already name the right keys.
 RetrodexKeyTexts.watch unless $RETRODEX_DESKTOP
 RetrodexStoreGuard.watch
+RetrodexItemPairs.watch
 RetrodexOpalo.run
 RetrodexReborn.run
 RetrodexFireAsh.run

@@ -161,16 +161,16 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
-  # Reborn's PC Item Storage returned [item, quantity] (Withdraw/Toss closed the game).
-  def test_reborn_item_storage_returns_the_item
-    code = "class ItemStorageScene\n  def initialize(bag) @bag = bag end\n  def pbChooseItem\n    return 0 if @bag.empty?\n    return @bag[0]\n  end\nend\n"
-    out = RetrodexSource.apply(code, [], "test") + "\n" + RetrodexReborn::ITEM_STORAGE
-    m = Module.new
-    m.module_eval(out)
-    assert_equal :POTION, m::ItemStorageScene.new([[:POTION, 1]]).pbChooseItem
-    assert_equal 0, m::ItemStorageScene.new([]).pbChooseItem
-    m.module_eval(RetrodexReborn::ITEM_STORAGE)
-    assert_equal :POTION, m::ItemStorageScene.new([[:POTION, 1]]).pbChooseItem, "added twice: still once"
+  # Reborn/Desolation PC Item Storage: the hook goes on the class when it is
+  # defined (TracePoint :end), once, with no loop.
+  def test_item_storage_hook_on_class_end
+    RetrodexItemPairs.watch
+    eval("class ItemStorageScene; def pbChooseItem; [:POTION, 1]; end; end", TOPLEVEL_BINDING)
+    assert_equal :POTION, ::ItemStorageScene.new.pbChooseItem
+    eval("class ItemStorageScene; def pbChooseItem; [:REPEL, 2]; end; end", TOPLEVEL_BINDING)
+    assert_equal :REPEL, ::ItemStorageScene.new.pbChooseItem
+  ensure
+    Object.send(:remove_const, :ItemStorageScene) rescue nil
   end
 
   def test_reborn_text_entry
@@ -883,10 +883,14 @@ class RetrodexGamesTest < Minitest::Test
     insp = "        if Input.trigger?(Input::Y) && canCheckFieldApp?(fieldnotes)\n          x\n" \
            "        elsif Input.trigger?(Input::Z) && canCheckPulseDex?(pulsenotes)\n"
     assert RetrodexSource.apply(insp.gsub(/^        if/, "          if"), RetrodexReborn::BATTLE_INSPECT, "t")
-    bag = "        # Select item for switching if A is pressed\r\n        if Input.trigger?(Input::Y)\r\n" \
+    # Reborn Bag.rb order: pbWithdrawItemScreen (1068), Bag switching, the
+    # Bag's menu (Cancel 1182, pbShowCommands 1185).
+    show = "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\r\n"
+    bag = show + "        # Select item for switching if A is pressed\r\n        if Input.trigger?(Input::Y)\r\n" \
           "      commands[commands.length] = _INTL(\"Cancel\")\r\n      # Show commands generated above\r\n" \
-          "      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\r\n"
+          "      itemname = x\r\n" + show
     out = RetrodexSource.apply(bag, RetrodexReborn::BAG_MOVE, "t")
+    assert_equal 2, out.scan("if defined?(cmdRetrodexMove) && command == cmdRetrodexMove").length, "Withdraw and the Bag's menu"
     assert_includes out, "if Input.trigger?(Input::Y) || RetrodexReborn.take_move(self)\r\n"
     assert_includes out, "commands[cmdRetrodexMove] = RetrodexControls.pick(RetrodexReborn::MOVE_TEXT)\r\n      commands[commands.length] = _INTL(\"Cancel\")"
     scene = Object.new
@@ -894,6 +898,16 @@ class RetrodexGamesTest < Minitest::Test
     scene.instance_variable_set(:@retrodex_move, true)
     assert_equal true, RetrodexReborn.take_move(scene)
     assert_equal false, RetrodexReborn.take_move(scene), "only once"
+    # PC > Item Storage > Withdraw has the same pbShowCommands line, with no
+    # "Move" entry: the added check must not raise a NameError there.
+    withdraw = "def retrodex_withdraw(itemname, commands)\n" +
+      RetrodexSource.apply("      command = @scene.pbShowCommands(_INTL(\"{1} is selected.\", itemname), commands)\n",
+                           [RetrodexReborn::BAG_MOVE[2]], "t").sub(" # Retrodex", "") + "command\nend\n"
+    m = Module.new
+    m.module_eval("def _INTL(*a) a.join end\n" + withdraw)
+    obj = Object.new.extend(m)
+    obj.instance_variable_set(:@scene, Struct.new(:x) { def pbShowCommands(*) 2 end }.new)
+    assert_equal 2, obj.retrodex_withdraw("Potion", [])
   end
 
   def test_fire_ash_raid_database_and_universe_map_plugins
@@ -1019,6 +1033,28 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil s.stored
     s.pbStore([-1, 0], nil)
     assert s.stored, "a Pokemon is stored as before"
+  end
+
+  def test_item_storage_pairs
+    scene = Class.new { def pbChooseItem; [:POTION, 1]; end }
+    scene.prepend(RetrodexItemPairs::Choose)
+    assert_equal :POTION, scene.new.pbChooseItem
+    Object.class_eval { def getItemName(item) item.to_s end; private :getItemName }
+    RetrodexItemPairs.wrap_name
+    assert_equal "POTION", send(:getItemName, [:POTION, 3])
+    assert_equal "POTION", send(:getItemName, :POTION)
+    win = Class.new { def initialize(v) @v = v end; def item; @v; end }
+    win.prepend(RetrodexItemPairs::Entry)
+    $cache = Struct.new(:items).new({})
+    assert_nil win.new(0).item
+    assert_equal :POTION, win.new(:POTION).item
+    $cache = nil
+    assert_equal 0, win.new(0).item
+  ensure
+    Object.class_eval do
+      remove_method :getItemName rescue nil
+      remove_method :retrodex_item_name rescue nil
+    end
   end
 
   def test_xenoverse_select_sorts_bag
