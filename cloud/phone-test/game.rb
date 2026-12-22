@@ -8,6 +8,7 @@ back.bitmap = Bitmap.new(512, 384)
 back.bitmap.fill_rect(0, 0, 512, 384, Color.new(91, 63, 217))
 back.bitmap.font.size = 40
 back.bitmap.draw_text(0, 150, 512, 60, "Played #{before} times", 1)
+Audio.bgm_play('Audio/BGM/Town', 100, 100)
 120.times do
   Graphics.update
   Input.update

@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 75
     env:
       EXPO_PUBLIC_CLOUD_URL: http://10.0.2.2:8799
+      EXPO_PUBLIC_SOUND_URL: http://10.0.2.2:8798/bank.sf2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,7 +34,7 @@ jobs:
         id: apk
         with:
           path: phone-test.apk
-          key: phone-test-apk-${{ hashFiles('src/**', 'modules/**', 'plugins/**', 'assets/**', 'app.json', 'app.config.js', 'package-lock.json', 'cloud/phone-test/APK') }}
+          key: phone-test-apk-sound-${{ hashFiles('src/**', 'modules/**', 'plugins/**', 'assets/**', 'app.json', 'app.config.js', 'package-lock.json', 'cloud/phone-test/APK') }}
       - uses: actions/setup-java@v4
         with:
           distribution: zulu
@@ -75,6 +76,10 @@ jobs:
         run: |
           npm ci
           npx esbuild src/index.ts --bundle --format=esm '--external:cloudflare:*' --outfile=dist/index.js --log-level=error --tsconfig=tsconfig.json
+      - name: The spare sound bank
+        run: |
+          curl -fsSL --retry 5 -o bank.sf2 https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/main/GeneralUser-GS.sf2
+          echo "9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe  bank.sf2" | sha256sum -c
       - name: Hardware acceleration for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -92,7 +97,7 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           emulator-options: -no-snapshot -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none -dns-server 127.0.0.1
-          script: node cloud/phone-test/run.mjs phone-test.apk
+          script: node cloud/phone-test/run.mjs phone-test.apk bank.sf2
       - uses: actions/upload-artifact@v4
         if: always()
         with:

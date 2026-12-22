@@ -2,12 +2,15 @@
  * The Android app with the real server code, on an emulator: a player who
  * never signed in plays, signs in, copies the saves; then a "second phone"
  * (the app's data erased) finds the save and goes on from there.
- *   node cloud/phone-test/run.mjs app.apk
- * The app must be built with EXPO_PUBLIC_CLOUD_URL=http://10.0.2.2:8799
+ * The game has MIDI music and no sound bank: the app must fetch the spare one.
+ *   node cloud/phone-test/run.mjs app.apk bank.sf2
+ * The app must be built with EXPO_PUBLIC_CLOUD_URL=http://10.0.2.2:8799 and
+ * EXPO_PUBLIC_SOUND_URL=http://10.0.2.2:8798/bank.sf2
  * (.github/workflows/cloud-android.yml). The login is the test one: no account.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -87,6 +90,19 @@ async function go(what, next) {
 }
 const FILES = `/data/data/${APP}/files`;
 const save = () => sh(`cat "${FILES}/saves/Phone Test/Game.rxdata" 2>/dev/null || true`).trim();
+/** The spare sound bank is there, whole, and the engine was told where. */
+async function soundReady(seconds = 120) {
+  const file = `${FILES}/soundfont/GeneralUser-GS-2.0.3.sf2`;
+  for (const end = Date.now() + seconds * 1000; ; await wait(1000)) {
+    const size = Number(sh(`stat -c %s ${file} 2>/dev/null || true`));
+    if (size === statSync(bank).size) break;
+    if (Date.now() > end) throw new Error(`No sound bank (asked ${asked} times): ${sh(`ls -la ${FILES}/soundfont 2>&1 || true`)}`);
+  }
+  const conf = JSON.parse(sh(`cat "${FILES}/saves/Phone Test/mkxp.json"`));
+  if (!conf.midiSoundFont?.endsWith('/files/soundfont/GeneralUser-GS-2.0.3.sf2')) throw new Error('Not set: ' + JSON.stringify(conf));
+  if (asked !== 1) throw new Error(`Bank asked ${asked} times`);
+  console.log('sound bank:', conf.midiSoundFont);
+}
 async function saved(text, seconds = 90) {
   for (const end = Date.now() + seconds * 1000; save() !== text; await wait(1000))
     if (Date.now() > end) throw new Error(`The save says "${save()}", not "${text}"`);
@@ -108,6 +124,15 @@ const server = new Miniflare({
   ],
 });
 await server.ready;
+const bank = process.argv[3];
+let asked = 0;
+const sounds = createServer((_q, res) => {
+  asked++;
+  res.writeHead(200, { 'Content-Length': statSync(bank).size });
+  createReadStream(bank).pipe(res);
+}).listen(8798, '0.0.0.0');
+/** One note, held for a while. */
+const MIDI = Buffer.from('4d546864000000060000000100604d54726b0000001000c00000903c648300803c0000ff2f00', 'hex');
 
 const PLAY = /^\W*(play|continue)\W*$/i;
 async function addGame() {
@@ -158,6 +183,7 @@ try {
   const zipFile = zip(join(tmp, 'Phone Test.zip'), [
     ['Phone Test/Game.ini', '[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Phone Test\r\n'],
     ['Phone Test/Data/Scripts.rxdata', scripts(readFileSync(new URL('./game.rb', import.meta.url), 'utf8'))],
+    ['Phone Test/Audio/BGM/Town.mid', MIDI],
     ['Phone Test/Graphics/Titles/title.png', readFileSync(join(root, 'desktop/build/icon.png'))],
   ]);
   console.log('processors', sh('getprop ro.product.cpu.abilist').trim());
@@ -183,6 +209,7 @@ try {
   shot('game');
   await saved('plays 1');
   await find(PLAY, 60);
+  await soundReady();
 
   console.log('--- sign-in');
   await signIn();
@@ -223,5 +250,6 @@ try {
   console.log(sh(`find ${FILES}/saves ${FILES}/games | head -40`));
   console.log(adb('logcat', '-d').split('\n').filter((l) => /ReactNativeJS|mkxp    :|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-150).join('\n'));
 }
+sounds.close();
 await server.dispose();
 process.exit(failed ? 1 : 0);
