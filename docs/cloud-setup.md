@@ -71,8 +71,14 @@ also needs `handheld-src.tar.gz` (GPL sources).
 ## Spare sound bank
 
 Games with MIDI music and no bank of their own download one (`SPARE_SOUND` in
-`src/lib/spare-sound/core.ts`). Before the app goes out, a GitHub release with
-the tag `soundfont-1` must hold `GeneralUser-GS-2.0.3.sf2` (32,319,396 bytes,
-SHA-256 `9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe`).
-Mark it as a pre-release, or it would become the "latest" one where the app
-looks for updates.
+`src/lib/spare-sound/core.ts`). It is on the pre-release
+`soundfont-1` (32,319,396 bytes, SHA-256
+`9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe`), made by
+`app-release.yml`.
+
+## Release
+
+1. Merge into main and wait for "Windows app" and "Mac app" there.
+2. Change `docs/release.md` on main: `app-release.yml` prepares a draft release
+   with the installer, the `.dmg`, the GPL sources and the notes.
+3. Add the signed APK to the draft and publish it.
