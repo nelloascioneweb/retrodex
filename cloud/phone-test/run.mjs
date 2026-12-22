@@ -197,6 +197,8 @@ try {
 
   console.log('--- second phone');
   sh(`pm clear ${APP}`);
+  // Android still closes the old app for a moment, and would close the new one too.
+  await wait(8000);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await addGame();
   await signIn();
