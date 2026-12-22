@@ -17,7 +17,7 @@ import { loadPlayHistory } from '@/lib/play-history';
 
 import { CLOUD_URL } from './config';
 import { CloudApi, type Account, type Provider } from './core/api';
-import { Sync, type LocalSave, type SendResult } from './core/sync';
+import { Sync, type LocalSave, type Place, type SendResult } from './core/sync';
 import {
   ExpiredError,
   OfflineError,
@@ -42,12 +42,13 @@ const REFRESH_EVERY = 5 * 60_000;
 type SavedAccount = Account & { expired?: boolean };
 
 export type Dialog =
-  | { kind: 'busy'; text: 'signing' | 'copying'; count?: number; cancel?: boolean }
+  | { kind: 'busy'; text: 'signing' | 'copying' | 'switching'; count?: number; cancel?: boolean }
   | { kind: 'first'; games: { game: SyncGame; savedAt: number }[] }
   | { kind: 'done'; games: SyncGame[] }
   | { kind: 'found'; game: SyncGame; cloud: CloudSave }
   | { kind: 'check'; game: SyncGame }
   | { kind: 'pick'; game: SyncGame; local: LocalSave; cloud: CloudSave }
+  | { kind: 'match'; game: SyncGame; local: LocalSave; cloud: CloudSave }
   | { kind: 'version'; game: SyncGame; local: LocalSave | null; label: string; cloud: CloudSave }
   | { kind: 'outside'; game: SyncGame; savedAt: number }
   | { kind: 'restore'; cloud: CloudSave; revision: CloudRevision }
@@ -67,7 +68,7 @@ export type CloudState = {
   /** State of each installed game, by path. */
   games: Record<string, GameState>;
   saves: CloudSave[];
-  places: Record<string, 'here' | 'other'>;
+  places: Record<string, Place>;
   pages: Page[];
   versions: CloudRevision[] | null;
   dialog: Dialog | null;
@@ -501,9 +502,9 @@ async function check(game: SyncGame): Promise<void> {
   const answer = await sync.beforePlay(game, () => mine.skipped);
   clearTimeout(timer);
   if (mine.skipped) return;
-  if (answer.kind === 'pick') {
+  if (answer.kind === 'pick' || answer.kind === 'match') {
     checking = null;
-    set({ dialog: { kind: 'pick', game, local: answer.local, cloud: answer.cloud } });
+    set({ dialog: { kind: answer.kind, game, local: answer.local, cloud: answer.cloud } });
     return;
   }
   if (answer.kind === 'version') {
@@ -558,11 +559,37 @@ export function pickCloud(game: SyncGame): Promise<void> {
   return choose(game, () => sync.takeCloud(game), t('cloud.keptCloud'));
 }
 
-/** Another version's save is in the cloud: play on with what is here. */
-export async function stayWithMine(game: SyncGame, slot: string): Promise<void> {
+/** Two playthroughs of a game: go on with the one that is here. */
+export function stayWithMatch(game: SyncGame, slot: string): Promise<void> {
+  return stayWithMine(game, slot, t('cloud.matchLocal'));
+}
+
+export function pickMatch(game: SyncGame, slot: string): Promise<void> {
+  return choose(game, () => sync.takeMatch(game, slot), t('cloud.matchCloud'));
+}
+
+/** From the list of saves: brings another playthrough here, without opening the game. */
+export async function switchTo(slot: string): Promise<void> {
+  if (!active()) return;
+  const game = await sync.gameFor(installed(), slot);
+  if (!game || playing || state.dialog) return;
+  set({ dialog: { kind: 'busy', text: 'switching' } });
+  try {
+    await sync.takeMatch(game, slot);
+    set({ dialog: null });
+    say(t('cloud.matchDone'));
+  } catch (e) {
+    failed(e);
+    set({ dialog: { kind: 'info', title: t('cloud.choiceFailed'), text: t('cloud.choiceFailedText') } });
+  }
+  await redraw();
+}
+
+/** Another save is in the cloud: play on with what is here. */
+export async function stayWithMine(game: SyncGame, slot: string, message?: string): Promise<void> {
   await sync.ignoreVersion(game, slot);
   void sync.send(game).then((r) => results([r]));
-  await go(game);
+  await go(game, message);
 }
 
 export function tryOtherVersion(game: SyncGame, slot: string): Promise<void> {

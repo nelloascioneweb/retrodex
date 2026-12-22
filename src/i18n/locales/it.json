@@ -289,7 +289,7 @@
     "versionsNone": "Questo gioco non è ancora nel cloud. Ci arriva quando salvi ed esci.",
     "inUse": "In uso",
     "restore": "Ripristina",
-    "versionsKeep": "Restano le ultime 5. Quando ne arriva una nuova, la più vecchia viene tolta.",
+    "versionsKeep": "Restano le ultime 5, più l’ultima di ogni dispositivo. Quando ne arriva una nuova, la più vecchia viene tolta.",
     "versionsEmpty": "Le versioni precedenti compaiono qui quando salvi di nuovo.",
     "loading": "Un attimo…",
     "today": "oggi alle {{time}}",
@@ -347,7 +347,7 @@
     "foundCloud": "Partita trovata nel cloud",
     "foundResume": "Continua da lì",
     "foundNew": "Inizia da capo",
-    "foundText": "Se inizi da capo, quella partita resta nelle versioni precedenti.",
+    "foundText": "Se inizi da capo, quella partita resta nel cloud, separata dalla nuova.",
     "checking": "Controllo se c’è un salvataggio più recente…",
     "playNow": "Gioca subito",
     "pickTitle": "Hai due partite di {{title}}",
@@ -409,7 +409,17 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Schermo intero",
     "keysFullscreenKeys": "Alt + Invio",
-    "languageWindows": "Come Windows"
+    "languageWindows": "Come Windows",
+    "matchText": "Sono due partite diverse dello stesso gioco. Quale vuoi continuare su questo dispositivo?",
+    "matchSafe": "L’altra resta nel cloud, al suo posto: puoi riprenderla da «I miei salvataggi nel cloud».",
+    "matchLocal": "Continui la partita di questo dispositivo. L’altra resta nel cloud.",
+    "matchCloud": "Continui la partita del cloud. Quella di prima resta nel cloud.",
+    "matchHint": "È un’altra partita del gioco che hai qui.",
+    "matchPlay": "Continua questa partita qui",
+    "matchDone": "✓ Fatto. La trovi quando apri il gioco.",
+    "switching": "Porto qui la partita",
+    "switchingText": "Quella di adesso resta nel cloud.",
+    "statesNote": "Per i giochi GBA e DS nel cloud va il salvataggio fatto dentro il gioco. I salvataggi di stato restano solo sul telefono."
   },
   "pc": {
     "library": {

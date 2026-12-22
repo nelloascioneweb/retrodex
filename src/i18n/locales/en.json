@@ -289,7 +289,7 @@
     "versionsNone": "This game isn’t in the cloud yet. It gets there when you save and leave.",
     "inUse": "In use",
     "restore": "Restore",
-    "versionsKeep": "The last 5 are kept. When a new one arrives, the oldest is removed.",
+    "versionsKeep": "The last 5 are kept, plus the last one of each device. When a new one arrives, the oldest is removed.",
     "versionsEmpty": "Previous versions appear here when you save again.",
     "loading": "One moment…",
     "today": "today at {{time}}",
@@ -347,7 +347,7 @@
     "foundCloud": "Save found in the cloud",
     "foundResume": "Continue from there",
     "foundNew": "Start over",
-    "foundText": "If you start over, that save stays among the previous versions.",
+    "foundText": "If you start over, that save stays in the cloud, separate from the new one.",
     "checking": "Checking for a more recent save…",
     "playNow": "Play now",
     "pickTitle": "You have two saves of {{title}}",
@@ -409,7 +409,17 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Full screen",
     "keysFullscreenKeys": "Alt + Enter",
-    "languageWindows": "Same as Windows"
+    "languageWindows": "Same as Windows",
+    "matchText": "These are two different playthroughs of the same game. Which one do you want to continue on this device?",
+    "matchSafe": "The other one stays in the cloud, in its own place: you can pick it up from “My saves in the cloud”.",
+    "matchLocal": "You’re continuing the save on this device. The other one stays in the cloud.",
+    "matchCloud": "You’re continuing the save from the cloud. The one you had here stays in the cloud.",
+    "matchHint": "It’s another playthrough of the game you have here.",
+    "matchPlay": "Continue this one here",
+    "matchDone": "✓ Done. You’ll find it when you open the game.",
+    "switching": "Bringing the save here",
+    "switchingText": "The one you have now stays in the cloud.",
+    "statesNote": "For GBA and DS games, the save made inside the game goes to the cloud. Save states stay on the phone only."
   },
   "pc": {
     "library": {

@@ -1,4 +1,5 @@
 import { gameKey, slotId, versionLabel, type GameInfo } from './identity.ts';
+import { matchOf } from './match.ts';
 import {
   CloudError,
   ExpiredError,
@@ -21,6 +22,8 @@ import {
 export type PlayAnswer =
   | { kind: 'go'; note?: 'offline' | 'expired' | 'failed' | 'resumed'; from?: CloudSave }
   | { kind: 'pick'; local: LocalSave; cloud: CloudSave }
+  /** Another playthrough of the same game went on somewhere else. */
+  | { kind: 'match'; local: LocalSave; cloud: CloudSave }
   | { kind: 'version'; local: LocalSave | null; label: string; cloud: CloudSave };
 
 /** What happened to a save after a game. */
@@ -28,14 +31,23 @@ export type SendResult = 'sent' | 'same' | 'nothing' | 'pick' | 'offline' | 'exp
 
 export type LocalSave = { savedAt: number; playMs: number; files: LocalFile[] };
 
+/** Is this cloud save the one played here, another playthrough of it, or of another version? */
+export type Place = 'here' | 'match' | 'other';
+
 type Look = {
   info: GameInfo;
   key: string;
   slot: string;
   files: LocalFile[];
   hash: string;
+  /** Playthroughs these files belong to, as far as it can be told. */
+  matches: string[];
+  /** What is remembered about [slot]: without a base when it is a new place. */
   memory: GameMemory;
 };
+
+/** How many save files' playthroughs are remembered. */
+const KEEP_MATCHES = 300;
 
 /** Same files, same text: tells whether two saves are identical. */
 export function setHash(files: CloudFile[]): string {
@@ -43,6 +55,18 @@ export function setHash(files: CloudFile[]): string {
     .map((f) => `${f.name}:${f.sha}`)
     .sort()
     .join('|');
+}
+
+function matchesOf(files: CloudFile[]): string[] {
+  return [...new Set(files.flatMap((f) => (f.match ? [f.match] : [])))].sort();
+}
+
+/** Remembers that the save here is the one of [e]. */
+function comesFrom(e: CloudSave): Pick<GameMemory, 'slot' | 'base'> {
+  return {
+    slot: e.slot,
+    base: { rev: e.rev, hash: setHash(e.files), savedAt: e.savedAt, playMs: e.playMs, matches: matchesOf(e.files) },
+  };
 }
 
 /**
@@ -140,10 +164,74 @@ export class Sync {
     const [info, files] = await Promise.all([this.device.info(game.path), this.device.saves(game.path)]);
     const key = gameKey(info, game.title);
     const memory = this.memory.games[game.path] ?? { playMs: 0, ignore: [] };
+    for (const f of files) {
+      const match = await this.matchOf(game.path, f);
+      if (match) f.match = match;
+    }
+    const matches = matchesOf(files);
+    const place = this.place(memory, matches, files.length > 0, key, info);
+    return { info, key, files, hash: setHash(files), matches, ...place };
+  }
+
+  private async matchOf(path: string, f: LocalFile): Promise<string> {
+    const seen = (this.memory.matches ??= {});
+    if (seen[f.sha] === undefined) {
+      seen[f.sha] = matchOf(f.name, await this.device.read(path, f.name)) ?? '';
+      const all = Object.keys(seen);
+      for (const old of all.slice(0, Math.max(0, all.length - KEEP_MATCHES))) delete seen[old];
+    }
+    return seen[f.sha];
+  }
+
+  /**
+   * The place in the cloud of the save that is here. Each playthrough has its
+   * own: a new game never takes the place of the one played on another device.
+   */
+  private place(
+    m: GameMemory,
+    matches: string[],
+    full: boolean,
+    key: string,
+    info: GameInfo
+  ): { slot: string; memory: GameMemory } {
     // Same code, same save: even if one of the two folders has another title.
-    const same = this.memory.cloud.filter((c) => c.fp === info.fp && c.system === info.system);
-    const slot = (same.find((c) => c.game === key) ?? same[0])?.slot ?? slotId(key, info.fp);
-    return { info, key, slot, files, hash: setHash(files), memory };
+    const same = this.memory.cloud
+      .filter((c) => c.fp === info.fp && c.system === info.system)
+      .sort((a, b) => Number(b.game === key) - Number(a.game === key) || b.savedAt - a.savedAt);
+    const first = slotId(key, info.fp);
+    const mine = m.slot;
+    if (!full) {
+      // Nothing here: the place chosen before, or the last one played anywhere.
+      const slot = mine && (!m.base || same.some((c) => c.slot === mine)) ? mine : (same[0]?.slot ?? first);
+      return { slot, memory: slot === mine ? m : { ...m, base: undefined } };
+    }
+    const apart = (from: string, match: string) => ({
+      slot: `${first}~${match}`,
+      memory: {
+        ...m,
+        playMs: Math.max(0, m.playMs - (m.base?.playMs ?? 0)),
+        base: undefined,
+        ignore: [...new Set([...m.ignore, from])],
+      },
+    });
+    if (mine && m.base) {
+      const now = new Set(matches);
+      const added = matches.filter((x) => !m.base!.matches?.includes(x));
+      // A playthrough was here and another one took its place.
+      if (added.length && m.base.matches?.some((x) => !now.has(x))) {
+        const there = same.find((c) => c.slot !== mine && matchesOf(c.files).includes(added[0]));
+        const { slot, memory } = apart(mine, added[0]);
+        return { slot: there?.slot ?? slot, memory };
+      }
+      return { slot: mine, memory: m };
+    }
+    if (matches.length) {
+      const known = same.find((c) => matchesOf(c.files).some((x) => matches.includes(x)));
+      if (known) return { slot: known.slot, memory: { ...m, base: undefined } };
+      if (same.length && same.every((c) => matchesOf(c.files).length))
+        return { slot: `${first}~${matches[0]}`, memory: { ...m, base: undefined } };
+    }
+    return { slot: mine ?? same[0]?.slot ?? first, memory: { ...m, base: undefined } };
   }
 
   private entry(slot: string): CloudSave | undefined {
@@ -155,8 +243,7 @@ export class Sync {
     const base = l.memory.base;
     if (!l.files.length) {
       if (!e) return 'none';
-      // "Start over" was chosen for this very revision: nothing to bring back.
-      return base?.rev === e.rev && base.hash === '' ? 'none' : 'new';
+      return 'new';
     }
     if (!e) return 'wait';
     if (setHash(e.files) === l.hash) return 'ok';
@@ -184,11 +271,27 @@ export class Sync {
       .filter(
         (c) =>
           c.game === l.key &&
-          c.slot !== l.slot &&
+          c.fp !== l.info.fp &&
           c.system === l.info.system &&
           c.savedAt > mine &&
           !l.memory.ignore.includes(c.slot) &&
           setHash(c.files) !== l.hash
+      )
+      .sort((a, b) => b.savedAt - a.savedAt)[0];
+  }
+
+  /** Another playthrough of this same game, more recent than the one here. */
+  private rival(l: Look): CloudSave | undefined {
+    if (!l.files.length) return undefined;
+    const mine = this.local(l).savedAt;
+    return this.memory.cloud
+      .filter(
+        (c) =>
+          c.fp === l.info.fp &&
+          c.system === l.info.system &&
+          c.slot !== l.slot &&
+          c.savedAt > mine &&
+          !l.memory.ignore.includes(c.slot)
       )
       .sort((a, b) => b.savedAt - a.savedAt)[0];
   }
@@ -206,7 +309,7 @@ export class Sync {
     const { savedAt, playMs } = this.local(l);
     return {
       base,
-      files: l.files.map(({ name, size, sha }) => ({ name, size, sha })),
+      files: l.files.map(({ name, size, sha, match }) => ({ name, size, sha, ...(match && { match }) })),
       game: l.key,
       title: game.title.slice(0, 120),
       fp: l.info.fp,
@@ -238,7 +341,11 @@ export class Sync {
     const r = await this.push(game.path, l.slot, body);
     if (r.ok) {
       this.setEntry(r.current);
-      await this.remember(game.path, { ...l.memory, base: { rev: r.current.rev, hash: l.hash, savedAt: body.savedAt } });
+      await this.remember(game.path, {
+        ...l.memory,
+        slot: l.slot,
+        base: { rev: r.current.rev, hash: l.hash, savedAt: body.savedAt, playMs: body.playMs, matches: l.matches },
+      });
       return 'sent';
     }
     if ('conflict' in r) {
@@ -259,7 +366,7 @@ export class Sync {
     return this.remember(path, {
       ...l.memory,
       playMs: Math.max(l.memory.playMs, e.playMs),
-      base: { rev: e.rev, hash: setHash(e.files), savedAt: e.savedAt },
+      ...comesFrom(e),
     });
   }
 
@@ -279,7 +386,7 @@ export class Sync {
     await this.remember(game.path, {
       ...l.memory,
       playMs: e.playMs,
-      base: { rev: e.rev, hash: setHash(e.files), savedAt: e.savedAt },
+      ...comesFrom(e),
     });
   }
 
@@ -307,6 +414,8 @@ export class Sync {
           return { kind: 'go', note: 'resumed', from: e };
         }
         if (state === 'ok' && e) await this.adopt(game.path, l, e);
+        const rival = this.rival(l);
+        if (rival) return { kind: 'match', local: this.local(l), cloud: rival };
         const o = this.other(l);
         if (o)
           return { kind: 'version', local: l.files.length ? this.local(l) : null, label: versionLabel(l.info), cloud: o };
@@ -361,7 +470,26 @@ export class Sync {
     });
   }
 
-  /** The player does not want the save of another version here: do not ask again. */
+  /** The player goes on with another playthrough here; the one of this device stays in the cloud, in its own place. */
+  takeMatch(game: SyncGame, slot: string): Promise<void> {
+    return this.alone(game.path, async () => {
+      await this.refresh();
+      const e = this.entry(slot);
+      if (!e) return;
+      const l = await this.look(game);
+      const there = this.entry(l.slot);
+      if (l.files.length && l.slot !== slot) {
+        const state = this.stateOf(l);
+        if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick'))
+          await this.push(game.path, l.slot, { ...this.body(l, game, there?.rev ?? 0), archive: true });
+      } else if (l.files.length && setHash(e.files) !== l.hash)
+        await this.push(game.path, l.slot, { ...this.body(l, game, e.rev), archive: true });
+      const ignore = [...new Set([...l.memory.ignore, l.slot])].filter((s) => s !== slot);
+      await this.take(game, { ...l, memory: { ...l.memory, ignore } }, e);
+    });
+  }
+
+  /** The player does not want this other save here: do not ask again. */
   ignoreVersion(game: SyncGame, slot: string): Promise<void> {
     return this.alone(game.path, async () => {
       await this.ready();
@@ -396,13 +524,21 @@ export class Sync {
     }
   }
 
-  /** The player wants a new game: the first save will replace the cloud's one, which stays among the versions. */
+  /** The player wants a new game: it gets its own place, next to the saves that are already in the cloud. */
   startOver(game: SyncGame): Promise<void> {
     return this.alone(game.path, async () => {
       await this.ready();
       const l = await this.look(game);
-      const e = this.entry(l.slot);
-      if (e) await this.remember(game.path, { ...l.memory, playMs: 0, base: { rev: e.rev, hash: '', savedAt: 0 } });
+      const others = this.memory.cloud.filter((c) => c.fp === l.info.fp && c.system === l.info.system).map((c) => c.slot);
+      if (!others.length) return;
+      const first = slotId(l.key, l.info.fp);
+      let n = 2;
+      while (others.includes(`${first}~n${n}`)) n++;
+      await this.remember(game.path, {
+        playMs: 0,
+        ignore: [...new Set([...l.memory.ignore, ...others])],
+        slot: `${first}~n${n}`,
+      });
     });
   }
 
@@ -448,7 +584,7 @@ export class Sync {
   }
 
   /** Which cloud saves can be played here: with the same version, or only with another one. */
-  async places(games: SyncGame[]): Promise<Record<string, 'here' | 'other'>> {
+  async places(games: SyncGame[]): Promise<Record<string, Place>> {
     await this.ready();
     const looks: Look[] = [];
     for (const g of games) {
@@ -458,12 +594,24 @@ export class Sync {
         // A damaged game: not a reason to hide the others.
       }
     }
-    const out: Record<string, 'here' | 'other'> = {};
+    const out: Record<string, Place> = {};
     for (const c of this.memory.cloud) {
       if (looks.some((l) => l.slot === c.slot)) out[c.slot] = 'here';
+      else if (looks.some((l) => l.info.fp === c.fp && l.info.system === c.system)) out[c.slot] = 'match';
       else if (looks.some((l) => l.key === c.game)) out[c.slot] = 'other';
     }
     return out;
+  }
+
+  /** The installed game that can open this cloud save as it is. */
+  async gameFor(games: SyncGame[], slot: string): Promise<SyncGame | null> {
+    await this.ready();
+    const e = this.entry(slot);
+    for (const g of games) {
+      const info = await this.device.info(g.path).catch(() => null);
+      if (e && info?.fp === e.fp && info.system === e.system) return g;
+    }
+    return null;
   }
 
   /** The cloud save that belongs to an installed game. */

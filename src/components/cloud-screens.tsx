@@ -35,12 +35,15 @@ import {
   openVersions,
   pickCloud,
   pickLocal,
+  pickMatch,
   restore,
   setAuto,
   signOut,
   skipCheck,
   startSignIn,
+  stayWithMatch,
   stayWithMine,
+  switchTo,
   tryOtherVersion,
   useCloud,
   when,
@@ -239,7 +242,7 @@ function CloudPage({ cloud }: { cloud: CloudState }) {
         <Text style={styles.body}>{t(cloud.offline ? 'cloud.listOffline' : 'cloud.listEmpty')}</Text>
       </Card>
     );
-  return saves.map((s) => {
+  const cards = saves.map((s) => {
     const place = cloud.places[s.slot];
     return (
       <Card key={s.slot} style={styles.list}>
@@ -259,7 +262,11 @@ function CloudPage({ cloud }: { cloud: CloudState }) {
             </Text>
           )}
           {place === 'other' && <Text style={styles.hint}>{t('cloud.otherHere')}</Text>}
+          {place === 'match' && <Text style={styles.hint}>{t('cloud.matchHint')}</Text>}
         </View>
+        {place === 'match' && cloud.auto && !cloud.expired && (
+          <Row label={t('cloud.matchPlay')} value="▶" divider onPress={() => void switchTo(s.slot)} />
+        )}
         <Row
           label={t('cloud.versions')}
           value={`${s.old} ▶`}
@@ -269,6 +276,12 @@ function CloudPage({ cloud }: { cloud: CloudState }) {
       </Card>
     );
   });
+  return (
+    <>
+      {cards}
+      {saves.some((s) => s.system !== 'rgss') && <Text style={styles.body}>{t('cloud.statesNote')}</Text>}
+    </>
+  );
 }
 
 function VersionsPage({ cloud, page }: { cloud: CloudState; page: Extract<Page, { name: 'versions' }> }) {
@@ -367,7 +380,7 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
         <>
           <Dots />
           <Text style={[styles.body, styles.center]}>
-            {d.text === 'signing' ? t('cloud.signingText') : t('cloud.copyingText', { count: d.count ?? 1 })}
+            {d.text === 'copying' ? t('cloud.copyingText', { count: d.count ?? 1 }) : t(`cloud.${d.text}Text`)}
           </Text>
           {d.cancel && <TextButton label={t('cloud.cancel')} onPress={closeDialog} />}
         </>
@@ -437,25 +450,27 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
         </>
       );
       break;
+    case 'match':
     case 'pick': {
+      const match = d.kind === 'match';
       const localNewer = d.local.savedAt >= d.cloud.savedAt;
       title = t('cloud.pickTitle', { title: d.game.title });
       body = (
         <>
-          <Text style={styles.body}>{t('cloud.pickText')}</Text>
+          <Text style={styles.body}>{t(match ? 'cloud.matchText' : 'cloud.pickText')}</Text>
           <Choice
             title={t('cloud.thisDevice')}
             save={d.local}
             newest={localNewer}
-            onPress={() => void pickLocal(d.game)}
+            onPress={() => void (match ? stayWithMatch(d.game, d.cloud.slot) : pickLocal(d.game))}
           />
           <Choice
             title={t('cloud.cloudFrom', { device: deviceLabel(d.cloud) })}
             save={d.cloud}
             newest={!localNewer}
-            onPress={() => void pickCloud(d.game)}
+            onPress={() => void (match ? pickMatch(d.game, d.cloud.slot) : pickCloud(d.game))}
           />
-          <Text style={styles.body}>{t('cloud.pickSafe')}</Text>
+          <Text style={styles.body}>{t(match ? 'cloud.matchSafe' : 'cloud.pickSafe')}</Text>
           <TextButton label={t('cloud.pickLater')} onPress={closeDialog} />
         </>
       );

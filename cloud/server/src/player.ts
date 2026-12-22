@@ -17,7 +17,13 @@ const CODE_MS = 5 * 60_000;
 /** An uploaded file that no save uses is dropped after this time. */
 const ORPHAN_MS = 60 * 60_000;
 
-export type SaveFile = { name: string; sha: string; size: number };
+export type SaveFile = {
+  name: string;
+  sha: string;
+  size: number;
+  /** The playthrough it belongs to, when the app can tell. */
+  match?: string;
+};
 export type CommitBody = {
   /** Revision this copy started from (0 = none). */
   base: number;
@@ -208,10 +214,13 @@ export class Player extends DurableObject<Env> {
     return { status: 200, body: { current: this.one(id) } };
   }
 
+  /** The last versions stay, and always the last one of each device: many saves on one never push out another's. */
   private trim(id: string) {
     this.sql.exec(
-      `DELETE FROM revs WHERE slot = ?1 AND rev <> (SELECT cur FROM slots WHERE id = ?1) AND rev NOT IN (
-         SELECT rev FROM revs WHERE slot = ?1 AND rev <> (SELECT cur FROM slots WHERE id = ?1) ORDER BY rev DESC LIMIT ?2)`,
+      `DELETE FROM revs WHERE slot = ?1 AND rev <> (SELECT cur FROM slots WHERE id = ?1)
+         AND rev NOT IN (
+           SELECT rev FROM revs WHERE slot = ?1 AND rev <> (SELECT cur FROM slots WHERE id = ?1) ORDER BY rev DESC LIMIT ?2)
+         AND rev NOT IN (SELECT MAX(rev) FROM revs WHERE slot = ?1 GROUP BY device, platform)`,
       id, KEEP_VERSIONS
     );
     this.sweep();
@@ -316,6 +325,7 @@ function validCommit(id: string, b: CommitBody): boolean {
     b.files.length > 0 &&
     b.files.length <= MAX_FILES &&
     b.files.every((f) => validName(f?.name) && /^[0-9a-f]{64}$/.test(f.sha) && count(f.size) && f.size <= MAX_FILE) &&
+    b.files.every((f) => f.match === undefined || (typeof f.match === 'string' && /^-?[0-9a-f]{1,32}$/.test(f.match))) &&
     new Set(b.files.map((f) => f.name.toLowerCase())).size === b.files.length
   );
 }

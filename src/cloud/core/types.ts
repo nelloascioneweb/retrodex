@@ -1,9 +1,15 @@
 import type { GameInfo } from './identity.ts';
 
 /** A save file on this device. */
-export type LocalFile = { name: string; size: number; mtime: number; sha: string };
+export type LocalFile = { name: string; size: number; mtime: number; sha: string; match?: string };
 /** A save file in the cloud. */
-export type CloudFile = { name: string; size: number; sha: string };
+export type CloudFile = {
+  name: string;
+  size: number;
+  sha: string;
+  /** The playthrough it belongs to (core/match.ts), when it can be told. */
+  match?: string;
+};
 
 export type CloudRevision = {
   rev: number;
@@ -84,10 +90,12 @@ export class CloudError extends Error {
 /** What this device remembers about one game. */
 export type GameMemory = {
   /** Revision and content this copy comes from. */
-  base?: { rev: number; hash: string; savedAt: number };
+  base?: { rev: number; hash: string; savedAt: number; playMs?: number; matches?: string[] };
+  /** The place in the cloud of the playthrough on this device. */
+  slot?: string;
   /** Time played on this save, on every device (ms). */
   playMs: number;
-  /** Saves of other versions the player does not want here. */
+  /** Saves of other versions, or other playthroughs, the player does not want here. */
   ignore: string[];
 };
 
@@ -95,6 +103,8 @@ export type Memory = {
   games: Record<string, GameMemory>;
   /** Last known content of the cloud, to show it without connection. */
   cloud: CloudSave[];
+  /** Playthrough of each save file seen, by content ('' = cannot tell). */
+  matches?: Record<string, string>;
 };
 
 export interface MemoryStore {

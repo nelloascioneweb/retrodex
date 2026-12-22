@@ -292,7 +292,7 @@
     "versionsNone": "Ce jeu n’est pas encore dans le cloud. Il y arrive quand tu sauvegardes et que tu quittes.",
     "inUse": "Utilisée",
     "restore": "Restaurer",
-    "versionsKeep": "Les 5 dernières sont gardées. Quand il en arrive une nouvelle, la plus ancienne est retirée.",
+    "versionsKeep": "Les 5 dernières sont gardées, plus la dernière de chaque appareil. Quand il en arrive une nouvelle, la plus ancienne est retirée.",
     "versionsEmpty": "Les versions précédentes apparaissent ici quand tu sauvegardes à nouveau.",
     "loading": "Un instant…",
     "today": "aujourd’hui à {{time}}",
@@ -350,7 +350,7 @@
     "foundCloud": "Partie trouvée dans le cloud",
     "foundResume": "Continuer de là",
     "foundNew": "Recommencer du début",
-    "foundText": "Si tu recommences, cette partie reste dans les versions précédentes.",
+    "foundText": "Si tu recommences, cette partie reste dans le cloud, séparée de la nouvelle.",
     "checking": "Je cherche une sauvegarde plus récente…",
     "playNow": "Jouer tout de suite",
     "pickTitle": "Tu as deux parties de {{title}}",
@@ -412,7 +412,17 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Plein écran",
     "keysFullscreenKeys": "Alt + Entrée",
-    "languageWindows": "Comme Windows"
+    "languageWindows": "Comme Windows",
+    "matchText": "Ce sont deux parties différentes du même jeu. Laquelle veux-tu continuer sur cet appareil ?",
+    "matchSafe": "L’autre reste dans le cloud, à sa place : tu peux la reprendre depuis « Mes sauvegardes dans le cloud ».",
+    "matchLocal": "Tu continues la partie de cet appareil. L’autre reste dans le cloud.",
+    "matchCloud": "Tu continues la partie du cloud. Celle que tu avais ici reste dans le cloud.",
+    "matchHint": "C’est une autre partie du jeu que tu as ici.",
+    "matchPlay": "Continuer cette partie ici",
+    "matchDone": "✓ C’est fait. Tu la retrouves en ouvrant le jeu.",
+    "switching": "Je récupère la partie",
+    "switchingText": "Celle de maintenant reste dans le cloud.",
+    "statesNote": "Pour les jeux GBA et DS, c’est la sauvegarde faite dans le jeu qui va dans le cloud. Les sauvegardes d’état restent seulement sur le téléphone."
   },
   "pc": {
     "library": {

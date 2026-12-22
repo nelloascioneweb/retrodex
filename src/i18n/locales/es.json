@@ -292,7 +292,7 @@
     "versionsNone": "Este juego todavía no está en la nube. Llega cuando guardas y sales.",
     "inUse": "En uso",
     "restore": "Restaurar",
-    "versionsKeep": "Se guardan las 5 últimas. Cuando llega una nueva, se quita la más antigua.",
+    "versionsKeep": "Se guardan las 5 últimas, más la última de cada dispositivo. Cuando llega una nueva, se quita la más antigua.",
     "versionsEmpty": "Las versiones anteriores aparecen aquí cuando vuelves a guardar.",
     "loading": "Un momento…",
     "today": "hoy a las {{time}}",
@@ -350,7 +350,7 @@
     "foundCloud": "Partida encontrada en la nube",
     "foundResume": "Continuar desde ahí",
     "foundNew": "Empezar de cero",
-    "foundText": "Si empiezas de cero, esa partida queda en las versiones anteriores.",
+    "foundText": "Si empiezas de cero, esa partida queda en la nube, separada de la nueva.",
     "checking": "Buscando una partida más reciente…",
     "playNow": "Jugar ya",
     "pickTitle": "Tienes dos partidas de {{title}}",
@@ -412,7 +412,17 @@
     "keysMenu": "Menú",
     "keysFullscreen": "Pantalla completa",
     "keysFullscreenKeys": "Alt + Intro",
-    "languageWindows": "Igual que Windows"
+    "languageWindows": "Igual que Windows",
+    "matchText": "Son dos partidas distintas del mismo juego. ¿Cuál quieres continuar en este dispositivo?",
+    "matchSafe": "La otra queda en la nube, en su sitio: puedes retomarla desde «Mis partidas en la nube».",
+    "matchLocal": "Continúas la partida de este dispositivo. La otra queda en la nube.",
+    "matchCloud": "Continúas la partida de la nube. La que tenías aquí queda en la nube.",
+    "matchHint": "Es otra partida del juego que tienes aquí.",
+    "matchPlay": "Continuar esta partida aquí",
+    "matchDone": "✓ Hecho. La encontrarás al abrir el juego.",
+    "switching": "Trayendo la partida",
+    "switchingText": "La que tienes ahora queda en la nube.",
+    "statesNote": "En los juegos de GBA y DS, a la nube va la partida guardada dentro del juego. Los estados guardados se quedan solo en el teléfono."
   },
   "pc": {
     "library": {

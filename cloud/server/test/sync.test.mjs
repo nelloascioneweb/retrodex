@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import { Miniflare } from 'miniflare';
 import { CloudApi } from '../../../src/cloud/core/api.ts';
 import { gameKey, versionLabel } from '../../../src/cloud/core/identity.ts';
+import { matchOf } from '../../../src/cloud/core/match.ts';
 import { Sync } from '../../../src/cloud/core/sync.ts';
 
 const mf = new Miniflare({
@@ -121,26 +122,180 @@ test('first sign-in: asks, copies, finds the other phone already there', async (
   assert.equal(fresh.content(n), 'x');
 });
 
-test('start over: the old save stays among the versions', async () => {
-  const phone = await device('c', 'Phone');
+// ---------- playthroughs ----------
+
+/** A Ruby integer as Marshal writes it. */
+function int(n) {
+  if (n === 0) return Buffer.from([0]);
+  if (n < 123) return Buffer.from([n + 5]);
+  const b = [];
+  for (; n; n = Math.floor(n / 256)) b.push(n % 256);
+  return Buffer.from([b.length, ...b]);
+}
+const sym = (s) => Buffer.concat([Buffer.from(':'), int(s.length), Buffer.from(s)]);
+const str = (s) => Buffer.concat([Buffer.from('"'), int(s.length), Buffer.from(s)]);
+const num = (n) => {
+  if (n < 2 ** 30) return Buffer.concat([Buffer.from('i'), int(n)]);
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n);
+  return Buffer.concat([Buffer.from('l+'), int(2), b]);
+};
+const obj = (name, vars) =>
+  Buffer.concat([Buffer.from('o'), sym(name), int(vars.length), ...vars.flatMap(([k, v]) => [sym(k), v])]);
+/** The save of a player: old Essentials (several dumps) or new (one hash). */
+function rpg(id, text, modern = false) {
+  const me = obj(modern ? 'Player' : 'PokeBattle_Trainer', [['@name', str(text)], ['@id', num(id)], ['@party', Buffer.from('[\0')]]);
+  const body = modern ? Buffer.concat([Buffer.from('{'), int(2), sym('version'), str('21'), sym('player'), me]) : me;
+  return Buffer.concat([Buffer.from([4, 8]), body, Buffer.from([4, 8]), num(7)]).toString('latin1');
+}
+const b64 = (s) => Buffer.from(s, 'latin1').toString('base64');
+
+test('the playthrough is read from the save', () => {
+  for (const id of [5, 255, 65_535, 2 ** 29, 2 ** 31 + 9, 4_294_967_295])
+    for (const modern of [false, true]) assert.equal(matchOf('Game.rxdata', b64(rpg(id, 'RED', modern))), id.toString(16));
+  assert.equal(matchOf('Game.rxdata', b64('plays 1')), null);
+  assert.equal(matchOf('Game.rxdata', b64(rpg(5, 'RED').slice(0, 20))), null);
+  assert.equal(matchOf('Game.rxdata', ''), null);
+  // GBA: two copies, the newest counts.
+  const rom = Buffer.alloc(0x20000, 0xff);
+  const copy = (at, id, count) => {
+    rom.writeUInt32LE(id, at + 0x0a);
+    rom.writeUInt32LE(0, at + 0xff4);
+    rom.writeUInt32LE(0x08012025, at + 0xff8);
+    rom.writeUInt32LE(count, at + 0xffc);
+  };
+  assert.equal(matchOf('game.sav', rom.toString('base64')), null);
+  copy(0x3000, 0xaaaa1111, 7);
+  copy(0x11000, 0xbbbb2222, 8);
+  assert.equal(matchOf('game.sav', rom.toString('base64')), 'bbbb2222');
+});
+
+/** A phone with a saved playthrough and a PC that got it from the cloud. */
+async function two(who, make = rpg) {
+  const phone = await device(who, 'Phone');
+  const pc = await device(who, 'PC');
   const p = phone.install('One', '1.0');
-  phone.write(p, 'old adventure');
-  await phone.sync.send(p);
-  const pc = await device('c', 'PC');
   const c = pc.install('One', '1.0');
-  assert.ok(await pc.sync.found(c));
-  await pc.sync.startOver(c);
-  assert.equal(await pc.sync.state(c), 'none');
-  assert.deepEqual(await pc.sync.beforePlay(c), { kind: 'go' });
-  assert.equal(pc.content(c), undefined);
-  pc.write(c, 'new adventure');
-  assert.equal(await pc.sync.send(c), 'sent');
-  const { slot } = await pc.sync.slotOf(c);
-  const [old] = await pc.sync.versions(slot);
-  assert.equal(old.files[0].sha, sha('old adventure'));
-  await pc.sync.restore(slot, old.rev);
+  phone.write(p, make(111, 'phone 1'));
+  assert.equal(await phone.sync.send(p), 'sent');
+  return { phone, pc, p, c };
+}
+
+test('a new game from the menu of the game never replaces the save of the phone', async () => {
+  const { phone, pc, p, c } = await two('m1');
   assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
-  assert.equal(pc.content(c), 'old adventure');
+  await pc.sync.played(c.path, 60_000);
+  for (let i = 0; i < 12; i++) {
+    pc.write(c, rpg(222, `pc ${i}`));
+    assert.equal(await pc.sync.send(c), 'sent');
+  }
+  const cloud = await phone.sync.refresh();
+  assert.equal(cloud.length, 2);
+  const mine = cloud.find((s) => s.device === 'Phone');
+  const other = cloud.find((s) => s.device === 'PC');
+  assert.equal(mine.files[0].sha, sha(Buffer.from(rpg(111, 'phone 1'))));
+  assert.equal(other.playMs, 60_000);
+  assert.deepEqual(await phone.sync.places([p]), { [mine.slot]: 'here', [other.slot]: 'match' });
+  assert.equal(await phone.sync.state(p), 'ok');
+
+  // The phone is asked once, and goes on with its own.
+  const q = await phone.sync.beforePlay(p);
+  assert.equal(q.kind, 'match');
+  assert.equal(q.cloud.slot, other.slot);
+  assert.equal(phone.content(p), rpg(111, 'phone 1'));
+  await phone.sync.ignoreVersion(p, other.slot);
+  assert.deepEqual(await phone.sync.beforePlay(p), { kind: 'go' });
+  phone.write(p, rpg(111, 'phone 2'));
+  assert.equal(await phone.sync.send(p), 'sent');
+
+  // The PC goes on with its own, without questions.
+  assert.deepEqual(await pc.sync.beforePlay(c), { kind: 'go' });
+  assert.equal(pc.content(c), rpg(222, 'pc 11'));
+
+  // Then it takes the phone's one, and back: nothing is lost.
+  await pc.sync.takeMatch(c, mine.slot);
+  assert.equal(pc.content(c), rpg(111, 'phone 2'));
+  assert.deepEqual(await pc.sync.beforePlay(c), { kind: 'go' });
+  pc.write(c, rpg(111, 'phone 3, on the PC'));
+  assert.equal(await pc.sync.send(c), 'sent');
+  assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
+  assert.equal(phone.content(p), rpg(111, 'phone 3, on the PC'));
+  await pc.sync.takeMatch(c, other.slot);
+  assert.equal(pc.content(c), rpg(222, 'pc 11'));
+  assert.equal((await pc.sync.refresh()).length, 2);
+});
+
+test('start over: the new game has its own place', async () => {
+  for (const [who, make] of [['m2', rpg], ['m3', (id, text) => text]]) {
+    const { phone, pc, p, c } = await two(who, make);
+    assert.ok(await pc.sync.found(c));
+    await pc.sync.startOver(c);
+    assert.equal(await pc.sync.state(c), 'none');
+    assert.deepEqual(await pc.sync.beforePlay(c), { kind: 'go' });
+    assert.equal(pc.content(c), undefined);
+    for (let i = 0; i < 8; i++) {
+      pc.write(c, make(222, `pc ${i}`));
+      assert.equal(await pc.sync.send(c), 'sent');
+      assert.deepEqual(await pc.sync.beforePlay(c), { kind: 'go' });
+    }
+    assert.equal((await phone.sync.refresh()).length, 2);
+    const q = await phone.sync.beforePlay(p);
+    assert.equal(q.kind, 'match');
+    assert.equal(phone.content(p), make(111, 'phone 1'));
+    await phone.sync.takeMatch(p, q.cloud.slot);
+    assert.equal(phone.content(p), make(222, 'pc 7'));
+    assert.deepEqual(await phone.sync.beforePlay(p), { kind: 'go' });
+    assert.equal((await phone.sync.refresh()).length, 2);
+  }
+});
+
+test('two devices that started different games before the account', async () => {
+  const phone = await device('m4', 'Phone');
+  const pc = await device('m4', 'PC');
+  const p = phone.install('One', '1.0');
+  const c = pc.install('One', '1.0');
+  pc.write(c, rpg(222, 'pc'));
+  phone.write(p, rpg(111, 'phone'));
+  assert.deepEqual(await pc.sync.sendAll([c]), ['sent']);
+  assert.deepEqual(await phone.sync.sendAll([p]), ['sent']);
+  assert.equal((await pc.sync.refresh()).length, 2);
+  assert.equal((await pc.sync.beforePlay(c)).kind, 'match');
+});
+
+test('more slots in one game travel together', async () => {
+  const { phone, pc, p, c } = await two('m5');
+  await pc.sync.beforePlay(c);
+  // A second playthrough in another slot of the game: nothing is replaced.
+  pc.write(c, rpg(222, 'pc'), 'Game_B.rxdata');
+  assert.equal(await pc.sync.send(c), 'sent');
+  assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
+  assert.equal(phone.content(p), rpg(111, 'phone 1'));
+  assert.equal(phone.content(p, 'Game_B.rxdata'), rpg(222, 'pc'));
+  assert.equal((await phone.sync.known()).length, 1);
+  // The phone's own slot is overwritten on the PC: the old set stays.
+  pc.write(c, rpg(333, 'pc again'));
+  assert.equal(await pc.sync.send(c), 'sent');
+  assert.equal((await phone.sync.refresh()).length, 2);
+  assert.equal((await phone.sync.beforePlay(p)).kind, 'match');
+  assert.equal(phone.content(p), rpg(111, 'phone 1'));
+});
+
+test('saves that say nothing: the last one of each device stays among the versions', async () => {
+  const { phone, pc, p, c } = await two('m6', (id, text) => text);
+  await pc.sync.beforePlay(c);
+  for (let i = 0; i < 9; i++) {
+    pc.write(c, `pc ${i}`);
+    assert.equal(await pc.sync.send(c), 'sent');
+  }
+  const { slot } = await pc.sync.slotOf(c);
+  const versions = await phone.sync.versions(slot);
+  assert.equal(versions.length, 6);
+  const old = versions.find((v) => v.device === 'Phone');
+  assert.equal(old.files[0].sha, sha('phone 1'));
+  await phone.sync.restore(slot, old.rev);
+  assert.equal(phone.content(p), 'phone 1');
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  assert.equal(pc.content(c), 'phone 1');
 });
 
 async function clash(who) {

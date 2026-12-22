@@ -77,7 +77,7 @@ works in full. If you sign in with Google or Apple, our server keeps:
   are using. We never write to you and never give it to anyone;
 - a code made from your Google or Apple account number, to recognise you at the
   next sign-in. We never see your password, contacts or anything else;
-- **copies of your save files**: the last one and up to five earlier ones for each
+- **copies of your save files**: the last one and up to five earlier ones, plus the last one of each device, for each
   game, with the game's title, a technical fingerprint of its version and patch,
   the date and the kind of device they come from;
 - for each device you signed in on: its kind (for example "Android phone") and
@@ -214,7 +214,7 @@ funziona per intero. Se accedi con Google o Apple, il nostro server conserva:
   scriviamo mai e non lo diamo a nessuno;
 - un codice ricavato dal numero del tuo account Google o Apple, per riconoscerti
   all'accesso successivo. Non vediamo mai la password, i contatti o altro;
-- le **copie dei tuoi salvataggi**: l'ultima e fino a cinque precedenti per ogni
+- le **copie dei tuoi salvataggi**: l'ultima e fino a cinque precedenti, più l'ultima di ogni dispositivo, per ogni
   gioco, con il titolo del gioco, un'impronta tecnica della versione e della patch,
   la data e il tipo di dispositivo da cui arrivano;
 - per ogni dispositivo da cui hai fatto l'accesso: il tipo (per esempio "Telefono
