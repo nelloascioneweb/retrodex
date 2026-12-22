@@ -665,7 +665,7 @@ static NSDate *NewestCartridgeSave(void)
   NSString *dir = @(gSaveDir.c_str());
   NSDate *newest = NSDate.distantPast;
   for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
-    if ([name hasSuffix:@".state"] || [name hasSuffix:@".png"] || [name hasSuffix:@".part"]) continue;
+    if ([name hasSuffix:@".state"] || [name hasSuffix:@".png"] || [name hasSuffix:@"part"]) continue;
     NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:[dir stringByAppendingPathComponent:name] error:nil];
     if ([a.fileType isEqualToString:NSFileTypeRegular] && [a.fileModificationDate compare:newest] == NSOrderedDescending)
       newest = a.fileModificationDate;

@@ -655,10 +655,10 @@ class HandheldActivity : Activity() {
 
   // ---------------------------------------------------------------- resume
 
-  /** Newest cartridge save in the game's folder (ours, or the core's own files). */
+  /** Newest cartridge save in the game's folder (ours, or the core's own files), without the ones left half written. */
   private fun newestCartridgeSave(): Long =
     saveDir.listFiles()?.filter {
-      it.isFile && !it.name.endsWith(".state") && !it.name.endsWith(".png") && !it.name.endsWith(".part")
+      it.isFile && !it.name.endsWith(".state") && !it.name.endsWith(".png") && !it.name.endsWith("part")
     }?.maxOfOrNull { it.lastModified() } ?: 0L
 
   /** At start: goes on from where the player left, unless the game saved after. */

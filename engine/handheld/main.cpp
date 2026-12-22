@@ -441,7 +441,7 @@ static void loadCartridge() {
 
 static string resumeFile() { return gSaves + "/resume.state"; }
 
-/** Newest cartridge save in the game's folder (ours, or the core's own files). */
+/** Newest cartridge save in the game's folder (ours, or the core's own files), without the ones left half written. */
 static time_t newestCartridge() {
   time_t newest = 0;
   DIR *dir = opendir(gSaves.c_str());
@@ -453,7 +453,7 @@ static time_t newestCartridge() {
   while (struct dirent *e = readdir(dir)) {
     const string name = e->d_name;
     struct stat st;
-    if (name[0] == '.' || ends(name, ".state") || ends(name, ".png") || ends(name, ".part")) continue;
+    if (name[0] == '.' || ends(name, ".state") || ends(name, ".png") || ends(name, "part")) continue;
     if (stat((gSaves + "/" + name).c_str(), &st) == 0 && S_ISREG(st.st_mode)) newest = std::max(newest, st.st_mtime);
   }
   closedir(dir);
