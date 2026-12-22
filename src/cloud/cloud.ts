@@ -58,6 +58,8 @@ export type Dialog =
   | { kind: 'done'; games: SyncGame[] }
   /** failed: the save did not arrive, the player can try again. */
   | { kind: 'found'; game: SyncGame; cloud: CloudSave; failed?: boolean }
+  /** The cloud has a later save and it did not get here. */
+  | { kind: 'behind'; game: SyncGame; cloud: CloudSave; note: 'offline' | 'failed' }
   | { kind: 'check'; game: SyncGame }
   | { kind: 'pick'; game: SyncGame; local: LocalSave; cloud: CloudSave }
   | { kind: 'match'; game: SyncGame; local: LocalSave; cloud: CloudSave }
@@ -447,7 +449,8 @@ export function closeDialog(): void {
     return;
   }
   if (d?.kind === 'check') return skipCheck();
-  if (d?.kind === 'first') return void copyFirst(false);
+  // A real choice: closing it must not turn the sync off without saying it.
+  if (d?.kind === 'first') return;
   set({ dialog: null });
 }
 
@@ -537,6 +540,11 @@ async function check(game: SyncGame): Promise<void> {
   if (answer.kind === 'away') {
     checking = null;
     set({ dialog: { kind: 'found', game, cloud: answer.cloud, failed: true } });
+    return;
+  }
+  if (answer.kind === 'behind') {
+    checking = null;
+    set({ dialog: { kind: 'behind', game, cloud: answer.cloud, note: answer.note } });
     return;
   }
   if (answer.kind === 'pick' || answer.kind === 'match') {
@@ -735,6 +743,13 @@ export async function answerFound(game: SyncGame, resume: boolean): Promise<void
   // With nothing on screen a slow cloud would look like a button that does not work.
   set({ dialog: resume ? { kind: 'check', game } : null });
   if (!resume) await sync.startOver(game);
+  await check(game);
+}
+
+/** The later save did not get here: tries again, or plays with the one of this device. */
+export async function answerBehind(game: SyncGame, again: boolean): Promise<void> {
+  if (!again) return go(game);
+  set({ dialog: { kind: 'check', game } });
   await check(game);
 }
 

@@ -521,6 +521,40 @@ test('an emptied save folder never empties the cloud', async () => {
   assert.equal(phone.content(p), 'precious');
 });
 
+test('the cloud has a later save and it does not arrive: never an older game without saying it', async () => {
+  const phone = await device('behind', 'Phone');
+  const p = phone.install('Opalo', '2.11');
+  phone.write(p, 'gym 3');
+  assert.equal(await phone.sync.send(p), 'sent');
+  const pc = await device('behind', 'PC');
+  const c = pc.install('Opalo', '2.11');
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  phone.write(p, 'gym 4');
+  assert.equal(await phone.sync.send(p), 'sent');
+
+  // The list arrives, the file does not.
+  const get = pc.api.get;
+  pc.api.get = async () => {
+    pc.net.on = false;
+    return get.call(pc.api, 'x');
+  };
+  const answer = await pc.sync.beforePlay(c);
+  assert.equal(answer.kind, 'behind');
+  assert.equal(answer.note, 'offline');
+  assert.equal(answer.cloud.device, 'Phone');
+  assert.equal(pc.content(c), 'gym 3');
+  // Known from before, also with no network at all.
+  assert.equal((await pc.sync.beforePlay(c)).kind, 'behind');
+
+  // Plays anyway: later both are there, and the player chooses.
+  pc.write(c, 'gym 3, more');
+  assert.equal((await pc.sync.beforePlay(c)).note, 'offline');
+  pc.api.get = get;
+  pc.net.on = true;
+  assert.equal((await pc.sync.beforePlay(c)).kind, 'pick');
+  assert.equal(pc.content(c), 'gym 3, more');
+});
+
 test('account deleted and made again: saves are still here and go up again', async () => {
   const phone = await device('k', 'Phone');
   const pc = await device('k', 'PC');

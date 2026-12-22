@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 
 import {
+  answerBehind,
   answerFound,
   answerOutside,
   openAccount,
@@ -437,6 +438,22 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
             onPress={() => void answerFound(d.game, false)}
           />
           <Text style={styles.body}>{t('cloud.foundText')}</Text>
+        </>
+      );
+      break;
+    case 'behind':
+      title = t('cloud.behindTitle');
+      body = (
+        <>
+          <Fact title={t('cloud.inCloud')} lines={saveLines(t, d.cloud)} />
+          <Text style={styles.body}>{t(d.note === 'failed' ? 'cloud.notWritten' : 'cloud.behindText')}</Text>
+          <Button label={t('cloud.behindAgain')} onPress={() => void answerBehind(d.game, true)} />
+          <Button
+            label={t('cloud.behindStay')}
+            variant="secondary"
+            onPress={() => void answerBehind(d.game, false)}
+          />
+          <Text style={styles.body}>{t('cloud.behindSafe')}</Text>
         </>
       );
       break;

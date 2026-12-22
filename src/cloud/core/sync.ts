@@ -23,6 +23,8 @@ export type PlayAnswer =
   | { kind: 'go'; note?: 'offline' | 'expired' | 'failed' | 'resumed'; from?: CloudSave }
   /** The save is only in the cloud and did not arrive: the game would start from zero. */
   | { kind: 'away'; cloud: CloudSave }
+  /** The cloud has a later save, which did not arrive or could not be written here. */
+  | { kind: 'behind'; cloud: CloudSave; note: 'offline' | 'failed' }
   | { kind: 'pick'; local: LocalSave; cloud: CloudSave }
   /** Another playthrough of the same game went on somewhere else. */
   | { kind: 'match'; local: LocalSave; cloud: CloudSave }
@@ -426,6 +428,12 @@ export class Sync {
     return l.files.length ? null : (this.entry(l.slot) ?? null);
   }
 
+  /** The later save that the cloud has for a game, from what is already known (no network). */
+  private async newer(game: SyncGame): Promise<CloudSave | null> {
+    const l = await this.look(game);
+    return l.files.length && this.stateOf(l) === 'new' ? (this.entry(l.slot) ?? null) : null;
+  }
+
   /**
    * Before a game starts: fetches news, or says what to ask the player. Once
    * [skipped] says true (the player did not want to wait) nothing is written here.
@@ -435,8 +443,8 @@ export class Sync {
       let away: CloudSave | null = null;
       try {
         away = await this.away(game);
-        // Without that save the game starts from zero: worth a longer wait.
-        await this.refresh(away ? AWAY_WAIT : undefined);
+        // Without that save the game starts from zero, or from an older one: worth a longer wait.
+        await this.refresh(away || (await this.newer(game)) ? AWAY_WAIT : undefined);
         const l = await this.look(game);
         const e = this.entry(l.slot);
         const state = this.stateOf(l);
@@ -461,6 +469,8 @@ export class Sync {
         const note = noteOf(err);
         // Signed out: asking again would not help, the player has to sign in.
         if (away && note !== 'expired') return { kind: 'away', cloud: away };
+        const newer = note === 'expired' ? null : await this.newer(game).catch(() => null);
+        if (newer && note !== 'expired') return { kind: 'behind', cloud: newer, note };
         return { kind: 'go', note };
       }
     });
