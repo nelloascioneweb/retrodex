@@ -3375,6 +3375,7 @@ module RetrodexXeno
 
 	def self.cmd_labels(page)
 		texts = RetrodexControls.pick(CMD_TEXTS)[page]
+		texts = texts.map { |t| t.sub(RetrodexControls::PHONE_ONLY, '') } if RetrodexControls.keyboard?
 		CMD_ROWS[page].each_with_index.map { |(_, y), i| [texts[i], y] }
 	end
 
