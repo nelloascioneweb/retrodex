@@ -4,7 +4,6 @@
  * here, so that the tests can run it anywhere.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import {
   copyFileSync,
   cpSync,
@@ -19,9 +18,8 @@ import {
   statSync,
   utimesSync,
   writeFileSync,
-  type WriteStream,
 } from 'node:fs';
-import { copyFile, rename } from 'node:fs/promises';
+import { copyFile, open, rename } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -904,7 +902,8 @@ export class Engine {
     const part = file + '.part';
     const max = this.sound.size;
     mkdirSync(dirname(file), { recursive: true });
-    let out: WriteStream | undefined;
+    // Open before anything can fail: a stream could still create the file after the clean-up.
+    const out = await open(part, 'w');
     try {
       const res = await fetch(this.sound.url, {
         headers: { 'User-Agent': 'Retrodex' },
@@ -912,23 +911,17 @@ export class Engine {
       });
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
       const hash = createHash('sha256');
-      await pipeline(
-        Readable.fromWeb(res.body as WebStream),
-        async function* (chunks: AsyncIterable<Uint8Array>) {
-          let size = 0;
-          for await (const c of chunks) {
-            if ((size += c.length) > max) throw new Error('Wrong file');
-            hash.update(c);
-            yield c;
-          }
-        },
-        (out = createWriteStream(part))
-      );
+      let size = 0;
+      for await (const c of Readable.fromWeb(res.body as WebStream)) {
+        if ((size += c.length) > max) throw new Error('Wrong file');
+        hash.update(c);
+        await out.writeFile(c);
+      }
+      await out.close();
       if (hash.digest('hex') !== this.sound.sha256) throw new Error('Wrong file');
       await move(part, file);
     } finally {
-      // Stopped while it was still opening: the file would appear after this.
-      if (out && !out.closed) await once(out, 'close');
+      await out.close();
       rmSync(part, { force: true });
     }
   }
