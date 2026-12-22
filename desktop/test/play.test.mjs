@@ -61,7 +61,8 @@ test('a game starts with its own folders and says when it ends', { skip: process
   const engine = join(root, 'engine');
   put(
     join(engine, 'mkxp-z.exe'),
-    '#!/bin/sh\necho "$RETRODEX_GAME_DIR" > "$RETRODEX_SAVE_DIR/seen"\necho boom >&2\nexit $(cat "$RETRODEX_GAME_DIR/code")\n'
+    // The app makes room (started) only when the game's window is open.
+    '#!/bin/sh\necho "$RETRODEX_GAME_DIR" > "$RETRODEX_SAVE_DIR/seen"\necho "[Retrodex] preload active: x"\necho boom >&2\nexit $(cat "$RETRODEX_GAME_DIR/code")\n'
   );
   chmodSync(join(engine, 'mkxp-z.exe'), 0o755);
   const app = make({ engine });

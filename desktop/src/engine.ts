@@ -54,6 +54,7 @@ export type Host = {
   pickFiles(options: { title?: string; folder?: boolean; many?: boolean; extensions?: string[] }): Promise<string[]>;
   /** Free space for the game's window, in pixels. */
   screen(): { width: number; height: number };
+  /** The game's window is open. */
   gameStarted(): void;
   gameEnded(): void;
 };
@@ -613,9 +614,16 @@ export class Engine {
     let log = '';
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
+    let open = false;
     const keep = (d: string) => {
       log = (log + d).slice(-60_000);
       file.write(d);
+      // Only now the game has its window: earlier, Windows would bring another
+      // program to the front and could open the game behind it.
+      if (!open && log.includes('[Retrodex] preload active')) {
+        open = true;
+        this.host.gameStarted();
+      }
     };
     p.stdout!.setEncoding('utf8').on('data', keep);
     p.stderr!.setEncoding('utf8').on('data', keep);
@@ -629,7 +637,6 @@ export class Engine {
     };
     p.on('error', (e) => end(null, e));
     p.on('close', (code) => end(code));
-    this.host.gameStarted();
   }
 
   /** "Players online": here the app's page stays open during a game and does the counting. */
