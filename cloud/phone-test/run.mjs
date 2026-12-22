@@ -129,12 +129,13 @@ async function addGame() {
   await find(PLAY, 90);
   shot('library');
 }
+const ACCOUNT = new RegExp(`^${en.cloud.notConnected}\\W*$`, 'i');
 async function signIn() {
   await wait(2000);
-  await go(en.tabs.settings, en.cloud.notConnected);
-  await go(en.cloud.notConnected, /^Test$/);
+  await go(en.tabs.settings, ACCOUNT);
+  await go(ACCOUNT, /^(sign in with )?Test$/i);
   shot('sign-in');
-  await tap(/^Test$/);
+  await tap(/^(sign in with )?Test$/i);
   // The browser's page (a real one would be Google's or Apple's) goes back to
   // the app by itself, or with its button.
   for (const end = Date.now() + 60_000; Date.now() < end; await wait(700)) {
