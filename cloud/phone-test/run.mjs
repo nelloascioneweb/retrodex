@@ -101,7 +101,10 @@ const PLAY = /^\W*(play|continue)\W*$/i;
 async function addGame() {
   await tap(en.guide.skip, 90);
   await tap(en.tabs.add);
-  await tap(en.add.choose);
+  // The first of the two boxes: the game, not the patch.
+  await find(en.add.choose);
+  const [, x, y] = screen().find(([t]) => has(t, en.add.choose));
+  sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
   // Android's own file window: open the Downloads folder.
   await find(/Show roots|Phone Test\.zip/i);
   if (!screen().some(([t]) => /^Phone Test\.zip/.test(t))) {
