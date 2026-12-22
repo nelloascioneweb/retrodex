@@ -52,7 +52,7 @@ static const NSTimeInterval kResumeSlack = 5;
 static const int kSlots = 3;
 static const CGFloat kButtonAlpha = 0.55;
 static const CGFloat kThumbMax = 320;
-static const NSTimeInterval kAutosave = 60;
+static const NSTimeInterval kAutosave = 3;
 
 #pragma mark - Texts
 
@@ -543,6 +543,28 @@ static void SaveSramOnCore(void)
   NSData *old = [NSData dataWithContentsOfFile:path];
   if (![old isEqualToData:data])
     WriteAtomically(data, path);
+}
+
+/// Core thread only, every kAutosave: a save made in the game reaches the
+/// storage within seconds. Only once it has stopped changing: the game may be
+/// half way through writing it.
+static void WatchSramOnCore(void)
+{
+  static NSData *seen = nil;
+  static bool changing = false;
+  if (!gCoreInited)
+    return;
+  size_t size = gCore.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  void *mem = gCore.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (!size || !mem)
+    return;
+  if (seen.length != size || memcmp(seen.bytes, mem, size)) {
+    changing = true;
+    seen = [NSData dataWithBytes:mem length:size];
+  } else if (changing) {
+    changing = false;
+    SaveSramOnCore();
+  }
 }
 
 static void LoadSramOnCore(void)
@@ -1109,7 +1131,7 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(showFrame)];
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
   _autosave = [NSTimer scheduledTimerWithTimeInterval:kAutosave repeats:YES block:^(NSTimer *t) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ RunOnCore(^{ SaveSramOnCore(); }); });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ RunOnCore(^{ WatchSramOnCore(); }); });
   }];
 
   _audio = [RetrodexEmuAudio new];

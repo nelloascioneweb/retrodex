@@ -97,10 +97,12 @@ class HandheldActivity : Activity() {
 
   private val autosave = object : Runnable {
     override fun run() {
-      saveSram()
+      watchSram()
       handler.postDelayed(this, AUTOSAVE_MS)
     }
   }
+  private var sramSeen: ByteArray? = null
+  private var sramChanging = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -697,6 +699,30 @@ class HandheldActivity : Activity() {
     }
   }
 
+  /**
+   * A save made in the game reaches the storage within seconds, so a phone that
+   * dies does not lose it. Only once it has stopped changing: the game may be
+   * half way through writing it.
+   */
+  private fun watchSram() {
+    if (!started) return
+    scope.launch {
+      try {
+        val data = LibretroDroidSession.serializeSRAM()
+        if (data.isEmpty()) return@launch
+        if (sramSeen?.contentEquals(data) != true) {
+          sramChanging = true
+          sramSeen = data
+        } else if (sramChanging) {
+          sramChanging = false
+          withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
+        }
+      } catch (e: Throwable) {
+        Log.e(TAG, "SRAM save failed", e)
+      }
+    }
+  }
+
   private fun saveSramNow() {
     if (!started) return
     try {
@@ -816,7 +842,7 @@ class HandheldActivity : Activity() {
     const val RESUME_FILE = "resume.state"
     /** A resume state this much older than the cartridge save still counts (both are written on leaving). */
     private const val RESUME_SLACK_MS = 5_000L
-    private const val AUTOSAVE_MS = 60_000L
+    private const val AUTOSAVE_MS = 3_000L
     private const val SLOTS = 3
     /** Largest side of a slot's picture, in pixels. */
     private const val THUMB_MAX = 320

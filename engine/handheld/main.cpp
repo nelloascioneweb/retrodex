@@ -51,7 +51,7 @@ using std::string;
 
 static const int SLOTS = 3;
 static const int THUMB = 320;
-static const Uint32 AUTOSAVE_MS = 60 * 1000;
+static const Uint32 AUTOSAVE_MS = 2 * 1000;
 
 // ---------------------------------------------------------------- files
 
@@ -358,6 +358,26 @@ static void saveCartridge() {
   if (!writeFile(sramFile(), mem, size)) say("cannot write the save: %s", strerror(errno));
 }
 
+/**
+ * Core thread, every AUTOSAVE_MS: a save made in the game reaches the disk
+ * within seconds, so a computer that goes off does not lose it. Only once it
+ * has stopped changing: the game may be half way through writing it.
+ */
+static void watchCartridge() {
+  static std::vector<uint8_t> seen;
+  static bool changing = false;
+  const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  const uint8_t *mem = (const uint8_t *)core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (!size || !mem) return;
+  if (seen.size() != size || memcmp(seen.data(), mem, size)) {
+    changing = true;
+    seen.assign(mem, mem + size);
+  } else if (changing) {
+    changing = false;
+    saveCartridge();
+  }
+}
+
 static void loadCartridge() {
   size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
   void *mem = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -460,7 +480,7 @@ static void coreThread() {
     }
     if (now - saved > std::chrono::milliseconds(AUTOSAVE_MS)) {
       saved = now;
-      saveCartridge();
+      watchCartridge();
     }
   }
 }
@@ -494,6 +514,44 @@ static bool loadCore(string &error) {
   return true;
 }
 
+/**
+ * melonDS' fast translator (JIT) halves the work of the big games, which are
+ * too slow without it on a common laptop. It gets homebrew wrong on computers'
+ * chips though (our own engine/ios/test/handheld/ds stays black or crashes), so
+ * that runs without. And if a game crashes with it, the next start goes
+ * without; if it then happens again, that game never uses it any more.
+ * The file says how the last start went; a clean exit removes it.
+ */
+static bool gTranslator = false;
+static string translatorFile() { return gSaves + "/translator.txt"; }
+
+static bool useTranslator(const string &rom) {
+  char code[4] = {};
+  FILE *f = fopen(rom.c_str(), "rb");
+  const bool read = f && !fseek(f, 0x0C, SEEK_SET) && fread(code, 1, 4, f) == 4;
+  if (f) fclose(f);
+  if (!read || !memcmp(code, "####", 4) || !code[0]) return false;
+
+  std::vector<uint8_t> data;
+  readFile(translatorFile(), data);
+  const string last(data.begin(), data.end());
+  auto note = [](const string &now) { writeFile(translatorFile(), (const uint8_t *)now.data(), now.size()); };
+  if (last == "off") return false;
+  if (last == "running") {
+    note("retry");
+    say("the last start did not end well: this one goes without the translator");
+    return false;
+  }
+  if (last == "running again") {
+    note("off");
+    say("two starts did not end well: no translator for this game any more");
+    return false;
+  }
+  note(last == "retry" ? "running again" : "running");
+  gTranslator = true;
+  return true;
+}
+
 static bool startGame(const string &rom, string &error) {
   if (!loadCore(error)) return false;
   if (gSystem == "nds") {
@@ -513,10 +571,7 @@ static bool startGame(const string &rom, string &error) {
         {"melonds_dsi_sdcard", "disabled"},
         {"melonds_render_mode", "software"},
         {"melonds_threaded_renderer", "enabled"},
-        // The fast translator gets some programs wrong on computers' chips (our
-        // own engine/ios/test/handheld/ds stops, or the emulator crashes); a
-        // computer is quick enough without, as the iPhone is.
-        {"melonds_jit_enable", "disabled"},
+        {"melonds_jit_enable", useTranslator(rom) ? "enabled" : "disabled"},
     };
   } else {
     gVars = {{"mgba_allow_opposing_directions", "no"}};
@@ -1422,6 +1477,7 @@ int main(int argc, char **argv) {
   window.close();
   core.unload_game();
   core.deinit();
+  if (gTranslator) remove(translatorFile().c_str());
   SDL_Quit();
   return 0;
 }
