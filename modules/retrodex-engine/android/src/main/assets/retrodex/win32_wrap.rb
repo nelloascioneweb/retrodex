@@ -279,6 +279,37 @@ module Input
 	end
 end
 
+# Windows app: the engine only collects typed letters while Input.text_input is
+# on, and some games read them (Input.gets) without ever turning it on: in
+# Pokemon Z the player's name could not be typed. Reading turns it on, and it
+# goes off again when the game stops reading. Phones: the letter grid.
+# Aliases and not prepend: games alias Input.update themselves.
+if $RETRODEX_DESKTOP && Input.respond_to?(:gets) && Input.respond_to?(:text_input=)
+	module Input
+		class << self
+			alias_method(:retrodex_native_gets, :gets)
+			def gets
+				$retrodex_updates_without_gets = 0
+				unless text_input
+					self.text_input = true
+					$retrodex_text_on = true
+				end
+				retrodex_native_gets
+			end
+
+			alias_method(:retrodex_update_before_text, :update)
+			def update
+				retrodex_update_before_text
+				return unless $retrodex_text_on
+				$retrodex_updates_without_gets += 1
+				return if $retrodex_updates_without_gets < 20
+				$retrodex_text_on = false
+				self.text_input = false
+			end
+		end
+	end
+end
+
 # The engine's own press?, kept for the mouse buttons below: games that
 # redefine Input.press? on top of GetAsyncKeyState would otherwise recurse.
 RETRODEX_NATIVE_PRESS = Input.method(:press?)
