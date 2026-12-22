@@ -71,11 +71,24 @@ jobs:
           ' | npx wrangler secret bulk
           rm have.json
       - name: Is it online?
+        id: online
         run: |
           url=$(grep -o 'https://[a-z0-9.-]*workers\.dev' deploy.log | head -1)
           echo "Server: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           for i in 1 2 3 4 5 6; do
             curl -fsS "$url/v1/status" && exit 0
             sleep 10
           done
           exit 1
+      - name: Do Google and Apple accept the values?
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.CLOUD_GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.CLOUD_GOOGLE_CLIENT_SECRET }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_KEY_ID: ${{ secrets.CLOUD_APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.CLOUD_APPLE_PRIVATE_KEY }}
+          APPLE_CLIENT_ID: io.github.nelloascioneweb.retrodex.login
+        run: |
+          npx esbuild src/providers.ts --bundle --format=esm --outfile=dist/providers.js --log-level=error
+          node check-logins.mjs "${{ steps.online.outputs.url }}"
