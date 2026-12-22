@@ -351,6 +351,7 @@
     "foundCloud": "Partida encontrada en la nube",
     "foundResume": "Continuar desde ahí",
     "foundNew": "Empezar de cero",
+    "foundFailed": "La partida guardada aún no ha llegado: la nube no responde. Inténtalo de nuevo o el juego empezará desde cero.",
     "foundText": "Si empiezas de cero, esa partida queda en la nube, separada de la nueva.",
     "checking": "Buscando una partida más reciente…",
     "playNow": "Jugar ya",

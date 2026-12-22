@@ -348,6 +348,7 @@
     "foundCloud": "Save found in the cloud",
     "foundResume": "Continue from there",
     "foundNew": "Start over",
+    "foundFailed": "The save has not arrived yet: the cloud is not answering. Try again, or the game starts from the beginning.",
     "foundText": "If you start over, that save stays in the cloud, separate from the new one.",
     "checking": "Checking for a more recent save…",
     "playNow": "Play now",

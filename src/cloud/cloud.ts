@@ -45,7 +45,8 @@ export type Dialog =
   | { kind: 'busy'; text: 'signing' | 'copying' | 'switching'; count?: number; cancel?: boolean }
   | { kind: 'first'; games: { game: SyncGame; savedAt: number }[] }
   | { kind: 'done'; games: SyncGame[] }
-  | { kind: 'found'; game: SyncGame; cloud: CloudSave }
+  /** failed: the save did not arrive, the player can try again. */
+  | { kind: 'found'; game: SyncGame; cloud: CloudSave; failed?: boolean }
   | { kind: 'check'; game: SyncGame }
   | { kind: 'pick'; game: SyncGame; local: LocalSave; cloud: CloudSave }
   | { kind: 'match'; game: SyncGame; local: LocalSave; cloud: CloudSave }
@@ -446,7 +447,7 @@ export async function restore(cloud: CloudSave, revision: CloudRevision): Promis
 /** Opens the game; false when it could not start. */
 type Launch = () => boolean;
 let launch: Launch | null = null;
-let checking: { skipped: boolean; game: SyncGame } | null = null;
+let checking: { skipped: boolean; game: SyncGame; away?: CloudSave | null } | null = null;
 let playing: SyncGame | null = null;
 
 /** Opens the game, after closing whatever is on screen. */
@@ -495,13 +496,22 @@ export async function play(g: InstalledGame, start: Launch): Promise<void> {
 
 async function check(game: SyncGame): Promise<void> {
   if (!active()) return go(game, state.expired && state.auto ? t('cloud.expiredPlay') : undefined);
-  const mine = (checking = { skipped: false, game });
+  const mine: NonNullable<typeof checking> = (checking = { skipped: false, game });
+  sync.away(game).then(
+    (cloud) => (mine.away = cloud),
+    () => {}
+  );
   const timer = setTimeout(() => {
     if (checking === mine && !state.dialog) set({ dialog: { kind: 'check', game } });
   }, CHECK_AFTER);
   const answer = await sync.beforePlay(game, () => mine.skipped);
   clearTimeout(timer);
   if (mine.skipped) return;
+  if (answer.kind === 'away') {
+    checking = null;
+    set({ dialog: { kind: 'found', game, cloud: answer.cloud, failed: true } });
+    return;
+  }
   if (answer.kind === 'pick' || answer.kind === 'match') {
     checking = null;
     set({ dialog: { kind: answer.kind, game, local: answer.local, cloud: answer.cloud } });
@@ -529,8 +539,13 @@ async function check(game: SyncGame): Promise<void> {
 /** "Play now": does not wait for the cloud. */
 export function skipCheck(): void {
   if (!checking) return set({ dialog: null });
-  const { game } = checking;
+  const { game, away } = checking;
   checking.skipped = true;
+  if (away) {
+    // Playing now means starting from zero: never without saying it.
+    checking = null;
+    return set({ dialog: { kind: 'found', game, cloud: away } });
+  }
   void go(game);
 }
 
@@ -623,7 +638,8 @@ export async function gameAdded(path: string, start: (g: InstalledGame) => boole
 }
 
 export async function answerFound(game: SyncGame, resume: boolean): Promise<void> {
-  set({ dialog: null });
+  // With nothing on screen a slow cloud would look like a button that does not work.
+  set({ dialog: resume ? { kind: 'check', game } : null });
   if (!resume) await sync.startOver(game);
   await check(game);
 }

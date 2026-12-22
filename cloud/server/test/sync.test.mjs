@@ -122,6 +122,43 @@ test('first sign-in: asks, copies, finds the other phone already there', async (
   assert.equal(fresh.content(n), 'x');
 });
 
+test('the save is only in the cloud and the cloud does not answer: never a new game by surprise', async () => {
+  const phone = await device('slow', 'Phone');
+  const p = phone.install('Opalo', '2.11');
+  phone.write(p, 'gym 3');
+  assert.equal(await phone.sync.send(p), 'sent');
+
+  const pc = await device('slow', 'PC');
+  const c = pc.install('Opalo', '2.11');
+  assert.equal((await pc.sync.found(c)).device, 'Phone');
+  pc.net.on = false;
+  const answer = await pc.sync.beforePlay(c);
+  assert.equal(answer.kind, 'away');
+  assert.equal(answer.cloud.device, 'Phone');
+  assert.equal(pc.content(c), undefined);
+  // The list arrives, the file does not.
+  pc.net.on = true;
+  const get = pc.api.get;
+  pc.api.get = async () => {
+    pc.net.on = false;
+    return get.call(pc.api, 'x');
+  };
+  assert.equal((await pc.sync.beforePlay(c)).kind, 'away');
+  pc.api.get = get;
+  pc.net.on = true;
+  // Tried again: it goes on from there.
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  assert.equal(pc.content(c), 'gym 3');
+
+  // Whoever starts over without network plays, in a place of its own.
+  const other = await device('slow', 'Tablet');
+  const o = other.install('Opalo', '2.11');
+  await other.sync.found(o);
+  other.net.on = false;
+  await other.sync.startOver(o);
+  assert.deepEqual(await other.sync.beforePlay(o), { kind: 'go', note: 'offline' });
+});
+
 // ---------- playthroughs ----------
 
 /** A Ruby integer as Marshal writes it. */

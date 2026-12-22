@@ -427,6 +427,7 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
       body = (
         <>
           <Fact title={t('cloud.foundCloud')} lines={saveLines(t, d.cloud)} />
+          {d.failed && <Text style={styles.body}>{t('cloud.foundFailed')}</Text>}
           <Button label={t('cloud.foundResume')} onPress={() => void answerFound(d.game, true)} />
           <Button
             label={t('cloud.foundNew')}

@@ -21,6 +21,8 @@ import {
 /** What to do when the player presses play. */
 export type PlayAnswer =
   | { kind: 'go'; note?: 'offline' | 'expired' | 'failed' | 'resumed'; from?: CloudSave }
+  /** The save is only in the cloud and did not arrive: the game would start from zero. */
+  | { kind: 'away'; cloud: CloudSave }
   | { kind: 'pick'; local: LocalSave; cloud: CloudSave }
   /** Another playthrough of the same game went on somewhere else. */
   | { kind: 'match'; local: LocalSave; cloud: CloudSave }
@@ -47,6 +49,8 @@ type Look = {
 };
 
 /** How many save files' playthroughs are remembered. */
+/** How long to wait for the cloud when the save is only there. */
+const AWAY_WAIT = 20_000;
 const KEEP_MATCHES = 300;
 
 /** Same files, same text: tells whether two saves are identical. */
@@ -147,9 +151,9 @@ export class Sync {
   }
 
   /** Reads what is in the cloud. */
-  async refresh(): Promise<CloudSave[]> {
+  async refresh(ms?: number): Promise<CloudSave[]> {
     await this.ready();
-    this.memory.cloud = await this.cloud.list();
+    this.memory.cloud = await this.cloud.list(ms);
     await this.save();
     return this.memory.cloud;
   }
@@ -397,17 +401,28 @@ export class Sync {
     await this.writing.get(path);
   }
 
+  /** The save of a game that has none here, from what is already known (no network). */
+  async away(game: SyncGame): Promise<CloudSave | null> {
+    await this.ready();
+    const l = await this.look(game);
+    return l.files.length ? null : (this.entry(l.slot) ?? null);
+  }
+
   /**
    * Before a game starts: fetches news, or says what to ask the player. Once
    * [skipped] says true (the player did not want to wait) nothing is written here.
    */
   beforePlay(game: SyncGame, skipped = () => false): Promise<PlayAnswer> {
     return this.alone(game.path, async (): Promise<PlayAnswer> => {
+      let away: CloudSave | null = null;
       try {
-        await this.refresh();
+        away = await this.away(game);
+        // Without that save the game starts from zero: worth a longer wait.
+        await this.refresh(away ? AWAY_WAIT : undefined);
         const l = await this.look(game);
         const e = this.entry(l.slot);
         const state = this.stateOf(l);
+        if (!l.files.length) away = e ?? null;
         if (state === 'pick' && e) return { kind: 'pick', local: this.local(l), cloud: e };
         if (state === 'new' && e) {
           await this.take(game, l, e, skipped);
@@ -425,7 +440,10 @@ export class Sync {
         }
         return { kind: 'go' };
       } catch (err) {
-        return { kind: 'go', note: noteOf(err) };
+        const note = noteOf(err);
+        // Signed out: asking again would not help, the player has to sign in.
+        if (away && note !== 'expired') return { kind: 'away', cloud: away };
+        return { kind: 'go', note };
       }
     });
   }

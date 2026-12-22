@@ -236,6 +236,16 @@ try {
   await find(en.cloud.foundResume, 90);
   shot('found');
   await tap(en.cloud.foundResume);
+  // On a machine this slow the save may not arrive in time: the app says so
+  // and the player tries again. It must never start a new game instead.
+  for (const end = Date.now() + 90_000; save() !== 'plays 3' && Date.now() < end; await wait(1000)) {
+    if (save() === 'plays 1') throw new Error('A new game instead of the save of the cloud');
+    if (!save() && screen().some(([t]) => t === en.cloud.foundFailed)) {
+      console.log('the cloud was slow: trying again');
+      shot('found-failed');
+      await tap(en.cloud.foundResume);
+    }
+  }
   await saved('plays 3');
   await find(PLAY, 60);
   shot('end');

@@ -65,7 +65,8 @@ export type CommitResult =
 
 /** The cloud's side. */
 export interface Cloud {
-  list(): Promise<CloudSave[]>;
+  /** [ms]: how long to wait for the answer. */
+  list(ms?: number): Promise<CloudSave[]>;
   commit(slot: string, body: Commit): Promise<CommitResult>;
   put(sha: string, base64: string): Promise<void>;
   get(sha: string): Promise<string>;

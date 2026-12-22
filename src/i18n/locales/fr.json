@@ -351,6 +351,7 @@
     "foundCloud": "Partie trouvée dans le cloud",
     "foundResume": "Continuer de là",
     "foundNew": "Recommencer du début",
+    "foundFailed": "La sauvegarde n’est pas encore arrivée : le cloud ne répond pas. Réessaie, sinon la partie commence à zéro.",
     "foundText": "Si tu recommences, cette partie reste dans le cloud, séparée de la nouvelle.",
     "checking": "Je cherche une sauvegarde plus récente…",
     "playNow": "Jouer tout de suite",
