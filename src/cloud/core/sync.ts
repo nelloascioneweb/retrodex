@@ -553,7 +553,10 @@ export class Sync {
   /** A save found for a game just added. */
   async found(game: SyncGame): Promise<CloudSave | null> {
     try {
-      await this.refresh();
+      // With a slow network, what was there the last time is enough to ask.
+      await this.refresh().catch((e) => {
+        if (!(e instanceof OfflineError)) throw e;
+      });
       const l = await this.look(game);
       return !l.files.length ? (this.entry(l.slot) ?? null) : null;
     } catch {

@@ -175,6 +175,9 @@ test('first sign-in: asks, copies, finds the other phone already there', async (
   const fresh = await device('b', 'New phone');
   const n = fresh.install('One', '1.0');
   assert.equal((await fresh.sync.found(n)).device, 'Phone');
+  fresh.net.on = false;
+  assert.equal((await fresh.sync.found(n)).device, 'Phone', 'known from before, also when the cloud does not answer');
+  fresh.net.on = true;
   assert.equal((await fresh.sync.beforePlay(n)).note, 'resumed');
   assert.equal(fresh.content(n), 'x');
 });
