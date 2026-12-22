@@ -209,6 +209,7 @@
     "start": "¡Vamos!",
     "welcomeTitle": "Bienvenido a Retrodex",
     "welcomeBody": "Con Retrodex juegas en el móvil a tus fan games favoritos, también con parches de traducción. Te lo explico todo en un minuto.",
+    "welcomeCloudBody": "Con Retrodex juegas en el móvil a tus fan games favoritos, también con parches de traducción. Te lo explico todo en un minuto.",
     "gamesTitle": "Primero: ¿el juego es compatible?",
     "gamesBody": "Antes de descargar un juego, asegúrate de que sea compatible y esté probado por los desarrolladores de Retrodex. Si no lo está, ¡pídenos que lo añadamos!",
     "downloadTitle": "1. Descarga el zip",
@@ -432,7 +433,8 @@
       "bodyManyAfter": " que tuviste, gracias a los informes que envió tu PC."
     },
     "guide": {
-      "welcomeBody": "Con Retrodex juegas en el PC a tus fan games favoritos, también con los parches de traducción. Si inicias sesión, sigues tus partidas en el teléfono. Te lo explico todo en un minuto.",
+      "welcomeBody": "Con Retrodex juegas en el PC a tus fan games favoritos, también con los parches de traducción. Te lo explico todo en un minuto.",
+      "welcomeCloudBody": "Con Retrodex juegas en el PC a tus fan games favoritos, también con los parches de traducción. Si inicias sesión, sigues tus partidas en el teléfono. Te lo explico todo en un minuto.",
       "downloadBody": "Descarga el juego (.zip, .rar o .7z), y también el parche de traducción si lo hay. No hace falta extraerlos, lo hace Retrodex.",
       "downloadWarn": "Espera a que el navegador termine de descargar el archivo antes de añadirlo.",
       "addBody": "Abre Añadir, pulsa Elegir archivo y selecciona el zip del juego. Si tienes el parche, elígelo en el segundo recuadro. Después pulsa Importar.",
