@@ -42,3 +42,29 @@ the installer as the artifact `retrodex-windows`. It goes on the same GitHub
 release as the APK: the app looks there for an `.exe`. The release also needs
 `engine-windows-src.tar.gz` (GPL sources). It is not signed: Windows shows
 "unknown publisher" at the first start.
+
+## Mac app
+
+`engine-macos.yml` builds the engine, `desktop-mac.yml` tests the app on an
+Apple and on an Intel Mac and leaves `Retrodex-<version>.dmg` as the artifact
+`retrodex-mac` (one file for both). It goes on the same GitHub release as the
+APK: the app looks there for a `.dmg`. The release also needs
+`engine-macos-src.tar.gz` (GPL sources).
+
+Signing starts by itself with two more repository secrets, next to the `ASC_*`
+ones of TestFlight:
+
+- `MAC_CERT_P12`: "Developer ID Application" certificate with its key, base64
+- `MAC_CERT_PASSWORD`: password of that file
+
+Without them the app works, but at the first start the player has to allow it
+in System Settings, Privacy & Security.
+
+## Spare sound bank
+
+Games with MIDI music and no bank of their own download one (`SPARE_SOUND` in
+`src/lib/spare-sound/core.ts`). Before the app goes out, a GitHub release with
+the tag `soundfont-1` must hold `GeneralUser-GS-2.0.3.sf2` (32,319,396 bytes,
+SHA-256 `9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe`).
+Mark it as a pre-release, or it would become the "latest" one where the app
+looks for updates.
