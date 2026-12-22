@@ -217,7 +217,7 @@
     "playBody": "En la Biblioteca toca Jugar. Los botones en pantalla funcionan así:",
     "keyA": "confirmar y hablar",
     "keyB": "atrás (mantenlo para correr)",
-    "keyX": "abre el menú",
+    "keyX": "abre el menú (juegos de GBA y DS: START)",
     "playTip": "Mantén pulsado un juego en la Biblioteca para partidas guardadas, portada y parche.",
     "helpTitle": "¿Algo va mal?",
     "helpBody": "Si un juego se bloquea, Retrodex envía un informe anónimo para que podamos corregirlo (puedes desactivarlo en Ajustes). Esta guía la encuentras en Ajustes → Guía."

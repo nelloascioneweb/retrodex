@@ -214,7 +214,7 @@
     "playBody": "In the Library tap Play. The on-screen buttons work like this:",
     "keyA": "confirm and talk",
     "keyB": "back (hold it to run)",
-    "keyX": "opens the menu",
+    "keyX": "opens the menu (GBA and DS games: START)",
     "playTip": "Press and hold a game in the Library for saves, cover and patch.",
     "helpTitle": "Something wrong?",
     "helpBody": "If a game crashes, Retrodex sends an anonymous report so we can fix it (you can turn it off in Settings). You'll find this guide again in Settings → Guide."

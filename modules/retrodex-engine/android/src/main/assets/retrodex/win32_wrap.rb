@@ -2032,7 +2032,7 @@ module RetrodexOpalo
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', 'Turbo: accelera il gioco'],
@@ -2042,7 +2042,7 @@ module RetrodexOpalo
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Turbo: speed up the game'],
@@ -2052,7 +2052,7 @@ module RetrodexOpalo
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', "Turbo: acelera el juego"],
@@ -2062,7 +2062,7 @@ module RetrodexOpalo
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', "Interagis et confirme"],
+			['A', "Interagis et confirme (textes aussi)"],
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi)"],
 			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
@@ -2645,7 +2645,7 @@ module RetrodexFireAsh
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', "Velocit\u00e0 del gioco (1x, 2x, 3x)"],
@@ -2655,7 +2655,7 @@ module RetrodexFireAsh
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Game speed (1x, 2x, 3x)'],
@@ -2665,7 +2665,7 @@ module RetrodexFireAsh
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', "Velocidad del juego (1x, 2x, 3x)"],
@@ -2675,7 +2675,7 @@ module RetrodexFireAsh
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', "Interagis et confirme"],
+			['A', "Interagis et confirme (textes aussi)"],
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi)"],
 			['Y', "Vitesse du jeu (1x, 2x, 3x)"],
@@ -3409,7 +3409,7 @@ module RetrodexPokeZ
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START). In lotta: Megaevoluzione'],
 			['Y', "Velocit\u00e0 del gioco (1x, 2x, 3x)"],
@@ -3419,7 +3419,7 @@ module RetrodexPokeZ
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too). In battle: Mega Evolution'],
 			['Y', 'Game speed (1x, 2x, 3x)'],
@@ -3429,7 +3429,7 @@ module RetrodexPokeZ
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START). En combate: Megaevoluci\u00f3n"],
 			['Y', 'Velocidad del juego (1x, 2x, 3x)'],
@@ -3439,7 +3439,7 @@ module RetrodexPokeZ
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', "Ouvre le menu (START aussi). En combat : M\u00e9ga-\u00e9volution"],
 			['Y', 'Vitesse du jeu (1x, 2x, 3x)'],
@@ -3808,7 +3808,7 @@ module RetrodexGSVitro
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', 'Turbo nelle lotte'],
@@ -3818,7 +3818,7 @@ module RetrodexGSVitro
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Turbo in battles'],
@@ -3828,7 +3828,7 @@ module RetrodexGSVitro
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', 'Turbo en los combates'],
@@ -3838,7 +3838,7 @@ module RetrodexGSVitro
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', 'Ouvre le menu (START aussi)'],
 			['Y', 'Turbo en combat'],
@@ -4079,7 +4079,7 @@ module RetrodexTGOM
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['L', 'Pagina precedente negli elenchi'],
@@ -4088,7 +4088,7 @@ module RetrodexTGOM
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['L', 'Previous page of lists'],
@@ -4097,7 +4097,7 @@ module RetrodexTGOM
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['L', "P\u00e1gina anterior de las listas"],
@@ -4106,7 +4106,7 @@ module RetrodexTGOM
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', 'Ouvre le menu (START aussi)'],
 			['L', "Page pr\u00e9c\u00e9dente des listes"],
@@ -4258,7 +4258,7 @@ module RetrodexTGOMRankUp
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Menu (anche START). Salta le animazioni'],
 			['Y', 'Menu rapido degli oggetti registrati'],
@@ -4267,7 +4267,7 @@ module RetrodexTGOMRankUp
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Menu (START too). Skip animations'],
 			['Y', 'Ready menu of registered items'],
@@ -4276,7 +4276,7 @@ module RetrodexTGOMRankUp
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Men\u00fa (tambi\u00e9n START). Salta animaciones"],
 			['Y', "Men\u00fa r\u00e1pido de objetos registrados"],
@@ -4285,7 +4285,7 @@ module RetrodexTGOMRankUp
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', "Menu (START aussi). Passe les animations"],
 			['Y', "Menu rapide des objets enregistr\u00e9s"],

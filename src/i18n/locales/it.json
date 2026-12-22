@@ -214,7 +214,7 @@
     "playBody": "Nella Libreria tocca Gioca. I tasti sullo schermo funzionano così:",
     "keyA": "conferma e parla",
     "keyB": "indietro (tienilo premuto per correre)",
-    "keyX": "apre il menu",
+    "keyX": "apre il menu (nei giochi GBA e DS: START)",
     "playTip": "Tieni premuto un gioco nella Libreria per salvataggi, copertina e patch.",
     "helpTitle": "Qualcosa non va?",
     "helpBody": "Se un gioco si blocca, Retrodex invia un rapporto anonimo così possiamo correggerlo (puoi spegnerlo in Impostazioni). Questa guida la ritrovi in Impostazioni → Guida."
