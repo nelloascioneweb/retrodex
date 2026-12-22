@@ -506,6 +506,9 @@ static bool startGame(const string &rom, string &error) {
         {"melonds_dsi_sdcard", "disabled"},
         {"melonds_render_mode", "software"},
         {"melonds_threaded_renderer", "enabled"},
+        // With it some programs run into nothing and the emulator crashes
+        // (engine/ios/test/handheld/ds does); a computer does not need it.
+        {"melonds_jit_branch_optimisations", "disabled"},
     };
   } else {
     gVars = {{"mgba_allow_opposing_directions", "no"}};
