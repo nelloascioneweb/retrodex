@@ -90,7 +90,8 @@ jobs:
         run: engine/handheld/test/try.sh "$(cygpath -m "$PWD")/out/handheld.exe" roms "$(cygpath -m "$PWD")/try"
       - name: Pictures
         if: always()
-        run: for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -w0 "$f")"; done; true
+        run: |
+          for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -w0 "$f")"; done; true
 
   mac:
     needs: roms
@@ -126,7 +127,8 @@ jobs:
         run: engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"
       - name: Pictures
         if: always()
-        run: for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -i "$f")"; done; true
+        run: |
+          for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -i "$f")"; done; true
 
   intel:
     needs: mac

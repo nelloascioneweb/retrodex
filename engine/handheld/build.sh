@@ -86,7 +86,7 @@ cp "$font/Silkscreen-Regular.ttf" "$data/font.ttf"
   echo "GBA and DS games in Retrodex are played by the programs below. Their exact"
   echo "sources are in handheld-src.tar.gz, next to the app on GitHub."
   for l in "mGBA:src/mgba/LICENSE" "melonDS DS:src/melondsds/LICENSE" "SDL:src/sdl/LICENSE.txt" "stb:src/stb/LICENSE" \
-           "xdelta:src/xdelta/xdelta3/LICENSE" "liblzma:src/xz/COPYING" "Silkscreen font:$font/OFL.txt"; do
+           "xdelta:src/xdelta/xdelta3/COPYING" "liblzma:src/xz/COPYING" "Silkscreen font:$font/OFL.txt"; do
     printf '\n\n======== %s ========\n\n' "${l%%:*}"; cat "${l#*:}"
   done
 } >"$data/LICENSES.txt"

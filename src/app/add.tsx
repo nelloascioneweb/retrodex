@@ -30,6 +30,9 @@ import { reportError } from '@/lib/error-report';
 
 type Picked = { zip: PickedZip; info: ZipInfo | null };
 
+/** Files of a patch's Windows installer, picked alone instead of its archive. */
+const INSTALL_FILE = /\.(bat|cmd|ps1|exe|vbs)$/i;
+
 /**
  * Import flow (roadmap phase 4). Three ways in:
  * - game only (also a game with the patch already inside);
@@ -134,6 +137,13 @@ export default function AddGameScreen() {
   };
 
   const read = async (which: 'game' | 'patch', zip: PickedZip) => {
+    // A file taken out of a patch (its "INSTALLA ITALIANO.bat", an .exe)
+    // instead of the patch's archive: say so before reading it.
+    if (INSTALL_FILE.test(zip.name ?? '')) {
+      Alert.alert(t('add.pickedScriptTitle'), t('add.pickedScript', { name: zip.name }));
+      releaseZip(zip);
+      return;
+    }
     try {
       clear(which);
       const entry: Picked = { zip, info: null };
