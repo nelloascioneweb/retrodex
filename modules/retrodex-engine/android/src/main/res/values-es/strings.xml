@@ -21,5 +21,9 @@
     <string name="emu_slot_replace_body">Se reemplazará el estado guardado antes en esta ranura.</string>
     <string name="emu_slot_replace">Reemplazar</string>
     <string name="emu_cancel">Cancelar</string>
+    <string name="emu_restart">Empezar de nuevo</string>
+    <string name="emu_restart_title">¿Empezar el juego de nuevo?</string>
+    <string name="emu_restart_body">El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.</string>
+    <string name="emu_resumed">Has vuelto a donde lo dejaste</string>
     <string name="emu_error_start">No se pudo iniciar este juego</string>
 </resources>
