@@ -43,7 +43,7 @@ ok(one.list().map(\.name) == ["Game.rxdata", "Game_1.rxdata"], "two slots")
 try one.replace(set("Game.rxdata", "v2"))
 ok(one.list().map(\.name) == ["Game.rxdata"], "slots follow the chosen save")
 ok(read(one.saves.appendingPathComponent("Game.rxdata")) == "v2", "replaced")
-ok(read(one.game.appendingPathComponent("Game.rxdata")) == nil, "game folder untouched")
+ok(read(one.game.appendingPathComponent("Game.rxdata")) == "v2", "also where an old game reads")
 ok(read(one.game.appendingPathComponent("Shipped.rxdata")) == "ships with the game", "shipped file untouched")
 let copy = one.backups.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: one.backups.path)[0])
 ok(read(copy.appendingPathComponent("Game.rxdata")) == "v1" && read(copy.appendingPathComponent("Game_1.rxdata")) == "slot 1", "backup")
@@ -78,6 +78,7 @@ ok(gba.copies().count == 6, "six copies")
 
 // Safety copies: only when something changed, the last of each day, back in use when asked.
 let safe = make("Safe")
+try FileManager.default.createDirectory(at: safe.game, withIntermediateDirectories: true)
 try safe.snapshot()
 ok(safe.copies().isEmpty, "nothing to copy")
 try write(safe.saves.appendingPathComponent("Game.rxdata"), "good", t + 100_000)
@@ -118,4 +119,49 @@ let hidden = make("Hidden")
 try write(hidden.game.appendingPathComponent("Game.rxdata"), "looks old", t)
 try hidden.replace(set("Game.rxdata", "cloud"))
 ok(read(hidden.files(of: hidden.copies()[0])[0].url) == "looks old", "kept before replacing")
+
+// Seen on 22/12/2026: a save only in the save folder, for a game that reads next to Game.ini.
+func file(_ folder: URL, _ name: String) -> URL { folder.appendingPathComponent(name) }
+let left = make("Left")
+try FileManager.default.createDirectory(at: left.game, withIntermediateDirectories: true)
+try write(file(left.saves, "Game.rxdata"), "left", t + 100_000)
+try left.snapshot()
+try left.restore(left.copies()[0])
+ok(read(file(left.game, "Game.rxdata")) == "left", "restored where the game reads")
+try left.replace(set("Game.rxdata", "cloud", "Game_1.rxdata", "slot"))
+ok(read(file(left.game, "Game.rxdata")) == "cloud", "downloaded where the game reads")
+try left.replace(set("Game.rxdata", "cloud"))
+ok(left.list().count == 1 && read(file(left.game, "Game_1.rxdata")) == nil, "no slot comes back from the other place")
+try left.add(set("Game_2.rxdata", "by hand"))
+ok(left.list().count == 2 && read(file(left.game, "Game_2.rxdata")) == "by hand", "added next to the others")
+
+// Both places have the player's save: a patch must not touch either.
+let now = Date().timeIntervalSince1970 * 1000
+let both = try left.protect()
+try write(file(left.game, "Game.rxdata"), "ships with the patch", now)
+left.installed(both)
+try RetrodexCloudSaves.giveBack(both)
+ok(read(file(left.game, "Game.rxdata")) == "cloud", "the game still finds it")
+ok(left.list().count == 2, "still the player's")
+
+// Left by a deleted game: a safety copy, then a clean start.
+let again = make("Again")
+try write(file(again.saves, "Game.rxdata"), "old playthrough", t)
+try write(file(again.game, "Sample.rxdata"), "ships with the game", t + 900_000)
+again.installed([])
+try again.shelve()
+ok(again.list().isEmpty && again.copies().count == 1, "shelved")
+// Right after the import, or with the clock moved back: still the player's.
+try write(file(again.game, "Game.rxdata"), "clock moved back", t - 86_400_000)
+ok(again.list().count == 1, "seen with the clock moved back")
+try write(file(again.saves, "Game.rxdata"), "written in the future", now + 86_400_000)
+ok(read(again.list()[0].url) == "clock moved back", "a date in the future is not the newest")
+try again.replace(set("Game.rxdata", "cloud"))
+ok(again.copies().count == 3, "two files with the same name: both kept")
+
+// Installed by an older Retrodex with the clock ahead.
+let ahead = RetrodexCloudSaves(game: root.appendingPathComponent("games/Ahead"), saves: root.appendingPathComponent("saves/Ahead"),
+                               backups: root.appendingPathComponent("backups/Ahead"), handheld: false, installedAt: now + 86_400_000)
+try write(file(ahead.game, "Game.rxdata"), "played", now)
+ok(ahead.list().count == 1, "seen even if the import looks like tomorrow")
 print("\(checks) checks passed")

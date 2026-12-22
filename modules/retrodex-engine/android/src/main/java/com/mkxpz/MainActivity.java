@@ -31,6 +31,7 @@ import android.net.Uri;
 import android.util.Log;
 import android.util.TypedValue;
 import java.util.Locale;
+import io.github.nelloascioneweb.retrodex.engine.GameSaves;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.File;
@@ -754,11 +755,10 @@ public class MainActivity extends SDLActivity
         dialog.setCancelable(false);
         dialog.show();
 
-        final File saveDir = saveDirFor(this, GAME_PATH);
         final File gameDir = new File(GAME_PATH);
 
         new Thread(() -> {
-            final int imported = SaveTransfer.importUserSaves(MainActivity.this, uris, saveDir, gameDir).imported.size();
+            final int imported = SaveTransfer.importUserSaves(MainActivity.this, uris, gameDir).imported.size();
 
             runOnUiThread(() -> {
                 dialog.dismiss();
@@ -793,11 +793,10 @@ public class MainActivity extends SDLActivity
         dialog.setCancelable(false);
         dialog.show();
 
-        final File saveDir = saveDirFor(this, GAME_PATH);
         final File gameDir = new File(GAME_PATH);
 
         new Thread(() -> {
-            final List<File> saves = SaveTransfer.findUserSaves(saveDir, gameDir);
+            final List<File> saves = new ArrayList<>(GameSaves.of(MainActivity.this, gameDir).list().values());
             final int total = saves.size();
             final int exported = SaveTransfer.exportFiles(MainActivity.this, treeUri, saves).size();
 

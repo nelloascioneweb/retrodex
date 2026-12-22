@@ -4,6 +4,7 @@
  * here, so that the tests can run it anywhere.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import {
   copyFileSync,
   cpSync,
@@ -18,6 +19,7 @@ import {
   statSync,
   utimesSync,
   writeFileSync,
+  type WriteStream,
 } from 'node:fs';
 import { copyFile, rename } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
@@ -409,6 +411,7 @@ export class Engine {
         from: folder ? path : dirname(uri),
         ...(folder && { fromFolder: true }),
       });
+      this.saves(dest).installed();
       return dest;
     } finally {
       rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
@@ -901,6 +904,7 @@ export class Engine {
     const part = file + '.part';
     const max = this.sound.size;
     mkdirSync(dirname(file), { recursive: true });
+    let out: WriteStream | undefined;
     try {
       const res = await fetch(this.sound.url, {
         headers: { 'User-Agent': 'Retrodex' },
@@ -918,11 +922,13 @@ export class Engine {
             yield c;
           }
         },
-        createWriteStream(part)
+        (out = createWriteStream(part))
       );
       if (hash.digest('hex') !== this.sound.sha256) throw new Error('Wrong file');
       await move(part, file);
     } finally {
+      // Stopped while it was still opening: the file would appear after this.
+      if (out && !out.closed) await once(out, 'close');
       rmSync(part, { force: true });
     }
   }

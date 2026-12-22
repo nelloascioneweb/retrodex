@@ -56,7 +56,7 @@ public class CloudSavesTest {
         one.replace(set("Game.rxdata", "v2"));
         ok(read(new File(saves, "Game.rxdata")).equals("v2"), "replaced");
         ok(!new File(saves, "Game_1.rxdata").exists(), "slots follow the chosen save");
-        ok(!new File(game, "Game.rxdata").exists(), "game folder untouched");
+        ok(read(new File(game, "Game.rxdata")).equals("v2"), "also where an old game reads");
         ok(read(new File(game, "Shipped.rxdata")).equals("ships with the game"), "shipped file untouched");
         File copy = back.listFiles()[0];
         ok(read(new File(copy, "Game.rxdata")).equals("v1") && read(new File(copy, "Game_1.rxdata")).equals("slot 1"), "backup");
@@ -114,6 +114,7 @@ public class CloudSavesTest {
         saves = new File(root, "saves/Safe");
         back = new File(root, "backups/Safe");
         game = new File(root, "games/Safe");
+        game.mkdirs();
         CloudSaves safe = new CloudSaves(game, saves, back, false, t);
         safe.snapshot();
         ok(safe.copies().isEmpty(), "nothing to copy");
@@ -158,6 +159,56 @@ public class CloudSavesTest {
         CloudSaves hidden = new CloudSaves(game, new File(root, "saves/Hidden"), new File(root, "backups/Hidden"), false, t);
         hidden.replace(set("Game.rxdata", "cloud"));
         ok(read(new File(hidden.copies().get(0), "Game.rxdata")).equals("looks old"), "kept before replacing");
+
+        // Seen on 22/12/2026: a save only in the save folder, for a game that reads next to Game.ini.
+        game = new File(root, "games/Left");
+        game.mkdirs();
+        saves = new File(root, "saves/Left");
+        write(new File(saves, "Game.rxdata"), "left", t + 100_000);
+        CloudSaves left = new CloudSaves(game, saves, new File(root, "backups/Left"), false, t + 200_000);
+        left.snapshot();
+        left.restore(left.copies().get(0).getName());
+        ok(read(new File(game, "Game.rxdata")).equals("left"), "restored where the game reads");
+        left.replace(set("Game.rxdata", "cloud", "Game_1.rxdata", "slot"));
+        ok(read(new File(game, "Game.rxdata")).equals("cloud"), "downloaded where the game reads");
+        left.replace(set("Game.rxdata", "cloud"));
+        ok(left.list().size() == 1 && !new File(game, "Game_1.rxdata").exists(), "no slot comes back from the other place");
+        left.add(set("Game_2.rxdata", "by hand"));
+        ok(left.list().size() == 2 && read(new File(game, "Game_2.rxdata")).equals("by hand"), "added next to the others");
+
+        // Both places have the player's save: a patch must not touch either.
+        beside = left.protect();
+        write(new File(game, "Game.rxdata"), "ships with the patch", System.currentTimeMillis());
+        left.installed(beside);
+        CloudSaves.giveBack(beside);
+        ok(read(new File(game, "Game.rxdata")).equals("cloud"), "the game still finds it");
+        ok(left.list().size() == 2, "still the player's");
+
+        // Left by a deleted game: a safety copy, then a clean start.
+        saves = new File(root, "saves/Again");
+        game = new File(root, "games/Again");
+        write(new File(saves, "Game.rxdata"), "old playthrough", t);
+        write(new File(game, "Sample.rxdata"), "ships with the game", t);
+        long now = System.currentTimeMillis();
+        CloudSaves again = new CloudSaves(game, saves, new File(root, "backups/Again"), false, now);
+        again.installed(Collections.emptyMap());
+        again.shelve();
+        ok(again.list().isEmpty() && again.copies().size() == 1, "shelved: " + again.list());
+        // Right after the import, or with the clock moved back: still the player's.
+        write(new File(game, "Game.rxdata"), "first minute", now + 1_000);
+        ok(again.list().size() == 1, "seen in the first minute");
+        write(new File(game, "Game.rxdata"), "clock moved back", now - 86_400_000L);
+        ok(read(again.list().get("Game.rxdata")).equals("clock moved back"), "seen with the clock moved back");
+        write(new File(saves, "Game.rxdata"), "written in the future", now + 86_400_000L);
+        ok(read(again.list().get("Game.rxdata")).equals("clock moved back"), "a date in the future is not the newest");
+        again.replace(set("Game.rxdata", "cloud"));
+        ok(again.copies().size() == 3, "two files with the same name: both kept");
+
+        // Installed by an older Retrodex with the clock ahead.
+        game = new File(root, "games/Ahead");
+        write(new File(game, "Game.rxdata"), "played", now);
+        ok(new CloudSaves(game, new File(root, "saves/Ahead"), new File(root, "backups/Ahead"), false, now + 86_400_000L).list().size() == 1,
+            "seen even if the import looks like tomorrow");
         System.out.println(checks + " checks passed");
     }
 }

@@ -93,6 +93,28 @@ test('a patch that brings a save of its own never takes the place of the player\
   assert.equal(await text(app, game, 'Game.rxdata'), 'forty hours');
 });
 
+test('a save goes where the game reads it, whatever the clock says', async () => {
+  const app = make();
+  const game = await install(app, [...GAME(), ['Sample.rxdata', 'of the game']]);
+  // Only in the save folder, for a game that reads next to Game.ini (seen on Android on 22/12/2026).
+  put(join(app.dir, 'data/saves/Prova/Game.rxdata'), 'left');
+  await app.engine.replaceSaves(game, [item('Game.rxdata', 'cloud'), item('Game_1.rxdata', 'slot')]);
+  assert.equal(readFileSync(join(game, 'Game.rxdata'), 'utf8'), 'cloud');
+  await app.engine.replaceSaves(game, [item('Game.rxdata', 'cloud')]);
+  assert.deepEqual((await app.engine.listSaves(game)).map((s) => s.name), ['Game.rxdata']);
+  // A patch with a save of its own, when both places have the player's.
+  const z = zip(join(app.dir, 'patch.zip'), [['Data/Map001.rxdata', 'translated'], ['Game.rxdata', 'of the patch']]);
+  await app.engine.prepareZip(z, 1, 'patch');
+  await app.engine.applyPatch(z, 'patch.zip', 1, game);
+  assert.equal(readFileSync(join(game, 'Game.rxdata'), 'utf8'), 'cloud');
+  // The clock of the PC goes back, and the other file comes from the future.
+  const file = put(join(game, 'Game.rxdata'), 'played');
+  const [past, future] = [new Date(Date.now() - 864e5), new Date(Date.now() + 864e5)];
+  utimesSync(file, past, past);
+  utimesSync(join(app.dir, 'data/saves/Prova/Game.rxdata'), future, future);
+  assert.equal(await text(app, game, 'Game.rxdata'), 'played');
+});
+
 test('the saves of a game in a folder are found, the last playthrough only', async () => {
   const app = make();
   const game = await install(app, [...GAME(), ['Example.rxdata', 'of the game']]);

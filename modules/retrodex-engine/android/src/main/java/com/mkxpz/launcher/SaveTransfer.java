@@ -19,9 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.json.JSONObject;
-
-import io.github.nelloascioneweb.retrodex.engine.CloudSaves;
 import io.github.nelloascioneweb.retrodex.engine.GameSaves;
 
 /**
@@ -103,57 +100,6 @@ public final class SaveTransfer
         }
     }
 
-    /** Files modified less than this long after the import count as the game's own. */
-    private static final long IMPORT_MARGIN_MS = 60_000;
-
-    /**
-     * Retrodex: the player's own saves. Everything in the game's save folder,
-     * plus save files in the game folder (classic RPG Maker games write there)
-     * that were changed after the game was imported or patched. Files that
-     * ship inside the game, like "Chap 1 complete.rxdata", are left out.
-     * Games copied by hand (no retrodex.json) keep every save file found.
-     */
-    public static List<File> findUserSaves(File saveDir, File gameDir)
-    {
-        Map<String, File> unique = new LinkedHashMap<>();
-        if (saveDir != null && saveDir.isDirectory())
-            collectSaveFiles(saveDir, unique);
-
-        if (gameDir != null && gameDir.isDirectory()) {
-            Map<String, File> inGame = new LinkedHashMap<>();
-            collectSaveFiles(gameDir, inGame);
-            long since = installedAt(gameDir);
-            for (File f : inGame.values()) {
-                if (since > 0 && f.lastModified() <= since + IMPORT_MARGIN_MS)
-                    continue;
-                // The same name in both places (saves imported once, then
-                // played in a game that writes next to Game.ini): the last
-                // one written is the player's.
-                File other = unique.get(f.getName());
-                if (other == null || f.lastModified() > other.lastModified())
-                    unique.put(f.getName(), f);
-            }
-        }
-        return new ArrayList<>(unique.values());
-    }
-
-    /** Latest import or patch time from the game's retrodex.json, or 0. */
-    private static long installedAt(File gameDir)
-    {
-        File meta = new File(gameDir, "retrodex.json");
-        if (!meta.isFile())
-            return 0;
-        try (InputStream in = new FileInputStream(meta)) {
-            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-            copy(in, bytes);
-            JSONObject json = new JSONObject(bytes.toString("UTF-8"));
-            return Math.max(json.optLong("importedAt", 0), json.optLong("patchedAt", 0));
-        } catch (Exception e) {
-            Log.w(TAG, "Could not read " + meta, e);
-            return 0;
-        }
-    }
-
     /**
      * Copies [files] into the document tree selected by the user.
      *
@@ -211,56 +157,44 @@ public final class SaveTransfer
     }
 
     /**
-     * Retrodex: copies the chosen documents into the game's save folder, and
-     * also into the game folder when a file with the same name is already
-     * there or the game has never saved to its save folder (classic RPG
-     * Maker games read their saves from the game folder).
+     * Retrodex: the chosen documents become the game's saves, next to those
+     * with other names. Nothing changes if a copy of the saves of now cannot
+     * be made.
      */
-    public static ImportResult importUserSaves(Context context, List<Uri> uris, File saveDir, File gameDir)
+    public static ImportResult importUserSaves(Context context, List<Uri> uris, File gameDir)
     {
         ContentResolver resolver = context.getContentResolver();
         ImportResult result = new ImportResult();
-        // Games that never wrote to their save folder keep saves in the game
-        // folder (old Essentials, e.g. Opalo, saves to "." when Windows'
-        // "Saved Games" folder is not available): put imports there too.
-        Map<String, File> existing = new LinkedHashMap<>();
-        if (saveDir.isDirectory())
-            collectSaveFiles(saveDir, existing);
-        boolean gameFolderSaves = existing.isEmpty();
-        for (String name : existing.keySet())
-            if (gameDir != null && new File(gameDir, name).isFile())
-                gameFolderSaves = true;
-        saveDir.mkdirs();
-        try {
-            if (gameDir != null)
-                GameSaves.of(context, gameDir).snapshot();
-        } catch (IOException e) {
-            // No copy of the saves about to be replaced: nothing is replaced.
-            Log.w(TAG, "No safety copy, nothing imported", e);
-            for (Uri uri : uris)
-                result.skipped.add(String.valueOf(displayName(context, uri)));
-            return result;
-        }
+        Map<String, byte[]> files = new LinkedHashMap<>();
         for (Uri uri : uris) {
             String name = queryDisplayName(resolver, uri);
             if (name == null || name.isEmpty())
                 name = new File(String.valueOf(uri.getLastPathSegment())).getName();
-            if (!isSaveFileName(name)) {
+            if (!isSaveFileName(name) || name.startsWith(".")) {
                 Log.w(TAG, "Skipping non-save file: " + name);
                 result.skipped.add(name);
                 continue;
             }
-            try {
-                copyFromUri(resolver, uri, new File(saveDir, name));
-                File inGame = gameDir == null ? null : new File(gameDir, name);
-                if (inGame != null && (inGame.isFile() || gameFolderSaves))
-                    copyFromUri(resolver, uri, inGame);
-                Log.i(TAG, "Imported " + name + " -> " + saveDir.getAbsolutePath());
-                result.imported.add(name);
-            } catch (IOException e) {
-                Log.w(TAG, "Failed to import save file from " + uri, e);
+            try (InputStream in = resolver.openInputStream(uri)) {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                if (in != null)
+                    copy(in, bytes);
+                if (bytes.size() == 0)
+                    throw new IOException("Empty file");
+                files.put(name, bytes.toByteArray());
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "Failed to read save file from " + uri, e);
                 result.skipped.add(name);
             }
+        }
+        if (files.isEmpty())
+            return result;
+        try {
+            GameSaves.of(context, gameDir).add(files);
+            result.imported.addAll(files.keySet());
+        } catch (IOException e) {
+            Log.w(TAG, "Nothing imported", e);
+            result.skipped.addAll(files.keySet());
         }
         return result;
     }

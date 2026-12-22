@@ -419,7 +419,13 @@ enum RetrodexImport {
       throw Exception(name: "ERR_NOT_A_GAME", description: "Game.ini not found in the archive", code: "ERR_NOT_A_GAME")
     }
     prepareGame(game)
-    writeMeta(game) { $0["source"] = name; $0["importedAt"] = nowMs(); $0["namesComposed"] = true }
+    writeMeta(game) { meta in
+      // Imported again over a patched one: the patch is gone.
+      for key in meta.keys where key.hasPrefix("patch") { meta[key] = nil }
+      meta["source"] = name
+      meta["importedAt"] = nowMs()
+      meta["namesComposed"] = true
+    }
     return game.path
   }
 
@@ -540,15 +546,19 @@ enum RetrodexImport {
         try saves.snapshot()
       }
     }
-    // Two versions of a game can have the same folder name inside, and so the
-    // same save folder: it goes with the last one.
-    let others = ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
-      .filter { $0.lastPathComponent != top.lastPathComponent }
-    if !others.contains(where: { (findGameFolder($0) ?? $0).lastPathComponent == game.lastPathComponent }) {
+    // The game first: if that fails its saves stay.
+    try FileManager.default.removeItem(at: top)
+    if !othersWithSaves(of: game, top: top) {
       try? FileManager.default.removeItem(at: RetrodexPaths.support.appendingPathComponent("saves").appendingPathComponent(game.lastPathComponent))
     }
     try? FileManager.default.removeItem(at: RetrodexArt.dir(game))
-    try FileManager.default.removeItem(at: top)
+  }
+
+  /// Two versions of a game can have the same folder name inside, and so the same save folder.
+  static func othersWithSaves(of game: URL, top: URL) -> Bool {
+    ((try? FileManager.default.contentsOfDirectory(at: RetrodexPaths.games, includingPropertiesForKeys: nil)) ?? [])
+      .filter { $0.lastPathComponent != top.lastPathComponent }
+      .contains { (findGameFolder($0) ?? $0).lastPathComponent == game.lastPathComponent }
   }
 }
 

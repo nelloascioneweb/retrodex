@@ -1,4 +1,9 @@
-/** The player's saves of one game. Same rules as CloudSaves.java. */
+/**
+ * The player's saves of one game. Same rules as CloudSaves.java: what ships
+ * with the game is not the player's, and new saves always go both to the save
+ * folder and next to Game.ini, because nobody can tell for sure where a game
+ * reads.
+ */
 import { createHash } from 'node:crypto';
 import {
   closeSync,
@@ -14,12 +19,14 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { SAVE_FILE } from './handheld';
 
 /** Files modified less than this long after the import are the game's own. */
 const IMPORT_MARGIN_MS = 60_000;
+/** In the game folder: size and SHA-256 of the save files that ship with the game. */
+const SHIPPED = 'retrodex-shipped.txt';
 /** Safety copies kept for each game: the last ones, and the last one of each recent day. */
 const KEEP_LAST = 6;
 const KEEP_DAYS = 7;
@@ -51,9 +58,56 @@ export class Saves {
       if (existsSync(file) && statSync(file).size) found.set(SAVE_FILE, file);
       return found;
     }
-    collect(this.saves, found, 0, 0);
-    collect(this.game, found, this.installedAt > 0 ? this.installedAt + IMPORT_MARGIN_MS : 0, 0);
+    collect(this.saves, found, () => true);
+    collect(this.game, found, this.players());
     return found;
+  }
+
+  /** Tells the player's files in the game folder from the ones that ship with the game. */
+  private players(): (path: string) => boolean {
+    const file = join(this.game, SHIPPED);
+    if (!existsSync(file)) {
+      // Installed by an older Retrodex: only the dates can tell. An
+      // installation in the future means a wrong clock, and tells nothing.
+      const after = this.installedAt > 0 && this.installedAt <= Date.now() ? this.installedAt + IMPORT_MARGIN_MS : 0;
+      return (path) => statSync(path).mtimeMs > after;
+    }
+    const shipped = new Set(readFileSync(file, 'utf8').split('\n'));
+    const sizes = new Set([...shipped].map((line) => Number(line.split(' ')[0])));
+    return (path) => !sizes.has(statSync(path).size) || !shipped.has(line(readFileSync(path)));
+  }
+
+  /** All the player's saves in the game folder, also when the save folder has newer ones. */
+  private besideGame(): string[] {
+    const mine = this.players();
+    const out: string[] = [];
+    collect(this.game, new Map(), (path) => {
+      if (mine(path)) out.push(path);
+      return false;
+    });
+    return out;
+  }
+
+  /**
+   * Call when the game, or something over it, has just been installed: the
+   * save files that are there now ship with it, apart from the player's.
+   */
+  installed(players: Buffer[] = []): void {
+    if (this.handheld) return;
+    const lines = new Set<string>();
+    collect(this.game, new Map(), (path) => {
+      lines.add(line(readFileSync(path)));
+      return false;
+    });
+    for (const data of players) lines.delete(line(data));
+    const file = join(this.game, SHIPPED);
+    try {
+      writeWhole(file + '.part', Buffer.from([...lines].sort().join('\n')));
+      renameSync(file + '.part', file);
+    } catch {
+      // The dates will tell, as before.
+      for (const f of [file, file + '.part']) rmSync(f, { force: true });
+    }
   }
 
   /** Changes at every save. */
@@ -83,17 +137,22 @@ export class Saves {
         const beside = join(this.game, name);
         if (!kept.has(name) && existsSync(beside) && statSync(beside).size) kept.set(name, beside);
       }
+    // Two different files with the same name: both are kept, the one in use last.
+    const others = new Map(kept);
+    if (!this.handheld)
+      for (const [name, path] of kept)
+        for (const f of [join(resolve(this.saves), name), join(resolve(this.game), name)])
+          if (f !== path && existsSync(f) && statSync(f).size && !readFileSync(f).equals(readFileSync(path))) others.set(name, f);
+    if ([...others].some(([name, path]) => kept.get(name) !== path)) this.keep(others);
     this.keep(kept);
 
     // 2. The new files, complete, next to where they go.
-    const inGame = !this.handheld && (!old.size || [...old].some(([name, p]) => !this.inSaves(p) || existsSync(join(this.game, name))));
     const moves: [string, string][] = [];
     try {
       for (const [name, data] of files) {
-        const targets = [join(this.saves, name)];
-        const was = old.get(name);
-        if (was && was !== targets[0]) targets.push(was);
-        else if (inGame || (!this.handheld && existsSync(join(this.game, name)))) targets.push(join(this.game, name));
+        const targets = new Set([join(resolve(this.saves), name)]);
+        if (!this.handheld) targets.add(join(resolve(this.game), name));
+        if (old.has(name)) targets.add(old.get(name)!);
         for (const target of targets) {
           const part = join(dirname(target), basename(target) + '.cloudpart');
           moves.push([part, target]);
@@ -113,13 +172,16 @@ export class Saves {
     }
 
     // 4. Slots that the other save does not have (their copy is in step 1).
-    for (const [name, path] of this.list()) if (!files.has(name)) rmSync(path);
+    for (const [name, path] of old) {
+      if (files.has(name)) continue;
+      for (const f of [path, join(this.saves, name)]) rmSync(f, { force: true });
+      const beside = join(this.game, name);
+      if (!this.handheld && existsSync(beside) && this.players()(beside)) rmSync(beside);
+    }
 
     // 5. Where the player had left the game: it belongs to the old save.
     if (this.handheld) rmSync(join(this.saves, 'resume.state'), { force: true });
   }
-
-  private inSaves = (path: string) => path.startsWith(resolve(this.saves) + sep);
 
   // ---------- safety copies ----------
 
@@ -194,9 +256,11 @@ export class Saves {
    */
   protect(): () => void {
     this.snapshot();
-    const beside = this.handheld ? [] : [...this.list()].filter(([, path]) => !this.inSaves(path));
-    const kept = beside.map(([name, path]) => {
+    const now = this.list();
+    const kept = (this.handheld ? [] : this.besideGame()).map((path) => {
+      const name = basename(path);
       const data = readFileSync(path);
+      if (now.get(name) !== path) return { path, data };
       const { atime, mtime } = statSync(path);
       mkdirSync(this.saves, { recursive: true });
       // The save folder has no date limit: there it stays the player's.
@@ -204,7 +268,10 @@ export class Saves {
       utimesSync(join(this.saves, name), atime, mtime);
       return { path, data };
     });
-    return () => kept.forEach(({ path, data }) => writeWhole(path, data));
+    return () => {
+      this.installed(kept.map(({ data }) => data));
+      kept.forEach(({ path, data }) => writeWhole(path, data));
+    };
   }
 }
 
@@ -219,17 +286,24 @@ function writeWhole(path: string, data: Buffer): void {
   }
 }
 
-export function collect(dir: string, out: Map<string, string>, after: number, depth: number): void {
+const line = (data: Buffer) => `${data.length} ${sha256(data)}`;
+
+/** A date in the future comes from a clock that was wrong: anything written since is newer. */
+function writtenAt(path: string): number {
+  const time = statSync(path).mtimeMs;
+  return time > Date.now() + 2_000 ? time - 1e15 : time;
+}
+
+export function collect(dir: string, out: Map<string, string>, players: (path: string) => boolean, depth = 0): void {
   if (depth > 4 || !existsSync(dir)) return;
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const path = join(resolve(dir), e.name);
     if (e.isDirectory()) {
-      if (!SKIP.has(e.name.toLowerCase())) collect(path, out, after, depth + 1);
+      if (!SKIP.has(e.name.toLowerCase())) collect(path, out, players, depth + 1);
     } else if (isSaveName(e.name)) {
-      const s = statSync(path);
-      if (!s.size || s.mtimeMs <= after) continue;
+      if (!statSync(path).size || !players(path)) continue;
       const other = out.get(e.name);
-      if (!other || s.mtimeMs > statSync(other).mtimeMs) out.set(e.name, path);
+      if (!other || writtenAt(path) > writtenAt(other)) out.set(e.name, path);
     }
   }
 }

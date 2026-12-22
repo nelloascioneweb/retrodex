@@ -6,98 +6,27 @@ import UniformTypeIdentifiers
 // Export and import of the player's saves on iPhone: the same rules as the
 // Android SaveTransfer.java, with the iOS file picker.
 enum RetrodexSaves {
-  static let extensions = [".rxdata", ".rvdata", ".rvdata2"]
-  /// Saves written within a minute of the import are the game's own.
-  static let importMargin: TimeInterval = 60
-
-  static func isSaveFileName(_ name: String) -> Bool {
-    let lower = name.lowercased()
-    return extensions.contains { lower.hasSuffix($0) }
-  }
-
-  /// Save files under [dir] (not in Data/, where games keep their own data),
-  /// first one found per name.
-  static func collect(_ dir: URL, into out: inout [String: URL], order: inout [String]) {
-    let fm = FileManager.default
-    let children = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-    for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-      let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-      if isDir {
-        if child.lastPathComponent.lowercased() == "data" { continue }
-        collect(child, into: &out, order: &order)
-      } else if isSaveFileName(child.lastPathComponent), out[child.lastPathComponent] == nil {
-        out[child.lastPathComponent] = child
-        order.append(child.lastPathComponent)
-      }
-    }
-  }
-
-  static func installedAt(_ game: URL) -> Date? {
-    let meta = RetrodexImport.readMeta(game)
-    let ms = max((meta["importedAt"] as? Double) ?? 0, (meta["patchedAt"] as? Double) ?? 0)
-    return ms > 0 ? Date(timeIntervalSince1970: ms / 1000) : nil
-  }
-
-  /// The player's saves: everything in the save folder, plus save files in
-  /// the game folder written after the import (games that save next to Game.ini).
-  static func findUserSaves(_ game: URL) -> [URL] {
-    var found: [String: URL] = [:]
-    var order: [String] = []
-    collect(RetrodexPaths.saveDir(for: game), into: &found, order: &order)
-    var inGame: [String: URL] = [:]
-    var inGameOrder: [String] = []
-    collect(game, into: &inGame, order: &inGameOrder)
-    let since = installedAt(game)
-    func modified(_ url: URL) -> Date {
-      (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-    }
-    for name in inGameOrder {
-      let url = inGame[name]!
-      if let since, modified(url) <= since.addingTimeInterval(importMargin) { continue }
-      // The same name in both places (saves imported once, then played in a
-      // game that writes next to Game.ini): the last one written is the player's.
-      if let other = found[name] {
-        if modified(url) > modified(other) { found[name] = url }
-      } else {
-        found[name] = url
-        order.append(name)
-      }
-    }
-    return order.compactMap { found[$0] }
-  }
-
-  /// Copies picked files into the save folder (and into the game folder when
-  /// the game keeps its saves there). Not save files are skipped.
+  /// The picked files become the game's saves, next to those with other names.
+  /// Nothing changes if a copy of the saves of now cannot be made.
   static func importFiles(_ urls: [URL], game: URL) -> [String: [String]] {
-    let fm = FileManager.default
-    let saveDir = RetrodexPaths.saveDir(for: game)
-    var existing: [String: URL] = [:]
-    var order: [String] = []
-    collect(saveDir, into: &existing, order: &order)
-    let gameFolderSaves = existing.isEmpty || existing.keys.contains { fm.fileExists(atPath: game.appendingPathComponent($0).path) }
-    var imported: [String] = []
+    var files: [(name: String, data: Data)] = []
     var skipped: [String] = []
-    // Without a copy of the saves about to be replaced, nothing is replaced.
-    guard (try? RetrodexEngineModule.cloudSaves(game.path).snapshot()) != nil else {
-      return ["imported": [], "skipped": urls.map(\.lastPathComponent)]
-    }
     for url in urls {
       let name = url.lastPathComponent
-      guard isSaveFileName(name) else { skipped.append(name); continue }
-      do {
-        let data = try Data(contentsOf: url)
-        if data.isEmpty { throw cloudError("Empty file") }
-        try data.write(to: saveDir.appendingPathComponent(name), options: .atomic)
-        let inGame = game.appendingPathComponent(name)
-        if fm.fileExists(atPath: inGame.path) || gameFolderSaves {
-          try data.write(to: inGame, options: .atomic)
-        }
-        imported.append(name)
-      } catch {
+      if RetrodexCloudSaves.isSaveName(name), !name.hasPrefix("."), !files.contains(where: { $0.name == name }),
+         let data = try? Data(contentsOf: url), !data.isEmpty {
+        files.append((name, data))
+      } else {
         skipped.append(name)
       }
     }
-    return ["imported": imported, "skipped": skipped]
+    if files.isEmpty { return ["imported": [], "skipped": skipped] }
+    do {
+      try RetrodexEngineModule.cloudSaves(game.path).add(files)
+      return ["imported": files.map(\.name), "skipped": skipped]
+    } catch {
+      return ["imported": [], "skipped": skipped + files.map(\.name)]
+    }
   }
 }
 
@@ -151,7 +80,7 @@ final class RetrodexSavesPicker: NSObject, UIDocumentPickerDelegate {
       // A GBA/DS game has one cartridge save, exported as "<title>.sav".
       let saves: [(URL, String)] = handheld
         ? RetrodexHandheld.cartridgeSave(game).map { [($0, RetrodexHandheld.exportName(game))] } ?? []
-        : RetrodexSaves.findUserSaves(game).map { ($0, $0.lastPathComponent) }
+        : ((try? RetrodexEngineModule.cloudSaves(gamePath).list()) ?? []).map { ($0.url, $0.name) }
       if saves.isEmpty {
         promise.resolve(["exported": [String]()])
         return

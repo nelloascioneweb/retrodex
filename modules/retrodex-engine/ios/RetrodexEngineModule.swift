@@ -320,6 +320,7 @@ public class RetrodexEngineModule: Module {
     guard let game, RetrodexHandheld.isGameDir(game) else { return try install() }
     let beside = try cloudSaves(game.path).protect()
     let result = Result { try install() }
+    try cloudSaves(game.path).installed(beside)
     try RetrodexCloudSaves.giveBack(beside)
     return try result.get()
   }
@@ -372,9 +373,17 @@ public class RetrodexEngineModule: Module {
 
   static func importAny(uri: String, name: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
     if let rom = try RetrodexHandheld.importRom(uri: uri, pickedName: name, progress: progress) { return rom }
-    return try keepingSaves(RetrodexImport.findGameFolder(RetrodexImport.folder(uri: uri, pickedName: name))) {
+    let folder = RetrodexImport.folder(uri: uri, pickedName: name)
+    let old = RetrodexImport.findGameFolder(folder)
+    let path = try keepingSaves(old) {
       try RetrodexImport.importZip(uri: uri, pickedName: name, progress: progress)
     }
+    if old == nil {
+      let saves = try cloudSaves(path)
+      saves.installed([])
+      if !RetrodexImport.othersWithSaves(of: URL(fileURLWithPath: path), top: folder) { try saves.shelve() }
+    }
+    return path
   }
 
   static func applyAny(uri: String, name: String, gamePath: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> Int {

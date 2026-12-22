@@ -3,14 +3,20 @@ package io.github.nelloascioneweb.retrodex.engine;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * The player's saves as the cloud sees them (src/cloud): list them, and put
@@ -18,11 +24,15 @@ import java.util.Map;
  *
  * A game saves in its own save folder or, when it is an old one, next to
  * Game.ini. Everything in the save folder counts; in the game folder only
- * files written after the import (the others ship with the game).
+ * what did not ship with the game. New saves always go to both places: nobody
+ * can tell for sure where a game reads, and a save it does not read is lost
+ * for the player.
  */
 public final class CloudSaves {
     /** Files modified less than this long after the import are the game's own. */
     private static final long IMPORT_MARGIN_MS = 60_000;
+    /** In the game folder: size and SHA-256 of the save files that ship with the game. */
+    private static final String SHIPPED = "retrodex-shipped.txt";
     /** Safety copies kept for each game: the last ones, and the last one of each recent day. */
     private static final int KEEP_LAST = 6;
     private static final int KEEP_DAYS = 7;
@@ -58,23 +68,112 @@ public final class CloudSaves {
             if (sram.isFile() && sram.length() > 0) found.put(sram.getName(), sram);
             return found;
         }
-        collect(saves, found, 0, 0);
-        collect(game, found, installedAt > 0 ? installedAt + IMPORT_MARGIN_MS : 0, 0);
+        collect(saves, found, f -> true, 0);
+        collect(game, found, players(), 0);
         return found;
     }
 
-    private void collect(File dir, Map<String, File> out, long after, int depth) {
+    /** Tells the player's files in the game folder from the ones that ship with the game. */
+    private Predicate<File> players() {
+        Set<String> shipped = shipped();
+        // Installed by an older Retrodex: only the dates can tell. An
+        // installation in the future means a wrong clock, and tells nothing.
+        long after = installedAt > 0 && installedAt <= System.currentTimeMillis() ? installedAt + IMPORT_MARGIN_MS : 0;
+        return f -> shipped == null ? f.lastModified() > after : !isShipped(f, shipped);
+    }
+
+    /** All the player's saves in the game folder, also when the save folder has newer ones. */
+    private List<File> besideGame() {
+        Predicate<File> players = players();
+        List<File> out = new ArrayList<>();
+        collect(game, new LinkedHashMap<>(), f -> {
+            if (players.test(f)) out.add(f);
+            return false;
+        }, 0);
+        return out;
+    }
+
+    private void collect(File dir, Map<String, File> out, Predicate<File> players, int depth) {
         File[] children = dir.listFiles();
         if (children == null || depth > 4) return;
         Arrays.sort(children);
         for (File f : children) {
             if (f.isDirectory()) {
-                if (!SKIP.contains(f.getName().toLowerCase(Locale.ROOT))) collect(f, out, after, depth + 1);
-            } else if (isSaveName(f.getName()) && f.length() > 0 && f.lastModified() > after) {
+                if (!SKIP.contains(f.getName().toLowerCase(Locale.ROOT))) collect(f, out, players, depth + 1);
+            } else if (isSaveName(f.getName()) && f.length() > 0 && players.test(f)) {
                 File other = out.get(f.getName());
-                if (other == null || f.lastModified() > other.lastModified()) out.put(f.getName(), f);
+                if (other == null || writtenAt(f) > writtenAt(other)) out.put(f.getName(), f);
             }
         }
+    }
+
+    /** A date in the future comes from a clock that was wrong: anything written since is newer. */
+    private static long writtenAt(File f) {
+        long time = f.lastModified();
+        return time > System.currentTimeMillis() + 2_000 ? time - Long.MAX_VALUE : time;
+    }
+
+    /** What [installed] wrote, or null for a game installed by an older Retrodex. */
+    private Set<String> shipped() {
+        File file = new File(game, SHIPPED);
+        if (!file.isFile()) return null;
+        try {
+            return new HashSet<>(Files.readAllLines(file.toPath()));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static boolean isShipped(File f, Set<String> shipped) {
+        String size = f.length() + " ";
+        for (String line : shipped) {
+            if (!line.startsWith(size)) continue;
+            try {
+                return shipped.contains(size + sha256(f));
+            } catch (IOException e) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Call when the game, or something over it, has just been installed and
+     * before [giveBack]: the save files that are there now ship with it, apart
+     * from the player's ([beside], from [protect]).
+     */
+    public void installed(Map<File, byte[]> beside) {
+        if (handheld) return;
+        Set<String> players = new HashSet<>();
+        for (byte[] data : beside.values()) players.add(data.length + " " + GameFingerprint.hex(GameFingerprint.sha256().digest(data)));
+        Set<String> lines = new TreeSet<>();
+        File file = new File(game, SHIPPED);
+        try {
+            collect(game, new LinkedHashMap<>(), f -> {
+                try {
+                    lines.add(f.length() + " " + sha256(f));
+                } catch (IOException e) {
+                    // Not readable: it counts as the player's.
+                }
+                return false;
+            }, 0);
+            lines.removeAll(players);
+            write(file, String.join("\n", lines).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            // The dates will tell, as before.
+            file.delete();
+        }
+    }
+
+    /**
+     * For a game just installed that was not there before: saves already in its
+     * folder were left by a deleted one. They become a safety copy, which the
+     * app offers, instead of standing in a place the game may never read.
+     */
+    public void shelve() throws IOException {
+        Map<String, File> left = list();
+        keep(left);
+        for (File f : left.values()) if (f.toPath().startsWith(saves.toPath())) f.delete();
     }
 
     public static String sha256(File file) throws IOException {
@@ -86,6 +185,15 @@ public final class CloudSaves {
      * are first copied to [backups]; if anything goes wrong they stay in use.
      */
     public void replace(Map<String, byte[]> files) throws IOException {
+        put(files, true);
+    }
+
+    /** Like [replace], but the saves with other names stay. */
+    public void add(Map<String, byte[]> files) throws IOException {
+        put(files, false);
+    }
+
+    private void put(Map<String, byte[]> files, boolean only) throws IOException {
         if (files.isEmpty()) throw new IOException("No saves to write");
         for (String name : files.keySet()) {
             if (name.contains("/") || name.contains("\\") || name.startsWith(".")) throw new IOException("Bad name " + name);
@@ -101,18 +209,23 @@ public final class CloudSaves {
                 File beside = new File(game, name);
                 if (beside.length() > 0) kept.putIfAbsent(name, beside);
             }
+        // Two different files with the same name: both are kept, the one in use last.
+        Map<String, File> others = new LinkedHashMap<>(kept);
+        if (!handheld)
+            for (Map.Entry<String, File> e : kept.entrySet())
+                for (File f : new File[] { new File(saves, e.getKey()), new File(game, e.getKey()) })
+                    if (f.length() > 0 && !f.equals(e.getValue()) && !sameContent(f, e.getValue())) others.put(e.getKey(), f);
+        if (!others.equals(kept)) keep(others);
         keep(kept);
 
         // 2. The new files, complete, next to where they go.
-        boolean inGame = !handheld && usesGameFolder(old);
         List<File[]> moves = new ArrayList<>();
         try {
             for (Map.Entry<String, byte[]> e : files.entrySet()) {
-                List<File> targets = new ArrayList<>();
+                Set<File> targets = new LinkedHashSet<>();
                 targets.add(new File(saves, e.getKey()));
-                File was = old.get(e.getKey());
-                if (was != null && !was.equals(targets.get(0))) targets.add(was);
-                else if (inGame || new File(game, e.getKey()).isFile()) targets.add(new File(game, e.getKey()));
+                if (!handheld) targets.add(new File(game, e.getKey()));
+                if (old.containsKey(e.getKey())) targets.add(old.get(e.getKey()));
                 for (File target : targets) {
                     File part = new File(target.getParentFile(), target.getName() + ".cloudpart");
                     moves.add(new File[] { part, target });
@@ -135,19 +248,16 @@ public final class CloudSaves {
         }
 
         // 4. Slots that the other save does not have (their copy is in step 1).
-        for (Map.Entry<String, File> e : list().entrySet())
-            if (!files.containsKey(e.getKey())) e.getValue().delete();
+        if (only)
+            for (Map.Entry<String, File> e : old.entrySet()) {
+                if (files.containsKey(e.getKey())) continue;
+                e.getValue().delete();
+                new File(saves, e.getKey()).delete();
+                File beside = new File(game, e.getKey());
+                if (!handheld && beside.isFile() && players().test(beside)) beside.delete();
+            }
         // 5. Where the player had left the game before: it belongs to the old save.
         if (handheld) new File(saves, "resume.state").delete();
-    }
-
-    /** True when this game keeps its saves next to Game.ini. */
-    private boolean usesGameFolder(Map<String, File> old) {
-        // Never saved here: nobody knows yet, so both places get the files.
-        if (old.isEmpty()) return true;
-        for (Map.Entry<String, File> e : old.entrySet())
-            if (!e.getValue().toPath().startsWith(saves.toPath()) || new File(game, e.getKey()).isFile()) return true;
-        return false;
     }
 
     // ---------- safety copies ----------
@@ -214,10 +324,13 @@ public final class CloudSaves {
         if (files.size() != now.size()) return false;
         for (File f : files) {
             File other = now.get(f.getName());
-            if (other == null || other.length() != f.length()
-                || !Arrays.equals(Files.readAllBytes(f.toPath()), Files.readAllBytes(other.toPath()))) return false;
+            if (other == null || !sameContent(f, other)) return false;
         }
         return true;
+    }
+
+    private static boolean sameContent(File a, File b) throws IOException {
+        return a.length() == b.length() && Arrays.equals(Files.readAllBytes(a.toPath()), Files.readAllBytes(b.toPath()));
     }
 
     private static void copy(File from, File to) throws IOException {
@@ -242,7 +355,7 @@ public final class CloudSaves {
     }
 
     private void trimBackups() {
-        java.util.Set<Long> days = new java.util.HashSet<>();
+        Set<Long> days = new HashSet<>();
         int n = 0;
         for (File dir : copies()) {
             boolean lastOfDay = days.add(Long.parseLong(dir.getName()) / DAY_MS) && days.size() <= KEEP_DAYS;
@@ -267,13 +380,13 @@ public final class CloudSaves {
         Map<File, byte[]> beside = new LinkedHashMap<>();
         snapshot();
         if (handheld) return beside;
-        for (Map.Entry<String, File> e : list().entrySet()) {
-            File f = e.getValue();
-            if (f.toPath().startsWith(saves.toPath())) continue;
+        Map<String, File> now = list();
+        for (File f : besideGame()) {
             beside.put(f, Files.readAllBytes(f.toPath()));
-            saves.mkdirs();
             // The save folder has no date limit: there it stays the player's.
-            copy(f, new File(saves, e.getKey()));
+            if (!f.equals(now.get(f.getName()))) continue;
+            saves.mkdirs();
+            copy(f, new File(saves, f.getName()));
         }
         return beside;
     }

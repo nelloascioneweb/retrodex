@@ -78,7 +78,7 @@ export async function findRpg(game: Rpg, roots: Root[], until: number): Promise<
   const all: Found[] = [];
   const add = async (dir: string) => {
     const found = new Map<string, string>();
-    collect(dir, found, 0, 2);
+    collect(dir, found, () => true, 2);
     const g = await group([...found.values()].filter((f) => !game.own(f)));
     if (g) all.push(g);
   };

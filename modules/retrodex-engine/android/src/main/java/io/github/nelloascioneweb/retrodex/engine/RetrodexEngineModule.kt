@@ -960,9 +960,16 @@ class RetrodexEngineModule : Module() {
     return try {
       install()
     } finally {
+      cloudSaves(game).installed(beside)
       CloudSaves.giveBack(beside)
     }
   }
+
+  /** Two versions of a game can have the same folder name inside, and so the same save folder. */
+  private fun othersWithSavesOf(game: File, top: File): Boolean =
+    listOf(importedGamesDir(), gamesDir()).flatMap { it.listFiles()?.toList() ?: emptyList() }
+      .filter { it.isDirectory && it.canonicalFile != top.canonicalFile }
+      .any { ((if (isHandheldGame(it)) it else findGameFolder(it)) ?: it).name == game.name }
 
   private fun gameInfo(game: File): Map<String, String?> {
     if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
@@ -1409,7 +1416,7 @@ class RetrodexEngineModule : Module() {
             } else if (isHandheldGame(game)) {
               promise.resolve(mapOf("exported" to exportCartridgeSave(game, tree)))
             } else {
-              val saves = SaveTransfer.findUserSaves(MainActivity.saveDirFor(context, game.absolutePath), game)
+              val saves = cloudSaves(game).list().values.toList()
               promise.resolve(mapOf("exported" to SaveTransfer.exportFiles(context, tree, saves)))
             }
           } else {
@@ -1422,8 +1429,7 @@ class RetrodexEngineModule : Module() {
               val result = importCartridgeSave(game, uris)
               promise.resolve(mapOf("imported" to result.first, "skipped" to result.second))
             } else {
-              val dir = MainActivity.saveDirFor(context, game.absolutePath)
-              val result = SaveTransfer.importUserSaves(context, uris, dir, game)
+              val result = SaveTransfer.importUserSaves(context, uris, game)
               promise.resolve(mapOf("imported" to result.imported, "skipped" to result.skipped))
             }
           }
@@ -1466,8 +1472,9 @@ class RetrodexEngineModule : Module() {
       val folderName = name.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9 ._-]"), "_").trim().ifEmpty { "game" }
       val dest = File(importedGamesDir(), folderName)
       val existed = dest.exists()
+      val installed = if (existed) findGameFolder(dest) else null
       try {
-        keepingSaves(if (existed) findGameFolder(dest) else null) {
+        keepingSaves(installed) {
           zipErrors {
             val charsets = charsetsFor(uri)
             try {
@@ -1488,7 +1495,15 @@ class RetrodexEngineModule : Module() {
         throw CodedException("ERR_NOT_A_GAME", "Game.ini not found in the archive", null)
       }
       prepareForAndroid(game)
-      writeMeta(game) { it.put("source", name).put("importedAt", System.currentTimeMillis()) }
+      writeMeta(game) { meta ->
+        // Imported again over a patched one: the patch is gone.
+        meta.keys().asSequence().filter { it.startsWith("patch") }.toList().forEach { meta.remove(it) }
+        meta.put("source", name).put("importedAt", System.currentTimeMillis())
+      }
+      if (installed == null) {
+        cloudSaves(game).installed(emptyMap())
+        if (!othersWithSavesOf(game, dest)) cloudSaves(game).shelve()
+      }
       game.absolutePath
     }
 
@@ -1678,7 +1693,8 @@ class RetrodexEngineModule : Module() {
           generateSequence(target) { it.parentFile }.firstOrNull { it.parentFile == root }
         } ?: throw IllegalArgumentException("Not an installed game: $path")
       // The saves become a safety copy: adding the game again offers it.
-      (if (isHandheldGame(top)) top else findGameFolder(top))?.let { game ->
+      val game = (if (isHandheldGame(top)) top else findGameFolder(top)) ?: top
+      if (isGameDir(game)) {
         try {
           cloudSaves(game).snapshot()
         } catch (e: IOException) {
@@ -1687,9 +1703,10 @@ class RetrodexEngineModule : Module() {
           cloudSaves(game).snapshot()
         }
       }
-      MainActivity.saveDirFor(context, top.absolutePath).deleteRecursively()
-      artDir(top).deleteRecursively()
+      // The game first: if that fails its saves stay.
       if (!top.deleteRecursively()) throw IOException("Could not delete $top")
+      if (!othersWithSavesOf(game, top)) MainActivity.saveDirFor(context, game.absolutePath).deleteRecursively()
+      artDir(top).deleteRecursively()
     }
 
     // Records which translation patch a game already contains (language,

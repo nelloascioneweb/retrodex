@@ -635,7 +635,13 @@ class HandheldActivity : Activity() {
     }
     scope.launch {
       val ok = try {
-        val data = withContext(Dispatchers.IO) { file.readBytes() }
+        // An older state brings its own cartridge save with it: the one of now stays as a safety copy.
+        val sram = LibretroDroidSession.serializeSRAM()
+        val data = withContext(Dispatchers.IO) {
+          if (sram.isNotEmpty() && !isWriting(sram)) writeIfChanged(sramFile, sram)
+          GameSaves.of(this@HandheldActivity, File(intent.getStringExtra(EXTRA_GAME_PATH)!!)).snapshot()
+          file.readBytes()
+        }
         LibretroDroidSession.unserializeState(data)
       } catch (e: Throwable) {
         Log.e(TAG, "Load state failed", e)
