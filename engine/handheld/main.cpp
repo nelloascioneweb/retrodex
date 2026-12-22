@@ -543,7 +543,7 @@ static bool startGame(const string &rom, string &error) {
   struct retro_game_info game = {};
   game.path = rom.c_str();
   if (!info.need_fullpath) {
-    // Mapped, not read: a DS game can be 512 MB. It stays open until the end.
+    // Mapped, not read: a DS game can be 512 MB.
     int fd = open(rom.c_str(), O_RDONLY);
     struct stat st;
     if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 0) {
@@ -558,7 +558,10 @@ static bool startGame(const string &rom, string &error) {
       return false;
     }
   }
-  if (!core.load_game(&game)) {
+  const bool loaded = core.load_game(&game);
+  // The emulators keep their own copy: this one would only take memory.
+  if (game.data) munmap(const_cast<void *>(game.data), game.size);
+  if (!loaded) {
     error = "the emulator refused the ROM";
     return false;
   }
