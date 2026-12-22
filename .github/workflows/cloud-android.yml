@@ -60,7 +60,10 @@ jobs:
       - name: Assemble release
         if: steps.apk.outputs.cache-hit != 'true'
         working-directory: android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon && cp app/build/outputs/apk/release/app-release.apk ../phone-test.apk
+        run: |
+          # The plugin sites sometimes do not answer.
+          for i in 1 2 3; do ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon && break; [ $i = 3 ] && exit 1; sleep 60; done
+          cp app/build/outputs/apk/release/app-release.apk ../phone-test.apk
       - name: Server
         working-directory: cloud/server
         run: |
