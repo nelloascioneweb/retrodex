@@ -12,6 +12,8 @@ on:
   push:
     paths:
       - "desktop/**"
+      - "src/**"
+      - "modules/**"
       - ".github/workflows/desktop.yml"
 
 permissions:
