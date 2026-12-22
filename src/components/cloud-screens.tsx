@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
+import { router } from 'expo-router';
 import type { TFunction } from 'i18next';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -401,7 +402,13 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
             <Fact key={g.path} title={`✓ ${g.title}`} lines={[t('cloud.chipOk')]} />
           ))}
           <Text style={styles.body}>{t('cloud.doneText')}</Text>
-          <Button label={t('cloud.toLibrary')} onPress={closePages} />
+          <Button
+            label={t('cloud.toLibrary')}
+            onPress={() => {
+              closePages();
+              router.navigate('/');
+            }}
+          />
         </>
       );
       break;

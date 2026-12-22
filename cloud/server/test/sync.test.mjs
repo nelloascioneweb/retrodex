@@ -105,9 +105,12 @@ test('first sign-in: asks, copies, finds the other phone already there', async (
   const empty = phone.install('Three', '1.0');
   phone.write(x, 'x');
   phone.write(y, 'y');
+  // Played before having an account.
+  await phone.sync.counted({ [x.path]: 7_200_000, [y.path]: 0 });
   const list = await phone.sync.toCopy([x, y, empty]);
   assert.deepEqual(list.map((l) => l.game.title), ['One', 'Two']);
   assert.deepEqual(await phone.sync.sendAll([x, y, empty]), ['sent', 'sent']);
+  assert.equal((await phone.sync.slotOf(x)).playMs, 7_200_000);
   assert.deepEqual(await phone.sync.toCopy([x, y, empty]), []);
 
   // A new phone: the game is imported and its save is found.
