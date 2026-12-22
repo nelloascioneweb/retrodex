@@ -27,6 +27,10 @@
     <string name="emu_restart_body">El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.</string>
     <string name="emu_resumed">Has vuelto a donde lo dejaste</string>
     <string name="emu_finishing">Terminando de guardar la partida…</string>
-    <string name="emu_not_saved">No puedo escribir la partida guardada: puede que no quede espacio. Libera espacio antes de salir del juego.</string>
+    <string name="emu_not_saved">Memoria llena: la partida no está guardada. Libera espacio antes de salir.</string>
+    <string name="emu_full_title">La partida aún no está guardada</string>
+    <string name="emu_full_body">La memoria está llena. Ve a la pantalla de inicio sin cerrar Retrodex, elimina algo, vuelve aquí y toca Reintentar.</string>
+    <string name="emu_full_again">Reintentar</string>
+    <string name="emu_full_leave">Salir sin guardar</string>
     <string name="emu_error_start">No se pudo iniciar este juego</string>
 </resources>

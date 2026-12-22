@@ -42,6 +42,7 @@ import com.swordfish.libretrodroid.ViewportAlignment
 import com.swordfish.libretrodroid.session.LibretroDroidSession
 import com.swordfish.libretrodroid.session.SessionConfig
 import com.swordfish.libretrodroid.session.SessionState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +92,7 @@ class HandheldActivity : Activity() {
   private var dialog: AlertDialog? = null
   private var backCallback: Any? = null
 
+  private val saveRoom get() = File(filesDir, "save-room")
   private val sramFile get() = File(saveDir, SRAM_FILE)
   /** Slot 1 keeps the name of the single quick save of 0.2.15, so it is not lost. */
   private fun stateFile(slot: Int) = File(saveDir, if (slot == 1) "quick.state" else "state-$slot.state")
@@ -176,6 +178,7 @@ class HandheldActivity : Activity() {
       glesVersion = SessionConfig.GlesVersion.GLES_3,
       refreshRate = refreshRate(),
     )
+    scope.launch(Dispatchers.IO) { SaveRoom.keep(saveRoom) }
     val sram = sramFile.takeIf { it.isFile && it.length() > 0 }?.readBytes()
     try {
       LibretroDroidSession.create(config, sram, null)
@@ -737,7 +740,7 @@ class HandheldActivity : Activity() {
         val data = LibretroDroidSession.serializeSRAM()
         if (data.isNotEmpty() && !isWriting(data)) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
       } catch (e: Throwable) {
-        Log.e(TAG, "SRAM save failed", e)
+        warnNotSaved(e)
       }
     }
   }
@@ -781,7 +784,7 @@ class HandheldActivity : Activity() {
     if (file.isFile && file.length() == data.size.toLong() && file.readBytes().contentEquals(data)) return
     // Nothing was ever saved: no file, or it would look like a save.
     if (!file.isFile && data.all { it == data[0] }) return
-    CloudSaves.write(file, data)
+    SaveRoom.write(file, data, saveRoom)
     if (file == sramFile) notSaved = false
   }
 
@@ -812,12 +815,34 @@ class HandheldActivity : Activity() {
           }
           setRunning(false)
         }
-        if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
+        while (data.isNotEmpty()) {
+          try {
+            withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
+            break
+          } catch (e: IOException) {
+            Log.e(TAG, "SRAM save failed", e)
+            notSaved = true
+            if (!askAgain()) break
+          }
+        }
       } catch (e: Throwable) {
         warnNotSaved(e)
       }
       finish()
     }
+  }
+
+  /** Leaving now would lose the last save: the player can make room first (true: try again). */
+  private suspend fun askAgain(): Boolean {
+    val again = CompletableDeferred<Boolean>()
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+      .setTitle(R.string.emu_full_title)
+      .setMessage(R.string.emu_full_body)
+      .setCancelable(false)
+      .setPositiveButton(R.string.emu_full_again) { _, _ -> again.complete(true) }
+      .setNegativeButton(R.string.emu_full_leave) { _, _ -> again.complete(false) }
+      .show()
+    return again.await()
   }
 
   private fun finishingLabel() = TextView(this).apply {

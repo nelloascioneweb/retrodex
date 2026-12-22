@@ -31,6 +31,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -350,6 +351,32 @@ static string sramFile() { return gSaves + "/game.sav"; }
 static bool gNotSaved = false;
 static std::atomic<bool> gWarnNotSaved{false};
 
+// A little space kept aside for the saves: when the disk is full it is given
+// back, and the save still fits. The same as SaveRoom.java and RetrodexEmulator.mm.
+static string roomFile() { return gData + "/save-room"; }
+
+static void keepRoom() {
+  const size_t size = 2 * 1024 * 1024;
+  std::vector<uint8_t> data;
+  if (readFile(roomFile(), data) && data.size() >= size) return;
+  // Not zeros: some disks would not give them any space.
+  std::mt19937 any{std::random_device{}()};
+  data.resize(size);
+  for (uint8_t &b : data) b = uint8_t(any());
+  if (!writeFile(roomFile(), data.data(), size)) unlink(roomFile().c_str());
+}
+
+static bool writeSave(const void *data, size_t size) {
+  if (writeFile(sramFile(), data, size)) return true;
+  const int why = errno;
+  if (unlink(roomFile().c_str())) {
+    errno = why;
+    return false;
+  }
+  say("disk full: the space kept aside is used");
+  return writeFile(sramFile(), data, size);
+}
+
 /** Core thread: mGBA keeps the cartridge save in memory; melonDS DS also writes the file itself. */
 static void saveCartridge() {
   size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
@@ -360,7 +387,7 @@ static void saveCartridge() {
   if (there && old.size() == size && !memcmp(old.data(), mem, size)) return;
   // Nothing was ever saved: no file, or it would look like a save.
   if (!there && std::all_of(mem, mem + size, [&](uint8_t b) { return b == mem[0]; })) return;
-  const bool ok = writeFile(sramFile(), mem, size);
+  const bool ok = writeSave(mem, size);
   if (!ok) say("cannot write the save: %s", strerror(errno));
   if (!ok && !gNotSaved) gWarnNotSaved = true;
   gNotSaved = !ok;
@@ -748,7 +775,11 @@ static const char *t(const char *key) {
       {"resumedPad", {"Ripreso da dove eri. Levetta destra premuta: menu", "Back where you left off. Click the right stick: menu", "Has vuelto a donde lo dejaste. Pulsa el stick derecho: menú", "De retour là où tu étais. Clic du stick droit : menu"}},
       {"finishing", {"Finisco di salvare la partita…", "Finishing your save…", "Terminando de guardar la partida…", "Fin de la sauvegarde en cours…"}},
       {"notWritten", {"Salvataggio non scritto: disco pieno?", "Save not written: is the disk full?", "Partida no guardada: ¿disco lleno?", "Sauvegarde non écrite : disque plein ?"}},
-      {"notSaved", {"Non riesco a scrivere il salvataggio: forse la memoria è piena. Libera spazio prima di uscire dal gioco.", "Your save could not be written: the storage may be full. Free some space before you leave the game.", "No puedo escribir la partida guardada: puede que no quede espacio. Libera espacio antes de salir del juego.", "Impossible d’écrire la sauvegarde : la mémoire est peut-être pleine. Libère de la place avant de quitter le jeu."}},
+      {"notSaved", {"Disco pieno: il salvataggio non è scritto. Libera spazio prima di uscire.", "Disk full: your save is not written. Free some space before you leave.", "Disco lleno: la partida no está guardada. Libera espacio antes de salir.", "Disque plein : sauvegarde non écrite. Libère de la place avant de quitter."}},
+      {"fullTitle", {"Il salvataggio non è ancora scritto", "Your save is not written yet", "La partida aún no está guardada", "Ta sauvegarde n’est pas encore écrite"}},
+      {"fullBody", {"Il disco è pieno. Lascia aperta questa finestra, elimina qualcosa dal computer, poi premi Riprova.", "The disk is full. Leave this window open, delete something from the computer, then press Try again.", "El disco está lleno. Deja abierta esta ventana, elimina algo del ordenador y pulsa Reintentar.", "Le disque est plein. Laisse cette fenêtre ouverte, supprime quelque chose de l’ordinateur, puis appuie sur Réessayer."}},
+      {"fullAgain", {"Riprova", "Try again", "Reintentar", "Réessayer"}},
+      {"fullLeave", {"Esci senza salvare", "Leave without saving", "Salir sin guardar", "Quitter sans sauvegarder"}},
       {"back", {"Indietro", "Back", "Atrás", "Retour"}},
       {"hint", {"Esc: menu e comandi", "Esc: menu and controls", "Esc: menú y controles", "Échap : menu et commandes"}},
       {"hintPad", {"Levetta destra premuta: menu e comandi", "Click the right stick: menu and controls", "Pulsa el stick derecho: menú y controles", "Clic du stick droit : menu et commandes"}},
@@ -790,6 +821,8 @@ class Window {
   void close();
   /** Leaving takes a moment (saves, antivirus): the window does not stay there. */
   void hide() { SDL_HideWindow(window); }
+  /** Leaving now would lose the last save: the player can make room first (true: try again). */
+  bool askAgain();
   /** Stays open, with a line that says why, until [done]. */
   void finish(const std::atomic<bool> &done);
 
@@ -856,6 +889,15 @@ class Window {
   void runScript();
   string settings() const { return gData + "/window.txt"; }
 };
+
+bool Window::askAgain() {
+  if (getenv("RETRODEX_HANDHELD_SCRIPT")) return false; // nobody is there to answer
+  const SDL_MessageBoxButtonData buttons[] = {{0, 0, t("fullLeave")},
+                                              {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, t("fullAgain")}};
+  const SDL_MessageBoxData box = {SDL_MESSAGEBOX_WARNING, nullptr, t("fullTitle"), t("fullBody"), 2, buttons, nullptr};
+  int answer = 0;
+  return SDL_ShowMessageBox(&box, &answer) == 0 && answer == 1;
+}
 
 bool Window::open(bool resumed) {
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
@@ -1634,6 +1676,7 @@ int main(int argc, char **argv) {
   if (sound) SDL_PauseAudioDevice(sound, 0);
   else say("no sound: %s", SDL_GetError());
 
+  keepRoom();
   gRunning = true;
   std::thread runner(coreThread);
   window.loop();
@@ -1653,11 +1696,9 @@ int main(int argc, char **argv) {
     wait.join();
   }
   window.hide();
-  onCore([] {
-    saveCartridge();
-    saveResume();
-  });
-  if (gNotSaved) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, gTitle.c_str(), t("notSaved"), nullptr);
+  do onCore(saveCartridge);
+  while (gNotSaved && window.askAgain());
+  onCore(saveResume);
   gRunning = false;
   runner.join();
   if (sound) SDL_CloseAudioDevice(sound);

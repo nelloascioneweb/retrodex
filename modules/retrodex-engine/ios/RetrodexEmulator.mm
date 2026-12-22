@@ -82,7 +82,9 @@ static NSString *T(NSString *key)
         @"restart": @"Ricomincia da capo", @"restartTitle": @"Ricominciare il gioco?",
         @"restartBody": @"Il gioco riparte dall'inizio. I salvataggi del gioco e gli slot restano come sono.",
         @"resumed": @"Ripreso da dove eri rimasto", @"finishing": @"Finisco di salvare la partita…",
-        @"notSaved": @"Non riesco a scrivere il salvataggio: forse la memoria è piena. Libera spazio prima di uscire dal gioco.", @"menu": @"Menu",
+        @"notSaved": @"Memoria piena: il salvataggio non è scritto. Libera spazio prima di uscire.",
+        @"fullTitle": @"Il salvataggio non è ancora scritto", @"fullAgain": @"Riprova", @"fullLeave": @"Esci senza salvare",
+        @"fullBody": @"La memoria è piena. Vai alla schermata Home senza chiudere Retrodex, elimina qualcosa, poi torna qui e tocca Riprova.", @"menu": @"Menu",
       },
       @"en": @{
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
@@ -98,7 +100,9 @@ static NSString *T(NSString *key)
         @"restart": @"Start over", @"restartTitle": @"Start the game over?",
         @"restartBody": @"The game restarts from its beginning. Your in-game saves and the slots stay as they are.",
         @"resumed": @"Back where you left off", @"finishing": @"Finishing your save…",
-        @"notSaved": @"Your save could not be written: the storage may be full. Free some space before you leave the game.", @"menu": @"Menu",
+        @"notSaved": @"Storage full: your save is not written. Free some space before you leave.",
+        @"fullTitle": @"Your save is not written yet", @"fullAgain": @"Try again", @"fullLeave": @"Leave without saving",
+        @"fullBody": @"The storage is full. Go to the Home screen without closing Retrodex, delete something, then come back here and tap Try again.", @"menu": @"Menu",
       },
       @"es": @{
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
@@ -114,7 +118,9 @@ static NSString *T(NSString *key)
         @"restart": @"Empezar de nuevo", @"restartTitle": @"¿Empezar el juego de nuevo?",
         @"restartBody": @"El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.",
         @"resumed": @"Has vuelto a donde lo dejaste", @"finishing": @"Terminando de guardar la partida…",
-        @"notSaved": @"No puedo escribir la partida guardada: puede que no quede espacio. Libera espacio antes de salir del juego.", @"menu": @"Menú",
+        @"notSaved": @"Memoria llena: la partida no está guardada. Libera espacio antes de salir.",
+        @"fullTitle": @"La partida aún no está guardada", @"fullAgain": @"Reintentar", @"fullLeave": @"Salir sin guardar",
+        @"fullBody": @"La memoria está llena. Ve a la pantalla de inicio sin cerrar Retrodex, elimina algo, vuelve aquí y toca Reintentar.", @"menu": @"Menú",
       },
       @"fr": @{
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
@@ -130,7 +136,9 @@ static NSString *T(NSString *key)
         @"restart": @"Recommencer", @"restartTitle": @"Recommencer le jeu ?",
         @"restartBody": @"Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.",
         @"resumed": @"De retour là où tu t'étais arrêté", @"finishing": @"Fin de la sauvegarde en cours…",
-        @"notSaved": @"Impossible d’écrire la sauvegarde : la mémoire est peut-être pleine. Libère de la place avant de quitter le jeu.", @"menu": @"Menu",
+        @"notSaved": @"Mémoire pleine : sauvegarde non écrite. Libère de la place avant de quitter.",
+        @"fullTitle": @"Ta sauvegarde n’est pas encore écrite", @"fullAgain": @"Réessayer", @"fullLeave": @"Quitter sans sauvegarder",
+        @"fullBody": @"La mémoire est pleine. Va à l’écran d’accueil sans fermer Retrodex, supprime quelque chose, puis reviens ici et touche Réessayer.", @"menu": @"Menu",
       },
     };
   });
@@ -557,6 +565,37 @@ static void KeepCartridgeCopy(NSString *saveDir)
 
 /// Core thread only: writes game.sav when the core keeps the cartridge save
 /// in memory (mGBA). melonDS DS writes its own file in the save folder.
+// A little space kept aside for the saves: when the storage is full it is given
+// back, and the save still fits. The same as SaveRoom.java and engine/handheld/main.cpp.
+static NSString *RoomPath(void)
+{
+  NSString *dir = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+  [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+  return [dir stringByAppendingPathComponent:@"save-room"];
+}
+
+static void KeepSaveRoom(void)
+{
+  const NSUInteger size = 2 * 1024 * 1024;
+  NSFileManager *fm = NSFileManager.defaultManager;
+  if ([fm attributesOfItemAtPath:RoomPath() error:nil].fileSize >= size) return;
+  // Not zeros: they might not be given any space.
+  NSMutableData *data = [NSMutableData dataWithLength:size];
+  arc4random_buf(data.mutableBytes, size);
+  if (![data writeToFile:RoomPath() options:NSDataWritingAtomic error:nil]) [fm removeItemAtPath:RoomPath() error:nil];
+}
+
+static bool WriteSave(NSData *data, NSString *path)
+{
+  if ([data writeToFile:path options:NSDataWritingAtomic error:nil]) return true;
+  if (![NSFileManager.defaultManager removeItemAtPath:RoomPath() error:nil]) return false;
+  for (int i = 0; i < 4; i++) {
+    usleep(200000); // the space of a deleted file can take a moment to be free
+    if ([data writeToFile:path options:NSDataWritingAtomic error:nil]) return true;
+  }
+  return false;
+}
+
 static void SaveSramOnCore(void)
 {
   if (!gCoreInited)
@@ -573,9 +612,9 @@ static void SaveSramOnCore(void)
     return;
   if ([old isEqualToData:data])
     return;
-  bool ok = [data writeToFile:path options:NSDataWritingAtomic error:nil];
+  bool ok = WriteSave(data, path);
   // The game believes it has saved: the player must know.
-  if (!ok && (!gNotSaved || !gRunning.load()))
+  if (!ok && !gNotSaved)
     WarnNotSaved();
   gNotSaved = !ok;
 }
@@ -1790,23 +1829,45 @@ static void WarnNotSaved(void)
   dispatch_async(dispatch_get_main_queue(), ^{ [gScreen toast:T(@"notSaved") seconds:8]; });
 }
 
+/// Leaving now would lose the last save: the player can make room first (YES: try again). Not on the main thread.
+- (BOOL)askAgain
+{
+  __block BOOL again = NO;
+  dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIAlertController *ask = [UIAlertController alertControllerWithTitle:T(@"fullTitle") message:T(@"fullBody")
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+    [ask addAction:[UIAlertAction actionWithTitle:T(@"fullLeave") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+      dispatch_semaphore_signal(answered);
+    }]];
+    [ask addAction:[UIAlertAction actionWithTitle:T(@"fullAgain") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+      again = YES;
+      dispatch_semaphore_signal(answered);
+    }]];
+    [self presentViewController:ask animated:YES completion:nil];
+  });
+  dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+  return again;
+}
+
 - (void)toast:(NSString *)text { [self toast:text seconds:1.8]; }
 
 - (void)toast:(NSString *)text seconds:(NSTimeInterval)seconds
 {
   [_toast removeFromSuperview];
   UILabel *l = [UILabel new];
-  l.text = [NSString stringWithFormat:@"  %@  ", text];
+  l.text = text;
+  l.numberOfLines = 0;
   l.textColor = UIColor.whiteColor;
   l.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
   l.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.85];
   l.layer.cornerRadius = 14;
   l.clipsToBounds = YES;
   l.textAlignment = NSTextAlignmentCenter;
-  [l sizeToFit];
   CGRect b = self.view.bounds;
-  l.frame = CGRectMake((b.size.width - l.bounds.size.width - 12) / 2, b.size.height - self.view.safeAreaInsets.bottom - 64,
-                       l.bounds.size.width + 12, 30);
+  CGSize size = [l sizeThatFits:CGSizeMake(b.size.width - 64, CGFLOAT_MAX)];
+  l.frame = CGRectMake((b.size.width - size.width - 28) / 2, b.size.height - self.view.safeAreaInsets.bottom - 47 - size.height,
+                       size.width + 28, size.height + 13);
   [self.view addSubview:l];
   _toast = l;
   [UIView animateWithDuration:0.3 delay:seconds options:0 animations:^{ l.alpha = 0; } completion:^(BOOL f) {
@@ -1860,9 +1921,10 @@ static void WarnNotSaved(void)
         RunOnCore(^{ writing = FinishCartridgeStep(); });
     }
     __block bool lost = false;
-    RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); lost = gNotSaved; });
-    // The message is on this screen: time to read it.
-    if (lost) sleep(5);
+    do {
+      RunOnCore(^{ SaveSramOnCore(); lost = gNotSaved; });
+    } while (lost && [self askAgain]);
+    RunOnCore(^{ SaveResumeOnCore(); });
     gNotSaved = false;
     gResumeChecked.store(false);
     gPaused.store(false);
@@ -2098,6 +2160,7 @@ static void CoreOptions(NSString *system)
   // Goes on from where the player left (after a few frames: some cores
   // load a state only once they have run).
   gResumeChecked.store(false);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ KeepSaveRoom(); });
   NSData *resume = UsableResume();
   __weak RetrodexEmuViewController *weakVc = vc;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),

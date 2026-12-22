@@ -1,5 +1,6 @@
 import io.github.nelloascioneweb.retrodex.engine.CloudSaves;
 import io.github.nelloascioneweb.retrodex.engine.ResumePoint;
+import io.github.nelloascioneweb.retrodex.engine.SaveRoom;
 import io.github.nelloascioneweb.retrodex.engine.GameFingerprint;
 
 import java.io.File;
@@ -263,6 +264,19 @@ public class CloudSavesTest {
         ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, 0)), "never saved");
         write(sav, "first save", now - 86_400_000L);
         ok(ResumePoint.open(point, sav, now - 86_400_000L) == null, "saved for the first time after");
+
+        // Storage full: the space kept aside is given back and the save is tried again.
+        File room = new File(root, "save-room"), nowhere = new File(root, "missing/game.sav");
+        SaveRoom.keep(room);
+        ok(room.length() == 2 * 1024 * 1024, "room kept");
+        SaveRoom.write(sav, state, room);
+        ok(room.isFile() && java.util.Arrays.equals(state, java.nio.file.Files.readAllBytes(sav.toPath())), "not touched without need");
+        try {
+            SaveRoom.write(nowhere, state, room);
+            ok(false, "a save that cannot be written says so");
+        } catch (java.io.IOException e) {
+            ok(!room.exists(), "the room was given back first");
+        }
 
         // Any order of playing, putting saves back and patching, with a clock that
         // jumps, for a game that writes in one place or the other: the player's
