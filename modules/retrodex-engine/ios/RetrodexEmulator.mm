@@ -684,6 +684,15 @@ static uint64_t SaveMark(void)
   return hash;
 }
 
+static void WriteResume(NSData *state)
+{
+  NSMutableData *d = [state mutableCopy];
+  uint64_t mark = CFSwapInt64HostToBig(SaveMark());
+  [d appendBytes:kResumeName length:8];
+  [d appendBytes:&mark length:8];
+  [d writeToFile:ResumePath() options:NSDataWritingAtomic error:nil];
+}
+
 // The resume state, unless the game saved after (then it starts normally).
 static NSData *UsableResume(void)
 {
@@ -702,7 +711,10 @@ static NSData *UsableResume(void)
     EmuLog(@"resume state older than the cartridge save: normal start");
     return nil;
   }
-  return marked ? [data subdataWithRange:NSMakeRange(0, data.length - kResumeTail)] : data;
+  if (marked) return [data subdataWithRange:NSMakeRange(0, data.length - kResumeTail)];
+  // From now on a save made after wins, even if this point is dated tomorrow.
+  WriteResume(data);
+  return data;
 }
 
 static void SaveResumeOnCore(void)
@@ -711,10 +723,7 @@ static void SaveResumeOnCore(void)
   size_t size = gCore.serialize_size();
   NSMutableData *d = [NSMutableData dataWithLength:size];
   if (size && gCore.serialize(d.mutableBytes, size)) {
-    uint64_t mark = CFSwapInt64HostToBig(SaveMark());
-    [d appendBytes:kResumeName length:8];
-    [d appendBytes:&mark length:8];
-    [d writeToFile:ResumePath() options:NSDataWritingAtomic error:nil];
+    WriteResume(d);
   } else EmuLog(@"resume state not saved");
 }
 

@@ -252,6 +252,12 @@ public class CloudSavesTest {
         ok(ResumePoint.open(point, sav, now) == null, "of before, older");
         point.setLastModified(now);
         ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, now)), "of before, newer");
+        CloudSaves.write(point, state);
+        point.setLastModified(now + 86_400_000L);
+        ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, now)), "of before, dated tomorrow");
+        write(sav, "saved after going on", now);
+        point.setLastModified(now + 86_400_000L);
+        ok(ResumePoint.open(point, sav, now) == null, "a save made after going on from it wins");
         sav.delete();
         CloudSaves.write(point, ResumePoint.seal(state, sav));
         ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, 0)), "never saved");

@@ -33,6 +33,14 @@ printf X | dd of="$s/game.sav" bs=1 seek=9 conv=notrunc 2>/dev/null
 touch -t 203001010000 "$s/resume.state"
 play gba-3 gba sram.gba "wait 30;quit"
 grep -q "normal start" "$work/gba-3.log" || fail "an old resume state was used"
+# A point of an older Retrodex (no mark), dated tomorrow: good once, then a save made after going on from it wins.
+head -c $(($(wc -c <"$s/resume.state") - 16)) "$s/resume.state" >"$work/old.state"; mv "$work/old.state" "$s/resume.state"; touch -t 203001010000 "$s/resume.state"
+play gba-old gba sram.gba "wait 5;die"
+grep -q "resume: ok" "$work/gba-old.log" || fail "a point of before was not used"
+printf Y | dd of="$s/game.sav" bs=1 seek=9 conv=notrunc 2>/dev/null
+touch -t 203001010000 "$s/resume.state"
+play gba-old-2 gba sram.gba "wait 30;quit"
+grep -q "normal start" "$work/gba-old-2.log" || fail "a point of before hid a later save"
 
 # Leaving while the game writes its save (300 bytes): never half of it.
 play gba-slow gba slow-save.gba "wait 150;quit"

@@ -34,7 +34,14 @@ public final class ResumePoint {
         long then = marked ? ByteBuffer.wrap(data, end + NAME.length, 8).getLong() : 0, now = mark(save);
         boolean good = marked && (then != 0 || now != 0) ? then == now : file.lastModified() + SLACK_MS >= newestSave;
         if (!good || data.length == 0) return null;
-        return marked ? Arrays.copyOf(data, end) : data;
+        if (marked) return Arrays.copyOf(data, end);
+        // From now on a save made after wins, even if this point is dated tomorrow.
+        try {
+            CloudSaves.write(file, seal(data, save));
+        } catch (IOException e) {
+            // No room: the point is still good, and stays as it was.
+        }
+        return data;
     }
 
     /** FNV-1a of the file; 0 without one. */

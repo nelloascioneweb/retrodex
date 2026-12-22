@@ -474,6 +474,19 @@ static uint64_t saveMark() {
   return hash;
 }
 
+static bool writeResume(std::vector<uint8_t> data) {
+  data.insert(data.end(), RESUME_NAME, RESUME_NAME + 8);
+  const uint64_t mark = saveMark();
+  for (int shift = 56; shift >= 0; shift -= 8) data.push_back(uint8_t(mark >> shift));
+  return writeFile(resumeFile(), data.data(), data.size());
+}
+
+static void saveResume() {
+  std::vector<uint8_t> data(core.serialize_size());
+  const bool ok = !data.empty() && core.serialize(data.data(), data.size()) && writeResume(std::move(data));
+  if (!ok) say("resume state not saved");
+}
+
 /** Core thread. The resume state counts only if the game did not save after. */
 static bool loadResume() {
   const time_t left = fileTime(resumeFile());
@@ -493,20 +506,10 @@ static bool loadResume() {
     return false;
   }
   const bool ok = core.unserialize(data.data(), data.size());
+  // From now on a save made after wins, even if this point is dated tomorrow.
+  if (ok && !marked) writeResume(std::move(data));
   say("resume: %s", ok ? "ok" : "failed");
   return ok;
-}
-
-static void saveResume() {
-  std::vector<uint8_t> data(core.serialize_size());
-  bool ok = !data.empty() && core.serialize(data.data(), data.size());
-  if (ok) {
-    data.insert(data.end(), RESUME_NAME, RESUME_NAME + 8);
-    const uint64_t mark = saveMark();
-    for (int shift = 56; shift >= 0; shift -= 8) data.push_back(uint8_t(mark >> shift));
-    ok = writeFile(resumeFile(), data.data(), data.size());
-  }
-  if (!ok) say("resume state not saved");
 }
 
 static void coreThread() {
@@ -1516,6 +1519,7 @@ void Window::runScript() {
     SDL_SetWindowSize(window, a, b);
   } else if (word == "shot") ::say("shot %s %s", rest.c_str(), shot(rest) ? "ok" : "failed");
   else if (word == "quit") quit = true;
+  else if (word == "die") _exit(0); // as when the system closes the program
 }
 
 void Window::loop() {
