@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     container: devkitpro/devkitarm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build
         working-directory: engine/ios/test/handheld/ds
         run: |
@@ -39,7 +39,7 @@ jobs:
           export PATH="$DEVKITARM/bin:$PATH"
           arm-none-eabi-as -mcpu=arm7tdmi ../../../../handheld/test/slow-save.s -o slow-save.o
           arm-none-eabi-objcopy -O binary slow-save.o slow-save.gba
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ds-rom
           path: |
@@ -53,8 +53,8 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -86,7 +86,7 @@ jobs:
           grep -q "BUILD SUCCEEDED" ../xcodebuild.log || { grep -B5 -A20 "error:" ../xcodebuild.log | head -150; exit 1; }
       - name: Pack the app
         run: tar -czf Retrodex.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator Retrodex.app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-simulator-app
           path: Retrodex.app.tar.gz
@@ -97,8 +97,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ios-simulator-app
       - name: Unpack the app
@@ -164,9 +164,19 @@ jobs:
           sleep 20; xcrun simctl io "$DEVICE" screenshot shots/report.png >/dev/null 2>&1 || true
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
           grep -h "error report saved" shots/report-stdout.txt || { echo "::error::no error report for the engine dialog"; tail -60 shots/report-stdout.txt; exit 1; }
+      - name: Updates reach the app
+        run: |
+          # Without a channel the update server answers 400 and the app never
+          # gets an update (TestFlight 216.x until 22/12): the request needs
+          # expo-channel-name (app.json expo.updates.requestHeaders).
+          if grep -q 'channel-name.*Required' app.log; then
+            grep -m1 'channel-name.*Required' app.log | cut -c1-300
+            echo "::error::the app asks for updates without a channel"; exit 1
+          fi
+          grep -m1 -o 'Updates state change: state = [a-z]*, event = [a-zA-Z]*' app.log || true
       - name: Handheld test ROMs
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ds-rom
           path: hb
@@ -240,7 +250,7 @@ jobs:
             gh release create ios-check -R "$GITHUB_REPOSITORY" --prerelease --title "iOS simulator check (development)" \
               --notes "Screenshots and logs of the latest iOS simulator check. Not a Retrodex release."
           gh release upload ios-check -R "$GITHUB_REPOSITORY" --clobber ios-check.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: ios-simulator

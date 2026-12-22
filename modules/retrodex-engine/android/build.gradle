@@ -13,8 +13,23 @@ version = '0.1.0'
 // release asset, then downloaded here the first time the module is built.
 // To test a local build instead, put the .so files in
 // src/main/jniLibs/arm64-v8a/ (that folder wins when present).
+//
+// The checksums below are those of the frozen releases: a changed file stops
+// the build. With a new tag, copy the new ones from the release page (each
+// asset shows its sha256).
 // ---------------------------------------------------------------------------
+def download = { String url, File dest, String sha256 ->
+  dest.parentFile.mkdirs()
+  ant.get(src: url, dest: dest, verbose: false)
+  def found = java.security.MessageDigest.getInstance('SHA-256').digest(dest.bytes).encodeHex().toString()
+  if (found != sha256) {
+    dest.delete()
+    throw new GradleException("${url}: checksum ${found}, expected ${sha256}")
+  }
+}
+
 def engineTag = 'engine-0.1.16'
+def engineSha256 = '40d1bc9ff98dad06ed9b152615bf15389de259eb8d6dc7140873518bb9f58331'
 def engineAsset = 'engine-jnilibs-arm64-v8a.tar.gz'
 def engineUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${engineTag}/${engineAsset}"
 def localJniLibs = file('src/main/jniLibs')
@@ -22,9 +37,8 @@ def engineLibsDir = new File(buildDir, "mkxp-z/${engineTag}")
 
 if (!localJniLibs.exists() && !new File(engineLibsDir, 'arm64-v8a/libmkxp-z.so').exists()) {
   def archive = new File(buildDir, "mkxp-z/${engineAsset}")
-  archive.parentFile.mkdirs()
   logger.lifecycle("Retrodex: downloading mkxp-z engine from ${engineUrl}")
-  ant.get(src: engineUrl, dest: archive, verbose: false)
+  download(engineUrl, archive, engineSha256)
   copy {
     from tarTree(resources.gzip(archive))
     into engineLibsDir
@@ -43,15 +57,15 @@ if (!localJniLibs.exists() && !new File(engineLibsDir, 'arm64-v8a/libmkxp-z.so')
 // (e.g. Pokemon Reborn) need it to load rubygems, and only ship a Windows
 // copy. Packed as an asset, installed by MainActivity (RETRODEX_RUBYLIB).
 def rubyAsset = 'engine-ruby-stdlib.tar.gz'
+def rubySha256 = '6d4d99edc9798b3dc9ca269b711517dc199b526491f754622869ff38c6517ffc'
 def rubyUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${engineTag}/${rubyAsset}"
 def engineAssetsDir = new File(buildDir, "mkxp-z/${engineTag}-assets")
 def rbconfigFile = new File(engineAssetsDir, 'retrodex/ruby/rbconfig.rb')
 
 if (!rbconfigFile.exists()) {
   def archive = new File(buildDir, "mkxp-z/${rubyAsset}")
-  archive.parentFile.mkdirs()
   logger.lifecycle("Retrodex: downloading the engine's Ruby config from ${rubyUrl}")
-  ant.get(src: rubyUrl, dest: archive, verbose: false)
+  download(rubyUrl, archive, rubySha256)
   copy {
     from(tarTree(resources.gzip(archive))) {
       include '*/*/rbconfig.rb'
@@ -73,15 +87,15 @@ if (!rbconfigFile.exists()) {
 // downloading executable code later.
 // ---------------------------------------------------------------------------
 def emuTag = 'emu-0.1.5'
+def emuSha256 = '849930986d0ad9f5294dc13fdecfdf0edc07ca8ba55e83b19c84e03ce8684160'
 def emuAsset = 'emu-jnilibs-arm64-v8a.tar.gz'
 def emuUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${emuTag}/${emuAsset}"
 def emuLibsDir = new File(buildDir, "emu/${emuTag}")
 
 if (!localJniLibs.exists() && !new File(emuLibsDir, 'arm64-v8a/libmgba_libretro.so').exists()) {
   def archive = new File(buildDir, "emu/${emuAsset}")
-  archive.parentFile.mkdirs()
   logger.lifecycle("Retrodex: downloading the GBA/DS emulators from ${emuUrl}")
-  ant.get(src: emuUrl, dest: archive, verbose: false)
+  download(emuUrl, archive, emuSha256)
   copy {
     from tarTree(resources.gzip(archive))
     into emuLibsDir
