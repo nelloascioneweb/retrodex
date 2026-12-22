@@ -412,6 +412,7 @@ static void coreThread() {
   using clock = std::chrono::steady_clock;
   auto next = clock::now();
   auto report = next, saved = next;
+  clock::duration busy{};
   unsigned frames = 0;
   while (gRunning) {
     std::vector<std::function<void()>> tasks;
@@ -423,10 +424,13 @@ static void coreThread() {
     if (gPaused) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
       next = report = clock::now();
+      busy = {};
       frames = 0;
       continue;
     }
+    const auto start = clock::now();
     core.run();
+    busy += clock::now() - start;
     frames++;
     // The clock at the console's speed, corrected by the sound that waits: a
     // little faster when it runs low, slower when there is too much.
@@ -447,7 +451,10 @@ static void coreThread() {
       next = now; // too slow to keep up: do not try to catch up
     }
     if (now - report > std::chrono::seconds(5)) {
-      say("fps=%.1f", frames / std::chrono::duration<double>(now - report).count());
+      // How much of its time the emulator needs: near 100% this computer is too slow.
+      const double time = std::chrono::duration<double>(now - report).count();
+      say("fps=%.1f busy=%.0f%%", frames / time, 100 * std::chrono::duration<double>(busy).count() / time);
+      busy = {};
       report = now;
       frames = 0;
     }
@@ -506,9 +513,10 @@ static bool startGame(const string &rom, string &error) {
         {"melonds_dsi_sdcard", "disabled"},
         {"melonds_render_mode", "software"},
         {"melonds_threaded_renderer", "enabled"},
-        // With it some programs run into nothing and the emulator crashes
-        // (engine/ios/test/handheld/ds does); a computer does not need it.
-        {"melonds_jit_branch_optimisations", "disabled"},
+        // The fast translator gets some programs wrong on computers' chips (our
+        // own engine/ios/test/handheld/ds stops, or the emulator crashes); a
+        // computer is quick enough without, as the iPhone is.
+        {"melonds_jit_enable", "disabled"},
     };
   } else {
     gVars = {{"mgba_allow_opposing_directions", "no"}};
@@ -628,6 +636,8 @@ class Window {
   bool open(bool resumed);
   void loop();
   void close();
+  /** Leaving takes a moment (saves, antivirus): the window does not stay there. */
+  void hide() { SDL_HideWindow(window); }
 
  private:
   enum class Page { None, Main, Keys, Save, Load, Replace, Restart };
@@ -1398,6 +1408,7 @@ int main(int argc, char **argv) {
   gRunning = true;
   std::thread runner(coreThread);
   window.loop();
+  window.hide();
   onCore([] {
     saveCartridge();
     saveResume();

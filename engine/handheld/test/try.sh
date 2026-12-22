@@ -39,6 +39,8 @@ s="$work/sàve ñ gba-hello"
 [ ! -e "$s/game.sav" ] || fail "a cartridge save out of nothing"
 
 play nds-1 nds RetrodexDS.nds "wait 240;down C;touch 0.5 0.75;wait 30;shot $work/nds-touch.png;release;up C;size 1100 620;wait 60;shot $work/nds-wide.png;key Tab;wait 60;shot $work/nds-swap.png;wait 1000;quit"
+grep -q "fps=" "$work/nds-1.log" || fail "no speed"
+! grep -qE "undefined ARM|abort" "$work/nds-1.log" || fail "the DS emulator runs the program wrong"
 play nds-2 nds RetrodexDS.nds "wait 120;shot $work/nds-again.png;quit"
 grep -q "resume: ok" "$work/nds-2.log" || fail "DS did not go on from where it was"
 
