@@ -507,9 +507,17 @@ static bool startGame(const string &rom, string &error) {
         {"melonds_render_mode", "software"},
         {"melonds_threaded_renderer", "enabled"},
     };
-    if (const char *jit = SDL_getenv("RETRODEX_JIT")) gVars["melonds_jit_enable"] = strcmp(jit, "0") ? "enabled" : "disabled";
   } else {
     gVars = {{"mgba_allow_opposing_directions", "no"}};
+  }
+  // For trials: "key=value;key=value".
+  if (const char *more = SDL_getenv("RETRODEX_CORE_OPTIONS")) {
+    const string all = more;
+    for (size_t at = 0; at < all.size();) {
+      const size_t end = std::min(all.find(';', at), all.size()), is = all.find('=', at);
+      if (is < end) gVars[all.substr(at, is - at)] = all.substr(is + 1, end - is - 1);
+      at = end + 1;
+    }
   }
   core.set_environment(environment);
   core.set_video_refresh(videoRefresh);

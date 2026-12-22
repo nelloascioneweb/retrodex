@@ -39,6 +39,7 @@ jobs:
           (cat roms/RetrodexDS.nds; printf 'hello world') >want
           xdelta3 -e -S lzma -s roms/RetrodexDS.nds want roms/a.xdelta
           ls -l roms
+          echo "file RetrodexDS.nds: $(base64 -w0 roms/RetrodexDS.nds)"
       - uses: actions/upload-artifact@v4
         with:
           name: handheld-test-roms
@@ -91,6 +92,18 @@ jobs:
       - name: Try it
         timeout-minutes: 6
         run: engine/handheld/test/try.sh "$(cygpath -m "$PWD")/out/handheld.exe" roms "$(cygpath -m "$PWD")/try"
+      - name: Which part of the DS emulator fails
+        if: failure()
+        run: |
+          curl -sSfLo rock.nds https://raw.githubusercontent.com/RockPolish/rockwrestler/master/rockwrestler.nds
+          for rom in rock.nds roms/RetrodexDS.nds; do
+            for o in "" melonds_jit_fast_memory=disabled melonds_jit_enable=disabled "melonds_jit_enable=disabled;melonds_threaded_renderer=disabled" \
+              "melonds_jit_fast_memory=disabled;melonds_jit_literal_optimisations=disabled;melonds_jit_branch_optimisations=disabled"; do
+              rm -rf t; mkdir t
+              RETRODEX_CORE_OPTIONS="$o" SDL_AUDIODRIVER=dummy RETRODEX_HANDHELD_SCRIPT="wait 200;quit" timeout 30 out/handheld.exe --system nds --rom $rom --saves t --data t >t.log 2>&1 && r=0 || r=$?
+              echo "RESULT $rom [$o]: exit $r, $(grep -c abort t.log) aborts"
+            done
+          done
       - name: Pictures
         if: always()
         run: |
