@@ -8,7 +8,7 @@ on:
     inputs:
       ref:
         description: "warmwinter/mkxp-z branch, tag or commit"
-        default: "main"
+        default: "17a5ec6cb3e8d2de05a82451bc4910f36517d322"
   push:
     paths:
       - ".github/workflows/engine-ios.yml"
@@ -22,7 +22,8 @@ permissions:
 
 env:
   ENGINE_REPO: https://codeberg.org/warmwinter/mkxp-z.git
-  ENGINE_REF: ${{ github.event.inputs.ref || 'main' }}
+  # A fixed commit: to take newer engine code, read its changes and update both workflows.
+  ENGINE_REF: ${{ github.event.inputs.ref || '17a5ec6cb3e8d2de05a82451bc4910f36517d322' }}
   RELEASE_TAG: engine-ios-build
 
 concurrency:
@@ -41,8 +42,8 @@ jobs:
       matrix:
         platform: [sim, device]
     steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: "3.1"
       - name: Install build tools
@@ -73,7 +74,7 @@ jobs:
             echo "Applying $p"; git -C mkxp-z apply --verbose "$GITHUB_WORKSPACE/$p"
           done
       - name: Restore dependency cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: mkxp-z/ios-deps
           key: engine-ios-deps-${{ matrix.platform }}-${{ hashFiles('engine/ios/Makefile') }}-${{ github.run_id }}
@@ -84,7 +85,7 @@ jobs:
           bash engine/ios/build.sh mkxp-z "${{ matrix.platform }}" out 2>&1 | tee build.log
       - name: Save dependency cache
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: mkxp-z/ios-deps
           key: engine-ios-deps-${{ matrix.platform }}-${{ hashFiles('engine/ios/Makefile') }}-${{ github.run_id }}

@@ -28,13 +28,14 @@ jobs:
   testflight:
     runs-on: macos-26
     timeout-minutes: 90
-    env:
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
+      # Each step gets only the secrets it uses: the packages installed below never see them.
       - name: Check the secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           missing=""
           for s in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
@@ -47,8 +48,8 @@ jobs:
           else
             echo "SIGN=yes" >> "$GITHUB_ENV"
           fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -57,19 +58,6 @@ jobs:
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$XC"
           xcodebuild -version
-      - name: API key
-        if: env.SIGN == 'yes'
-        run: |
-          mkdir -p "$RUNNER_TEMP/asc"
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
-          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
-      - name: Free a development certificate
-        if: env.SIGN == 'yes'
-        run: |
-          # Each run on a fresh runner makes a new development certificate;
-          # revoke the ones left by earlier runs (only "Created via API").
-          python3 -m pip install --quiet --break-system-packages pyjwt cryptography
-          python3 engine/ios/ci/revoke_ci_dev_certs.py
       - name: Install
         run: npm ci
       - name: Prebuild (iOS)
@@ -83,8 +71,31 @@ jobs:
       - name: Pods
         working-directory: ios
         run: pod install
+      - name: API key
+        if: env.SIGN == 'yes'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+      - name: Free a development certificate
+        if: env.SIGN == 'yes'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          # Each run on a fresh runner makes a new development certificate;
+          # revoke the ones left by earlier runs (only "Created via API").
+          python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1
+          python3 engine/ios/ci/revoke_ci_dev_certs.py
       - name: Archive
         working-directory: ios
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -o pipefail
           if [ "$SIGN" = yes ]; then
@@ -100,6 +111,10 @@ jobs:
           du -sh "$RUNNER_TEMP/Retrodex.xcarchive/Products/Applications/"*.app
       - name: Upload to TestFlight
         if: env.SIGN == 'yes'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           cat > "$RUNNER_TEMP/export.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
