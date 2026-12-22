@@ -2,7 +2,7 @@
 # Tries the finished player with free test programs: play, save, save states,
 # going on from where the player left, touch screen, patches.
 #   try.sh PLAYER ROMS WORK
-# ROMS holds sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
+# ROMS holds slow-save.gba (slow-save.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
 # (engine/ios/test/handheld/ds) with a.xdelta, which adds "hello world" to it. The pictures stay in WORK.
 set -euo pipefail
 player=$1 roms=$2 work=$3
@@ -32,6 +32,10 @@ grep -q "resume: ok" "$work/gba-2.log" || fail "did not go on from where it was"
 touch -t 203001010000 "$s/game.sav"
 play gba-3 gba sram.gba "wait 30;quit"
 grep -q "normal start" "$work/gba-3.log" || fail "an old resume state was used"
+
+# Leaving while the game writes its save (300 bytes): never half of it.
+play gba-slow gba slow-save.gba "wait 150;quit"
+[ "$(tr -dc Z <"$work/sàve ñ gba-slow-save/game.sav" | wc -c)" -eq 300 ] || fail "half a save"
 
 play gba-4 gba hello.gba "wait 60;key Escape;wait 5;shot $work/menu.png;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;shot $work/load.png;key Return;wait 10;shot $work/loaded.png;quit"
 s="$work/sàve ñ gba-hello"

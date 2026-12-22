@@ -34,5 +34,6 @@
     <string name="emu_restart_title">Start the game over?</string>
     <string name="emu_restart_body">The game restarts from its beginning. Your in-game saves and the slots stay as they are.</string>
     <string name="emu_resumed">Back where you left off</string>
+    <string name="emu_finishing">Finishing your save…</string>
     <string name="emu_error_start">This game could not be started</string>
 </resources>

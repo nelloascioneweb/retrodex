@@ -358,31 +358,63 @@ static void saveCartridge() {
   if (!writeFile(sramFile(), mem, size)) say("cannot write the save: %s", strerror(errno));
 }
 
-/**
- * Core thread, every AUTOSAVE_MS: a save made in the game reaches the disk
- * within seconds, so a computer that goes off does not lose it. Only once it
- * has stopped changing: the game may be half way through writing it.
- */
-static void watchCartridge() {
-  static std::vector<uint8_t> seen;
-  static bool changing = false;
+// A game takes seconds to write its save: a file copied half way through is a
+// damaged save. It is whole once the memory has been still for STILL_SECONDS
+// of the game (not of the clock: a paused game writes nothing). Games that
+// never stop writing are not waited for longer than SAVING_SECONDS.
+static const double STILL_SECONDS = 2, SAVING_SECONDS = 30;
+static uint64_t gFrames = 0; // run by the core
+static struct {
+  std::vector<uint8_t> seen;
+  uint64_t changed = 0, since = 0;
+  bool writing = false;
+} gCartridge;
+
+/** Core thread: is the game writing its save right now? */
+static bool cartridgeWriting() {
+  auto &c = gCartridge;
   const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
   const uint8_t *mem = (const uint8_t *)core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
-  if (!size || !mem) return;
-  if (seen.size() != size || memcmp(seen.data(), mem, size)) {
-    changing = true;
-    seen.assign(mem, mem + size);
-  } else if (changing) {
-    changing = false;
-    saveCartridge();
+  if (!size || !mem) return false;
+  if (c.seen.size() != size || memcmp(c.seen.data(), mem, size)) {
+    c.seen.assign(mem, mem + size);
+    c.changed = gFrames;
+    if (!c.writing) c.since = gFrames;
+    c.writing = true;
+  } else if (gFrames - c.changed >= STILL_SECONDS * gFps) {
+    c.writing = false;
   }
+  return c.writing && gFrames - c.since < SAVING_SECONDS * gFps;
+}
+
+/**
+ * Core thread, every AUTOSAVE_MS: a save made in the game reaches the disk
+ * within seconds, so a computer that goes off does not lose it.
+ */
+static void watchCartridge() {
+  const bool before = gCartridge.writing;
+  cartridgeWriting();
+  if (before && !gCartridge.writing) saveCartridge();
+}
+
+static void runFrame() {
+  core.run();
+  gFrames++;
+}
+
+/** Core thread, when leaving: lets the game finish the save it is writing, as fast as it can. */
+static void finishCartridge() {
+  const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (cartridgeWriting() && std::chrono::steady_clock::now() < limit) runFrame();
 }
 
 static void loadCartridge() {
   size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
   void *mem = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
   std::vector<uint8_t> data;
-  if (size && mem && readFile(sramFile(), data) && !data.empty()) memcpy(mem, data.data(), std::min(size, data.size()));
+  if (!size || !mem) return;
+  if (readFile(sramFile(), data) && !data.empty()) memcpy(mem, data.data(), std::min(size, data.size()));
+  gCartridge.seen.assign((uint8_t *)mem, (uint8_t *)mem + size);
 }
 
 // ---- where the player left: kept when leaving, as on the phone
@@ -449,7 +481,7 @@ static void coreThread() {
       continue;
     }
     const auto start = clock::now();
-    core.run();
+    runFrame();
     busy += clock::now() - start;
     frames++;
     // The clock at the console's speed, corrected by the sound that waits: a
@@ -661,6 +693,7 @@ static const char *t(const char *key) {
       {"restartBody", {"I salvataggi e gli slot restano come sono", "Your saves and the slots stay as they are", "Tus partidas y las ranuras se quedan como están", "Tes sauvegardes et les emplacements restent tels quels"}},
       {"resumed", {"Ripreso da dove eri. Esc: menu e comandi", "Back where you left off. Esc: menu and controls", "Has vuelto a donde lo dejaste. Esc: menú", "De retour là où tu étais. Échap : menu"}},
       {"resumedPad", {"Ripreso da dove eri. Levetta destra premuta: menu", "Back where you left off. Click the right stick: menu", "Has vuelto a donde lo dejaste. Pulsa el stick derecho: menú", "De retour là où tu étais. Clic du stick droit : menu"}},
+      {"finishing", {"Finisco di salvare la partita…", "Finishing your save…", "Terminando de guardar la partida…", "Fin de la sauvegarde en cours…"}},
       {"back", {"Indietro", "Back", "Atrás", "Retour"}},
       {"hint", {"Esc: menu e comandi", "Esc: menu and controls", "Esc: menú y controles", "Échap : menu et commandes"}},
       {"hintPad", {"Levetta destra premuta: menu e comandi", "Click the right stick: menu and controls", "Pulsa el stick derecho: menú y controles", "Clic du stick droit : menu et commandes"}},
@@ -701,6 +734,8 @@ class Window {
   void close();
   /** Leaving takes a moment (saves, antivirus): the window does not stay there. */
   void hide() { SDL_HideWindow(window); }
+  /** Stays open, with a line that says why, until [done]. */
+  void finish(const std::atomic<bool> &done);
 
  private:
   enum class Page { None, Main, Keys, Save, Load, Replace, Restart };
@@ -1436,6 +1471,19 @@ void Window::loop() {
   }
 }
 
+void Window::finish(const std::atomic<bool> &done) {
+  page = Page::None;
+  say(t("finishing"), 60000);
+  while (!done) {
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    place();
+    draw();
+    SDL_RenderPresent(renderer);
+    SDL_Delay(6);
+  }
+}
+
 // ---------------------------------------------------------------- start
 
 static int applyPatch(const char *rom, const char *patch, const char *out) {
@@ -1508,6 +1556,21 @@ int main(int argc, char **argv) {
   gRunning = true;
   std::thread runner(coreThread);
   window.loop();
+  // No sound and no buttons from here on.
+  gPaused = true;
+  gKeys = gPad = 0;
+  gPointerDown = false;
+  bool writing = false;
+  onCore([&] { writing = cartridgeWriting(); });
+  if (writing) {
+    std::atomic<bool> done{false};
+    std::thread wait([&] {
+      onCore(finishCartridge);
+      done = true;
+    });
+    window.finish(done);
+    wait.join();
+  }
   window.hide();
   onCore([] {
     saveCartridge();

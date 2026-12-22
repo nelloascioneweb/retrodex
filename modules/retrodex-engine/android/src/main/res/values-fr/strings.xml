@@ -25,5 +25,6 @@
     <string name="emu_restart_title">Recommencer le jeu ?</string>
     <string name="emu_restart_body">Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.</string>
     <string name="emu_resumed">De retour là où tu t\'étais arrêté</string>
+    <string name="emu_finishing">Fin de la sauvegarde en cours…</string>
     <string name="emu_error_start">Impossible de lancer ce jeu</string>
 </resources>

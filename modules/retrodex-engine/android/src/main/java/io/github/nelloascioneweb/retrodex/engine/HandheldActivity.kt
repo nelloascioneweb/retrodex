@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -45,6 +46,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -101,8 +103,26 @@ class HandheldActivity : Activity() {
       handler.postDelayed(this, AUTOSAVE_MS)
     }
   }
+  // A game takes seconds to write its save: a file copied half way through is
+  // a damaged save. It is whole once the memory has been still for STILL_MS of
+  // the game (not of the clock: a paused game writes nothing). Games that
+  // never stop writing are not waited for longer than SAVING_MAX_MS.
   private var sramSeen: ByteArray? = null
-  private var sramChanging = false
+  private var sramWriting = false
+  private var sramSince = 0L
+  private var sramChanged = 0L
+  private var leaving = false
+
+  /** How long the game has run, without the pauses. */
+  private var ranMs = 0L
+  private var runningFrom: Long? = null
+  private fun ran() = ranMs + (runningFrom?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+
+  private fun setRunning(on: Boolean) {
+    ranMs = ran()
+    runningFrom = if (on) SystemClock.elapsedRealtime() else null
+    if (on) LibretroDroidSession.start() else LibretroDroidSession.stop()
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -277,7 +297,7 @@ class HandheldActivity : Activity() {
       }
       else -> RectF(0f, 0f, 1f, 1f)
     }
-    buildControls(w, h)
+    if (!leaving) buildControls(w, h)
   }
 
   private fun buildControls(w: Float, h: Float) {
@@ -386,7 +406,7 @@ class HandheldActivity : Activity() {
 
   /** DS touch screen: the core finds where the touch screen is in its layout. */
   private fun onScreenTouch(v: View, e: MotionEvent): Boolean {
-    if (system != "nds" || v.width == 0 || v.height == 0) return false
+    if (leaving || system != "nds" || v.width == 0 || v.height == 0) return false
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
         // Normalized device coordinates, as LibretroDroid's layout expects.
@@ -417,7 +437,7 @@ class HandheldActivity : Activity() {
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     // A physical gamepad: its buttons go to the game.
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
-      LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+      if (!leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
       return true
     }
     return super.onKeyDown(keyCode, event)
@@ -435,9 +455,9 @@ class HandheldActivity : Activity() {
     k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT
 
   private fun openMenu() {
-    if (menuOpen || !started) return
+    if (menuOpen || !started || leaving) return
     menuOpen = true
-    LibretroDroidSession.stop()
+    setRunning(false)
     showMainMenu()
   }
 
@@ -471,8 +491,8 @@ class HandheldActivity : Activity() {
       handler.post {
         if (dialog == null && menuOpen) {
           menuOpen = false
-          if (!isFinishing) {
-            LibretroDroidSession.start()
+          if (!isFinishing && !leaving) {
+            setRunning(true)
             hideSystemBars()
           }
         }
@@ -686,13 +706,31 @@ class HandheldActivity : Activity() {
 
   // ---------------------------------------------------------------- saves
 
-  /** Writes the cartridge save if the core has one (melonDS DS keeps its own). */
+  /** Is the game writing its save right now? [data] is the cartridge's memory. */
+  private fun isWriting(data: ByteArray): Boolean {
+    val now = ran()
+    if (sramSeen?.contentEquals(data) != true) {
+      sramSeen = data
+      sramChanged = now
+      if (!sramWriting) sramSince = now
+      sramWriting = true
+    } else if (now - sramChanged >= STILL_MS) {
+      sramWriting = false
+    }
+    return sramWriting && now - sramSince < SAVING_MAX_MS
+  }
+
+  /**
+   * Writes the cartridge save if the core has one (melonDS DS keeps its own).
+   * Half way through a save only the resume point is kept: from there the
+   * game finishes it.
+   */
   private fun saveSram() {
     if (!started) return
     scope.launch {
       try {
         val data = LibretroDroidSession.serializeSRAM()
-        if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
+        if (data.isNotEmpty() && !isWriting(data)) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
       } catch (e: Throwable) {
         Log.e(TAG, "SRAM save failed", e)
       }
@@ -701,8 +739,7 @@ class HandheldActivity : Activity() {
 
   /**
    * A save made in the game reaches the storage within seconds, so a phone that
-   * dies does not lose it. Only once it has stopped changing: the game may be
-   * half way through writing it.
+   * dies does not lose it.
    */
   private fun watchSram() {
     if (!started) return
@@ -710,13 +747,9 @@ class HandheldActivity : Activity() {
       try {
         val data = LibretroDroidSession.serializeSRAM()
         if (data.isEmpty()) return@launch
-        if (sramSeen?.contentEquals(data) != true) {
-          sramChanging = true
-          sramSeen = data
-        } else if (sramChanging) {
-          sramChanging = false
-          withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
-        }
+        val before = sramWriting
+        isWriting(data)
+        if (before && !sramWriting) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
       } catch (e: Throwable) {
         Log.e(TAG, "SRAM save failed", e)
       }
@@ -728,7 +761,7 @@ class HandheldActivity : Activity() {
     try {
       runBlocking {
         val data = withTimeout(3000) { LibretroDroidSession.serializeSRAM() }
-        if (data.isNotEmpty()) writeIfChanged(sramFile, data)
+        if (data.isNotEmpty() && !isWriting(data)) writeIfChanged(sramFile, data)
       }
     } catch (e: Throwable) {
       Log.e(TAG, "SRAM save failed", e)
@@ -755,9 +788,45 @@ class HandheldActivity : Activity() {
     }
   }
 
+  /** Back to the Library. A save the game is writing is finished first, without sound. */
   private fun exitGame() {
-    saveSramNow()
-    finish()
+    if (leaving) return
+    leaving = true
+    scope.launch {
+      try {
+        var data = withTimeout(3000) { LibretroDroidSession.serializeSRAM() }
+        if (data.isNotEmpty() && isWriting(data)) {
+          overlay.removeAllViews()
+          overlay.addView(finishingLabel(), FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+          LibretroDroidSession.audioEnabled = false
+          LibretroDroidSession.frameSpeed = 2
+          setRunning(true)
+          while (isWriting(data)) {
+            delay(200)
+            data = withTimeout(3000) { LibretroDroidSession.serializeSRAM() }
+          }
+          setRunning(false)
+        }
+        if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
+      } catch (e: Throwable) {
+        Log.e(TAG, "SRAM save failed", e)
+      }
+      finish()
+    }
+  }
+
+  private fun finishingLabel() = TextView(this).apply {
+    val dp = resources.displayMetrics.density
+    setText(R.string.emu_finishing)
+    setTextColor(Color.WHITE)
+    textSize = 16f
+    setPadding((20 * dp).toInt(), (12 * dp).toInt(), (20 * dp).toInt(), (12 * dp).toInt())
+    background = GradientDrawable().apply {
+      cornerRadius = 14 * dp
+      setColor(0xFF261B57.toInt())
+      setStroke((2 * dp).toInt(), 0xFF7CFFC4.toInt())
+    }
+    translationY = -32 * dp
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -776,14 +845,14 @@ class HandheldActivity : Activity() {
   override fun onResume() {
     super.onResume()
     hideSystemBars()
-    if (started && !menuOpen) LibretroDroidSession.start()
+    if (started && !menuOpen) setRunning(true)
     handler.postDelayed(autosave, AUTOSAVE_MS)
   }
 
   override fun onPause() {
     handler.removeCallbacks(autosave)
     if (started) {
-      LibretroDroidSession.stop()
+      setRunning(false)
       saveSram()
       saveResumeNow()
     }
@@ -845,6 +914,8 @@ class HandheldActivity : Activity() {
     /** A resume state this much older than the cartridge save still counts (both are written on leaving). */
     private const val RESUME_SLACK_MS = 5_000L
     private const val AUTOSAVE_MS = 3_000L
+    private const val STILL_MS = 2_000L
+    private const val SAVING_MAX_MS = 30_000L
     private const val SLOTS = 3
     /** Largest side of a slot's picture, in pixels. */
     private const val THUMB_MAX = 320

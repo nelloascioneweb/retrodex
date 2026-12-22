@@ -33,11 +33,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         working-directory: engine/ios/test/handheld/ds
-        run: make && ls -l RetrodexDS.nds
+        run: |
+          make && ls -l RetrodexDS.nds
+          # A GBA program that takes seconds to write its save.
+          export PATH="$DEVKITARM/bin:$PATH"
+          arm-none-eabi-as -mcpu=arm7tdmi ../../../../handheld/test/slow-save.s -o slow-save.o
+          arm-none-eabi-objcopy -O binary slow-save.o slow-save.gba
       - uses: actions/upload-artifact@v4
         with:
           name: ds-rom
-          path: engine/ios/test/handheld/ds/RetrodexDS.nds
+          path: |
+            engine/ios/test/handheld/ds/RetrodexDS.nds
+            engine/ios/test/handheld/ds/slow-save.gba
 
   simulator:
     needs: ds-rom
@@ -164,6 +171,15 @@ jobs:
           GAMES="$DATA/Library/Application Support/retrodex"
           echo "--- files"; ls -lR "$GAMES/games" "$GAMES/saves" 2>/dev/null | grep -v "^$" | head -80 || true
           grep -q "retrodex-emu.*fps" shots/emu-*.txt || { echo "::error::no emulator frames"; exit 1; }
+          # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
+          cp hb/slow-save.gba "$DATA/tmp/slow-save.gba"
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/slow-save.gba" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
+          SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=3 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
+            xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-slow.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
+          sleep 25; cat shots/emu-slow.txt
+          N=$(find "$GAMES/saves" -path '*slow*' -name game.sav -exec cat {} + | LC_ALL=C tr -dc Z | wc -c)
+          grep -q "finishing first" shots/emu-slow.txt && [ "$N" -eq 300 ] || { echo "::error::half a save: $N bytes of 300"; exit 1; }
       - name: iPad
         run: |
           # The same test game on an iPad: the game is shrunk so the pad has

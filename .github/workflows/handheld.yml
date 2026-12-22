@@ -31,6 +31,9 @@ jobs:
         run: |
           mkdir roms
           make -C engine/ios/test/handheld/ds && cp engine/ios/test/handheld/ds/RetrodexDS.nds roms/
+          export PATH="$DEVKITARM/bin:$PATH"
+          arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/slow-save.s -o slow-save.o
+          arm-none-eabi-objcopy -O binary slow-save.o roms/slow-save.gba
           for f in ppu/hello save/sram; do
             curl -sSfL --retry 5 -o "roms/${f##*/}.gba" "https://raw.githubusercontent.com/jsmolka/gba-tests/master/$f.gba"
           done

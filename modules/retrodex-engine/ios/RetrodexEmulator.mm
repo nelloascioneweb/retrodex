@@ -77,7 +77,7 @@ static NSString *T(NSString *key)
         @"startError": @"Non è stato possibile avviare questo gioco",
         @"restart": @"Ricomincia da capo", @"restartTitle": @"Ricominciare il gioco?",
         @"restartBody": @"Il gioco riparte dall'inizio. I salvataggi del gioco e gli slot restano come sono.",
-        @"resumed": @"Ripreso da dove eri rimasto", @"menu": @"Menu",
+        @"resumed": @"Ripreso da dove eri rimasto", @"finishing": @"Finisco di salvare la partita…", @"menu": @"Menu",
       },
       @"en": @{
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
@@ -92,7 +92,7 @@ static NSString *T(NSString *key)
         @"startError": @"This game could not be started",
         @"restart": @"Start over", @"restartTitle": @"Start the game over?",
         @"restartBody": @"The game restarts from its beginning. Your in-game saves and the slots stay as they are.",
-        @"resumed": @"Back where you left off", @"menu": @"Menu",
+        @"resumed": @"Back where you left off", @"finishing": @"Finishing your save…", @"menu": @"Menu",
       },
       @"es": @{
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
@@ -107,7 +107,7 @@ static NSString *T(NSString *key)
         @"startError": @"No se pudo iniciar este juego",
         @"restart": @"Empezar de nuevo", @"restartTitle": @"¿Empezar el juego de nuevo?",
         @"restartBody": @"El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.",
-        @"resumed": @"Has vuelto a donde lo dejaste", @"menu": @"Menú",
+        @"resumed": @"Has vuelto a donde lo dejaste", @"finishing": @"Terminando de guardar la partida…", @"menu": @"Menú",
       },
       @"fr": @{
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
@@ -122,7 +122,7 @@ static NSString *T(NSString *key)
         @"startError": @"Impossible de lancer ce jeu",
         @"restart": @"Recommencer", @"restartTitle": @"Recommencer le jeu ?",
         @"restartBody": @"Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.",
-        @"resumed": @"De retour là où tu t'étais arrêté", @"menu": @"Menu",
+        @"resumed": @"De retour là où tu t'étais arrêté", @"finishing": @"Fin de la sauvegarde en cours…", @"menu": @"Menu",
       },
     };
   });
@@ -548,26 +548,60 @@ static void SaveSramOnCore(void)
     WriteAtomically(data, path);
 }
 
+// A game takes seconds to write its save: a file copied half way through is a
+// damaged save. It is whole once the memory has been still for kStill seconds
+// of the game (not of the clock: a paused game writes nothing). Games that
+// never stop writing are not waited for longer than kSavingMax.
+static const double kStill = 2, kSavingMax = 30;
+static uint64_t gFramesRun = 0; // core thread only
+static struct {
+  std::vector<uint8_t> seen;
+  uint64_t changed = 0, since = 0;
+  bool writing = false;
+} gCartridge;
+
+/// Core thread only: is the game writing its save right now?
+static bool CartridgeWriting(void)
+{
+  if (!gCoreInited)
+    return false;
+  auto &c = gCartridge;
+  size_t size = gCore.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  const uint8_t *mem = (const uint8_t *)gCore.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (!size || !mem)
+    return false;
+  if (c.seen.size() != size || memcmp(c.seen.data(), mem, size)) {
+    c.seen.assign(mem, mem + size);
+    c.changed = gFramesRun;
+    if (!c.writing) c.since = gFramesRun;
+    c.writing = true;
+  } else if (gFramesRun - c.changed >= kStill * gFps) {
+    c.writing = false;
+  }
+  return c.writing && gFramesRun - c.since < kSavingMax * gFps;
+}
+
+/// Core thread only, when leaving: a second of the game, as fast as it goes,
+/// for the save it is writing. False when there is nothing left to wait for.
+static bool FinishCartridgeStep(void)
+{
+  for (int i = 0; i < gFps; i++) {
+    if (!CartridgeWriting())
+      return false;
+    gCore.run();
+    gFramesRun++;
+  }
+  return true;
+}
+
 /// Core thread only, every kAutosave: a save made in the game reaches the
-/// storage within seconds. Only once it has stopped changing: the game may be
-/// half way through writing it.
+/// storage within seconds.
 static void WatchSramOnCore(void)
 {
-  static NSData *seen = nil;
-  static bool changing = false;
-  if (!gCoreInited)
-    return;
-  size_t size = gCore.get_memory_size(RETRO_MEMORY_SAVE_RAM);
-  void *mem = gCore.get_memory_data(RETRO_MEMORY_SAVE_RAM);
-  if (!size || !mem)
-    return;
-  if (seen.length != size || memcmp(seen.bytes, mem, size)) {
-    changing = true;
-    seen = [NSData dataWithBytes:mem length:size];
-  } else if (changing) {
-    changing = false;
+  bool before = gCartridge.writing;
+  CartridgeWriting();
+  if (before && !gCartridge.writing)
     SaveSramOnCore();
-  }
 }
 
 static void LoadSramOnCore(void)
@@ -575,9 +609,13 @@ static void LoadSramOnCore(void)
   size_t size = gCore.get_memory_size(RETRO_MEMORY_SAVE_RAM);
   void *mem = gCore.get_memory_data(RETRO_MEMORY_SAVE_RAM);
   NSData *data = [NSData dataWithContentsOfFile:[@(gSaveDir.c_str()) stringByAppendingPathComponent:kSramFile]];
-  if (!size || !mem || data.length == 0)
+  gCartridge = {};
+  if (!size || !mem)
     return;
   memcpy(mem, data.bytes, MIN(size, data.length));
+  gCartridge.seen.assign((uint8_t *)mem, (uint8_t *)mem + size);
+  if (data.length == 0)
+    return;
   EmuLog(@"cartridge save loaded (%lu bytes)", (unsigned long)data.length);
 }
 
@@ -647,6 +685,7 @@ static void SaveResumeOnCore(void)
         continue;
       }
       gCore.run();
+      gFramesRun++;
       frames++;
       // Paced by the clock at the core's frame rate, corrected by the sound
       // ring: a little faster when it runs low, slower when it fills up, so
@@ -1673,7 +1712,9 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   [self presentViewController:ask animated:YES completion:nil];
 }
 
-- (void)toast:(NSString *)text
+- (void)toast:(NSString *)text { [self toast:text seconds:1.8]; }
+
+- (void)toast:(NSString *)text seconds:(NSTimeInterval)seconds
 {
   [_toast removeFromSuperview];
   UILabel *l = [UILabel new];
@@ -1690,7 +1731,7 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
                        l.bounds.size.width + 12, 30);
   [self.view addSubview:l];
   _toast = l;
-  [UIView animateWithDuration:0.3 delay:1.8 options:0 animations:^{ l.alpha = 0; } completion:^(BOOL f) {
+  [UIView animateWithDuration:0.3 delay:seconds options:0 animations:^{ l.alpha = 0; } completion:^(BOOL f) {
     [l removeFromSuperview];
   }];
 }
@@ -1702,7 +1743,13 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   if (_exiting) return;
   [self releaseButtons];
   [self setGamePaused:YES];
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); }); });
+  // Half way through a save only the resume point is kept: from there the game finishes it.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    RunOnCore(^{
+      if (!CartridgeWriting()) SaveSramOnCore();
+      SaveResumeOnCore();
+    });
+  });
 }
 
 - (void)appResumed
@@ -1723,6 +1770,17 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   void (^onExit)(void) = _onExit;
   RetrodexEmuAudio *audio = _audio;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    // The game may be writing its save: it finishes first, without sound.
+    gPaused.store(true);
+    __block bool writing = false;
+    RunOnCore(^{ writing = CartridgeWriting(); });
+    if (writing) {
+      EmuLog(@"the game is saving: finishing first");
+      dispatch_async(dispatch_get_main_queue(), ^{ [self toast:T(@"finishing") seconds:60]; });
+      CFTimeInterval limit = CACurrentMediaTime() + 20;
+      while (writing && CACurrentMediaTime() < limit)
+        RunOnCore(^{ writing = FinishCartridgeStep(); });
+    }
     RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); });
     gResumeChecked.store(false);
     gPaused.store(false);
