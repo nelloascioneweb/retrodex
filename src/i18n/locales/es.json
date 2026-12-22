@@ -102,6 +102,8 @@
     "innerZip": "Dentro: {{name}}",
     "errorCloud": "No puedo copiar el archivo desde la nube (Google Drive, OneDrive…): la descarga se ha interrumpido. Abre la app de la nube, descarga el zip en el teléfono (va a Descargas) y elígelo desde allí.",
     "checkingButton": "Espera, comprobando el zip",
+    "pickedScriptTitle": "Has elegido un solo archivo",
+    "pickedScript": "\"{{name}}\" es solo un archivo del parche, no el parche completo. Elige el zip (o .rar, .7z) del parche tal como lo descargaste: Retrodex usa por sí solo los archivos de instalación que contiene.",
     "readErrorTitle": "No se puede leer el archivo",
     "importErrorTitle": "La importación ha fallado",
     "errorIncomplete": "El archivo está incompleto o dañado. Si aún se está descargando, espera a que termine la descarga y vuelve a elegirlo.",

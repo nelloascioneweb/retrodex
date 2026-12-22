@@ -102,6 +102,8 @@
     "innerZip": "Dedans : {{name}}",
     "errorCloud": "Impossible de copier le fichier depuis le cloud (Google Drive, OneDrive…) : le téléchargement s'est interrompu. Ouvre l'app du cloud, télécharge le zip sur le téléphone (il va dans Téléchargements) puis choisis-le depuis là.",
     "checkingButton": "Patiente, vérification du zip",
+    "pickedScriptTitle": "Tu as choisi un seul fichier",
+    "pickedScript": "« {{name}} » n'est qu'un fichier du patch, pas le patch entier. Choisis le zip (ou .rar, .7z) du patch tel que tu l'as téléchargé : Retrodex utilise tout seul les fichiers d'installation qu'il contient.",
     "readErrorTitle": "Impossible de lire le fichier",
     "importErrorTitle": "L'importation a échoué",
     "errorIncomplete": "Le fichier est incomplet ou endommagé. S'il est encore en cours de téléchargement, attends la fin du téléchargement et choisis-le à nouveau.",

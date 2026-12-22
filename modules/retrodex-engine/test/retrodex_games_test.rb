@@ -1065,6 +1065,18 @@ class RetrodexGamesTest < Minitest::Test
     $game_temp = nil
   end
 
+  # Opalo report 66: ZeroDivisionError in pbRoughDamage (defense 0).
+  def test_zero_defense
+    old = "    damage=(((2.0*attacker.level/5+2).floor*basedamage*atk/defense).floor/50).floor+2\r\n"
+    new = "    damage = ((((2.0 * user.level / 5) + 2).floor * baseDmg * atk / defense).floor / 50).floor + 2\n"
+    out = RetrodexEssentialsFixes.fix_script(old + new, "t")
+    assert_equal 2, out.scan("[defense, 1].max").length
+    attacker = Struct.new(:level).new(5)
+    basedamage, atk, defense = 40, 10, 0
+    assert_equal 2 + ((((2.0*5/5+2).floor*40*10/1).floor/50).floor), eval(out.lines[0].strip.sub("damage=", ""))
+    assert_nil RetrodexEssentialsFixes.fix_zero_defense("x = atk / defense.to_f")
+  end
+
   def test_item_storage_pairs
     scene = Class.new { def pbChooseItem; [:POTION, 1]; end }
     scene.prepend(RetrodexItemPairs::Choose)

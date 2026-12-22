@@ -65,6 +65,11 @@ import java.io.File
  * the raw format PC emulators use, written when the game is paused or closed
  * and every minute while playing. Three save state slots per game,
  * each with a picture of the game and the time it was saved.
+ *
+ * Resume: leaving the game (Library, home, another app) keeps a resume
+ * state, and the next start goes on from there, unless the cartridge save
+ * is newer (the game was saved after it, e.g. the app was closed while the
+ * resume could not be written). "Start over" in the menu restarts the game.
  */
 class HandheldActivity : Activity() {
   private enum class Mode { GBA, DS_PORTRAIT, DS_LANDSCAPE }
@@ -87,6 +92,8 @@ class HandheldActivity : Activity() {
   /** Slot 1 keeps the name of the single quick save of 0.2.15, so it is not lost. */
   private fun stateFile(slot: Int) = File(saveDir, if (slot == 1) "quick.state" else "state-$slot.state")
   private fun thumbFile(slot: Int) = File(saveDir, "state-$slot.png")
+  private val resumeFile get() = File(saveDir, RESUME_FILE)
+  private var resumeChecked = false
 
   private val autosave = object : Runnable {
     override fun run() {
@@ -157,6 +164,10 @@ class HandheldActivity : Activity() {
     started = true
     scope.launch {
       LibretroDroidSession.state.collect { state ->
+        if (state is SessionState.Ready && !resumeChecked) {
+          resumeChecked = true
+          resume()
+        }
         if (state is SessionState.Ready && system == "nds") {
           // The layout given at start is for the orientation at start: if the
           // phone was turned while the game loaded (relayout could not reach
@@ -437,6 +448,7 @@ class HandheldActivity : Activity() {
       },
     )
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
+    items.add(getString(R.string.emu_restart) to { confirmRestart() })
     items.add(getString(R.string.back_to_library) to { exitGame() })
     show(
       AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -610,6 +622,66 @@ class HandheldActivity : Activity() {
 
   private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
+  // ---------------------------------------------------------------- resume
+
+  /** Newest cartridge save in the game's folder (ours, or the core's own files). */
+  private fun newestCartridgeSave(): Long =
+    saveDir.listFiles()?.filter {
+      it.isFile && !it.name.endsWith(".state") && !it.name.endsWith(".png") && !it.name.endsWith(".part")
+    }?.maxOfOrNull { it.lastModified() } ?: 0L
+
+  /** At start: goes on from where the player left, if that is the newest progress. */
+  private fun resume() {
+    val file = resumeFile
+    if (!file.isFile || file.length() == 0L) return
+    if (file.lastModified() + RESUME_SLACK_MS < newestCartridgeSave()) {
+      Log.i(TAG, "Resume state older than the cartridge save: starting normally")
+      return
+    }
+    scope.launch {
+      val ok = try {
+        val data = withContext(Dispatchers.IO) { file.readBytes() }
+        LibretroDroidSession.unserializeState(data)
+      } catch (e: Throwable) {
+        Log.e(TAG, "Resume failed", e)
+        false
+      }
+      if (ok) toast(getString(R.string.emu_resumed))
+    }
+  }
+
+  /** When leaving the game: the point to go on from next time. */
+  private fun saveResumeNow() {
+    if (!started || !resumeChecked) return
+    try {
+      runBlocking {
+        val data = withTimeout(3000) { LibretroDroidSession.serializeState() }
+        if (data.isNotEmpty()) writeAtomically(resumeFile, data)
+      }
+    } catch (e: Throwable) {
+      Log.e(TAG, "Resume state not saved", e)
+    }
+  }
+
+  private fun confirmRestart() {
+    show(
+      AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle(R.string.emu_restart_title)
+        .setMessage(R.string.emu_restart_body)
+        .setNegativeButton(R.string.emu_cancel, null)
+        .setPositiveButton(R.string.emu_restart) { _, _ ->
+          resumeFile.delete()
+          scope.launch {
+            try {
+              LibretroDroidSession.reset()
+            } catch (e: Throwable) {
+              Log.e(TAG, "Restart failed", e)
+            }
+          }
+        },
+    )
+  }
+
   // ---------------------------------------------------------------- saves
 
   /** Writes the cartridge save if the core has one (melonDS DS keeps its own). */
@@ -618,7 +690,7 @@ class HandheldActivity : Activity() {
     scope.launch {
       try {
         val data = LibretroDroidSession.serializeSRAM()
-        if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeAtomically(sramFile, data) }
+        if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
       } catch (e: Throwable) {
         Log.e(TAG, "SRAM save failed", e)
       }
@@ -630,11 +702,20 @@ class HandheldActivity : Activity() {
     try {
       runBlocking {
         val data = withTimeout(3000) { LibretroDroidSession.serializeSRAM() }
-        if (data.isNotEmpty()) writeAtomically(sramFile, data)
+        if (data.isNotEmpty()) writeIfChanged(sramFile, data)
       }
     } catch (e: Throwable) {
       Log.e(TAG, "SRAM save failed", e)
     }
+  }
+
+  /**
+   * The same save written again would look newer than the resume point
+   * (closing writes the cartridge save once more): only real changes.
+   */
+  private fun writeIfChanged(file: File, data: ByteArray) {
+    if (file.isFile && file.length() == data.size.toLong() && file.readBytes().contentEquals(data)) return
+    writeAtomically(file, data)
   }
 
   private fun writeAtomically(file: File, data: ByteArray) {
@@ -665,6 +746,7 @@ class HandheldActivity : Activity() {
     if (started) {
       LibretroDroidSession.stop()
       saveSram()
+      saveResumeNow()
     }
     super.onPause()
   }
@@ -675,6 +757,9 @@ class HandheldActivity : Activity() {
     }
     if (started) {
       saveSramNow()
+      // Last: newer than the cartridge save just written (the core's own
+      // save files, written when it is destroyed, follow within the slack).
+      saveResumeNow()
       try {
         LibretroDroidSession.detach()
         LibretroDroidSession.destroy()
@@ -716,6 +801,10 @@ class HandheldActivity : Activity() {
     const val EXTRA_TITLE = "title"
     /** Cartridge save in files/saves/<game>/ (raw SRAM, the same as a .sav on PC). */
     const val SRAM_FILE = "game.sav"
+    /** Where the player left, kept when leaving the game. */
+    const val RESUME_FILE = "resume.state"
+    /** A resume state this much older than the cartridge save still counts (both are written on leaving). */
+    private const val RESUME_SLACK_MS = 5_000L
     private const val AUTOSAVE_MS = 60_000L
     private const val SLOTS = 3
     /** Largest side of a slot's picture, in pixels. */

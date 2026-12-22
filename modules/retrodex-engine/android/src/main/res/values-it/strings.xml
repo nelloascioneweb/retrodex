@@ -26,5 +26,9 @@
     <string name="emu_slot_replace_body">Il salvataggio di prima in questo slot verrà sostituito.</string>
     <string name="emu_slot_replace">Sostituisci</string>
     <string name="emu_cancel">Annulla</string>
+    <string name="emu_restart">Ricomincia da capo</string>
+    <string name="emu_restart_title">Ricominciare il gioco?</string>
+    <string name="emu_restart_body">Il gioco riparte dall\'inizio. I salvataggi del gioco e gli slot restano come sono.</string>
+    <string name="emu_resumed">Ripreso da dove eri rimasto</string>
     <string name="emu_error_start">Non è stato possibile avviare questo gioco</string>
 </resources>

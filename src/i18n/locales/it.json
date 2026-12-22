@@ -99,6 +99,8 @@
     "innerZip": "Dentro: {{name}}",
     "errorCloud": "Non riesco a copiare il file dal cloud (Google Drive, OneDrive…): lo scaricamento si è interrotto. Apri l'app del cloud, scarica lo zip sul telefono (finisce in Download) e poi sceglilo da lì.",
     "checkingButton": "Attendi, sto controllando lo zip",
+    "pickedScriptTitle": "Hai scelto un solo file",
+    "pickedScript": "\"{{name}}\" è solo un file della patch, non la patch intera. Scegli lo zip (o .rar, .7z) della patch così come l'hai scaricato: Retrodex usa da solo i file di installazione che contiene.",
     "readErrorTitle": "Non riesco a leggere il file",
     "importErrorTitle": "Importazione non riuscita",
     "errorIncomplete": "Il file non è completo o è danneggiato. Se lo stai ancora scaricando, aspetta la fine del download e sceglilo di nuovo.",

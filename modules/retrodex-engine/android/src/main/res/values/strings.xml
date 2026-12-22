@@ -30,5 +30,9 @@
     <string name="emu_slot_replace_body">The state saved in this slot before will be replaced.</string>
     <string name="emu_slot_replace">Replace</string>
     <string name="emu_cancel">Cancel</string>
+    <string name="emu_restart">Start over</string>
+    <string name="emu_restart_title">Start the game over?</string>
+    <string name="emu_restart_body">The game restarts from its beginning. Your in-game saves and the slots stay as they are.</string>
+    <string name="emu_resumed">Back where you left off</string>
     <string name="emu_error_start">This game could not be started</string>
 </resources>

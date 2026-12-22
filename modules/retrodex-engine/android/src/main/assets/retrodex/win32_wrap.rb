@@ -4589,8 +4589,21 @@ module RetrodexEssentialsFixes
 		src.gsub(DELETE_COMBO) { "#{$1}(Input.press?(Input::CTRL) || Input.press?(Input::L))" }
 	end
 
+	# Damage formula "... * atk / defense": a defense of 0 (an empty battler
+	# of a double battle the AI looks at, or a stat of 1-3 at -6 stages)
+	# raised ZeroDivisionError in battle (Opalo report 66, PokeBattle_AI
+	# pbRoughDamage; the same line in Pokemon Z, GS Vitro, Fire Ash, This
+	# Gym of Mine and in the real damage of PokeBattle_Move): at least 1.
+	ZERO_DEFENSE = /(\*[ \t]*atk[ \t]*\/[ \t]*)defense\b(?![ \t]*\]|\.)/
+
+	def self.fix_zero_defense(src)
+		return nil unless src.is_a?(String) && src.include?('defense') && src =~ ZERO_DEFENSE
+		src.gsub(ZERO_DEFENSE) { "#{$1}[defense, 1].max" }
+	end
+
 	FIXES = [
 		[:fix_commands_with_help, 'command window closes its message state'],
+		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
 		[:fix_voltorb, 'Voltorb Flip notes on X/START'],
 		[:fix_delete_combo, 'delete save data with Down + B + L'],

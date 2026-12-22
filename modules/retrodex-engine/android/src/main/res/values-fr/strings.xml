@@ -21,5 +21,9 @@
     <string name="emu_slot_replace_body">L\'état sauvegardé avant dans cet emplacement sera remplacé.</string>
     <string name="emu_slot_replace">Remplacer</string>
     <string name="emu_cancel">Annuler</string>
+    <string name="emu_restart">Recommencer</string>
+    <string name="emu_restart_title">Recommencer le jeu ?</string>
+    <string name="emu_restart_body">Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.</string>
+    <string name="emu_resumed">De retour là où tu t\'étais arrêté</string>
     <string name="emu_error_start">Impossible de lancer ce jeu</string>
 </resources>
