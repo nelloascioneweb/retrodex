@@ -47,7 +47,7 @@ jobs:
           T=modules/retrodex-engine/test/cloud
           S=modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine
           ruby $T/make-games.rb games
-          javac -d classes $S/GameFingerprint.java $S/CloudSaves.java $T/CloudSavesTest.java
+          javac -d classes $S/GameFingerprint.java $S/CloudSaves.java $S/ResumePoint.java $T/CloudSavesTest.java
           mkdir work && java -cp classes CloudSavesTest games $T/expected.txt work
 
   ios-code:

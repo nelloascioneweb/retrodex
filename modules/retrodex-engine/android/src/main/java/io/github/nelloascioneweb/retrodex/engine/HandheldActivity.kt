@@ -661,18 +661,14 @@ class HandheldActivity : Activity() {
       it.isFile && !it.name.endsWith(".state") && !it.name.endsWith(".png") && !it.name.endsWith(".part")
     }?.maxOfOrNull { it.lastModified() } ?: 0L
 
-  /** At start: goes on from where the player left, if that is the newest progress. */
+  /** At start: goes on from where the player left, unless the game saved after. */
   private fun resume() {
-    val file = resumeFile
-    if (!file.isFile || file.length() == 0L) return
-    if (file.lastModified() + RESUME_SLACK_MS < newestCartridgeSave()) {
-      Log.i(TAG, "Resume state older than the cartridge save: starting normally")
-      return
-    }
+    if (!resumeFile.isFile) return
     scope.launch {
       val ok = try {
-        val data = withContext(Dispatchers.IO) { file.readBytes() }
-        LibretroDroidSession.unserializeState(data)
+        val data = withContext(Dispatchers.IO) { ResumePoint.open(resumeFile, sramFile, newestCartridgeSave()) }
+        if (data == null) Log.i(TAG, "Resume state older than the cartridge save: starting normally")
+        data != null && LibretroDroidSession.unserializeState(data)
       } catch (e: Throwable) {
         Log.e(TAG, "Resume failed", e)
         false
@@ -687,7 +683,7 @@ class HandheldActivity : Activity() {
     try {
       runBlocking {
         val data = withTimeout(3000) { LibretroDroidSession.serializeState() }
-        if (data.isNotEmpty()) CloudSaves.write(resumeFile, data)
+        if (data.isNotEmpty()) CloudSaves.write(resumeFile, ResumePoint.seal(data, sramFile))
       }
     } catch (e: Throwable) {
       Log.e(TAG, "Resume state not saved", e)
@@ -921,7 +917,6 @@ class HandheldActivity : Activity() {
     /** Where the player left, kept when leaving the game. */
     const val RESUME_FILE = "resume.state"
     /** A resume state this much older than the cartridge save still counts (both are written on leaving). */
-    private const val RESUME_SLACK_MS = 5_000L
     private const val AUTOSAVE_MS = 3_000L
     private const val STILL_MS = 2_000L
     private const val SAVING_MAX_MS = 30_000L

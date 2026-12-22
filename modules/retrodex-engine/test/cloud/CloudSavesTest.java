@@ -1,4 +1,5 @@
 import io.github.nelloascioneweb.retrodex.engine.CloudSaves;
+import io.github.nelloascioneweb.retrodex.engine.ResumePoint;
 import io.github.nelloascioneweb.retrodex.engine.GameFingerprint;
 
 import java.io.File;
@@ -234,6 +235,28 @@ public class CloudSavesTest {
         write(new File(game, "Game.rxdata"), "played", now);
         ok(new CloudSaves(game, new File(root, "saves/Ahead"), new File(root, "backups/Ahead"), false, now + 86_400_000L).list().size() == 1,
             "seen even if the import looks like tomorrow");
+
+        // Where a GBA or DS game was left: only while its save is the one of then.
+        File point = new File(root, "resume.state"), sav = new File(root, "game.sav");
+        byte[] state = "the console".getBytes("UTF-8");
+        write(sav, "first", now);
+        CloudSaves.write(point, ResumePoint.seal(state, sav));
+        ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, now)), "goes on");
+        point.setLastModified(now - 86_400_000L);
+        ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, now)), "goes on, whatever the dates");
+        write(sav, "later", now);
+        point.setLastModified(now + 86_400_000L);
+        ok(ResumePoint.open(point, sav, now) == null, "a later save wins over a point dated tomorrow");
+        CloudSaves.write(point, state);
+        point.setLastModified(now - 60_000);
+        ok(ResumePoint.open(point, sav, now) == null, "of before, older");
+        point.setLastModified(now);
+        ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, now)), "of before, newer");
+        sav.delete();
+        CloudSaves.write(point, ResumePoint.seal(state, sav));
+        ok(java.util.Arrays.equals(state, ResumePoint.open(point, sav, 0)), "never saved");
+        write(sav, "first save", now - 86_400_000L);
+        ok(ResumePoint.open(point, sav, now - 86_400_000L) == null, "saved for the first time after");
 
         // Any order of playing, putting saves back and patching, with a clock that
         // jumps, for a game that writes in one place or the other: the player's

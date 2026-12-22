@@ -28,8 +28,9 @@ s="$work/sàve ñ gba-sram"
 [ -s "$s/resume.state" ] || fail "no resume state"
 play gba-2 gba sram.gba "wait 30;quit"
 grep -q "resume: ok" "$work/gba-2.log" || fail "did not go on from where it was"
-# A newer cartridge save (from the cloud, or put there by hand) wins.
-touch -t 203001010000 "$s/game.sav"
+# A later cartridge save (the app closed at once, or one put there by hand) wins, whatever the dates say.
+printf X | dd of="$s/game.sav" bs=1 seek=9 conv=notrunc 2>/dev/null
+touch -t 203001010000 "$s/resume.state"
 play gba-3 gba sram.gba "wait 30;quit"
 grep -q "normal start" "$work/gba-3.log" || fail "an old resume state was used"
 

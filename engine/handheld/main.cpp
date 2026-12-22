@@ -460,24 +460,53 @@ static time_t newestCartridge() {
   return newest;
 }
 
-/** Core thread. The resume state counts only if it is the newest progress. */
+// The file ends with a mark of game.sav as it was then: a save made after wins,
+// whatever the clock said. The same as ResumePoint.java and RetrodexEmulator.mm.
+static const char RESUME_NAME[] = "RDXSAVE1";
+static const size_t RESUME_TAIL = 16;
+
+/** FNV-1a of the save of the game; 0 without one. */
+static uint64_t saveMark() {
+  std::vector<uint8_t> save;
+  if (!readFile(sramFile(), save) || save.empty()) return 0;
+  uint64_t hash = 0xcbf29ce484222325ull;
+  for (uint8_t b : save) hash = (hash ^ b) * 0x100000001b3ull;
+  return hash;
+}
+
+/** Core thread. The resume state counts only if the game did not save after. */
 static bool loadResume() {
   const time_t left = fileTime(resumeFile());
   if (!left) return false;
-  if (left + 5 < newestCartridge()) {
+  std::vector<uint8_t> data;
+  if (!readFile(resumeFile(), data)) return false;
+  const bool marked = data.size() > RESUME_TAIL && !memcmp(&data[data.size() - RESUME_TAIL], RESUME_NAME, 8);
+  uint64_t then = 0;
+  const uint64_t now = saveMark();
+  if (marked) {
+    for (size_t i = data.size() - 8; i < data.size(); i++) then = then << 8 | data[i];
+    data.resize(data.size() - RESUME_TAIL);
+  }
+  // Without a mark (files of before) only the dates can tell.
+  if (marked && (then || now) ? then != now : left + 5 < newestCartridge()) {
     say("resume state older than the cartridge save: normal start");
     return false;
   }
-  std::vector<uint8_t> data;
-  const bool ok = readFile(resumeFile(), data) && core.unserialize(data.data(), data.size());
+  const bool ok = core.unserialize(data.data(), data.size());
   say("resume: %s", ok ? "ok" : "failed");
   return ok;
 }
 
 static void saveResume() {
   std::vector<uint8_t> data(core.serialize_size());
-  if (data.empty() || !core.serialize(data.data(), data.size()) || !writeFile(resumeFile(), data.data(), data.size()))
-    say("resume state not saved");
+  bool ok = !data.empty() && core.serialize(data.data(), data.size());
+  if (ok) {
+    data.insert(data.end(), RESUME_NAME, RESUME_NAME + 8);
+    const uint64_t mark = saveMark();
+    for (int shift = 56; shift >= 0; shift -= 8) data.push_back(uint8_t(mark >> shift));
+    ok = writeFile(resumeFile(), data.data(), data.size());
+  }
+  if (!ok) say("resume state not saved");
 }
 
 static void coreThread() {

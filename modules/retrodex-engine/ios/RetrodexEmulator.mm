@@ -47,7 +47,11 @@ static BOOL RetrodexEmuControllerConnected(void)
 static NSString *const kSramFile = @"game.sav";
 // Where the player left, kept when leaving the game (as on Android).
 static NSString *const kResumeFile = @"resume.state";
-// A resume state this much older than the cartridge save still counts.
+// It ends with a mark of game.sav as it was then: a save made after wins, whatever
+// the clock said. The same as ResumePoint.java and engine/handheld/main.cpp.
+static const char kResumeName[] = "RDXSAVE1";
+static const NSUInteger kResumeTail = 16;
+// Files of before, without it: a resume state this much older than the save still counts.
 static const NSTimeInterval kResumeSlack = 5;
 static const int kSlots = 3;
 static const CGFloat kButtonAlpha = 0.55;
@@ -669,16 +673,36 @@ static NSDate *NewestCartridgeSave(void)
   return newest;
 }
 
-// The resume state, if it is the newest progress (else the game starts normally).
+// FNV-1a of the save of the game; 0 without one.
+static uint64_t SaveMark(void)
+{
+  NSData *save = [NSData dataWithContentsOfFile:[@(gSaveDir.c_str()) stringByAppendingPathComponent:kSramFile]];
+  if (save.length == 0) return 0;
+  uint64_t hash = 0xcbf29ce484222325ull;
+  const uint8_t *b = (const uint8_t *)save.bytes;
+  for (NSUInteger i = 0; i < save.length; i++) hash = (hash ^ b[i]) * 0x100000001b3ull;
+  return hash;
+}
+
+// The resume state, unless the game saved after (then it starts normally).
 static NSData *UsableResume(void)
 {
   NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:ResumePath() error:nil];
   if (!a || a.fileSize == 0) return nil;
-  if ([a.fileModificationDate timeIntervalSinceDate:NewestCartridgeSave()] < -kResumeSlack) {
+  NSData *data = [NSData dataWithContentsOfFile:ResumePath()];
+  const uint8_t *tail = data.length > kResumeTail ? (const uint8_t *)data.bytes + data.length - kResumeTail : NULL;
+  const bool marked = tail && !memcmp(tail, kResumeName, 8);
+  uint64_t then = 0;
+  const uint64_t now = SaveMark();
+  for (int i = 8; marked && i < 16; i++) then = then << 8 | tail[i];
+  const bool late = marked && (then || now)
+    ? then != now
+    : [a.fileModificationDate timeIntervalSinceDate:NewestCartridgeSave()] < -kResumeSlack;
+  if (late) {
     EmuLog(@"resume state older than the cartridge save: normal start");
     return nil;
   }
-  return [NSData dataWithContentsOfFile:ResumePath()];
+  return marked ? [data subdataWithRange:NSMakeRange(0, data.length - kResumeTail)] : data;
 }
 
 static void SaveResumeOnCore(void)
@@ -686,8 +710,12 @@ static void SaveResumeOnCore(void)
   if (!gResumeChecked.load() || !gCore.serialize) return;
   size_t size = gCore.serialize_size();
   NSMutableData *d = [NSMutableData dataWithLength:size];
-  if (size && gCore.serialize(d.mutableBytes, size)) [d writeToFile:ResumePath() options:NSDataWritingAtomic error:nil];
-  else EmuLog(@"resume state not saved");
+  if (size && gCore.serialize(d.mutableBytes, size)) {
+    uint64_t mark = CFSwapInt64HostToBig(SaveMark());
+    [d appendBytes:kResumeName length:8];
+    [d appendBytes:&mark length:8];
+    [d writeToFile:ResumePath() options:NSDataWritingAtomic error:nil];
+  } else EmuLog(@"resume state not saved");
 }
 
 @interface RetrodexEmuThread : NSObject
