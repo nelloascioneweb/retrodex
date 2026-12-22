@@ -46,6 +46,7 @@
     "patchBy": "Patch di {{author}}",
     "exportSaves": "Esporta salvataggi",
     "importSaves": "Importa salvataggi",
+    "searchSaves": "Cerca i miei salvataggi",
     "exportDone": "Salvataggi esportati",
     "importDone_one": "Importato {{count}} file",
     "importDone_other": "Importati {{count}} file",
@@ -373,9 +374,21 @@
     "verNew": "Inizia una partita nuova",
     "verForce": "Prova quella del cloud",
     "outTitle": "Hai già giocato a {{title}} su questo PC",
-    "outSave": "Salvataggio di Game.exe",
-    "outText": "Lo porto dentro Retrodex? Ne faccio una copia: quello di Game.exe resta dov’è.",
+    "outSave": "Salvataggio fatto con un altro programma",
+    "outText": "Lo porto dentro Retrodex? Ne faccio una copia: l’originale resta dov’è.",
     "outYes": "Porta dentro e gioca",
+    "outReplaces": "Lo porto dentro Retrodex al posto della partita che hai qui? L’originale resta dov’è.",
+    "outTake": "Porta dentro",
+    "outNone": "Nessun salvataggio trovato",
+    "outNoneText": "Ho cercato nelle cartelle dei giochi e degli emulatori. Se sai dov’è il file, usa «Importa salvataggi» dal menu del gioco.",
+    "outDone": "Salvataggio portato dentro",
+    "outSignIn": "Vuoi continuare sul telefono? Accedi: il salvataggio va nel cloud e lo ritrovi lì, con lo stesso gioco.",
+    "outInCloud": "È già nel cloud. Sul telefono accedi con lo stesso account e aggiungi lo stesso gioco: riprendi da qui.",
+    "outLater": "Andrà nel cloud la prossima volta che apri il gioco con la rete attiva.",
+    "outHere": "Lo trovi quando apri il gioco.",
+    "outToPhone": "Portalo sul telefono",
+    "searching": "Un momento…",
+    "searchingText": "Cerco i tuoi salvataggi su questo computer. Gli originali non vengono toccati.",
     "outsideFailed": "Non sono riuscito a copiare quel salvataggio. Il file originale non è stato toccato.",
     "restoreTitle": "Ripristinare questa partita?",
     "restoreText": "Diventa quella in uso su tutti i tuoi dispositivi. Quella di adesso passa tra le versioni precedenti.",
@@ -433,7 +446,7 @@
       "coverPick": "Scegli copertina dal PC"
     },
     "add": {
-      "intro": "Servono solo due file, scaricati dai siti ufficiali dei creatori. Puoi anche trascinarli dentro questa finestra.",
+      "intro": "Servono solo due file, scaricati dai siti ufficiali dei creatori. Puoi anche trascinarli dentro questa finestra. Hai già il gioco in una cartella? Scegli il suo Game.exe.",
       "errorInstaller": "Questa patch è un programma di installazione che Retrodex non conosce ancora (file .bat, .ps1 o .exe): non posso applicarla al posto tuo.",
       "checkingDownload": "Leggo il file… {{percent}}%"
     },
@@ -481,9 +494,7 @@
     },
     "cloud": {
       "languageWindows": "Come il Mac",
-      "outTitle": "Hai già giocato a {{title}} su questo Mac",
-      "outSave": "Salvataggio fuori da Retrodex",
-      "outText": "Lo porto dentro Retrodex? Ne faccio una copia: l’originale resta dov’è."
+      "outTitle": "Hai già giocato a {{title}} su questo Mac"
     },
     "guide": {
       "welcomeBody": "Con Retrodex giochi sul Mac ai tuoi fan game preferiti, anche con le patch di traduzione. Ti spiego tutto in un minuto.",

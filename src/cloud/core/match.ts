@@ -15,6 +15,9 @@ export function matchOf(name: string, base64: string): string | null {
   }
 }
 
+/** Written by an emulator before the player ever saved: every byte 0, or every byte 255. */
+export const isBlank = (base64: string): boolean => /^(A+={0,2}|\/*(\/w==|\/\/8=)?)$/.test(base64);
+
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const VALUE = new Int8Array(128).fill(-1);
 for (let i = 0; i < 64; i++) VALUE[ALPHABET.charCodeAt(i)] = i;

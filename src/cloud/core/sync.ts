@@ -1,5 +1,5 @@
 import { gameKey, slotId, versionLabel, type GameInfo } from './identity.ts';
-import { matchOf } from './match.ts';
+import { isBlank, matchOf } from './match.ts';
 import {
   CloudError,
   ExpiredError,
@@ -29,6 +29,9 @@ export type PlayAnswer =
   | { kind: 'version'; local: LocalSave | null; label: string; cloud: CloudSave };
 
 /** What happened to a save after a game. */
+/** In place of a playthrough: a file without a save in it. */
+const BLANK = 'blank';
+
 export type SendResult = 'sent' | 'same' | 'nothing' | 'pick' | 'offline' | 'expired' | 'failed';
 
 export type LocalSave = { savedAt: number; playMs: number; files: LocalFile[] };
@@ -165,11 +168,14 @@ export class Sync {
   }
 
   private async look(game: SyncGame): Promise<Look> {
-    const [info, files] = await Promise.all([this.device.info(game.path), this.device.saves(game.path)]);
+    const [info, all] = await Promise.all([this.device.info(game.path), this.device.saves(game.path)]);
+    const files: LocalFile[] = [];
     const key = gameKey(info, game.title);
     const memory = this.memory.games[game.path] ?? { playMs: 0, ignore: [] };
-    for (const f of files) {
+    for (const f of all) {
       const match = await this.matchOf(game.path, f);
+      if (match === BLANK) continue;
+      files.push(f);
       if (match) f.match = match;
     }
     const matches = matchesOf(files);
@@ -180,7 +186,8 @@ export class Sync {
   private async matchOf(path: string, f: LocalFile): Promise<string> {
     const seen = (this.memory.matches ??= {});
     if (seen[f.sha] === undefined) {
-      seen[f.sha] = matchOf(f.name, await this.device.read(path, f.name)) ?? '';
+      const data = await this.device.read(path, f.name);
+      seen[f.sha] = isBlank(data) ? BLANK : (matchOf(f.name, data) ?? '');
       const all = Object.keys(seen);
       for (const old of all.slice(0, Math.max(0, all.length - KEEP_MATCHES))) delete seen[old];
     }

@@ -19,7 +19,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { rename } from 'node:fs/promises';
+import { copyFile, rename } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -32,6 +32,7 @@ import {
   classify,
   CodedError,
   emptyDir,
+  type Entry,
   guessAuthor,
   guessLanguage,
   innerArchives,
@@ -57,7 +58,8 @@ import {
   titleFromName,
   writeNdsIcon,
 } from './handheld';
-import { collect, isSaveName, Saves, sha256 } from './saves';
+import { findCartridge, findRpg, placeOf, type Root } from './outside';
+import { isSaveName, Saves, sha256 } from './saves';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
 
 export type Paths = {
@@ -70,8 +72,17 @@ export type Paths = {
   /** Another program in its place, with its first arguments (tests). */
   player?: string[];
   sevenZip: string;
-  /** Folders where Game.exe keeps saves: "Saved Games" and %APPDATA%. */
-  outside: string[];
+  /** Where to look for saves made with other programs (outside.ts). */
+  search: {
+    /** Folders where Game.exe keeps saves by title: "Saved Games" and %APPDATA%. */
+    titled: string[];
+    /** Folders of the emulators. */
+    near: Root[];
+    /** The player's own folders. */
+    wide: Root[];
+    /** The disks. */
+    everywhere: Root[];
+  };
   /** Another spare sound bank or another address (tests). */
   sound?: Partial<typeof SPARE_SOUND>;
 };
@@ -108,6 +119,8 @@ export class Engine {
   private prepared = new Map<string, Prepared>();
   private prints = new Map<string, [string, string]>();
   private preload = '';
+  /** What outsideSaves() last found, by game. */
+  private outside = new Map<string, string[]>();
   private running: { path: string } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
@@ -266,10 +279,16 @@ export class Engine {
     return path ? this.picked(path) : null;
   }
 
-  picked = (path: string): Picked => ({ uri: path, name: basename(path), size: statSync(path).size });
+  /** The file, or the whole folder for an extracted game: the player picks its Game.exe or drops the folder. */
+  picked = (path: string): Picked => {
+    const inGame = /\.(exe|ini)$/i.test(path) && !!child(dirname(path), 'Game.ini');
+    const uri = isFolder(path) ? (findGame(path) ?? path) : inGame ? dirname(path) : path;
+    const size = isFolder(uri) ? filesIn(uri).reduce((n, f) => n + f.size, 0) : statSync(uri).size;
+    return { uri, name: basename(uri), size };
+  };
 
   private progress(uri: string, phase?: string) {
-    const total = statSync(uri).size;
+    const total = this.picked(uri).size;
     return (part: number) =>
       this.host.emit('onExtractProgress', { path: uri, ...(phase && { phase }), done: total * part, total });
   }
@@ -278,8 +297,12 @@ export class Engine {
   private source = (uri: string) => this.prepared.get(uri)?.path ?? uri;
 
   /** An archive that only holds archives: opens it to the one that is needed. */
-  async prepareZip(uri: string, _size: number, want: 'game' | 'patch') {
+  async prepareZip(uri: string, size: number, want: 'game' | 'patch') {
     this.releaseZip(uri);
+    if (isFolder(uri)) {
+      if (findGame(uri) !== uri) throw new CodedError('ERR_NOT_A_GAME', 'No game in ' + basename(uri));
+      return { inner: null, size, copied: false };
+    }
     const dir = this.temp(randomUUID());
     let path = uri;
     let inner: string | null = null;
@@ -323,15 +346,15 @@ export class Engine {
   async inspectZip(uri: string, name: string) {
     const path = this.source(uri);
     const inner = this.prepared.get(uri)?.inner ?? null;
-    if (!archiveType(path)) {
+    if (!isFolder(path) && !archiveType(path)) {
       const shown = inner ?? name;
       const system = romSystem(shown) ?? undefined;
       const kind = system ? 'rom' : isRomPatch(shown) || patchFormat(path) ? 'rompatch' : 'files';
       return { kind, system, files: 1, bytes: 0, inner, ...(kind !== 'files' && { title: titleFromName(shown) }) };
     }
-    const entries = await this.zip().list(path);
-    const rom = romEntry(entries);
-    const found = rom ?? patchEntry(entries);
+    const entries = isFolder(path) ? filesIn(path) : await this.zip().list(path);
+    const rom = isFolder(path) ? null : romEntry(entries);
+    const found = rom ?? (isFolder(path) ? null : patchEntry(entries));
     if (found)
       return {
         kind: rom ? 'rom' : 'rompatch',
@@ -355,21 +378,28 @@ export class Engine {
   async importZip(uri: string, pickedName: string): Promise<string> {
     const path = this.source(uri);
     const name = this.prepared.get(uri)?.inner ?? pickedName;
-    const packed = !!archiveType(path);
-    const entry = packed ? romEntry(await this.zip().list(path)) : null;
+    const folder = isFolder(path);
+    const packed = folder || !!archiveType(path);
+    const entry = packed && !folder ? romEntry(await this.zip().list(path)) : null;
     if (entry || (!packed && romSystem(name))) return this.importRom(uri, path, entry?.name ?? null, name);
     if (!packed) throw new CodedError('ERR_NOT_A_GAME', 'Not an archive: ' + name);
     // Same disk as the games: at the end one rename, never half a game in the Library.
     const work = this.temp(randomUUID());
     try {
-      await this.zip().extract(path, work, this.progress(uri));
+      if (folder) await copyFolder(path, work, filesIn(path), this.progress(uri));
+      else await this.zip().extract(path, work, this.progress(uri));
       const found = findGame(work);
       if (!found) throw new CodedError('ERR_NOT_A_GAME', 'Game.ini not found in the archive');
-      const base = name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game';
+      const base = (folder ? name : name.replace(/\.[^.]*$/, '')).replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game';
       const dest = this.freeFolder(base);
       turnUpdaterOff(found);
       await move(found, dest);
-      this.writeMeta(dest, { source: name, importedAt: Date.now() });
+      this.writeMeta(dest, {
+        source: name,
+        importedAt: Date.now(),
+        from: folder ? path : dirname(uri),
+        ...(folder && { fromFolder: true }),
+      });
       return dest;
     } finally {
       rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
@@ -425,6 +455,7 @@ export class Engine {
         romCrc: await romCrc(rom),
         source,
         importedAt: Date.now(),
+        from: dirname(uri),
       });
       const dest = this.freeFolder(title.replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game');
       await move(work, dest);
@@ -677,32 +708,67 @@ export class Engine {
     saves.replace(all);
   }
 
-  // ---------- saves made with Game.exe ----------
+  // ---------- saves made with other programs ----------
 
-  private findOutside(game: string): string[] {
-    const title = this.iniTitle(game)?.toLowerCase();
-    if (!title) return [];
-    const found = new Map<string, string>();
-    // Windows does not allow some characters in a folder's name: games replace or drop them.
-    const plain = (s: string) => s.toLowerCase().replace(/[\\/:*?"<>|_\s]/g, '');
-    for (const root of this.paths.outside) {
-      if (!existsSync(root)) continue;
-      for (const e of readdirSync(root, { withFileTypes: true }))
-        if (e.isDirectory() && plain(e.name) === plain(title)) collect(join(root, e.name), found, 0, 2);
-    }
-    return [...found.values()];
-  }
-
-  async outsideSaves(path: string): Promise<{ savedAt: number } | null> {
+  /**
+   * The last playthrough made on this computer outside Retrodex. Before
+   * playing it looks only where emulators and Game.exe keep saves, once a game
+   * is added also in the player's folders, and when asked everywhere.
+   */
+  async outsideSaves(path: string, when: 'play' | 'added' | 'asked' = 'play') {
     const game = this.game(path);
-    if (this.system(game) || this.meta(game).outside || this.saves(game).list().size) return null;
-    const files = this.findOutside(game);
-    return files.length ? { savedAt: Math.max(...files.map((f) => Math.floor(statSync(f).mtimeMs))) } : null;
+    const meta = this.meta(game);
+    this.outside.delete(game);
+    if (when !== 'asked' && (meta.outside || this.saves(game).list().size)) return null;
+    const { near, wide, everywhere } = this.paths.search;
+    const roots = [...near];
+    // A Mac asks the player for permission at each of these folders: only when they want the search.
+    if (typeof meta.from === 'string' && (!MAC || meta.fromFolder || when === 'asked')) roots.push({ path: meta.from, depth: 1 });
+    if (when === 'asked' || (when === 'added' && !MAC)) roots.push(...wide);
+    if (when === 'asked') roots.push(...everywhere);
+    const until = Date.now() + { play: 1000, added: 4000, asked: 20_000 }[when];
+    const found = await this.findOutside(game, meta, roots, until);
+    if (!found) return null;
+    this.outside.set(game, found.files);
+    return { savedAt: found.savedAt, place: placeOf(found.files[0]) };
   }
 
+  private async findOutside(game: string, meta: Meta, roots: Root[], until: number) {
+    const system = this.system(game);
+    if (system) {
+      // The save of the original game is not the hack's.
+      const names = meta.patchName ? [meta.patchName, meta.title] : [meta.source];
+      return findCartridge(
+        {
+          system,
+          size: statSync(this.rom(game)).size,
+          crc: String(meta.romCrc ?? ''),
+          code: String(meta.romCode ?? ''),
+          names: names.filter((n) => typeof n === 'string'),
+        },
+        roots,
+        until
+      );
+    }
+    const title = this.iniTitle(game);
+    if (!title) return null;
+    const own = (file: string) => {
+      const mine = join(game, basename(file));
+      return !meta.fromFolder && existsSync(mine) && readFileSync(mine).equals(readFileSync(file));
+    };
+    return findRpg({ title, titleOf: (f) => this.iniTitle(f) ?? undefined, own, titled: this.paths.search.titled }, roots, until);
+  }
+
+  /** Copies in the saves that outsideSaves() found; the ones that were here stay among the copies. */
   async takeOutsideSaves(path: string): Promise<void> {
     const game = this.game(path);
-    this.copyInto(game, this.findOutside(game));
+    const files = this.outside.get(game);
+    if (!files) throw new Error('No saves found for ' + game);
+    const read = this.system(game)
+      ? new Map([[SAVE_FILE, plainSave(readFileSync(files[0]))]])
+      : new Map(files.map((f) => [basename(f), readFileSync(f)]));
+    this.saves(game).replace(read);
+    this.outside.delete(game);
     this.writeMeta(game, { outside: 'taken' });
   }
 
@@ -1027,6 +1093,27 @@ const ALREADY_OPEN: Record<string, string> = {
   es: 'Ya hay un juego abierto. Ciérralo para abrir otro.',
   fr: 'Un jeu est déjà ouvert. Ferme-le pour en ouvrir un autre.',
 };
+
+const isFolder = (path: string) => statSync(path).isDirectory();
+
+function filesIn(folder: string): Entry[] {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => {
+      const path = join(e.parentPath, e.name);
+      return { name: relative(folder, path).replaceAll('\\', '/'), size: statSync(path).size };
+    });
+}
+
+async function copyFolder(from: string, to: string, files: Entry[], report: (part: number) => void): Promise<void> {
+  const total = files.reduce((n, f) => n + f.size, 0) || 1;
+  let done = 0;
+  for (const f of files) {
+    mkdirSync(dirname(join(to, f.name)), { recursive: true });
+    await copyFile(join(from, f.name), join(to, f.name));
+    report((done += f.size) / total);
+  }
+}
 
 /** The folder with Game.ini: this one or a subfolder (at most 3 levels). */
 function findGame(dir: string, depth = 0): string | null {

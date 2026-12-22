@@ -741,6 +741,8 @@ class HandheldActivity : Activity() {
    */
   private fun writeIfChanged(file: File, data: ByteArray) {
     if (file.isFile && file.length() == data.size.toLong() && file.readBytes().contentEquals(data)) return
+    // Nothing was ever saved: no file, or it would look like a save.
+    if (!file.isFile && data.all { it == data[0] }) return
     writeAtomically(file, data)
   }
 

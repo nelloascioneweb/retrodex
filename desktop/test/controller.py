@@ -8,7 +8,19 @@ import time
 sys.path.insert(0, sys.argv[1])
 import vgamepad as vg  # noqa: E402
 
-pad = vg.VX360Gamepad()
+
+def plug_in():
+    """Right after its installation the driver may not be ready yet."""
+    for _ in range(20):
+        try:
+            return vg.VX360Gamepad()
+        except Exception as e:  # noqa: BLE001
+            print("not ready:", e, flush=True)
+            time.sleep(1)
+    sys.exit("The virtual controller cannot be connected")
+
+
+pad = plug_in()
 B = vg.XUSB_BUTTON
 BUTTONS = [
     B.XUSB_GAMEPAD_A, B.XUSB_GAMEPAD_B, B.XUSB_GAMEPAD_X, B.XUSB_GAMEPAD_Y,

@@ -134,8 +134,11 @@ export type DesktopBridge = {
   /** Values kept encrypted by the system for this user. */
   getSecret(key: string): Promise<string | null>;
   setSecret(key: string, value: string | null): Promise<void>;
-  /** Saves made by opening Game.exe directly, when Retrodex has none for this game. */
-  outsideSaves(gamePath: string): Promise<{ savedAt: number } | null>;
+  /**
+   * The last save of this game made with another program (Game.exe, an
+   * emulator). Unless 'asked', only for a game without saves and once.
+   */
+  outsideSaves(gamePath: string, when: 'play' | 'added' | 'asked'): Promise<{ savedAt: number; place: string } | null>;
   takeOutsideSaves(gamePath: string): Promise<void>;
   ignoreOutsideSaves(gamePath: string): Promise<void>;
   /** The spare sound bank for MIDI music (src/lib/spare-sound). */

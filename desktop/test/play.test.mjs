@@ -44,13 +44,69 @@ test('saves are found, replaced with a copy, and never by a damaged download', a
   assert.ok(!existsSync(dir) && !existsSync(copies));
 });
 
+test('the saves of a game in a folder are found, the last playthrough only', async () => {
+  const app = make();
+  const game = await install(app, [...GAME(), ['Example.rxdata', 'of the game']]);
+  const old = put(join(app.outside, 'Prova Rossa/Game.rxdata'), 'old');
+  utimesSync(old, new Date(1e12), new Date(1e12));
+  const folder = join(app.dir, 'home/Giochi/Prova v1');
+  for (const [name, data] of GAME()) put(join(folder, name), data);
+  put(join(folder, 'Example.rxdata'), 'of the game');
+  put(join(app.dir, 'home/Giochi/Altro/Game.ini'), '[Game]\nTitle=Altro\n');
+  put(join(app.dir, 'home/Giochi/Altro/Game.rxdata'), 'of another game');
+  // Only the copy that came with the game: not a save of the player.
+  assert.deepEqual(await app.engine.outsideSaves(game, 'asked'), { savedAt: 1e12, place: join('Prova Rossa', 'Game.rxdata') });
+  const last = put(join(folder, 'Game_2.rxdata'), 'last');
+  utimesSync(last, new Date(1.1e12), new Date(1.1e12));
+  // Before playing only the usual places, to start at once.
+  assert.equal((await app.engine.outsideSaves(game, 'play')).savedAt, 1e12);
+  assert.deepEqual(await app.engine.outsideSaves(game, 'asked'), { savedAt: 1.1e12, place: join('Prova v1', 'Game_2.rxdata') });
+  await app.engine.takeOutsideSaves(game);
+  assert.deepEqual((await app.engine.listSaves(game)).map((s) => s.name), ['Game_2.rxdata']);
+  await assert.rejects(app.engine.takeOutsideSaves(game), /No saves found/);
+  // Asked again, also with a save here: the one of now stays among the copies.
+  put(join(folder, 'Game_2.rxdata'), 'later');
+  assert.equal(await app.engine.outsideSaves(game, 'added'), null);
+  assert.ok(await app.engine.outsideSaves(game, 'asked'));
+  await app.engine.takeOutsideSaves(game);
+  assert.equal(await text(app, game, 'Game_2.rxdata'), 'later');
+  const copies = join(app.dir, 'data/save-backups/Prova');
+  assert.equal(readFileSync(join(copies, readdirSync(copies)[0], 'Game_2.rxdata'), 'utf8'), 'last');
+});
+
+test('a game that is already in a folder is added from its Game.exe, with its saves', async () => {
+  const app = make();
+  const folder = join(app.dir, 'Prova v2.1');
+  for (const [name, data] of GAME()) put(join(folder, name), data);
+  put(join(folder, 'Game.exe'));
+  const save = put(join(folder, 'Game.rxdata'), 'mine');
+  utimesSync(save, new Date(1e12), new Date(1e12));
+  for (const path of [join(folder, 'Game.exe'), folder]) {
+    const picked = app.engine.picked(path);
+    assert.deepEqual([picked.uri, picked.name], [folder, 'Prova v2.1']);
+    const { size, inner } = await app.engine.prepareZip(picked.uri, picked.size, 'game');
+    assert.deepEqual([size, inner], [picked.size, null]);
+    assert.equal((await app.engine.inspectZip(picked.uri, picked.name)).kind, 'game');
+    const game = await app.engine.importZip(picked.uri, picked.name);
+    assert.ok(existsSync(join(game, 'Data/Scripts.rxdata')));
+    assert.deepEqual(await app.engine.listSaves(game), []);
+    assert.equal((await app.engine.outsideSaves(game, 'play')).savedAt, 1e12);
+    await app.engine.takeOutsideSaves(game);
+    assert.equal(await text(app, game, 'Game.rxdata'), 'mine');
+  }
+  assert.equal(readFileSync(save, 'utf8'), 'mine');
+  const none = join(app.dir, 'empty');
+  mkdirSync(none);
+  await assert.rejects(app.engine.prepareZip(app.engine.picked(none).uri, 0, 'game'), { code: 'ERR_NOT_A_GAME' });
+});
+
 test('saves of Game.exe are offered once, and only to a game without saves', async () => {
   const app = make();
   const game = await install(app, GAME());
   assert.equal(await app.engine.outsideSaves(game), null);
   const file = put(join(app.outside, 'Prova Rossa/Game.rxdata'), 'from the exe');
   utimesSync(file, new Date(1e12), new Date(1e12));
-  assert.deepEqual(await app.engine.outsideSaves(game), { savedAt: 1e12 });
+  assert.deepEqual(await app.engine.outsideSaves(game), { savedAt: 1e12, place: join('Prova Rossa', 'Game.rxdata') });
   await app.engine.takeOutsideSaves(game);
   assert.equal(await text(app, game, 'Game.rxdata'), 'from the exe');
   assert.equal(readFileSync(file, 'utf8'), 'from the exe');

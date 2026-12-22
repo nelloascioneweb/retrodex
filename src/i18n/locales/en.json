@@ -46,6 +46,7 @@
     "patchBy": "Patch by {{author}}",
     "exportSaves": "Export saves",
     "importSaves": "Import saves",
+    "searchSaves": "Find my saves",
     "exportDone": "Saves exported",
     "importDone_one": "Imported {{count}} file",
     "importDone_other": "Imported {{count}} files",
@@ -373,9 +374,21 @@
     "verNew": "Start a new game",
     "verForce": "Try the one from the cloud",
     "outTitle": "You’ve already played {{title}} on this PC",
-    "outSave": "Game.exe save",
-    "outText": "Bring it into Retrodex? It makes a copy: the Game.exe one stays where it is.",
+    "outSave": "Save made with another program",
+    "outText": "Bring it into Retrodex? It makes a copy: the original stays where it is.",
     "outYes": "Bring it in and play",
+    "outReplaces": "Bring it into Retrodex in place of the game you have here? The original stays where it is.",
+    "outTake": "Bring it in",
+    "outNone": "No saves found",
+    "outNoneText": "I looked in the folders of games and emulators. If you know where the file is, use “Import saves” in the game’s menu.",
+    "outDone": "Save brought in",
+    "outSignIn": "Want to continue on your phone? Sign in: the save goes to the cloud and you find it there, with the same game.",
+    "outInCloud": "It is already in the cloud. On your phone sign in with the same account and add the same game: you continue from here.",
+    "outLater": "It will go to the cloud the next time you open the game while online.",
+    "outHere": "You will find it when you open the game.",
+    "outToPhone": "Take it to my phone",
+    "searching": "One moment…",
+    "searchingText": "I’m looking for your saves on this computer. The originals are not touched.",
     "outsideFailed": "That save couldn’t be copied. The original file hasn’t been touched.",
     "restoreTitle": "Restore this save?",
     "restoreText": "It becomes the one in use on all your devices. The current one moves to the previous versions.",
@@ -433,7 +446,7 @@
       "coverPick": "Choose cover from PC"
     },
     "add": {
-      "intro": "You only need two files, downloaded from the creators' official pages. You can also drag them into this window.",
+      "intro": "You only need two files, downloaded from the creators' official pages. You can also drag them into this window. Already have the game in a folder? Pick its Game.exe.",
       "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
       "checkingDownload": "Reading the file… {{percent}}%"
     },
@@ -481,9 +494,7 @@
     },
     "cloud": {
       "languageWindows": "Same as the Mac",
-      "outTitle": "You’ve already played {{title}} on this Mac",
-      "outSave": "Save made outside Retrodex",
-      "outText": "Bring it into Retrodex? It makes a copy: the original stays where it is."
+      "outTitle": "You’ve already played {{title}} on this Mac"
     },
     "guide": {
       "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included. Here is everything in one minute.",

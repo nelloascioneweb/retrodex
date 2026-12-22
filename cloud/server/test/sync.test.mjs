@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { Miniflare } from 'miniflare';
 import { CloudApi } from '../../../src/cloud/core/api.ts';
 import { gameKey, versionLabel } from '../../../src/cloud/core/identity.ts';
-import { matchOf } from '../../../src/cloud/core/match.ts';
+import { isBlank, matchOf } from '../../../src/cloud/core/match.ts';
 import { Sync } from '../../../src/cloud/core/sync.ts';
 
 const mf = new Miniflare({
@@ -68,6 +68,26 @@ async function device(who, name) {
   );
   return d;
 }
+
+test('a cartridge that was never saved is not a save', async () => {
+  for (const n of [512, 8192, 131072])
+    for (const b of [0, 0xff]) assert.ok(isBlank(Buffer.alloc(n, b).toString('base64')));
+  assert.ok(!isBlank(Buffer.concat([Buffer.alloc(8191, 0xff), Buffer.from([1])]).toString('base64')));
+  const phone = await device('blank', 'Phone');
+  const pc = await device('blank', 'PC');
+  const rom = { system: 'gba', romCode: 'BPRE', romTitle: 'FIRE' };
+  const p = phone.install('Unbound', '2', rom);
+  const c = pc.install('Unbound', '2', rom);
+  phone.write(p, '\0'.repeat(8192), 'game.sav');
+  assert.equal(await phone.sync.send(p), 'nothing');
+  assert.deepEqual(await phone.sync.toCopy([p]), []);
+  assert.deepEqual(await phone.sync.refresh(), []);
+  // The real one arrives without a question, and is never against the blank one.
+  pc.write(c, 'a real save', 'game.sav');
+  assert.equal(await pc.sync.send(c), 'sent');
+  assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
+  assert.equal(phone.content(p, 'game.sav'), 'a real save');
+});
 
 test('phone → PC → phone, without questions', async () => {
   const phone = await device('a', 'Phone');

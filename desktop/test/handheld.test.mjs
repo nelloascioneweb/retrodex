@@ -1,7 +1,7 @@
 // GBA, GB and DS games, with invented ROMs.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +77,7 @@ test('a ROM is imported as it is, with the same notes as on the phones', async (
     romCode: 'ZZZE',
     romCrc: crc(rom),
     source: '1636 - la città_blu v1.2 (U) [a1].GBA',
+    from: app.dir,
   });
   const [g] = app.engine.listGames();
   assert.deepEqual([g.title, g.system, g.path, g.cover], ['La città blu', 'gba', game, undefined]);
@@ -95,6 +96,37 @@ test('a ROM is imported as it is, with the same notes as on the phones', async (
   assert.deepEqual(readdirSync(join(app.dir, 'dati di Niccolò/temp')), []);
   // Again: another folder.
   assert.match((await add(app, join(app.dir, notes.source)))[1], / 2$/);
+});
+
+test('the saves of other emulators are found by the name or by the ROM next to them', async () => {
+  const app = make({ player });
+  const rom = gba();
+  const [, game] = await add(app, put(join(app.dir, 'Rossa 2 (I).gba'), rom));
+  const at = (file, data, time) => {
+    put(file, data);
+    utimesSync(file, new Date(time), new Date(time));
+    return file;
+  };
+  const look = (when) => app.engine.outsideSaves(game, when);
+  // Another game, never written, of another kind, next to another ROM.
+  at(join(app.dir, 'emulators/saves/Rossa.srm'), 'no', 1.5e12);
+  at(join(app.dir, 'emulators/saves/Rossa 2.sav'), Buffer.alloc(64, 0xff), 1.5e12);
+  at(join(app.dir, 'emulators/BATTERY/Rossa 2.SAV'), 'NocashGbaBackupMediaSavDataFile', 1.5e12);
+  put(join(app.dir, 'home/other/Rossa 2.gba'), gba('OTHER', 'YYYE'));
+  at(join(app.dir, 'home/other/Rossa 2.sav'), 'no', 1.5e12);
+  assert.equal(await look('asked'), null);
+  await assert.rejects(app.engine.takeOutsideSaves(game), /No saves found/);
+  at(join(app.dir, 'emulators/saves/Rossa 2 (I).srm'), 'retroarch', 1.1e12);
+  assert.deepEqual(await look('play'), { savedAt: 1.1e12, place: join('saves', 'Rossa 2 (I).srm') });
+  // The same ROM with a name of its own.
+  put(join(app.dir, 'home/Desktop/gba/il mio gioco.gba'), rom);
+  const mine = at(join(app.dir, 'home/Desktop/gba/il mio gioco.sav'), 'mgba', 1.2e12);
+  assert.equal((await look('play')).savedAt, 1.1e12);
+  assert.deepEqual(await look('asked'), { savedAt: 1.2e12, place: join('gba', 'il mio gioco.sav') });
+  await app.engine.takeOutsideSaves(game);
+  assert.equal(Buffer.from(await app.engine.readSave(game, 'game.sav'), 'base64').toString(), 'mgba');
+  assert.equal(readFileSync(mine, 'utf8'), 'mgba');
+  assert.equal(await look('added'), null);
 });
 
 test('a ROM in an archive: the largest one, whatever is around it', async () => {

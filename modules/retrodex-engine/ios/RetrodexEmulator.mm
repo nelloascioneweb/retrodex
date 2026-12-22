@@ -541,6 +541,9 @@ static void SaveSramOnCore(void)
   NSData *data = [NSData dataWithBytes:mem length:size];
   NSString *path = [@(gSaveDir.c_str()) stringByAppendingPathComponent:kSramFile];
   NSData *old = [NSData dataWithContentsOfFile:path];
+  // Nothing was ever saved: no file, or it would look like a save.
+  if (!old && !memcmp(mem, (const char *)mem + 1, size - 1))
+    return;
   if (![old isEqualToData:data])
     WriteAtomically(data, path);
 }

@@ -43,6 +43,7 @@ import {
   play as playWithCloud,
   savesChanged,
   openAccount,
+  searchOutside,
   useCloud,
 } from '@/cloud/cloud';
 import { Button } from '@/components/button';
@@ -255,6 +256,7 @@ export default function LibraryScreen() {
       ? [
           { label: t('library.exportSaves'), onPress: () => saveExport(game) },
           { label: t('library.importSaves'), onPress: () => saveImport(game) },
+          ...(desktopBridge() ? [{ label: t('library.searchSaves'), onPress: () => void searchOutside(game) }] : []),
         ]
       : []),
     ...(cloud.account

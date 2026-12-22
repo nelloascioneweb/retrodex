@@ -1,11 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { Engine } from './engine';
 import { Login } from './login';
 import { macMenu } from './mac-menu';
+import { emulatorRoots } from './outside';
 
 const MAC = process.platform === 'darwin';
 const ORIGIN = 'app://retrodex';
@@ -47,6 +48,20 @@ function show(): void {
   if (MAC) app.focus({ steal: true });
 }
 
+/** Where the players' saves can be on this computer (outside.ts). */
+function placesToSearch() {
+  const home = app.getPath('home');
+  const appData = app.getPath('appData');
+  const steam = join(process.env['ProgramFiles(x86)'] ?? '', 'Steam', 'steamapps', 'common', 'RetroArch');
+  const own = (['desktop', 'documents', 'downloads'] as const).map((name) => ({ path: app.getPath(name), depth: 5 }));
+  return {
+    titled: [join(home, 'Saved Games'), appData],
+    near: [...emulatorRoots(appData), ...(MAC ? [] : ['C:\\RetroArch-Win64', 'C:\\RetroArch', steam].map((path) => ({ path, depth: 3 })))],
+    wide: [...own, { path: home, depth: 4 }],
+    everywhere: (MAC ? ['/Volumes'] : [...'CDEFGH'].map((d) => d + ':\\')).map((path) => ({ path, depth: 4 })),
+  };
+}
+
 function start(): void {
   const engine = new Engine(
     {
@@ -54,7 +69,7 @@ function start(): void {
       engine: join(resources, 'engine'),
       handheld: join(resources, 'handheld'),
       sevenZip: join(resources, '7zip', process.platform === 'win32' ? '7z.exe' : MAC ? '7zz' : '7z'),
-      outside: [join(app.getPath('home'), 'Saved Games'), app.getPath('appData')],
+      search: placesToSearch(),
       sound: process.env.RETRODEX_DATA && process.env.RETRODEX_SOUND_URL ? { url: process.env.RETRODEX_SOUND_URL } : undefined,
     },
     {
@@ -80,7 +95,7 @@ function start(): void {
   const secrets = new Secrets(join(data, 'app', 'secrets.json'));
 
   const own: Record<string, (...args: never[]) => unknown> = {
-    dropped: (paths: string[]) => paths.filter((p) => statSync(p).isFile()).slice(0, 2).map(engine.picked),
+    dropped: (paths: string[]) => paths.slice(0, 2).map(engine.picked),
     getGamesDirectory: () => engine.gamesDir,
     login: (url: string) => {
       if (!/^https:\/\//.test(url) && !process.env.RETRODEX_DATA) throw new Error('Not a sign-in address');

@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   answerFound,
   answerOutside,
+  openAccount,
   askDelete,
   askRestore,
   askSignOut,
@@ -513,13 +514,46 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
       title = t('cloud.outTitle', { title: d.game.title });
       body = (
         <>
-          <Fact title={t('cloud.outSave')} lines={[t('cloud.savedAt', { when: when(d.savedAt) })]} />
-          <Text style={styles.body}>{t('cloud.outText')}</Text>
-          <Button label={t('cloud.outYes')} onPress={() => void answerOutside(d.game, true)} />
+          <Fact title={t('cloud.outSave')} lines={[t('cloud.savedAt', { when: when(d.savedAt) }), d.place]} />
+          <Text style={styles.body}>{t(d.replaces ? 'cloud.outReplaces' : 'cloud.outText')}</Text>
           <Button
-            label={t('cloud.verNew')}
+            label={t(d.from === 'play' ? 'cloud.outYes' : 'cloud.outTake')}
+            onPress={() => void answerOutside(d.game, true, d.from === 'play')}
+          />
+          <Button
+            label={t(d.from === 'asked' ? 'cloud.cancel' : 'cloud.verNew')}
             variant="secondary"
-            onPress={() => void answerOutside(d.game, false)}
+            onPress={d.from === 'asked' ? closeDialog : () => void answerOutside(d.game, false, d.from === 'play')}
+          />
+        </>
+      );
+      break;
+    case 'broughtIn':
+      title = t('cloud.outDone');
+      body = (
+        <>
+          <Text style={styles.body}>
+            {d.next === 'signIn'
+              ? t('cloud.outSignIn')
+              : d.next === 'inCloud'
+                ? t('cloud.outInCloud')
+                : d.next === 'later'
+                  ? t('cloud.outLater')
+                  : t('cloud.outHere')}
+          </Text>
+          {d.next === 'signIn' && (
+            <Button
+              label={t('cloud.outToPhone')}
+              onPress={() => {
+                closeDialog();
+                openAccount();
+              }}
+            />
+          )}
+          <Button
+            label={t('cloud.ok')}
+            variant={d.next === 'signIn' ? 'secondary' : undefined}
+            onPress={closeDialog}
           />
         </>
       );

@@ -42,7 +42,7 @@ const REFRESH_EVERY = 5 * 60_000;
 type SavedAccount = Account & { expired?: boolean };
 
 export type Dialog =
-  | { kind: 'busy'; text: 'signing' | 'copying' | 'switching'; count?: number; cancel?: boolean }
+  | { kind: 'busy'; text: 'signing' | 'copying' | 'switching' | 'searching'; count?: number; cancel?: boolean }
   | { kind: 'first'; games: { game: SyncGame; savedAt: number }[] }
   | { kind: 'done'; games: SyncGame[] }
   /** failed: the save did not arrive, the player can try again. */
@@ -51,7 +51,9 @@ export type Dialog =
   | { kind: 'pick'; game: SyncGame; local: LocalSave; cloud: CloudSave }
   | { kind: 'match'; game: SyncGame; local: LocalSave; cloud: CloudSave }
   | { kind: 'version'; game: SyncGame; local: LocalSave | null; label: string; cloud: CloudSave }
-  | { kind: 'outside'; game: SyncGame; savedAt: number }
+  /** Saves of another program: then the game opens, unless it was only a search. */
+  | { kind: 'outside'; game: SyncGame; savedAt: number; place: string; from: 'play' | 'added' | 'asked'; replaces: boolean }
+  | { kind: 'broughtIn'; game: SyncGame; next: 'signIn' | 'inCloud' | 'later' | null }
   | { kind: 'restore'; cloud: CloudSave; revision: CloudRevision }
   | { kind: 'signOut' }
   | { kind: 'delete' }
@@ -483,10 +485,10 @@ export async function play(g: InstalledGame, start: Launch): Promise<void> {
   if (checking || state.dialog) return;
   const desktop = desktopBridge();
   if (desktop) {
-    const outside = await desktop.outsideSaves(game.path).catch(() => null);
+    const outside = await desktop.outsideSaves(game.path, 'play').catch(() => null);
     if (outside) {
       launch = start;
-      set({ dialog: { kind: 'outside', game, savedAt: outside.savedAt } });
+      set({ dialog: { kind: 'outside', game, ...outside, from: 'play', replaces: false } });
       return;
     }
   }
@@ -611,7 +613,27 @@ export function tryOtherVersion(game: SyncGame, slot: string): Promise<void> {
   return choose(game, () => sync.takeVersion(game, slot), t('cloud.otherVersionOpened'));
 }
 
-export async function answerOutside(game: SyncGame, take: boolean): Promise<void> {
+/** From a game's menu: looks for its saves on the whole computer. */
+export async function searchOutside(g: InstalledGame): Promise<void> {
+  const desktop = desktopBridge();
+  if (!desktop || state.dialog) return;
+  const game = toSync(g);
+  set({ dialog: { kind: 'busy', text: 'searching' } });
+  try {
+    const outside = await desktop.outsideSaves(game.path, 'asked');
+    const replaces = !!outside && (await native!.listSaves!(game.path)).length > 0;
+    set({
+      dialog: outside
+        ? { kind: 'outside', game, ...outside, from: 'asked', replaces }
+        : { kind: 'info', title: t('cloud.outNone'), text: t('cloud.outNoneText') },
+    });
+  } catch (e) {
+    reportError('cloud.outside', e);
+    set({ dialog: { kind: 'info', title: t('cloud.outNone'), text: t('cloud.outNoneText') } });
+  }
+}
+
+export async function answerOutside(game: SyncGame, take: boolean, play: boolean): Promise<void> {
   const desktop = desktopBridge();
   set({ dialog: null });
   try {
@@ -622,17 +644,32 @@ export async function answerOutside(game: SyncGame, take: boolean): Promise<void
     set({ dialog: { kind: 'info', title: t('cloud.choiceFailed'), text: t('cloud.outsideFailed') } });
     return;
   }
-  await check(game);
+  if (play) return check(game);
+  if (!take) return;
+  let next: Extract<Dialog, { kind: 'broughtIn' }>['next'] = cloudAvailable && !account ? 'signIn' : null;
+  if (active()) {
+    const sent = await sync.send(game);
+    results([sent]);
+    // Not there yet, or the cloud has another save: the next start of the game sees to it.
+    next = sent === 'sent' || sent === 'same' ? 'inCloud' : 'later';
+  }
+  set({ dialog: { kind: 'broughtIn', game, next } });
+  await redraw();
 }
 
-/** A game was just added: is there a save waiting for it? */
+/** A game was just added: is there a save waiting for it, in the cloud or on this computer? */
 export async function gameAdded(path: string, start: (g: InstalledGame) => boolean): Promise<void> {
-  if (!active()) return;
   const g = listGames().find((x) => x.path === path);
   if (!g) return;
-  const cloud = await sync.found(toSync(g));
-  await redraw();
-  if (!cloud || state.dialog) return;
+  const cloud = active() ? await sync.found(toSync(g)) : null;
+  if (active()) await redraw();
+  if (!cloud) {
+    const outside = await desktopBridge()?.outsideSaves(path, 'added').catch(() => null);
+    if (outside && !state.dialog && !playing)
+      set({ dialog: { kind: 'outside', game: toSync(g), ...outside, from: 'added', replaces: false } });
+    return;
+  }
+  if (state.dialog) return;
   launch = () => start(g);
   set({ dialog: { kind: 'found', game: toSync(g), cloud } });
 }
