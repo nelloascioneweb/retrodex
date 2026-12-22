@@ -32,8 +32,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
   mac:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     defaults:
       run:
@@ -120,7 +121,7 @@ jobs:
           name: retrodex-mac
           path: desktop/out/Retrodex-*.dmg
       - name: Play a game with the finished app
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: |
           npm install --no-save playwright-core@1
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
@@ -132,9 +133,9 @@ jobs:
           path: desktop/test/pictures
           if-no-files-found: ignore
 
-  intel:
+  apple-chip:
     needs: mac
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
