@@ -1,3 +1,3 @@
 # Games tested by .github/workflows/ios-games.yml (slugs, empty = all)
-# run 8: TGOM without readItemList in the QA setup
-tgom
+# run 9: groups of 3 games, at most 2 Macs at once; the 7 games GitHub left without a Mac
+fireash gsvitro pokemonz reunion unbreakableties unbound opalo
