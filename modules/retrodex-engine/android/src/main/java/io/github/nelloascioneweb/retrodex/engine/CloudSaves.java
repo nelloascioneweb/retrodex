@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -33,6 +35,8 @@ public final class CloudSaves {
     private static final long IMPORT_MARGIN_MS = 60_000;
     /** In the game folder: size and SHA-256 of the save files that ship with the game. */
     private static final String SHIPPED = "retrodex-shipped.txt";
+    /** In the save folder: size, date and name of the files written here in both places. */
+    private static final String PLACED = "retrodex-placed.txt";
     /** Safety copies kept for each game: the last ones, and the last one of each recent day. */
     private static final int KEEP_LAST = 6;
     private static final int KEEP_DAYS = 7;
@@ -60,7 +64,11 @@ public final class CloudSaves {
         return n.endsWith(".rxdata") || n.endsWith(".rvdata") || n.endsWith(".rvdata2");
     }
 
-    /** The current saves by name. With two files of the same name the last one written counts. */
+    /**
+     * The current saves by name. Of two files with the same name, one in each
+     * place, the one that the game has written since they were put there
+     * counts, whatever the clock said; otherwise the last one written.
+     */
     public Map<String, File> list() {
         Map<String, File> found = new LinkedHashMap<>();
         if (handheld) {
@@ -69,7 +77,14 @@ public final class CloudSaves {
             return found;
         }
         collect(saves, found, f -> true, 0);
-        collect(game, found, players(), 0);
+        Map<String, File> inGame = new LinkedHashMap<>();
+        collect(game, inGame, players(), 0);
+        Set<String> placed = lines(new File(saves, PLACED));
+        for (Map.Entry<String, File> e : inGame.entrySet()) {
+            File beside = e.getValue(), other = found.get(e.getKey());
+            boolean touched = !placed.contains(line(beside)), otherTouched = other != null && !placed.contains(line(other));
+            if (other == null || (touched == otherTouched ? writtenAt(beside) > writtenAt(other) : touched)) found.put(e.getKey(), beside);
+        }
         return found;
     }
 
@@ -116,11 +131,32 @@ public final class CloudSaves {
     /** What [installed] wrote, or null for a game installed by an older Retrodex. */
     private Set<String> shipped() {
         File file = new File(game, SHIPPED);
-        if (!file.isFile()) return null;
+        return file.isFile() ? lines(file) : null;
+    }
+
+    private static Set<String> lines(File file) {
         try {
-            return new HashSet<>(Files.readAllLines(file.toPath()));
+            return file.isFile() ? new HashSet<>(Files.readAllLines(file.toPath())) : new HashSet<>();
         } catch (IOException e) {
-            return null;
+            return new HashSet<>();
+        }
+    }
+
+    private static String line(File f) {
+        return f.length() + " " + f.lastModified() + " " + f.getName();
+    }
+
+    /** Remembers [files] as just written here; what was known of the names in [forget] is gone. */
+    private void placed(Collection<File> files, Predicate<String> forget) {
+        File file = new File(saves, PLACED);
+        Set<String> lines = new TreeSet<>();
+        for (String line : lines(file)) if (!forget.test(line.substring(line.indexOf(' ', line.indexOf(' ') + 1) + 1))) lines.add(line);
+        for (File f : files) lines.add(line(f));
+        try {
+            write(file, String.join("\n", lines).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            // The dates will tell.
+            file.delete();
         }
     }
 
@@ -142,10 +178,10 @@ public final class CloudSaves {
      * before [giveBack]: the save files that are there now ship with it, apart
      * from the player's ([beside], from [protect]).
      */
-    public void installed(Map<File, byte[]> beside) {
+    public void installed(Map<File, Kept> beside) {
         if (handheld) return;
         Set<String> players = new HashSet<>();
-        for (byte[] data : beside.values()) players.add(data.length + " " + GameFingerprint.hex(GameFingerprint.sha256().digest(data)));
+        for (Kept k : beside.values()) players.add(k.data.length + " " + GameFingerprint.hex(GameFingerprint.sha256().digest(k.data)));
         Set<String> lines = new TreeSet<>();
         File file = new File(game, SHIPPED);
         try {
@@ -163,6 +199,14 @@ public final class CloudSaves {
             // The dates will tell, as before.
             file.delete();
         }
+    }
+
+    /** A game installed by an older Retrodex: from now on the clock no longer matters for it either. */
+    private void adopt() throws IOException {
+        if (handheld || !game.isDirectory() || new File(game, SHIPPED).isFile()) return;
+        Map<File, Kept> players = new LinkedHashMap<>();
+        for (File f : besideGame()) players.put(f, new Kept(Files.readAllBytes(f.toPath()), f.lastModified()));
+        installed(players);
     }
 
     /**
@@ -199,6 +243,7 @@ public final class CloudSaves {
             if (name.contains("/") || name.contains("\\") || name.startsWith(".")) throw new IOException("Bad name " + name);
             if (!(handheld ? name.equals("game.sav") : isSaveName(name))) throw new IOException("Not a save: " + name);
         }
+        adopt();
         Map<String, File> old = list();
         saves.mkdirs();
 
@@ -246,6 +291,11 @@ public final class CloudSaves {
             Files.move(m[0].toPath(), m[1].toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             m[1].setLastModified(now);
         }
+        if (!handheld) {
+            List<File> written = new ArrayList<>();
+            for (File[] m : moves) written.add(m[1]);
+            placed(written, name -> only || files.containsKey(name));
+        }
 
         // 4. Slots that the other save does not have (their copy is in step 1).
         if (only)
@@ -268,6 +318,7 @@ public final class CloudSaves {
      * no account and is what "Safety copies" in the game's menu shows.
      */
     public void snapshot() throws IOException {
+        adopt();
         keep(list());
     }
 
@@ -376,25 +427,40 @@ public final class CloudSaves {
      * with it, and would look older than the installation. Give the result to
      * [giveBack] afterwards.
      */
-    public Map<File, byte[]> protect() throws IOException {
-        Map<File, byte[]> beside = new LinkedHashMap<>();
+    public Map<File, Kept> protect() throws IOException {
+        Map<File, Kept> beside = new LinkedHashMap<>();
         snapshot();
         if (handheld) return beside;
         Map<String, File> now = list();
         for (File f : besideGame()) {
-            beside.put(f, Files.readAllBytes(f.toPath()));
-            // The save folder has no date limit: there it stays the player's.
+            beside.put(f, new Kept(Files.readAllBytes(f.toPath()), f.lastModified()));
             if (!f.equals(now.get(f.getName()))) continue;
+            // In the save folder it stays the player's whatever happens to the game.
             saves.mkdirs();
-            copy(f, new File(saves, f.getName()));
+            File to = new File(saves, f.getName());
+            copy(f, to);
+            placed(Collections.singletonList(to), f.getName()::equals);
         }
         return beside;
     }
 
-    public static void giveBack(Map<File, byte[]> beside) throws IOException {
-        for (Map.Entry<File, byte[]> e : beside.entrySet()) {
+    public static void giveBack(Map<File, Kept> beside) throws IOException {
+        for (Map.Entry<File, Kept> e : beside.entrySet()) {
             e.getKey().getParentFile().mkdirs();
-            write(e.getKey(), e.getValue());
+            write(e.getKey(), e.getValue().data);
+            // With its own date: an old copy must not look newer than the save in use.
+            e.getKey().setLastModified(e.getValue().time);
+        }
+    }
+
+    /** A file set aside by [protect]. */
+    public static final class Kept {
+        final byte[] data;
+        final long time;
+
+        Kept(byte[] data, long time) {
+            this.data = data;
+            this.time = time;
         }
     }
 }

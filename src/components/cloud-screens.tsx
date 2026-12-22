@@ -46,6 +46,7 @@ import {
   switchTo,
   tryOtherVersion,
   useCloud,
+  inFuture,
   when,
   type CloudState,
   type Dialog,
@@ -453,6 +454,8 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
     case 'pick': {
       const match = d.kind === 'match';
       const localNewer = d.local.savedAt >= d.cloud.savedAt;
+      // A date in the future: a clock was wrong, so nobody can say which one is newer.
+      const known = !inFuture(d.local.savedAt) && !inFuture(d.cloud.savedAt);
       title = t('cloud.pickTitle', { title: d.game.title });
       body = (
         <>
@@ -460,13 +463,13 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
           <Choice
             title={t('cloud.thisDevice')}
             save={d.local}
-            newest={localNewer}
+            newest={known && localNewer}
             onPress={() => void (match ? stayWithMatch(d.game, d.cloud.slot) : pickLocal(d.game))}
           />
           <Choice
             title={t('cloud.cloudFrom', { device: deviceLabel(d.cloud) })}
             save={d.cloud}
-            newest={!localNewer}
+            newest={known && !localNewer}
             onPress={() => void (match ? pickMatch(d.game, d.cloud.slot) : pickCloud(d.game))}
           />
           <Text style={styles.body}>{t(match ? 'cloud.matchSafe' : 'cloud.pickSafe')}</Text>

@@ -159,6 +159,29 @@ ok(read(again.list()[0].url) == "clock moved back", "a date in the future is not
 try again.replace(set("Game.rxdata", "cloud"))
 ok(again.copies().count == 3, "two files with the same name: both kept")
 
+// Seen on 22/12/2026: put back today, played with the clock a day behind, then the clock put right.
+let clock = make("Clock")
+try FileManager.default.createDirectory(at: clock.game, withIntermediateDirectories: true)
+func patch(_ s: RetrodexCloudSaves) throws {
+  let kept = try s.protect()
+  s.installed(kept)
+  try RetrodexCloudSaves.giveBack(kept)
+}
+try write(file(clock.game, "Sample.rxdata"), "ships with the game", t)
+try clock.replace(set("Game.rxdata", "put back"))
+ok(clock.list().count == 1, "what ships with a game of an older Retrodex stays out")
+try write(file(clock.game, "Game.rxdata"), "played after", now - 86_400_000)
+ok(read(clock.list()[0].url) == "played after", "the file the game wrote, not the later date")
+try patch(clock)
+ok(read(clock.list()[0].url) == "played after", "still after a patch")
+try write(file(clock.game, "Game.rxdata"), "played again", now - 172_800_000)
+ok(read(clock.list()[0].url) == "played again", "and the one after")
+// A game that saves in the save folder: the other copy is old, also after a patch.
+try clock.replace(set("Game.rxdata", "put back"))
+try write(file(clock.saves, "Game.rxdata"), "in the folder", now - 86_400_000)
+try patch(clock)
+ok(read(clock.list()[0].url) == "in the folder", "the old copy next to Game.ini does not win")
+
 // Installed by an older Retrodex with the clock ahead.
 let ahead = RetrodexCloudSaves(game: root.appendingPathComponent("games/Ahead"), saves: root.appendingPathComponent("saves/Ahead"),
                                backups: root.appendingPathComponent("backups/Ahead"), handheld: false, installedAt: now + 86_400_000)

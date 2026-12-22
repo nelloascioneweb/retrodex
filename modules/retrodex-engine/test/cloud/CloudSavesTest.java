@@ -146,7 +146,7 @@ public class CloudSavesTest {
         saves = new File(root, "saves/Patched");
         write(new File(game, "Game.rxdata"), "forty hours", t + 100_000);
         CloudSaves before = new CloudSaves(game, saves, new File(root, "backups/Patched"), false, t);
-        Map<File, byte[]> beside = before.protect();
+        Map<File, CloudSaves.Kept> beside = before.protect();
         write(new File(game, "Game.rxdata"), "ships with the patch", t + 500_000);
         CloudSaves.giveBack(beside);
         CloudSaves after = new CloudSaves(game, saves, new File(root, "backups/Patched"), false, System.currentTimeMillis());
@@ -204,11 +204,74 @@ public class CloudSavesTest {
         again.replace(set("Game.rxdata", "cloud"));
         ok(again.copies().size() == 3, "two files with the same name: both kept");
 
+        // Seen on 22/12/2026: put back today, played with the clock a day behind, then the clock put right.
+        game = new File(root, "games/Clock");
+        game.mkdirs();
+        saves = new File(root, "saves/Clock");
+        CloudSaves clock = new CloudSaves(game, saves, new File(root, "backups/Clock"), false, now - 1_000_000);
+        write(new File(game, "Sample.rxdata"), "ships with the game", now - 2_000_000);
+        clock.replace(set("Game.rxdata", "put back"));
+        ok(clock.list().size() == 1, "what ships with a game of an older Retrodex stays out");
+        write(new File(game, "Game.rxdata"), "played after", now - 86_400_000L);
+        ok(read(clock.list().get("Game.rxdata")).equals("played after"), "the file the game wrote, not the later date");
+        // A patch: the order stays, and the next save is still seen.
+        beside = clock.protect();
+        clock.installed(beside);
+        CloudSaves.giveBack(beside);
+        ok(read(clock.list().get("Game.rxdata")).equals("played after"), "still after a patch");
+        write(new File(game, "Game.rxdata"), "played again", now - 172_800_000L);
+        ok(read(clock.list().get("Game.rxdata")).equals("played again"), "and the one after");
+        // A game that saves in the save folder: the other copy is old, also after a patch.
+        clock.replace(set("Game.rxdata", "put back"));
+        write(new File(saves, "Game.rxdata"), "in the folder", now - 86_400_000L);
+        beside = clock.protect();
+        clock.installed(beside);
+        CloudSaves.giveBack(beside);
+        ok(read(clock.list().get("Game.rxdata")).equals("in the folder"), "the old copy next to Game.ini does not win");
+
         // Installed by an older Retrodex with the clock ahead.
         game = new File(root, "games/Ahead");
         write(new File(game, "Game.rxdata"), "played", now);
         ok(new CloudSaves(game, new File(root, "saves/Ahead"), new File(root, "backups/Ahead"), false, now + 86_400_000L).list().size() == 1,
             "seen even if the import looks like tomorrow");
+
+        // Any order of playing, putting saves back and patching, with a clock that
+        // jumps, for a game that writes in one place or the other: the player's
+        // last save is always the one in use, where the game reads it.
+        for (int seed = 0; seed < 60; seed++) {
+            java.util.Random r = new java.util.Random(seed);
+            boolean nextToGame = r.nextBoolean(), old = r.nextBoolean();
+            game = new File(root, "games/R" + seed);
+            saves = new File(root, "saves/R" + seed);
+            write(new File(game, "Sample.rxdata"), "ships with the game", now - 9_000_000_000L);
+            CloudSaves any = new CloudSaves(game, saves, new File(root, "backups/R" + seed), false, now - 8_000_000_000L);
+            if (!old) any.installed(Collections.emptyMap());
+            File reads = new File(nextToGame ? game : saves, "Game.rxdata");
+            String last = null;
+            for (int n = 0; n < 40; n++) {
+                String text = seed + " " + n + (r.nextBoolean() ? " longer" : "");
+                switch (r.nextInt(4)) {
+                    case 0:
+                    case 1:
+                        // As the app does: a safety copy, then the game starts and saves.
+                        any.snapshot();
+                        write(reads, last = text, now + (r.nextInt(21) - 10) * 43_200_000L + n);
+                        break;
+                    case 2:
+                        any.replace(set("Game.rxdata", last = text));
+                        break;
+                    default:
+                        Map<File, CloudSaves.Kept> aside = any.protect();
+                        write(new File(game, "Game.rxdata"), "of the patch", now);
+                        any.installed(aside);
+                        CloudSaves.giveBack(aside);
+                        if (last == null) last = nextToGame ? "of the patch" : null;
+                }
+                if (last == null || last.equals("of the patch")) continue;
+                ok(read(any.list().get("Game.rxdata")).equals(last), "seed " + seed + " step " + n + ": " + read(any.list().get("Game.rxdata")) + ", not " + last);
+                ok(read(reads).equals(last), "seed " + seed + " step " + n + ": the game reads " + read(reads) + ", not " + last);
+            }
+        }
         System.out.println(checks + " checks passed");
     }
 }

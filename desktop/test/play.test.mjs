@@ -113,6 +113,14 @@ test('a save goes where the game reads it, whatever the clock says', async () =>
   utimesSync(file, past, past);
   utimesSync(join(app.dir, 'data/saves/Prova/Game.rxdata'), future, future);
   assert.equal(await text(app, game, 'Game.rxdata'), 'played');
+  // Put back today, played with the clock behind, then the clock put right.
+  await app.engine.replaceSaves(game, [item('Game.rxdata', 'put back')]);
+  writeFileSync(file, 'played after');
+  utimesSync(file, past, past);
+  assert.equal(await text(app, game, 'Game.rxdata'), 'played after');
+  await app.engine.prepareZip(z, 1, 'patch');
+  await app.engine.applyPatch(z, 'patch.zip', 1, game);
+  assert.equal(await text(app, game, 'Game.rxdata'), 'played after');
 });
 
 test('the saves of a game in a folder are found, the last playthrough only', async () => {

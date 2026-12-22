@@ -159,6 +159,9 @@ const installed = () => listGames().map(toSync);
 
 // ---------- words ----------
 
+/** Written with a wrong clock, here or on the other device. */
+export const inFuture = (time: number) => time > Date.now() + 120_000;
+
 /** "today at 18:30", "on 3 November at 21:15" */
 export function when(time: number): string {
   const day = (x: number) => {
@@ -168,9 +171,9 @@ export function when(time: number): string {
   const d = new Date(time);
   const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   const days = Math.round((day(Date.now()) - day(time)) / 86_400_000);
-  if (days <= 0) return t('cloud.today', { time: clock });
+  if (days === 0) return t('cloud.today', { time: clock });
   if (days === 1) return t('cloud.yesterday', { time: clock });
-  if (days < 7) return t('cloud.daysAgo', { count: days, time: clock });
+  if (days > 1 && days < 7) return t('cloud.daysAgo', { count: days, time: clock });
   const year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
   const date = d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', year });
   // Italian: "l'8 novembre", "l'11 novembre".

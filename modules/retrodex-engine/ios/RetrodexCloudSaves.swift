@@ -30,6 +30,8 @@ struct RetrodexCloudSaves {
   static let importMargin: Double = 60_000
   /// In the game folder: size and SHA-256 of the save files that ship with the game.
   static let shippedFile = "retrodex-shipped.txt"
+  /// In the save folder: size, date and name of the files written here in both places.
+  static let placedFile = "retrodex-placed.txt"
   /// Safety copies kept for each game: the last ones, and the last one of each recent day.
   static let keepLast = 6, keepDays = 7
   /// Folders of a game that never hold saves: some have thousands of files.
@@ -47,14 +49,23 @@ struct RetrodexCloudSaves {
     let mtime: Double
   }
 
-  /// The current saves. With two files of the same name the last one written counts.
+  /// The current saves. Of two files with the same name, one in each place,
+  /// the one that the game has written since they were put there counts,
+  /// whatever the clock said; otherwise the last one written.
   func list() -> [Item] {
     var found: [String: Item] = [:]
     if handheld {
       if let i = item(saves.appendingPathComponent("game.sav")) { found[i.name] = i }
     } else {
       collect(saves, &found, depth: 0) { _ in true }
-      collect(game, &found, depth: 0, players())
+      var inGame: [String: Item] = [:]
+      collect(game, &inGame, depth: 0, players())
+      let placed = Set(placedLines())
+      for (name, beside) in inGame {
+        guard let other = found[name] else { found[name] = beside; continue }
+        let touched = !placed.contains(Self.line(beside)), otherTouched = !placed.contains(Self.line(other))
+        if touched == otherTouched ? Self.writtenAt(beside) > Self.writtenAt(other) : touched { found[name] = beside }
+      }
     }
     return found.values.sorted { $0.name < $1.name }
   }
@@ -71,6 +82,28 @@ struct RetrodexCloudSaves {
     return { i in
       guard shipped.contains(where: { $0.hasPrefix("\(i.size) ") }), let data = try? Data(contentsOf: i.url) else { return true }
       return !shipped.contains(Self.line(data))
+    }
+  }
+
+  private static func line(_ i: Item) -> String { "\(i.size) \(Int64(i.mtime)) \(i.name)" }
+
+  private func placedLines() -> [String] {
+    ((try? String(contentsOf: saves.appendingPathComponent(Self.placedFile), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+  }
+
+  /// Remembers [files] as just written here; what was known of the names in [forget] is gone.
+  private func placed(_ files: [URL], forget: (String) -> Bool) {
+    let known = placedLines().filter { line in
+      let p = line.split(separator: " ", maxSplits: 2)
+      return p.count == 3 && !forget(String(p[2]))
+    }
+    let lines = Set(known + files.compactMap { item($0) }.map { Self.line($0) })
+    let file = saves.appendingPathComponent(Self.placedFile)
+    do {
+      try Data(lines.sorted().joined(separator: "\n").utf8).write(to: file, options: .atomic)
+    } catch {
+      // The dates will tell.
+      try? FileManager.default.removeItem(at: file)
     }
   }
 
@@ -94,7 +127,7 @@ struct RetrodexCloudSaves {
   /// Call when the game, or something over it, has just been installed and
   /// before [giveBack]: the save files that are there now ship with it, apart
   /// from the player's ([beside], from [protect]).
-  func installed(_ beside: [(url: URL, data: Data)]) {
+  func installed(_ beside: [Kept]) {
     if handheld { return }
     var lines = Set<String>(), none: [String: Item] = [:]
     collect(game, &none, depth: 0) { i in
@@ -109,6 +142,19 @@ struct RetrodexCloudSaves {
       // The dates will tell, as before.
       try? FileManager.default.removeItem(at: file)
     }
+  }
+
+  /// A game installed by an older Retrodex: from now on the clock no longer matters for it either.
+  private func adopt() {
+    let fm = FileManager.default
+    if handheld || !fm.fileExists(atPath: game.path) || fm.fileExists(atPath: game.appendingPathComponent(Self.shippedFile).path) { return }
+    var players: [Kept] = []
+    for i in besideGame() {
+      // Not readable now: next time.
+      guard let data = try? Data(contentsOf: i.url) else { return }
+      players.append(Kept(url: i.url, data: data, mtime: i.mtime))
+    }
+    installed(players)
   }
 
   /// For a game just installed that was not there before: saves already in its
@@ -159,6 +205,7 @@ struct RetrodexCloudSaves {
       if f.name.contains("/") || f.name.contains("\\") || f.name.hasPrefix(".") { throw cloudError("Bad name \(f.name)") }
       if !(handheld ? f.name == "game.sav" : Self.isSaveName(f.name)) { throw cloudError("Not a save: \(f.name)") }
     }
+    adopt()
     let old = list()
     try fm.createDirectory(at: saves, withIntermediateDirectories: true)
 
@@ -211,6 +258,7 @@ struct RetrodexCloudSaves {
       guard rename(m.part.path, m.target.path) == 0 else { throw cloudError("Cannot replace \(m.target.lastPathComponent)") }
       try? fm.setAttributes([.modificationDate: now], ofItemAtPath: m.target.path)
     }
+    if !handheld { placed(moves.map(\.target)) { name in only || files.contains { $0.name == name } } }
 
     // 4. Slots that the other save does not have (their copy is in step 1).
     if only {
@@ -231,7 +279,10 @@ struct RetrodexCloudSaves {
   /// A copy of the current saves, unless the last copy is the same. Made
   /// before every game starts and before anything touches the saves: it needs
   /// no account and is what "Safety copies" in the game's menu shows.
-  func snapshot() throws { try keep(list()) }
+  func snapshot() throws {
+    adopt()
+    try keep(list())
+  }
 
   /// The safety copies, newest first.
   func copies() -> [Int64] {
@@ -307,29 +358,39 @@ struct RetrodexCloudSaves {
   /// game: a save next to Game.ini could be overwritten by one that ships
   /// with it, and would look older than the installation. Give the result to
   /// [giveBack] afterwards.
-  func protect() throws -> [(url: URL, data: Data)] {
+  func protect() throws -> [Kept] {
     try snapshot()
     if handheld { return [] }
     let now = Set(list().map(\.url))
-    var beside: [(url: URL, data: Data)] = []
+    var beside: [Kept] = []
     for i in besideGame() {
       let data = try Data(contentsOf: i.url)
-      beside.append((i.url, data))
+      beside.append(Kept(url: i.url, data: data, mtime: i.mtime))
       if !now.contains(i.url) { continue }
-      // The save folder has no date limit: there it stays the player's.
+      // In the save folder it stays the player's whatever happens to the game.
       try FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
       let to = saves.appendingPathComponent(i.name)
       try data.write(to: to, options: .atomic)
       try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: i.mtime / 1000)], ofItemAtPath: to.path)
+      placed([to]) { $0 == i.name }
     }
     return beside
   }
 
-  static func giveBack(_ beside: [(url: URL, data: Data)]) throws {
-    for (url, data) in beside {
-      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try data.write(to: url, options: .atomic)
+  static func giveBack(_ beside: [Kept]) throws {
+    for k in beside {
+      try FileManager.default.createDirectory(at: k.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try k.data.write(to: k.url, options: .atomic)
+      // With its own date: an old copy must not look newer than the save in use.
+      try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: k.mtime / 1000)], ofItemAtPath: k.url.path)
     }
+  }
+
+  /// A file set aside by [protect].
+  struct Kept {
+    let url: URL
+    let data: Data
+    let mtime: Double
   }
 }
 

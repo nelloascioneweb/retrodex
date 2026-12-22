@@ -27,6 +27,8 @@ import { SAVE_FILE } from './handheld';
 const IMPORT_MARGIN_MS = 60_000;
 /** In the game folder: size and SHA-256 of the save files that ship with the game. */
 const SHIPPED = 'retrodex-shipped.txt';
+/** In the save folder: size, date and name of the files written here in both places. */
+const PLACED = 'retrodex-placed.txt';
 /** Safety copies kept for each game: the last ones, and the last one of each recent day. */
 const KEEP_LAST = 6;
 const KEEP_DAYS = 7;
@@ -50,7 +52,11 @@ export class Saves {
 
   private isSave = (name: string) => (this.handheld ? name === SAVE_FILE : isSaveName(name));
 
-  /** The current saves by name; with two files of the same name the last one written counts. */
+  /**
+   * The current saves by name. Of two files with the same name, one in each
+   * place, the one that the game has written since they were put there counts,
+   * whatever the clock said; otherwise the last one written.
+   */
   list(): Map<string, string> {
     const found = new Map<string, string>();
     if (this.handheld) {
@@ -59,8 +65,33 @@ export class Saves {
       return found;
     }
     collect(this.saves, found, () => true);
-    collect(this.game, found, this.players());
+    const inGame = new Map<string, string>();
+    collect(this.game, inGame, this.players());
+    const placed = new Set(this.placedLines());
+    for (const [name, beside] of inGame) {
+      const other = found.get(name);
+      const [touched, otherTouched] = [beside, other].map((f) => !!f && !placed.has(fileLine(f)));
+      if (!other || (touched === otherTouched ? writtenAt(beside) > writtenAt(other) : touched)) found.set(name, beside);
+    }
     return found;
+  }
+
+  private placedLines(): string[] {
+    const file = join(this.saves, PLACED);
+    return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+  }
+
+  /** Remembers `files` as just written here; what was known of the names in `forget` is gone. */
+  private placed(files: string[], forget: (name: string) => boolean): void {
+    const known = this.placedLines().filter((l) => !forget(l.split(' ').slice(2).join(' ')));
+    const file = join(this.saves, PLACED);
+    try {
+      writeWhole(file + '.part', Buffer.from([...new Set([...known, ...files.map(fileLine)])].join('\n')));
+      renameSync(file + '.part', file);
+    } catch {
+      // The dates will tell.
+      for (const f of [file, file + '.part']) rmSync(f, { force: true });
+    }
   }
 
   /** Tells the player's files in the game folder from the ones that ship with the game. */
@@ -121,12 +152,19 @@ export class Saves {
       .join('|');
   }
 
+  /** A game installed by an older Retrodex: from now on the clock no longer matters for it either. */
+  private adopt(): void {
+    if (this.handheld || !existsSync(this.game) || existsSync(join(this.game, SHIPPED))) return;
+    this.installed(this.besideGame().map((path) => readFileSync(path)));
+  }
+
   /** Puts `files` in place of the current saves, after a copy of the old ones. */
   replace(files: Map<string, Buffer>): void {
     if (!files.size) throw new Error('No saves to write');
     for (const name of files.keys()) {
       if (/[\\/:]/.test(name) || name.startsWith('.') || !this.isSave(name)) throw new Error('Not a save: ' + name);
     }
+    this.adopt();
     const old = this.list();
     mkdirSync(this.saves, { recursive: true });
 
@@ -170,6 +208,7 @@ export class Saves {
       renameSync(part, target);
       utimesSync(target, now, now);
     }
+    if (!this.handheld) this.placed(moves.map(([, target]) => target), () => true);
 
     // 4. Slots that the other save does not have (their copy is in step 1).
     for (const [name, path] of old) {
@@ -191,6 +230,7 @@ export class Saves {
    * no account and is what "Safety copies" in the game's menu shows.
    */
   snapshot(): void {
+    this.adopt();
     this.keep(this.list());
   }
 
@@ -260,17 +300,22 @@ export class Saves {
     const kept = (this.handheld ? [] : this.besideGame()).map((path) => {
       const name = basename(path);
       const data = readFileSync(path);
-      if (now.get(name) !== path) return { path, data };
       const { atime, mtime } = statSync(path);
+      if (now.get(name) !== path) return { path, data, atime, mtime };
+      // In the save folder it stays the player's whatever happens to the game.
       mkdirSync(this.saves, { recursive: true });
-      // The save folder has no date limit: there it stays the player's.
       writeWhole(join(this.saves, name), data);
       utimesSync(join(this.saves, name), atime, mtime);
-      return { path, data };
+      this.placed([join(this.saves, name)], (n) => n === name);
+      return { path, data, atime, mtime };
     });
     return () => {
       this.installed(kept.map(({ data }) => data));
-      kept.forEach(({ path, data }) => writeWhole(path, data));
+      for (const { path, data, atime, mtime } of kept) {
+        writeWhole(path, data);
+        // With its own date: an old copy must not look newer than the save in use.
+        utimesSync(path, atime, mtime);
+      }
     };
   }
 }
@@ -286,6 +331,10 @@ function writeWhole(path: string, data: Buffer): void {
   }
 }
 
+const fileLine = (path: string) => {
+  const s = statSync(path);
+  return `${s.size} ${Math.round(s.mtimeMs)} ${basename(path)}`;
+};
 const line = (data: Buffer) => `${data.length} ${sha256(data)}`;
 
 /** A date in the future comes from a clock that was wrong: anything written since is newer. */
