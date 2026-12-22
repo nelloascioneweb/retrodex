@@ -206,6 +206,7 @@
     "start": "Let's go!",
     "welcomeTitle": "Welcome to Retrodex",
     "welcomeBody": "Retrodex lets you play your favourite fan games on your phone, translation patches included. Here is everything in one minute.",
+    "welcomeCloudBody": "Retrodex lets you play your favourite fan games on your phone, translation patches included. Here is everything in one minute.",
     "gamesTitle": "First: is the game supported?",
     "gamesBody": "Before downloading a game, make sure it's supported and tested by the Retrodex developers. If it isn't, just ask us to add it!",
     "downloadTitle": "1. Download the zip",
@@ -429,7 +430,8 @@
       "bodyManyAfter": " you had, thanks to the reports your PC sent."
     },
     "guide": {
-      "welcomeBody": "Retrodex lets you play your favourite fan games on your PC, translation patches included. Sign in and you can carry on playing on your phone. Here is everything in one minute.",
+      "welcomeBody": "Retrodex lets you play your favourite fan games on your PC, translation patches included. Here is everything in one minute.",
+      "welcomeCloudBody": "Retrodex lets you play your favourite fan games on your PC, translation patches included. Sign in and you can carry on playing on your phone. Here is everything in one minute.",
       "downloadBody": "Download the game (.zip, .rar or .7z), and the translation patch too if there is one. No need to extract them, Retrodex does it.",
       "downloadWarn": "Wait for your browser to finish downloading the file before you add it.",
       "addBody": "Open Add, press Choose file and pick the game zip. If you have a patch, choose it in the second box. Then press Import.",

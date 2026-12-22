@@ -209,6 +209,7 @@
     "start": "C'est parti !",
     "welcomeTitle": "Bienvenue dans Retrodex",
     "welcomeBody": "Avec Retrodex, tu joues sur ton téléphone à tes fan games préférés, même avec des patchs de traduction. Je t'explique tout en une minute.",
+    "welcomeCloudBody": "Avec Retrodex, tu joues sur ton téléphone à tes fan games préférés, même avec des patchs de traduction. Je t'explique tout en une minute.",
     "gamesTitle": "D'abord : le jeu est-il compatible ?",
     "gamesBody": "Avant de télécharger un jeu, vérifie qu'il est compatible et testé par les développeurs de Retrodex. S'il ne l'est pas, demande-nous de l'ajouter !",
     "downloadTitle": "1. Télécharge le zip",
@@ -432,7 +433,8 @@
       "bodyManyAfter": " que tu as eues, grâce aux rapports envoyés par ton PC."
     },
     "guide": {
-      "welcomeBody": "Avec Retrodex, tu joues sur PC à tes fan games préférés, même avec les patchs de traduction. Si tu te connectes, tu continues tes parties sur le téléphone. Je t'explique tout en une minute.",
+      "welcomeBody": "Avec Retrodex, tu joues sur PC à tes fan games préférés, même avec les patchs de traduction. Je t'explique tout en une minute.",
+      "welcomeCloudBody": "Avec Retrodex, tu joues sur PC à tes fan games préférés, même avec les patchs de traduction. Si tu te connectes, tu continues tes parties sur le téléphone. Je t'explique tout en une minute.",
       "downloadBody": "Télécharge le jeu (.zip, .rar ou .7z), et aussi le patch de traduction s'il y en a un. Pas besoin de les extraire, Retrodex s'en charge.",
       "downloadWarn": "Attends que le navigateur ait fini de télécharger le fichier avant de l'ajouter.",
       "addBody": "Ouvre Ajouter, clique sur Choisir et sélectionne le zip du jeu. Si tu as le patch, choisis-le dans le deuxième cadre. Puis clique sur Importer.",

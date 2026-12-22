@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 
 import { desktopBridge } from '../../modules/retrodex-engine';
+import { CLOUD_URL } from '@/cloud/config';
 import { Button } from '@/components/button';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useWideWindow } from '@/hooks/use-wide-window';
@@ -196,7 +197,7 @@ function GuidePage({ page, active, still }: { page: Page; active: boolean; still
       <View style={styles.art}>{art}</View>
       <Animated.View style={[styles.text, rise]}>
         <Text style={styles.title}>{t(`guide.${page}Title`)}</Text>
-        <Text style={styles.body}>{t(`guide.${page}Body`)}</Text>
+        <Text style={styles.body}>{t(page === 'welcome' && CLOUD_URL ? 'guide.welcomeCloudBody' : `guide.${page}Body`)}</Text>
         {extra}
       </Animated.View>
     </>
