@@ -1,0 +1,1402 @@
+/*
+ * GBA, GB/GBC and DS games on Windows and Mac: a window for the libretro
+ * cores mGBA (MPL-2.0) and melonDS DS (GPL-3.0), the same ones as on the
+ * phone, with the same saves and the same 3 save states. Started by the
+ * desktop app (desktop/src/engine.ts):
+ *
+ *   handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR
+ *            --title TEXT --lang it|en|es|fr
+ *   handheld --patch ROM PATCH OUT
+ *
+ * Exit code 0 = closed normally (or OUT written). Anything else = the reason
+ * is on stderr; for a patch it is "kind:message" (see RetrodexRomPatch.h).
+ *
+ * Threads: the core runs on its own thread at the console's speed, whatever
+ * the monitor; everything that touches it is queued there and done between two
+ * frames. The main thread draws, reads the input and shows the menu.
+ */
+#include <SDL.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cerrno>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+#include "../../modules/retrodex-engine/ios/RetrodexRomPatch.h"
+#include "../../modules/retrodex-engine/ios/libretro.h"
+#include "ui.h"
+
+using std::string;
+
+static const int SLOTS = 3;
+static const int THUMB = 320;
+static const Uint32 AUTOSAVE_MS = 60 * 1000;
+
+// ---------------------------------------------------------------- files
+
+static bool readFile(const string &path, std::vector<uint8_t> &out) {
+  FILE *f = fopen(path.c_str(), "rb");
+  if (!f) return false;
+  out.clear();
+  uint8_t buf[65536];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.insert(out.end(), buf, buf + n);
+  bool ok = !ferror(f);
+  fclose(f);
+  return ok;
+}
+
+/** Complete or not at all: a save is never left half written. */
+static bool writeFile(const string &path, const void *data, size_t size) {
+  const string part = path + ".part";
+  FILE *f = fopen(part.c_str(), "wb");
+  if (!f) return false;
+  bool ok = fwrite(data, 1, size, f) == size && fflush(f) == 0;
+  ok = ok && fsync(fileno(f)) == 0;
+  ok = fclose(f) == 0 && ok;
+#ifdef _WIN32
+  ok = ok && MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
+  ok = ok && rename(part.c_str(), path.c_str()) == 0;
+#endif
+  if (!ok) unlink(part.c_str());
+  return ok;
+}
+
+static time_t fileTime(const string &path) {
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 && st.st_size > 0 ? st.st_mtime : 0;
+}
+
+// ---------------------------------------------------------------- the core
+
+static struct {
+  void *lib;
+#define CORE_FUNCTIONS(X) \
+  X(void, init, (void)) \
+  X(void, deinit, (void)) \
+  X(void, get_system_info, (struct retro_system_info *)) \
+  X(void, get_system_av_info, (struct retro_system_av_info *)) \
+  X(void, set_environment, (retro_environment_t)) \
+  X(void, set_video_refresh, (retro_video_refresh_t)) \
+  X(void, set_audio_sample, (retro_audio_sample_t)) \
+  X(void, set_audio_sample_batch, (retro_audio_sample_batch_t)) \
+  X(void, set_input_poll, (retro_input_poll_t)) \
+  X(void, set_input_state, (retro_input_state_t)) \
+  X(void, set_controller_port_device, (unsigned, unsigned)) \
+  X(void, run, (void)) \
+  X(void, reset, (void)) \
+  X(size_t, serialize_size, (void)) \
+  X(bool, serialize, (void *, size_t)) \
+  X(bool, unserialize, (const void *, size_t)) \
+  X(bool, load_game, (const struct retro_game_info *)) \
+  X(void, unload_game, (void)) \
+  X(void *, get_memory_data, (unsigned)) \
+  X(size_t, get_memory_size, (unsigned))
+#define X(ret, name, args) ret(*name) args;
+  CORE_FUNCTIONS(X)
+#undef X
+} core;
+
+static string gSystem, gSaves, gData, gTitle, gLang = "en";
+static retro_pixel_format gPixels = RETRO_PIXEL_FORMAT_0RGB1555;
+/** Core options: written on the core thread, or before it starts. */
+static std::map<string, string> gVars;
+static bool gVarsChanged = false;
+
+/** The last frame, 32 bit. */
+static std::mutex gVideoLock;
+static std::vector<uint32_t> gFrame;
+static unsigned gFrameW = 0, gFrameH = 0;
+static bool gFrameNew = false;
+
+/** Sound: stereo ring, written by the core thread, read by the sound thread. */
+static const size_t RING = 1 << 15;
+static int16_t gRing[RING * 2];
+static std::atomic<size_t> gRingWrite{0}, gRingRead{0};
+static double gRate = 32768;
+static std::atomic<double> gFps{60};
+static bool gSound = false;
+
+static std::atomic<uint32_t> gKeys{0}, gPad{0};
+static std::atomic<int> gPointerX{0}, gPointerY{0};
+static std::atomic<bool> gPointerDown{false};
+
+static std::atomic<bool> gRunning{false}, gPaused{false};
+static std::mutex gTaskLock;
+static std::vector<std::function<void()>> gTasks;
+
+static void say(const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  fputs("[handheld] ", stderr);
+  vfprintf(stderr, format, args);
+  fputc('\n', stderr);
+  fflush(stderr);
+  va_end(args);
+}
+
+static void coreLog(enum retro_log_level level, const char *format, ...) {
+  if (level < RETRO_LOG_WARN) return;
+  char text[1024];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(text, sizeof text, format, args);
+  va_end(args);
+  text[strcspn(text, "\r\n")] = 0;
+  // melonDS DS warns about every option it does not get.
+  if (!strncmp(text, "GBA DMA", 7) || !strncmp(text, "Failed to get value", 19)) return;
+  say("core: %s", text);
+}
+
+static bool environment(unsigned cmd, void *data) {
+  switch (cmd & ~(RETRO_ENVIRONMENT_EXPERIMENTAL | RETRO_ENVIRONMENT_PRIVATE)) {
+    case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+      if (data) *(bool *)data = true;
+      return true;
+    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
+      auto f = *(const enum retro_pixel_format *)data;
+      if (f != RETRO_PIXEL_FORMAT_0RGB1555 && f != RETRO_PIXEL_FORMAT_XRGB8888 && f != RETRO_PIXEL_FORMAT_RGB565)
+        return false;
+      gPixels = f;
+      return true;
+    }
+    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+      *(const char **)data = gData.c_str();
+      return true;
+    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+      *(const char **)data = gSaves.c_str();
+      return true;
+    case RETRO_ENVIRONMENT_GET_VARIABLE: {
+      auto *v = (struct retro_variable *)data;
+      if (!v || !v->key) return false;
+      auto it = gVars.find(v->key);
+      v->value = it == gVars.end() ? nullptr : it->second.c_str();
+      return v->value != nullptr;
+    }
+    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+      *(bool *)data = gVarsChanged;
+      gVarsChanged = false;
+      return true;
+    case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+      *(unsigned *)data = 2;
+      return true;
+    case RETRO_ENVIRONMENT_SET_VARIABLES:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+    case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+    case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
+    case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO:
+    case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
+    case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
+    case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+    case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
+    case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE:
+    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+    case RETRO_ENVIRONMENT_SET_GEOMETRY:
+      return true;
+    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+      ((struct retro_log_callback *)data)->log = coreLog;
+      return true;
+    case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+      if (data) *(int *)data = 3;
+      return true;
+    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+      auto *av = (const struct retro_system_av_info *)data;
+      if (av->timing.fps > 1) gFps = av->timing.fps;
+      return true;
+    }
+    case RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION:
+      *(unsigned *)data = 1;
+      return true;
+    case RETRO_ENVIRONMENT_SET_MESSAGE:
+    case RETRO_ENVIRONMENT_SET_MESSAGE_EXT: {
+      // Both begin with the text. melonDS DS sends an empty one every frame.
+      const char *text = data ? *(const char *const *)data : nullptr;
+      if (text && *text) say("core message: %s", text);
+      return true;
+    }
+    case RETRO_ENVIRONMENT_GET_LANGUAGE:
+      *(unsigned *)data = gLang == "it"   ? RETRO_LANGUAGE_ITALIAN
+                          : gLang == "es" ? RETRO_LANGUAGE_SPANISH
+                          : gLang == "fr" ? RETRO_LANGUAGE_FRENCH
+                                          : RETRO_LANGUAGE_ENGLISH;
+      return true;
+    case RETRO_ENVIRONMENT_GET_FASTFORWARDING:
+      if (data) *(bool *)data = false;
+      return true;
+    default:
+      return false;
+  }
+}
+
+static void videoRefresh(const void *data, unsigned width, unsigned height, size_t pitch) {
+  if (!data || !width || !height) return; // same frame as before
+  std::lock_guard<std::mutex> lock(gVideoLock);
+  gFrame.resize((size_t)width * height);
+  uint32_t *out = gFrame.data();
+  const uint8_t *row = (const uint8_t *)data;
+  for (unsigned y = 0; y < height; y++, row += pitch, out += width) {
+    const uint16_t *in = (const uint16_t *)row;
+    if (gPixels == RETRO_PIXEL_FORMAT_XRGB8888)
+      for (unsigned x = 0; x < width; x++) out[x] = ((const uint32_t *)row)[x] | 0xff000000;
+    else if (gPixels == RETRO_PIXEL_FORMAT_RGB565)
+      for (unsigned x = 0; x < width; x++) {
+        uint32_t r = in[x] >> 11, g = (in[x] >> 5) & 63, b = in[x] & 31;
+        out[x] = 0xff000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+      }
+    else
+      for (unsigned x = 0; x < width; x++) {
+        uint32_t r = (in[x] >> 10) & 31, g = (in[x] >> 5) & 31, b = in[x] & 31;
+        out[x] = 0xff000000 | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+      }
+  }
+  gFrameW = width;
+  gFrameH = height;
+  gFrameNew = true;
+}
+
+static size_t audioBatch(const int16_t *data, size_t frames) {
+  size_t w = gRingWrite.load(std::memory_order_relaxed);
+  size_t room = RING - (w - gRingRead.load(std::memory_order_acquire));
+  size_t n = std::min(frames, room); // a full ring drops the newest sound
+  for (size_t i = 0; i < n; i++) memcpy(&gRing[((w + i) & (RING - 1)) * 2], &data[i * 2], 4);
+  gRingWrite.store(w + n, std::memory_order_release);
+  return frames;
+}
+
+static void audioSample(int16_t left, int16_t right) {
+  int16_t pair[2] = {left, right};
+  audioBatch(pair, 1);
+}
+
+static void SDLCALL soundThread(void *, Uint8 *stream, int len) {
+  size_t want = len / 4;
+  size_t r = gRingRead.load(std::memory_order_relaxed);
+  size_t n = std::min(want, gRingWrite.load(std::memory_order_acquire) - r);
+  if (gPaused) n = 0;
+  int16_t *out = (int16_t *)stream;
+  for (size_t i = 0; i < n; i++) memcpy(&out[i * 2], &gRing[((r + i) & (RING - 1)) * 2], 4);
+  memset(out + n * 2, 0, (want - n) * 4);
+  gRingRead.store(r + n, std::memory_order_release);
+}
+
+static void inputPoll(void) {}
+
+static int16_t inputState(unsigned port, unsigned device, unsigned index, unsigned id) {
+  if (port != 0 || index != 0) return 0;
+  if (device == RETRO_DEVICE_JOYPAD) {
+    uint32_t mask = gKeys | gPad;
+    return id == RETRO_DEVICE_ID_JOYPAD_MASK ? (int16_t)mask : (mask >> id) & 1;
+  }
+  if (device == RETRO_DEVICE_POINTER) switch (id) {
+      case RETRO_DEVICE_ID_POINTER_X: return (int16_t)gPointerX;
+      case RETRO_DEVICE_ID_POINTER_Y: return (int16_t)gPointerY;
+      case RETRO_DEVICE_ID_POINTER_PRESSED:
+      case RETRO_DEVICE_ID_POINTER_COUNT: return gPointerDown ? 1 : 0;
+    }
+  return 0;
+}
+
+/** Runs [job] on the core thread between two frames, and waits for it. */
+static void onCore(const std::function<void()> &job) {
+  std::mutex m;
+  std::condition_variable cv;
+  bool done = false;
+  {
+    std::lock_guard<std::mutex> lock(gTaskLock);
+    gTasks.push_back([&] {
+      job();
+      std::lock_guard<std::mutex> l(m);
+      done = true;
+      cv.notify_one();
+    });
+  }
+  std::unique_lock<std::mutex> l(m);
+  cv.wait(l, [&] { return done; });
+}
+
+static string sramFile() { return gSaves + "/game.sav"; }
+
+/** Core thread: mGBA keeps the cartridge save in memory; melonDS DS also writes the file itself. */
+static void saveCartridge() {
+  size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  const uint8_t *mem = (const uint8_t *)core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (!size || !mem) return;
+  std::vector<uint8_t> old;
+  bool there = readFile(sramFile(), old);
+  if (there && old.size() == size && !memcmp(old.data(), mem, size)) return;
+  // Nothing was ever saved: no file, or it would look like a save.
+  if (!there && std::all_of(mem, mem + size, [&](uint8_t b) { return b == mem[0]; })) return;
+  if (!writeFile(sramFile(), mem, size)) say("cannot write the save: %s", strerror(errno));
+}
+
+static void loadCartridge() {
+  size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  void *mem = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  std::vector<uint8_t> data;
+  if (size && mem && readFile(sramFile(), data) && !data.empty()) memcpy(mem, data.data(), std::min(size, data.size()));
+}
+
+// ---- where the player left: kept when leaving, as on the phone
+
+static string resumeFile() { return gSaves + "/resume.state"; }
+
+/** Newest cartridge save in the game's folder (ours, or the core's own files). */
+static time_t newestCartridge() {
+  time_t newest = 0;
+  DIR *dir = opendir(gSaves.c_str());
+  if (!dir) return 0;
+  auto ends = [](const string &s, const char *with) {
+    const size_t n = strlen(with);
+    return s.size() >= n && !s.compare(s.size() - n, n, with);
+  };
+  while (struct dirent *e = readdir(dir)) {
+    const string name = e->d_name;
+    struct stat st;
+    if (name[0] == '.' || ends(name, ".state") || ends(name, ".png") || ends(name, ".part")) continue;
+    if (stat((gSaves + "/" + name).c_str(), &st) == 0 && S_ISREG(st.st_mode)) newest = std::max(newest, st.st_mtime);
+  }
+  closedir(dir);
+  return newest;
+}
+
+/** Core thread. The resume state counts only if it is the newest progress. */
+static bool loadResume() {
+  const time_t left = fileTime(resumeFile());
+  if (!left) return false;
+  if (left + 5 < newestCartridge()) {
+    say("resume state older than the cartridge save: normal start");
+    return false;
+  }
+  std::vector<uint8_t> data;
+  const bool ok = readFile(resumeFile(), data) && core.unserialize(data.data(), data.size());
+  say("resume: %s", ok ? "ok" : "failed");
+  return ok;
+}
+
+static void saveResume() {
+  std::vector<uint8_t> data(core.serialize_size());
+  if (data.empty() || !core.serialize(data.data(), data.size()) || !writeFile(resumeFile(), data.data(), data.size()))
+    say("resume state not saved");
+}
+
+static void coreThread() {
+  using clock = std::chrono::steady_clock;
+  auto next = clock::now();
+  auto report = next, saved = next;
+  unsigned frames = 0;
+  while (gRunning) {
+    std::vector<std::function<void()>> tasks;
+    {
+      std::lock_guard<std::mutex> lock(gTaskLock);
+      tasks.swap(gTasks);
+    }
+    for (auto &t : tasks) t();
+    if (gPaused) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      next = report = clock::now();
+      frames = 0;
+      continue;
+    }
+    core.run();
+    frames++;
+    // The clock at the console's speed, corrected by the sound that waits: a
+    // little faster when it runs low, slower when there is too much.
+    double seconds = 1 / gFps;
+    if (gSound) {
+      double waiting = (gRingWrite - gRingRead) / gRate;
+      if (waiting < 0.03) seconds *= 0.98;
+      else if (waiting > 0.12) seconds *= 1.05;
+    }
+    next += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(seconds));
+    auto now = clock::now();
+    if (next > now) {
+      // The system wakes up late by a millisecond or so: the last part is waited here.
+      auto nap = next - now - std::chrono::milliseconds(2);
+      if (nap > clock::duration::zero()) std::this_thread::sleep_for(nap);
+      while (clock::now() < next) std::this_thread::yield();
+    } else if (now - next > std::chrono::milliseconds(100)) {
+      next = now; // too slow to keep up: do not try to catch up
+    }
+    if (now - report > std::chrono::seconds(5)) {
+      say("fps=%.1f", frames / std::chrono::duration<double>(now - report).count());
+      report = now;
+      frames = 0;
+    }
+    if (now - saved > std::chrono::milliseconds(AUTOSAVE_MS)) {
+      saved = now;
+      saveCartridge();
+    }
+  }
+}
+
+static bool loadCore(string &error) {
+  char *base = SDL_GetBasePath();
+  string dir = base ? base : "./";
+  SDL_free(base);
+#ifdef __APPLE__
+  dir += "../Frameworks/";
+  const char *ext = ".dylib";
+#elif defined(_WIN32)
+  const char *ext = ".dll";
+#else
+  const char *ext = ".so";
+#endif
+  const string file = dir + (gSystem == "nds" ? "melondsds_libretro" : "mgba_libretro") + ext;
+  core.lib = SDL_LoadObject(file.c_str());
+  if (!core.lib) {
+    error = SDL_GetError();
+    return false;
+  }
+#define X(ret, name, args) \
+  core.name = (ret(*) args)SDL_LoadFunction(core.lib, "retro_" #name); \
+  if (!core.name) { \
+    error = "retro_" #name " is missing"; \
+    return false; \
+  }
+  CORE_FUNCTIONS(X)
+#undef X
+  return true;
+}
+
+static bool startGame(const string &rom, string &error) {
+  if (!loadCore(error)) return false;
+  if (gSystem == "nds") {
+    gVars = {
+        {"melonds_touch_mode", "touch"},
+        {"melonds_show_cursor", "disabled"},
+        {"melonds_number_of_screen_layouts", "1"},
+        {"melonds_screen_layout1", "top-bottom"},
+        {"melonds_hybrid_ratio", "3"},
+        {"melonds_hybrid_small_screen", "one"},
+        {"melonds_screen_gap", "0"},
+        {"melonds_show_current_layout", "disabled"},
+        {"melonds_show_bios_warnings", "disabled"},
+        {"melonds_show_unsupported_features", "disabled"},
+        // Only for homebrew and DSi software, and slow to create.
+        {"melonds_homebrew_sdcard", "disabled"},
+        {"melonds_dsi_sdcard", "disabled"},
+        {"melonds_render_mode", "software"},
+        {"melonds_threaded_renderer", "enabled"},
+    };
+    if (const char *jit = SDL_getenv("RETRODEX_JIT")) gVars["melonds_jit_enable"] = strcmp(jit, "0") ? "enabled" : "disabled";
+  } else {
+    gVars = {{"mgba_allow_opposing_directions", "no"}};
+  }
+  core.set_environment(environment);
+  core.set_video_refresh(videoRefresh);
+  core.set_audio_sample(audioSample);
+  core.set_audio_sample_batch(audioBatch);
+  core.set_input_poll(inputPoll);
+  core.set_input_state(inputState);
+  core.init();
+
+  struct retro_system_info info = {};
+  core.get_system_info(&info);
+  struct retro_game_info game = {};
+  game.path = rom.c_str();
+  if (!info.need_fullpath) {
+    // Mapped, not read: a DS game can be 512 MB. It stays open until the end.
+    int fd = open(rom.c_str(), O_RDONLY);
+    struct stat st;
+    if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 0) {
+      void *m = mmap(nullptr, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+      if (m != MAP_FAILED) {
+        game.data = m;
+        game.size = (size_t)st.st_size;
+      }
+    }
+    if (!game.data) {
+      error = "cannot read the ROM";
+      return false;
+    }
+  }
+  if (!core.load_game(&game)) {
+    error = "the emulator refused the ROM";
+    return false;
+  }
+  core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+  struct retro_system_av_info av = {};
+  core.get_system_av_info(&av);
+  if (av.timing.fps > 1) gFps = av.timing.fps;
+  if (av.timing.sample_rate > 1000) gRate = av.timing.sample_rate;
+  gFrameW = av.geometry.base_width;
+  gFrameH = av.geometry.base_height;
+  loadCartridge();
+  say("%s %s, %ux%u, %.2f fps, sound %.0f Hz", info.library_name, info.library_version, gFrameW, gFrameH, (double)gFps, gRate);
+  return true;
+}
+
+// ---------------------------------------------------------------- texts
+
+static const char *t(const char *key) {
+  static const std::map<string, std::array<const char *, 4>> texts = {
+      // it, en, es, fr: the same words as on the phone.
+      {"continue", {"Continua", "Continue", "Continuar", "Continuer"}},
+      {"save", {"Salva stato", "Save state", "Guardar estado", "Sauvegarder l’état"}},
+      {"load", {"Carica stato", "Load state", "Cargar estado", "Charger un état"}},
+      {"swap", {"Scambia schermi", "Swap screens", "Intercambiar pantallas", "Inverser les écrans"}},
+      {"keys", {"Comandi", "Controls", "Controles", "Commandes"}},
+      {"full", {"Schermo intero", "Full screen", "Pantalla completa", "Plein écran"}},
+      {"library", {"Torna alla libreria", "Back to library", "Volver a la biblioteca", "Retour à la bibliothèque"}},
+      {"saved", {"Stato salvato nello slot %d", "State saved in slot %d", "Estado guardado en la ranura %d", "État sauvegardé dans l’emplacement %d"}},
+      {"loaded", {"Caricato lo slot %d", "Slot %d loaded", "Ranura %d cargada", "Emplacement %d chargé"}},
+      {"none", {"Nessuno stato salvato", "No saved state yet", "Aún no hay estados guardados", "Aucun état sauvegardé"}},
+      {"error", {"Impossibile salvare o caricare la partita", "Could not save or load the game state", "No se pudo guardar ni cargar la partida", "Impossible de sauvegarder ou de charger la partie"}},
+      {"saveTitle", {"Salva in quale slot?", "Save in which slot?", "¿En qué ranura guardar?", "Sauvegarder dans quel emplacement ?"}},
+      {"loadTitle", {"Carica quale slot?", "Load which slot?", "¿Qué ranura cargar?", "Charger quel emplacement ?"}},
+      {"slot", {"Slot %d", "Slot %d", "Ranura %d", "Emplacement %d"}},
+      {"empty", {"Vuoto", "Empty", "Vacía", "Vide"}},
+      {"today", {"oggi", "today", "hoy", "aujourd’hui"}},
+      {"replaceTitle", {"Sostituire lo slot %d?", "Replace slot %d?", "¿Reemplazar la ranura %d?", "Remplacer l’emplacement %d ?"}},
+      {"replace", {"Sostituisci", "Replace", "Reemplazar", "Remplacer"}},
+      {"cancel", {"Annulla", "Cancel", "Cancelar", "Annuler"}},
+      {"restart", {"Ricomincia da capo", "Start over", "Empezar de nuevo", "Recommencer"}},
+      {"restartTitle", {"Ricominciare il gioco?", "Start the game over?", "¿Empezar el juego de nuevo?", "Recommencer le jeu ?"}},
+      {"restartBody", {"I salvataggi e gli slot restano come sono", "Your saves and the slots stay as they are", "Tus partidas y las ranuras se quedan como están", "Tes sauvegardes et les emplacements restent tels quels"}},
+      {"resumed", {"Ripreso da dove eri. Esc: menu e comandi", "Back where you left off. Esc: menu and controls", "Has vuelto a donde lo dejaste. Esc: menú", "De retour là où tu étais. Échap : menu"}},
+      {"back", {"Indietro", "Back", "Atrás", "Retour"}},
+      {"hint", {"Esc: menu e comandi", "Esc: menu and controls", "Esc: menú y controles", "Échap : menu et commandes"}},
+      {"move", {"Muoviti", "Move", "Moverse", "Se déplacer"}},
+      {"arrows", {"Frecce", "Arrow keys", "Flechas", "Flèches"}},
+      {"a", {"C o Invio", "C or Enter", "C o Intro", "C ou Entrée"}},
+      {"space", {"Spazio", "Space", "Espacio", "Espace"}},
+      {"touch", {"Schermo touch", "Touch screen", "Pantalla táctil", "Écran tactile"}},
+      {"mouse", {"Mouse", "Mouse", "Ratón", "Souris"}},
+      {"swapKey", {"Scambia schermi", "Swap screens", "Cambiar pantallas", "Inverser"}},
+  };
+  const int lang = gLang == "it" ? 0 : gLang == "es" ? 2 : gLang == "fr" ? 3 : 1;
+  auto it = texts.find(key);
+  return it == texts.end() ? key : it->second[lang];
+}
+
+static string t(const char *key, int n) {
+  char text[200];
+  snprintf(text, sizeof text, t(key), n);
+  return text;
+}
+
+// ---------------------------------------------------------------- the window
+
+struct Slot {
+  time_t time = 0;
+  SDL_Texture *picture = nullptr;
+  int w = 0, h = 0;
+};
+
+class Window {
+ public:
+  bool open(bool resumed);
+  void loop();
+  void close();
+
+ private:
+  enum class Page { None, Main, Keys, Save, Load, Replace, Restart };
+  struct Item {
+    string text;
+    std::function<void()> action;
+    bool on = true;
+    int slot = 0;
+    SDL_Rect box = {0, 0, 0, 0};
+  };
+
+  SDL_Window *window = nullptr;
+  SDL_Renderer *renderer = nullptr;
+  SDL_Texture *frame = nullptr, *sharp = nullptr;
+  int frameW = 0, frameH = 0, sharpW = 0, sharpH = 0;
+  int w = 0, h = 0;
+  SDL_Rect game = {0, 0, 0, 0};
+  SDL_GameController *pad = nullptr;
+  Ui ui;
+  bool quit = false, swapped = false;
+  string layout = "top-bottom";
+  Page page = Page::None;
+  int chosen = 0, replacing = 0;
+  std::vector<Item> items;
+  Slot slots[SLOTS + 1];
+  string toast;
+  Uint32 toastUntil = 0;
+  int stickX = 0, stickY = 0;
+
+  // A script instead of a player, for the automatic trials: "wait 60;key c;shot a.png;quit".
+  std::vector<string> script;
+  size_t step = 0;
+  int waiting = 0;
+
+  bool ds() const { return gSystem == "nds"; }
+  void events();
+  void press(SDL_Keysym key, bool down);
+  void padButton(int button, bool down);
+  void menuMove(int by);
+  void menuPick();
+  void menuBack();
+  void show(Page p);
+  void place();
+  void draw();
+  void drawMenu();
+  void pointer(int x, int y, bool down);
+  void setLayout();
+  void fullscreen();
+  void say(const string &text, Uint32 ms = 2500) {
+    toast = text;
+    toastUntil = SDL_GetTicks() + ms;
+  }
+  string stateFile(int slot) const { return gSaves + (slot == 1 ? "/quick.state" : "/state-" + std::to_string(slot) + ".state"); }
+  string pictureFile(int slot) const { return gSaves + "/state-" + std::to_string(slot) + ".png"; }
+  void readSlots();
+  void saveState(int slot);
+  void loadState(int slot);
+  string when(time_t time) const;
+  bool shot(const string &file);
+  void runScript();
+  string settings() const { return gData + "/window.txt"; }
+};
+
+bool Window::open(bool resumed) {
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+  SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+  SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "0");
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) return false;
+
+  SDL_Rect room = {0, 0, 1280, 720};
+  SDL_GetDisplayUsableBounds(0, &room);
+  room.h -= 40; // the title bar
+  int scale = std::max(1, std::min(room.w * 85 / 100 / (int)gFrameW, room.h * 90 / 100 / (int)gFrameH));
+  int ww = gFrameW * scale, wh = gFrameH * scale, full = 0;
+  std::vector<uint8_t> saved;
+  if (readFile(settings(), saved)) {
+    saved.push_back(0);
+    int a = 0, b = 0;
+    char system[8] = "";
+    if (sscanf((const char *)saved.data(), "%7s %d %d %d", system, &full, &a, &b) == 4 && ds() == !strcmp(system, "nds") &&
+        a >= 200 && b >= 150 && a <= room.w && b <= room.h) {
+      ww = a;
+      wh = b;
+    }
+  }
+  window = SDL_CreateWindow(gTitle.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh,
+                            SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+  if (!window) return false;
+  SDL_SetWindowMinimumSize(window, gFrameW, gFrameH);
+  renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+  if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+  if (!renderer) return false;
+  SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+  char *base = SDL_GetBasePath();
+  bool fonts = ui.open(renderer, base ? base : "./");
+  SDL_free(base);
+  if (!fonts) {
+    SDL_SetError("the font is missing");
+    return false;
+  }
+  SDL_RaiseWindow(window);
+  SDL_StopTextInput();
+  if (const char *s = SDL_getenv("RETRODEX_HANDHELD_SCRIPT")) {
+    string all = s;
+    for (size_t at = 0; at <= all.size();) {
+      size_t end = std::min(all.find(';', at), all.size());
+      script.push_back(all.substr(at, end - at));
+      at = end + 1;
+    }
+  }
+  say(t(resumed ? "resumed" : "hint"), 5000);
+  return true;
+}
+
+void Window::close() {
+  int full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+  int ww, wh;
+  SDL_GetWindowSize(window, &ww, &wh);
+  if (full) ww = wh = 0;
+  const string text = (ds() ? "nds " : "gba ") + std::to_string(full) + " " + std::to_string(ww) + " " + std::to_string(wh) + "\n";
+  writeFile(settings(), text.data(), text.size());
+  if (pad) SDL_GameControllerClose(pad);
+  SDL_DestroyRenderer(renderer);
+  SDL_DestroyWindow(window);
+}
+
+/** The size decides, as on the phone: one screen above the other, or a big one with the other at its side. */
+void Window::setLayout() {
+  if (!ds()) return;
+  string now = w * 10 < h * 11 ? "top-bottom" : swapped ? "flipped-largescreen-bottom" : "flipped-largescreen-top";
+  if (now == layout) return;
+  layout = now;
+  onCore([&] {
+    gVars["melonds_screen_layout1"] = now;
+    gVarsChanged = true;
+  });
+}
+
+void Window::fullscreen() {
+  bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+  SDL_SetWindowFullscreen(window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+}
+
+/** Where the game goes, and its picture on the graphics card. */
+void Window::place() {
+  SDL_GetRendererOutputSize(renderer, &w, &h);
+  setLayout();
+  std::lock_guard<std::mutex> lock(gVideoLock);
+  if (!gFrameW || !gFrameH) return;
+  if (gFrameNew && !gFrame.empty()) {
+    if (!frame || frameW != (int)gFrameW || frameH != (int)gFrameH) {
+      if (frame) SDL_DestroyTexture(frame);
+      frameW = gFrameW;
+      frameH = gFrameH;
+      frame = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, frameW, frameH);
+      SDL_SetTextureBlendMode(frame, SDL_BLENDMODE_NONE);
+    }
+    SDL_UpdateTexture(frame, nullptr, gFrame.data(), frameW * 4);
+    gFrameNew = false;
+  }
+  if (!frameW) return;
+  double scale = std::min((double)w / frameW, (double)h / frameH);
+  game.w = (int)(frameW * scale + 0.5);
+  game.h = (int)(frameH * scale + 0.5);
+  game.x = (w - game.w) / 2;
+  game.y = (h - game.h) / 2;
+}
+
+void Window::draw() {
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  if (frame && game.w) {
+    // Square pixels of the same size at any window size: first enlarged a
+    // whole number of times, then brought to the right size softly.
+    int k = std::max(1, (game.w + frameW - 1) / frameW);
+    if (game.w == frameW * k || k * std::max(frameW, frameH) > 4096) {
+      SDL_RenderClear(renderer);
+      SDL_RenderCopy(renderer, frame, nullptr, &game);
+    } else {
+      if (!sharp || sharpW != frameW * k || sharpH != frameH * k) {
+        if (sharp) SDL_DestroyTexture(sharp);
+        sharpW = frameW * k;
+        sharpH = frameH * k;
+        sharp = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, sharpW, sharpH);
+        SDL_SetTextureScaleMode(sharp, SDL_ScaleModeLinear);
+      }
+      SDL_SetRenderTarget(renderer, sharp);
+      SDL_RenderCopy(renderer, frame, nullptr, nullptr);
+      SDL_SetRenderTarget(renderer, nullptr);
+      SDL_RenderClear(renderer);
+      SDL_RenderCopy(renderer, sharp, nullptr, &game);
+    }
+  } else {
+    SDL_RenderClear(renderer);
+  }
+  if (page != Page::None) drawMenu();
+  if (!toast.empty() && page == Page::None) {
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) toast.clear();
+    else {
+      int size = ui.unit(h, w);
+      int tw = ui.width(toast, size) + size * 2;
+      SDL_Rect r = {(w - tw) / 2, h - size * 4, tw, size * 5 / 2};
+      ui.panel(r, 0x261B57, 0x7CFFC4);
+      ui.text(toast, w / 2, r.y + r.h / 2, size, 0xFFFFFF, Ui::Center);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- menu
+
+string Window::when(time_t time) const {
+  struct tm at = *localtime(&time);
+  time_t now = ::time(nullptr);
+  struct tm today = *localtime(&now);
+  char text[64];
+  if (at.tm_yday == today.tm_yday && at.tm_year == today.tm_year) {
+    snprintf(text, sizeof text, "%s %02d:%02d", t("today"), at.tm_hour, at.tm_min);
+  } else {
+    snprintf(text, sizeof text, "%02d/%02d/%d %02d:%02d", at.tm_mday, at.tm_mon + 1, at.tm_year + 1900, at.tm_hour, at.tm_min);
+  }
+  return text;
+}
+
+void Window::readSlots() {
+  for (int s = 1; s <= SLOTS; s++) {
+    Slot &slot = slots[s];
+    if (slot.picture) SDL_DestroyTexture(slot.picture);
+    slot = Slot();
+    slot.time = fileTime(stateFile(s));
+    std::vector<uint8_t> png;
+    if (slot.time && readFile(pictureFile(s), png)) slot.picture = ui.picture(png, slot.w, slot.h);
+  }
+}
+
+void Window::show(Page p) {
+  page = p;
+  items.clear();
+  chosen = 0;
+  // Nothing stays pressed in the game while the menu is open.
+  gKeys = 0;
+  gPad = 0;
+  gPointerDown = false;
+  gPaused = p != Page::None;
+  auto cancel = [this] { show(Page::Main); };
+  switch (p) {
+    case Page::None:
+      break;
+    case Page::Main:
+      items.push_back({t("continue"), [this] { show(Page::None); }});
+      items.push_back({t("save"), [this] { show(Page::Save); }});
+      items.push_back({t("load"), [this] { show(Page::Load); }});
+      if (ds() && layout != "top-bottom")
+        items.push_back({t("swap"), [this] {
+          swapped = !swapped;
+          show(Page::None);
+        }});
+      items.push_back({t("full"), [this] {
+        fullscreen();
+        show(Page::None);
+      }});
+      items.push_back({t("keys"), [this] { show(Page::Keys); }});
+      items.push_back({t("restart"), [this] { show(Page::Restart); }});
+      items.push_back({t("library"), [this] { quit = true; }});
+      break;
+    case Page::Keys:
+      items.push_back({t("back"), cancel});
+      break;
+    case Page::Save:
+    case Page::Load:
+      readSlots();
+      for (int s = 1; s <= SLOTS; s++) {
+        Item i;
+        i.slot = s;
+        i.on = p == Page::Save || slots[s].time;
+        i.action = [this, s, p] {
+          if (p == Page::Load) loadState(s);
+          else if (slots[s].time) {
+            replacing = s;
+            show(Page::Replace);
+          } else saveState(s);
+        };
+        items.push_back(i);
+      }
+      items.push_back({t("cancel"), cancel});
+      while (!items[chosen].on) chosen++;
+      break;
+    case Page::Restart:
+      items.push_back({t("restart"), [this] {
+        unlink(resumeFile().c_str());
+        onCore([] {
+          saveCartridge();
+          core.reset();
+        });
+        show(Page::None);
+      }});
+      items.push_back({t("cancel"), cancel});
+      chosen = 1;
+      break;
+    case Page::Replace:
+      items.push_back({t("replace"), [this] { saveState(replacing); }});
+      items.push_back({t("cancel"), [this] { show(Page::Save); }});
+      break;
+  }
+}
+
+void Window::menuMove(int by) {
+  int n = (int)items.size();
+  for (int i = 0; i < n; i++) {
+    chosen = (chosen + by + n) % n;
+    if (items[chosen].on) return;
+  }
+}
+
+void Window::menuPick() {
+  if (chosen < (int)items.size() && items[chosen].on) {
+    auto action = items[chosen].action; // the list changes while it runs
+    action();
+  }
+}
+
+void Window::menuBack() {
+  show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : Page::Main);
+}
+
+void Window::drawMenu() {
+  SDL_SetRenderDrawColor(renderer, 7, 5, 26, 190);
+  SDL_RenderFillRect(renderer, nullptr);
+  const int u = ui.unit(h, w);
+  const bool cards = page == Page::Save || page == Page::Load;
+  const string title = page == Page::Save      ? t("saveTitle")
+                       : page == Page::Load    ? t("loadTitle")
+                       : page == Page::Replace ? t("replaceTitle", replacing)
+                       : page == Page::Keys    ? string(t("keys"))
+                       : page == Page::Restart ? string(t("restartTitle"))
+                                               : gTitle;
+  const int line = u * 5 / 2;
+  int bw = std::min(w - u * 2, u * (cards ? 38 : 26));
+
+  std::vector<std::pair<string, string>> keys;
+  if (page == Page::Keys) {
+    keys = {{t("move"), t("arrows")}, {"A", t("a")}, {"B", "X"}};
+    if (ds()) {
+      keys.push_back({"X", "S"});
+      keys.push_back({"Y", ui.keyName(SDL_SCANCODE_Z)});
+    }
+    if (ds() || gSystem == "gba") keys.push_back({"L / R", ui.keyName(SDL_SCANCODE_Q) + " / " + ui.keyName(SDL_SCANCODE_W)});
+    keys.push_back({"START", t("space")});
+    keys.push_back({"SELECT", "Backspace"});
+    if (ds()) {
+      keys.push_back({t("touch"), t("mouse")});
+      keys.push_back({t("swapKey"), "Tab"});
+    }
+    keys.push_back({t("full"), "F11"});
+    keys.push_back({"Menu", "Esc"});
+  }
+
+  const int gap = u * 2 / 3;
+  const int cardW = (bw - u * 2 - gap * (SLOTS - 1)) / SLOTS;
+  const int cardH = cardW * 2 / 3 + u * 4;
+  const bool note = page == Page::Restart;
+  int bh = u * 4 + (int)keys.size() * u * 2 + (keys.empty() ? 0 : u) + (note ? u * 5 / 2 : 0) + u;
+  bh += cards ? cardH + gap + line : (int)items.size() * (line + gap / 2);
+  SDL_Rect box = {(w - bw) / 2, std::max(0, (h - bh) / 2), bw, bh};
+  ui.panel(box, 0x1B1340, 0x5B3FD9);
+  ui.text(title, w / 2, box.y + u * 2, u * 5 / 4, 0xFFFFFF, Ui::Center, bw - u * 2);
+  int y = box.y + u * 4;
+  for (auto &k : keys) {
+    ui.text(k.first, box.x + u * 2, y + u, u, 0xB9B0E0, Ui::Left);
+    ui.text(k.second, box.x + bw - u * 2, y + u, u, 0xFFFFFF, Ui::Right);
+    y += u * 2;
+  }
+  if (!keys.empty()) y += u;
+  if (note) {
+    ui.text(t("restartBody"), w / 2, y + u / 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
+    y += u * 5 / 2;
+  }
+  int x = box.x + u;
+  for (size_t i = 0; i < items.size(); i++) {
+    Item &it = items[i];
+    const bool now = (int)i == chosen;
+    if (it.slot) {
+      const Slot &s = slots[it.slot];
+      it.box = {x, y, cardW, cardH};
+      ui.panel(it.box, now ? 0x33266E : 0x261B57, now ? 0x7CFFC4 : 0x33266E);
+      SDL_Rect view = {x + u / 2, y + u / 2, cardW - u, (cardW - u) * 2 / 3};
+      ui.fill(view, 0x0F0A24);
+      if (s.picture) {
+        double k = std::min((double)view.w / s.w, (double)view.h / s.h);
+        SDL_Rect at = {0, 0, (int)(s.w * k), (int)(s.h * k)};
+        at.x = view.x + (view.w - at.w) / 2;
+        at.y = view.y + (view.h - at.h) / 2;
+        SDL_RenderCopy(renderer, s.picture, nullptr, &at);
+      }
+      ui.text(t("slot", it.slot), x + u / 2, view.y + view.h + u, u, it.on ? 0xFFFFFF : 0x6E63A0, Ui::Left, cardW - u);
+      ui.text(s.time ? when(s.time) : string(t("empty")), x + u / 2, view.y + view.h + u * 5 / 2, u * 4 / 5, 0xB9B0E0, Ui::Left, cardW - u);
+      x += cardW + gap;
+      if (it.slot == SLOTS) y += cardH + gap;
+    } else {
+      it.box = {box.x + u, y, bw - u * 2, line};
+      ui.panel(it.box, now ? 0x5B3FD9 : 0x261B57, now ? 0x7CFFC4 : 0x261B57);
+      ui.text(it.text, w / 2, y + line / 2, u, 0xFFFFFF, Ui::Center, bw - u * 3);
+      y += line + gap / 2;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- save states
+
+void Window::saveState(int slot) {
+  std::vector<uint8_t> data;
+  onCore([&] {
+    data.resize(core.serialize_size());
+    if (data.empty() || !core.serialize(data.data(), data.size())) data.clear();
+    saveCartridge();
+  });
+  bool ok = !data.empty() && writeFile(stateFile(slot), data.data(), data.size());
+  if (ok) {
+    std::vector<uint32_t> pixels;
+    int pw, ph;
+    {
+      std::lock_guard<std::mutex> lock(gVideoLock);
+      pixels = gFrame;
+      pw = gFrameW;
+      ph = gFrameH;
+    }
+    std::vector<uint8_t> png = Ui::png(pixels, pw, ph, THUMB);
+    if (png.empty() || !writeFile(pictureFile(slot), png.data(), png.size())) unlink(pictureFile(slot).c_str());
+  }
+  show(Page::None);
+  say(ok ? t("saved", slot) : string(t("error")));
+}
+
+void Window::loadState(int slot) {
+  std::vector<uint8_t> data;
+  bool ok = readFile(stateFile(slot), data) && !data.empty();
+  if (ok) onCore([&] {
+    // The save of the game as it was: a copy, in case the state was picked by mistake.
+    saveCartridge();
+    ok = core.unserialize(data.data(), data.size());
+  });
+  show(Page::None);
+  say(ok ? t("loaded", slot) : string(t("error")));
+}
+
+// ---------------------------------------------------------------- input
+
+/** By position on the keyboard: S above X, Z and C at its sides, as X, Y, A and B on the console. */
+static int buttonOf(SDL_Scancode key) {
+  switch (key) {
+    case SDL_SCANCODE_UP: return RETRO_DEVICE_ID_JOYPAD_UP;
+    case SDL_SCANCODE_DOWN: return RETRO_DEVICE_ID_JOYPAD_DOWN;
+    case SDL_SCANCODE_LEFT: return RETRO_DEVICE_ID_JOYPAD_LEFT;
+    case SDL_SCANCODE_RIGHT: return RETRO_DEVICE_ID_JOYPAD_RIGHT;
+    case SDL_SCANCODE_C:
+    case SDL_SCANCODE_RETURN:
+    case SDL_SCANCODE_KP_ENTER: return RETRO_DEVICE_ID_JOYPAD_A;
+    case SDL_SCANCODE_X: return RETRO_DEVICE_ID_JOYPAD_B;
+    case SDL_SCANCODE_S: return RETRO_DEVICE_ID_JOYPAD_X;
+    case SDL_SCANCODE_Z: return RETRO_DEVICE_ID_JOYPAD_Y;
+    case SDL_SCANCODE_Q: return RETRO_DEVICE_ID_JOYPAD_L;
+    case SDL_SCANCODE_W: return RETRO_DEVICE_ID_JOYPAD_R;
+    case SDL_SCANCODE_SPACE: return RETRO_DEVICE_ID_JOYPAD_START;
+    case SDL_SCANCODE_BACKSPACE: return RETRO_DEVICE_ID_JOYPAD_SELECT;
+    default: return -1;
+  }
+}
+
+void Window::press(SDL_Keysym key, bool down) {
+  if (down) {
+    const bool alt = key.mod & (KMOD_ALT | KMOD_GUI);
+    if (key.scancode == SDL_SCANCODE_F11 || (alt && key.scancode == SDL_SCANCODE_RETURN)) return fullscreen();
+    if (page != Page::None) {
+      switch (key.scancode) {
+        case SDL_SCANCODE_UP:
+        case SDL_SCANCODE_LEFT: return menuMove(-1);
+        case SDL_SCANCODE_DOWN:
+        case SDL_SCANCODE_RIGHT: return menuMove(1);
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER:
+        case SDL_SCANCODE_SPACE:
+        case SDL_SCANCODE_C: return menuPick();
+        case SDL_SCANCODE_ESCAPE:
+        case SDL_SCANCODE_X: return menuBack();
+        default: return;
+      }
+    }
+    if (key.scancode == SDL_SCANCODE_ESCAPE) return show(Page::Main);
+    if (key.scancode == SDL_SCANCODE_TAB && ds() && !alt) {
+      swapped = !swapped;
+      return;
+    }
+    if (alt) return;
+  }
+  int b = buttonOf(key.scancode);
+  if (b < 0) return;
+  if (down && page == Page::None) gKeys |= 1u << b;
+  else gKeys &= ~(1u << b);
+}
+
+void Window::padButton(int button, bool down) {
+  if (down && (button == SDL_CONTROLLER_BUTTON_GUIDE || button == SDL_CONTROLLER_BUTTON_RIGHTSTICK))
+    return page == Page::None ? show(Page::Main) : show(Page::None);
+  if (page != Page::None) {
+    if (!down) return;
+    switch (button) {
+      case SDL_CONTROLLER_BUTTON_DPAD_UP:
+      case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return menuMove(-1);
+      case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+      case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return menuMove(1);
+      case SDL_CONTROLLER_BUTTON_A:
+      case SDL_CONTROLLER_BUTTON_START: return menuPick();
+      case SDL_CONTROLLER_BUTTON_B: return menuBack();
+      default: return;
+    }
+  }
+  static const std::map<int, int> buttons = {
+      {SDL_CONTROLLER_BUTTON_A, RETRO_DEVICE_ID_JOYPAD_A},
+      {SDL_CONTROLLER_BUTTON_B, RETRO_DEVICE_ID_JOYPAD_B},
+      {SDL_CONTROLLER_BUTTON_X, RETRO_DEVICE_ID_JOYPAD_X},
+      {SDL_CONTROLLER_BUTTON_Y, RETRO_DEVICE_ID_JOYPAD_Y},
+      {SDL_CONTROLLER_BUTTON_BACK, RETRO_DEVICE_ID_JOYPAD_SELECT},
+      {SDL_CONTROLLER_BUTTON_START, RETRO_DEVICE_ID_JOYPAD_START},
+      {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, RETRO_DEVICE_ID_JOYPAD_L},
+      {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, RETRO_DEVICE_ID_JOYPAD_R},
+      {SDL_CONTROLLER_BUTTON_DPAD_UP, RETRO_DEVICE_ID_JOYPAD_UP},
+      {SDL_CONTROLLER_BUTTON_DPAD_DOWN, RETRO_DEVICE_ID_JOYPAD_DOWN},
+      {SDL_CONTROLLER_BUTTON_DPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_LEFT},
+      {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, RETRO_DEVICE_ID_JOYPAD_RIGHT},
+  };
+  auto it = buttons.find(button);
+  if (it == buttons.end()) return;
+  if (down) gPad |= 1u << it->second;
+  else gPad &= ~(1u << it->second);
+}
+
+/** The core finds the touch screen in its picture by itself. */
+void Window::pointer(int x, int y, bool down) {
+  int ww, wh;
+  SDL_GetWindowSize(window, &ww, &wh);
+  if (!ww || !wh) return;
+  x = x * w / ww;
+  y = y * h / wh;
+  if (page != Page::None) {
+    for (size_t i = 0; i < items.size(); i++) {
+      SDL_Point p = {x, y};
+      if (!items[i].on || !SDL_PointInRect(&p, &items[i].box)) continue;
+      chosen = (int)i;
+      if (down) return menuPick();
+    }
+    return;
+  }
+  if (!ds() || !game.w || !game.h) return;
+  auto scaled = [](int at, int size) { return std::max(-32767, std::min(32767, (int)((2.0 * at / size - 1) * 32767))); };
+  gPointerX = scaled(x - game.x, game.w);
+  gPointerY = scaled(y - game.y, game.h);
+  gPointerDown = down;
+}
+
+void Window::events() {
+  SDL_Event e;
+  while (SDL_PollEvent(&e)) {
+    switch (e.type) {
+      case SDL_QUIT:
+        quit = true;
+        break;
+      case SDL_KEYDOWN:
+        if (!e.key.repeat || page != Page::None) press(e.key.keysym, true);
+        break;
+      case SDL_KEYUP:
+        press(e.key.keysym, false);
+        break;
+      case SDL_MOUSEBUTTONDOWN:
+        if (e.button.button == SDL_BUTTON_LEFT) pointer(e.button.x, e.button.y, true);
+        break;
+      case SDL_MOUSEBUTTONUP:
+        if (e.button.button == SDL_BUTTON_LEFT && page == Page::None) gPointerDown = false;
+        break;
+      case SDL_MOUSEMOTION:
+        if (page != Page::None) pointer(e.motion.x, e.motion.y, false);
+        else if (gPointerDown) pointer(e.motion.x, e.motion.y, true);
+        break;
+      case SDL_CONTROLLERDEVICEADDED:
+        if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which);
+        break;
+      case SDL_CONTROLLERDEVICEREMOVED:
+        if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
+          SDL_GameControllerClose(pad);
+          pad = nullptr;
+          gPad = 0;
+          for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
+            if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+        }
+        break;
+      case SDL_CONTROLLERBUTTONDOWN:
+      case SDL_CONTROLLERBUTTONUP:
+        padButton(e.cbutton.button, e.type == SDL_CONTROLLERBUTTONDOWN);
+        break;
+      case SDL_CONTROLLERAXISMOTION:
+        // The left stick as arrows, the triggers as L and R.
+        if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+          const bool x = e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX;
+          int &old = x ? stickX : stickY;
+          // Let go a little nearer to the centre than where it starts, so it does not flicker.
+          const int edge = old ? 10000 : 15000;
+          const int now = e.caxis.value > edge ? 1 : e.caxis.value < -edge ? -1 : 0;
+          if (now == old) break;
+          const int less = x ? SDL_CONTROLLER_BUTTON_DPAD_LEFT : SDL_CONTROLLER_BUTTON_DPAD_UP;
+          const int more = x ? SDL_CONTROLLER_BUTTON_DPAD_RIGHT : SDL_CONTROLLER_BUTTON_DPAD_DOWN;
+          if (old) padButton(old < 0 ? less : more, false);
+          if (now) padButton(now < 0 ? less : more, true);
+          old = now;
+        } else if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+          const uint32_t bit = 1u << (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? RETRO_DEVICE_ID_JOYPAD_L : RETRO_DEVICE_ID_JOYPAD_R);
+          if (page == Page::None && e.caxis.value > 12000) gPad |= bit;
+          else if (e.caxis.value < 8000 && !SDL_GameControllerGetButton(pad, e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? SDL_CONTROLLER_BUTTON_LEFTSHOULDER : SDL_CONTROLLER_BUTTON_RIGHTSHOULDER))
+            gPad &= ~bit;
+        }
+        break;
+      case SDL_WINDOWEVENT:
+        // A key released while another window was in front would stay pressed.
+        if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+          gKeys = 0;
+          gPointerDown = false;
+        }
+        break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- automatic trials
+
+bool Window::shot(const string &file) {
+  std::vector<uint32_t> pixels((size_t)w * h);
+  if (SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data(), w * 4) != 0) return false;
+  for (auto &p : pixels) p |= 0xff000000;
+  std::vector<uint8_t> png = Ui::png(pixels, w, h, 4096);
+  return writeFile(file, png.data(), png.size());
+}
+
+void Window::runScript() {
+  if (waiting > 0) {
+    waiting--;
+    return;
+  }
+  if (step >= script.size()) return;
+  const string line = script[step++];
+  const size_t space = line.find(' ');
+  const string word = line.substr(0, space), rest = space == string::npos ? "" : line.substr(space + 1);
+  if (word == "wait") waiting = atoi(rest.c_str());
+  else if (word == "down" || word == "up" || word == "key") {
+    SDL_Keysym k = {};
+    k.scancode = SDL_GetScancodeFromName(rest.c_str());
+    if (word != "up") press(k, true);
+    if (word == "key") waiting = 6;
+    if (word == "key") script.insert(script.begin() + step, "up " + rest);
+    if (word == "up") press(k, false);
+  } else if (word == "click" || word == "touch") {
+    double x = 0, y = 0;
+    sscanf(rest.c_str(), "%lf %lf", &x, &y);
+    int ww, wh;
+    SDL_GetWindowSize(window, &ww, &wh);
+    pointer((int)(x * ww), (int)(y * wh), true);
+    if (word == "click") waiting = 6;
+    if (word == "click") script.insert(script.begin() + step, "release");
+  } else if (word == "release") gPointerDown = false;
+  else if (word == "size") {
+    int a = 0, b = 0;
+    sscanf(rest.c_str(), "%d %d", &a, &b);
+    SDL_SetWindowSize(window, a, b);
+  } else if (word == "shot") ::say("shot %s %s", rest.c_str(), shot(rest) ? "ok" : "failed");
+  else if (word == "quit") quit = true;
+}
+
+void Window::loop() {
+  const bool trial = !script.empty();
+  bool told = false;
+  while (!quit) {
+    const Uint32 start = SDL_GetTicks();
+    events();
+    if (trial) runScript();
+    place();
+    draw();
+    // Before showing it: afterwards the picture may be gone.
+    if (trial && step < script.size() && script[step].rfind("shot ", 0) == 0 && !waiting) runScript();
+    SDL_RenderPresent(renderer);
+    if (!told && frame) {
+      // The app waits for this line before it steps aside.
+      told = true;
+      puts("[Retrodex] window open");
+      fflush(stdout);
+      SDL_RaiseWindow(window);
+    }
+    // Where the monitor does not set the pace (hidden window, no vsync).
+    const Uint32 spent = SDL_GetTicks() - start;
+    if (spent < 4) SDL_Delay(6);
+  }
+}
+
+// ---------------------------------------------------------------- start
+
+static int applyPatch(const char *rom, const char *patch, const char *out) {
+  uint8_t head[8] = {0};
+  FILE *f = fopen(patch, "rb");
+  size_t n = f ? fread(head, 1, sizeof head, f) : 0;
+  if (!f) {
+    fputs("io:cannot read the patch\n", stderr);
+    return 1;
+  }
+  fclose(f);
+  char error[512] = "";
+  unlink(out);
+  const rdx_patch_format format = rdx_patch_detect(head, n);
+  const int result = format == RDX_PATCH_NONE     ? -1
+                     : format == RDX_PATCH_VCDIFF ? rdx_xdelta_apply(rom, patch, out, error, sizeof error)
+                                                  : rdx_rompatch_apply(rom, patch, out, error, sizeof error);
+  if (result == 0) return 0;
+  unlink(out);
+  fprintf(stderr, "%s\n", format == RDX_PATCH_NONE ? "patch:unknown kind of patch" : error);
+  return 1;
+}
+
+int main(int argc, char **argv) {
+#ifdef _WIN32
+  _set_fmode(_O_BINARY);
+#endif
+  if (argc == 5 && !strcmp(argv[1], "--patch")) return applyPatch(argv[2], argv[3], argv[4]);
+  string rom;
+  for (int i = 1; i + 1 < argc; i += 2) {
+    const string k = argv[i], v = argv[i + 1];
+    if (k == "--system") gSystem = v;
+    else if (k == "--rom") rom = v;
+    else if (k == "--saves") gSaves = v;
+    else if (k == "--data") gData = v;
+    else if (k == "--title") gTitle = v;
+    else if (k == "--lang") gLang = v;
+  }
+  if (gSystem.empty() || rom.empty() || gSaves.empty() || gData.empty()) {
+    fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--title TEXT] [--lang it]\n", stderr);
+    return 2;
+  }
+  string error;
+  if (!startGame(rom, error)) {
+    say("cannot start: %s", error.c_str());
+    return 1;
+  }
+  // Some cores load a state only once they have run.
+  for (int i = 0; i < 3; i++) core.run();
+  const bool resumed = loadResume();
+  Window window;
+  if (!window.open(resumed)) {
+    say("cannot open the window: %s", SDL_GetError());
+    return 1;
+  }
+  SDL_AudioDeviceID sound = 0;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+    SDL_AudioSpec want = {}, got;
+    want.freq = (int)(gRate + 0.5);
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = 512;
+    want.callback = soundThread;
+    sound = SDL_OpenAudioDevice(nullptr, 0, &want, &got, 0);
+  }
+  gSound = sound != 0;
+  if (sound) SDL_PauseAudioDevice(sound, 0);
+  else say("no sound: %s", SDL_GetError());
+
+  gRunning = true;
+  std::thread runner(coreThread);
+  window.loop();
+  onCore([] {
+    saveCartridge();
+    saveResume();
+  });
+  gRunning = false;
+  runner.join();
+  if (sound) SDL_CloseAudioDevice(sound);
+  window.close();
+  core.unload_game();
+  core.deinit();
+  SDL_Quit();
+  return 0;
+}

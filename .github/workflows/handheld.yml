@@ -1,0 +1,148 @@
+# The player for GBA, GB/GBC and DS games on Windows and Mac (engine/handheld):
+# built with the same emulators as on the phones and tried with free test
+# programs. The results are workflow artifacts, picked up by desktop.yml and
+# desktop-mac.yml; nothing is published.
+name: Build GBA and DS player (Windows, Mac)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/handheld.yml"
+      - "engine/handheld/**"
+      - "emulators/versions.env"
+      - "emulators/xdelta/**"
+      - "modules/retrodex-engine/ios/RetrodexRomPatch.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: handheld-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  roms:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test programs
+        run: |
+          mkdir roms
+          make -C engine/ios/test/handheld/ds && cp engine/ios/test/handheld/ds/RetrodexDS.nds roms/
+          for f in ppu/hello save/sram; do
+            curl -sSfL --retry 5 -o "roms/${f##*/}.gba" "https://raw.githubusercontent.com/jsmolka/gba-tests/master/$f.gba"
+          done
+          ls -l roms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handheld-test-roms
+          path: roms
+
+  windows:
+    needs: roms
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: mingw64
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-xdelta3
+      - name: Build
+        run: engine/handheld/build.sh windows
+      - name: Only Windows' own libraries
+        run: |
+          ls -la out
+          for f in out/*.exe out/*.dll; do
+            echo "== $f"; objdump -p "$f" | grep "DLL Name"
+            ! ldd "$f" | grep -i "/mingw64/"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handheld-windows
+          path: out
+      - name: Sources (GPL)
+        run: tar --exclude=.git -czf handheld-src.tar.gz src build/*/_deps/*-src engine/handheld emulators modules/retrodex-engine/ios/libretro.h modules/retrodex-engine/ios/RetrodexRomPatch.c modules/retrodex-engine/ios/RetrodexRomPatch.h
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handheld-src
+          path: handheld-src.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          name: handheld-test-roms
+          path: roms
+      - name: Try it
+        timeout-minutes: 6
+        run: engine/handheld/test/try.sh "$(cygpath -m "$PWD")/out/handheld.exe" roms "$(cygpath -m "$PWD")/try"
+      - name: Pictures
+        if: always()
+        run: for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -w0 "$f")"; done; true
+
+  mac:
+    needs: roms
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja xdelta || brew install ninja
+      - name: Build
+        run: engine/handheld/build.sh mac
+      - name: Signature, and only the system's own libraries
+        run: |
+          A=out/Retrodex.app
+          for f in "$A"/Contents/Frameworks/*.dylib "$A/Contents/MacOS/Retrodex"; do
+            lipo "$f" -verify_arch arm64 x86_64
+            otool -L "$f"
+            ! otool -L "$f" | grep -E "/opt/homebrew|/usr/local"
+          done
+          codesign --force --sign - "$A"/Contents/Frameworks/*.dylib
+          codesign --force --options runtime --entitlements desktop/build/entitlements.mac.plist --sign - "$A"
+          codesign --verify --deep --strict "$A"
+          tar -czf handheld-macos.tar.gz -C out .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handheld-macos
+          path: handheld-macos.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          name: handheld-test-roms
+          path: roms
+      - name: Try it
+        timeout-minutes: 6
+        run: engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"
+      - name: Pictures
+        if: always()
+        run: for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -i "$f")"; done; true
+
+  intel:
+    needs: mac
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: handheld-macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: handheld-test-roms
+          path: roms
+      - name: Try it on an Intel Mac
+        timeout-minutes: 8
+        run: |
+          mkdir out && tar -xzf handheld-macos.tar.gz -C out
+          engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"

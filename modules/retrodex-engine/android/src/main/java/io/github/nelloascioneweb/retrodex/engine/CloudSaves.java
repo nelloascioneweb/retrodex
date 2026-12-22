@@ -135,6 +135,8 @@ public final class CloudSaves {
         // 4. Slots that the other save does not have (their copy is in step 1).
         for (Map.Entry<String, File> e : list().entrySet())
             if (!files.containsKey(e.getKey())) e.getValue().delete();
+        // 5. Where the player had left the game before: it belongs to the old save.
+        if (handheld) new File(saves, "resume.state").delete();
         trimBackups();
     }
 

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Tries the finished player with free test programs: play, save, save states,
+# going on from where the player left, touch screen, patches.
+#   try.sh PLAYER ROMS WORK
+# ROMS holds sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
+# (engine/ios/test/handheld/ds). The pictures stay in WORK.
+set -euo pipefail
+player=$1 roms=$2 work=$3
+export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy}
+rm -rf "$work"; mkdir -p "$work/data"
+fail() { echo "FAILED: $*"; tail -n 30 "$work"/*.log; exit 1; }
+
+play() { # name system rom script
+  local saves="$work/sàve ñ $2-${3%%.*}"
+  mkdir -p "$saves"
+  echo "== $1"
+  RETRODEX_HANDHELD_SCRIPT=$4 "$player" --system "$2" --rom "$work/gàme/$3" --saves "$saves" \
+    --data "$work/data" --title "Prova é" --lang it >"$work/$1.log" 2>&1 || fail "$1: exit $?"
+  cat "$work/$1.log"
+  grep -q "window open" "$work/$1.log" || fail "$1: no window"
+  ! grep -q "shot .* failed" "$work/$1.log" || fail "$1: no picture"
+}
+mkdir -p "$work/gàme"; cp "$roms"/* "$work/gàme/"
+
+play gba-1 gba sram.gba "wait 60;shot $work/gba-1.png;quit"
+s="$work/sàve ñ gba-sram"
+[ "$(wc -c <"$s/game.sav")" -eq 32768 ] || fail "no cartridge save"
+[ -s "$s/resume.state" ] || fail "no resume state"
+play gba-2 gba sram.gba "wait 30;quit"
+grep -q "resume: ok" "$work/gba-2.log" || fail "did not go on from where it was"
+# A newer cartridge save (from the cloud, or put there by hand) wins.
+touch -t 203001010000 "$s/game.sav"
+play gba-3 gba sram.gba "wait 30;quit"
+grep -q "normal start" "$work/gba-3.log" || fail "an old resume state was used"
+
+play gba-4 gba hello.gba "wait 60;key Escape;wait 5;shot $work/menu.png;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;shot $work/load.png;key Return;wait 10;shot $work/loaded.png;quit"
+s="$work/sàve ñ gba-hello"
+[ -s "$s/state-2.state" ] && [ -s "$s/state-2.png" ] || fail "no save state"
+[ ! -e "$s/game.sav" ] || fail "a cartridge save out of nothing"
+
+play nds-1 nds RetrodexDS.nds "wait 240;down C;touch 0.5 0.75;wait 30;shot $work/nds-touch.png;release;up C;size 1100 620;wait 60;shot $work/nds-wide.png;key Tab;wait 60;shot $work/nds-swap.png;wait 1000;quit"
+play nds-2 nds RetrodexDS.nds "wait 120;shot $work/nds-again.png;quit"
+grep -q "resume: ok" "$work/nds-2.log" || fail "DS did not go on from where it was"
+
+echo "== patches"
+p="$work/gàme"
+printf 'hello world' >"$p/src"
+printf 'PATCH\0\0\6\0\5THEREEOF' >"$p/a.ips"
+"$player" --patch "$p/src" "$p/a.ips" "$p/out" || fail "ips"
+[ "$(cat "$p/out")" = "hello THERE" ] || fail "ips result: $(cat "$p/out")"
+"$player" --patch "$p/src" "$p/a.ips" "$p/out" || fail "ips over an old result"
+printf 'not a patch' >"$p/no"
+! "$player" --patch "$p/src" "$p/no" "$p/out2" 2>"$work/no.log" || fail "a bad patch was accepted"
+grep -q "^patch:" "$work/no.log" || fail "reason of the bad patch"
+[ ! -e "$p/out2" ] || fail "something was left after a bad patch"
+if command -v xdelta3 >/dev/null; then
+  cat "$p/RetrodexDS.nds" "$p/src" >"$p/want"
+  xdelta3 -e -f -S lzma -s "$p/RetrodexDS.nds" "$p/want" "$p/a.xdelta" || (cd "$p" && xdelta3 -e -f -s RetrodexDS.nds want a.xdelta)
+  "$player" --patch "$p/RetrodexDS.nds" "$p/a.xdelta" "$p/out" || fail "xdelta"
+  cmp "$p/out" "$p/want" || fail "xdelta result"
+  ! "$player" --patch "$p/sram.gba" "$p/a.xdelta" "$p/out3" 2>"$work/no2.log" || fail "xdelta on another game"
+  cat "$work/no2.log"
+else
+  echo "xdelta3 is not here: not tried"
+fi
+echo "ALL FINE"

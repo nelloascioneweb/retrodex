@@ -124,6 +124,9 @@ struct RetrodexCloudSaves {
     let names = Set(files.map(\.name))
     for i in list() where !names.contains(i.name) { try? fm.removeItem(at: i.url) }
 
+    // 4. Where the player had left the game before: it belongs to the old save.
+    if handheld { try? fm.removeItem(at: saves.appendingPathComponent("resume.state")) }
+
     let all = ((try? fm.contentsOfDirectory(atPath: backups.path)) ?? []).filter { Int64($0) != nil }.sorted()
     for name in all.dropLast(Self.keepBackups) { try? fm.removeItem(at: backups.appendingPathComponent(name)) }
   }
