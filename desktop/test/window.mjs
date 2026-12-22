@@ -93,6 +93,15 @@ try {
       const [w] = BrowserWindow.getAllWindows();
       return { minimized: w.isMinimized(), visible: w.isVisible(), focused: w.isFocused(), bounds: w.getBounds() };
     });
+  /** The library comes back when the game's process is gone: slow machines take their time. */
+  const backAfter = async (what) => {
+    for (let i = 0; i < 40; i++) {
+      const now = await state();
+      if (!now.minimized && now.visible) return;
+      await page.waitForTimeout(500);
+    }
+    throw new Error('The library did not come back after ' + what);
+  };
   console.log('window', JSON.stringify(await state()));
   if (process.env.GDB && !readFileSync(join(data, 'Retrodex', 'engine.log'), 'utf8').includes('[app] closed')) {
     // The game is over but its process is not: say where it stopped.
@@ -113,8 +122,7 @@ try {
   if (/ERROR/.test(text)) throw new Error('The game found an error');
   await page.getByText(/^\W*(Continua|Continue)\W*$/i).first().waitFor();
   await picture('4-library');
-  const now = await state();
-  if (now.minimized || !now.visible) throw new Error('The library did not come back after the game');
+  await backAfter('the game');
   // A GBA game: a free test program (jsmolka/gba-tests), when the workflow brings it.
   if (process.env.GBA_ROM) {
     await app.evaluate(({ dialog }, file) => {
@@ -137,8 +145,7 @@ try {
     console.log('GBA saves:', kept.join(' '));
     console.log(readFileSync(join(data, 'Retrodex', 'engine.log'), 'utf8').slice(-2000));
     for (const f of ['game.sav', 'quick.state', 'state-1.png', 'resume.state']) if (!kept.includes(f)) throw new Error('GBA: no ' + f);
-    const after = await state();
-    if (after.minimized || !after.visible) throw new Error('The library did not come back after the GBA game');
+    await backAfter('the GBA game');
     await picture('7-library');
   }
   if (errors.length) throw new Error(errors.join('\n'));

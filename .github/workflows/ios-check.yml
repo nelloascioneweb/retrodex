@@ -46,11 +46,11 @@ jobs:
             engine/ios/test/handheld/ds/RetrodexDS.nds
             engine/ios/test/handheld/ds/slow-save.gba
 
-  simulator:
-    needs: ds-rom
-    if: ${{ !cancelled() }}
+  build:
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
-    runs-on: macos-26
+    # Intel: a machine is free much sooner than with an Apple chip, which only
+    # the simulator needs. The app is built for Apple chips all the same.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +81,28 @@ jobs:
             -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
             COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee ../xcodebuild.log | grep -E "error:|warning: .*Retrodex|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" ../xcodebuild.log || { grep -B5 -A20 "error:" ../xcodebuild.log | head -150; exit 1; }
+      - name: Pack the app
+        run: tar -czf Retrodex.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator Retrodex.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-app
+          path: Retrodex.app.tar.gz
+
+  simulator:
+    needs: [ds-rom, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-simulator-app
+      - name: Unpack the app
+        run: |
+          mkdir -p ios/build/Build/Products/Release-iphonesimulator
+          tar -xzf Retrodex.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
       - name: Start a simulator
         run: |
           DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
