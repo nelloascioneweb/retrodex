@@ -2146,7 +2146,7 @@ module RetrodexOpalo
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', 'Turbo: accelera il gioco'],
@@ -2156,7 +2156,7 @@ module RetrodexOpalo
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Turbo: speed up the game'],
@@ -2166,7 +2166,7 @@ module RetrodexOpalo
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', "Turbo: acelera el juego"],
@@ -2176,7 +2176,7 @@ module RetrodexOpalo
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', "Interagis et confirme"],
+			['A', "Interagis et confirme (textes aussi)"],
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi)"],
 			['Y', "Turbo : acc\u00e9l\u00e8re le jeu"],
@@ -2759,7 +2759,7 @@ module RetrodexFireAsh
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', "Velocit\u00e0 del gioco (1x, 2x, 3x)"],
@@ -2769,7 +2769,7 @@ module RetrodexFireAsh
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Game speed (1x, 2x, 3x)'],
@@ -2779,7 +2779,7 @@ module RetrodexFireAsh
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', "Velocidad del juego (1x, 2x, 3x)"],
@@ -2789,7 +2789,7 @@ module RetrodexFireAsh
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', "Interagis et confirme"],
+			['A', "Interagis et confirme (textes aussi)"],
 			['B', "Retour. Maintiens-le pour courir"],
 			['X', "Ouvre le menu (START aussi)"],
 			['Y', "Vitesse du jeu (1x, 2x, 3x)"],
@@ -3523,7 +3523,7 @@ module RetrodexPokeZ
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START). In lotta: Megaevoluzione'],
 			['Y', "Velocit\u00e0 del gioco (1x, 2x, 3x)"],
@@ -3533,7 +3533,7 @@ module RetrodexPokeZ
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too). In battle: Mega Evolution'],
 			['Y', 'Game speed (1x, 2x, 3x)'],
@@ -3543,7 +3543,7 @@ module RetrodexPokeZ
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START). En combate: Megaevoluci\u00f3n"],
 			['Y', 'Velocidad del juego (1x, 2x, 3x)'],
@@ -3553,7 +3553,7 @@ module RetrodexPokeZ
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', "Ouvre le menu (START aussi). En combat : M\u00e9ga-\u00e9volution"],
 			['Y', 'Vitesse du jeu (1x, 2x, 3x)'],
@@ -3922,7 +3922,7 @@ module RetrodexGSVitro
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['Y', 'Turbo nelle lotte'],
@@ -3932,7 +3932,7 @@ module RetrodexGSVitro
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['Y', 'Turbo in battles'],
@@ -3942,7 +3942,7 @@ module RetrodexGSVitro
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['Y', 'Turbo en los combates'],
@@ -3952,7 +3952,7 @@ module RetrodexGSVitro
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', 'Ouvre le menu (START aussi)'],
 			['Y', 'Turbo en combat'],
@@ -4193,7 +4193,7 @@ module RetrodexTGOM
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START)'],
 			['L', 'Pagina precedente negli elenchi'],
@@ -4202,7 +4202,7 @@ module RetrodexTGOM
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Open the menu (START too)'],
 			['L', 'Previous page of lists'],
@@ -4211,7 +4211,7 @@ module RetrodexTGOM
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Abre el men\u00fa (tambi\u00e9n START)"],
 			['L', "P\u00e1gina anterior de las listas"],
@@ -4220,7 +4220,7 @@ module RetrodexTGOM
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', 'Ouvre le menu (START aussi)'],
 			['L', "Page pr\u00e9c\u00e9dente des listes"],
@@ -4372,7 +4372,7 @@ module RetrodexTGOMRankUp
 	ROWS = {
 		'it' => [
 			[:dpad, 'Muoviti e scorri gli elenchi'],
-			['A', 'Interagisci e conferma'],
+			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Menu (anche START). Salta le animazioni'],
 			['Y', 'Menu rapido degli oggetti registrati'],
@@ -4381,7 +4381,7 @@ module RetrodexTGOMRankUp
 		],
 		'en' => [
 			[:dpad, 'Move and scroll through lists'],
-			['A', 'Interact and confirm'],
+			['A', 'Interact and confirm (typed text too)'],
 			['B', 'Back. Hold it to run'],
 			['X', 'Menu (START too). Skip animations'],
 			['Y', 'Ready menu of registered items'],
@@ -4390,7 +4390,7 @@ module RetrodexTGOMRankUp
 		],
 		'es' => [
 			[:dpad, "Mu\u00e9vete y recorre las listas"],
-			['A', "Interact\u00faa y confirma"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Men\u00fa (tambi\u00e9n START). Salta animaciones"],
 			['Y', "Men\u00fa r\u00e1pido de objetos registrados"],
@@ -4399,7 +4399,7 @@ module RetrodexTGOMRankUp
 		],
 		'fr' => [
 			[:dpad, "D\u00e9place-toi et parcours les listes"],
-			['A', 'Interagis et confirme'],
+			['A', 'Interagis et confirme (textes aussi)'],
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', "Menu (START aussi). Passe les animations"],
 			['Y', "Menu rapide des objets enregistr\u00e9s"],
@@ -4515,6 +4515,116 @@ module RetrodexTGOMRankUp
 end
 # <<< retrodex-tgom
 
+# >>> retrodex-reunion (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Re:Union (Game.ini title "Projet Reunion", Essentials v21). Its
+# keys are Essentials' own, so the phone buttons work as they are, except
+# the page down of lists and Boxes (JUMPDOWN, key S): no phone button sends
+# it, so phone R does it too outside battles (R opens the type chart in
+# battle). The game has no controls page the player can reach (only the
+# example intro of Essentials): a "Controls" entry in the title menu (Auto
+# Multi Save plugin) shows ours. Not in the pause menu: Voltseon's menu
+# draws a fixed portal picture for each of at most 8 entries.
+module RetrodexReunion
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). Borsa e squadra: sposta'],
+			['Y', 'Menu rapido: oggetti registrati e mosse'],
+			['L', "Velocit\u00e0 del gioco (1x, 1,5x, 2x)"],
+			['R', "Pagina gi\u00f9 negli elenchi. In lotta: tipi"],
+			['SELECT', 'Pagina su negli elenchi'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). Bag and party: move'],
+			['Y', 'Ready menu: registered items and moves'],
+			['L', 'Game speed (1x, 1.5x, 2x)'],
+			['R', 'Page down in lists. In battle: types'],
+			['SELECT', 'Page up in lists'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Mochila y equipo: mover"],
+			['Y', "Men\u00fa r\u00e1pido: objetos registrados y movimientos"],
+			['L', 'Velocidad del juego (1x, 1,5x, 2x)'],
+			['R', "P\u00e1gina abajo en las listas. En combate: tipos"],
+			['SELECT', "P\u00e1gina arriba en las listas"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). Sac et \u00e9quipe : d\u00e9placer"],
+			['Y', "Menu rapide : objets enregistr\u00e9s et capacit\u00e9s"],
+			['L', 'Vitesse du jeu (1x, 1,5x, 2x)'],
+			['R', "Page suivante des listes. En combat : types"],
+			['SELECT', "Page pr\u00e9c\u00e9dente des listes"],
+		],
+	}
+	MENU = { 'it' => 'Comandi', 'en' => 'Controls', 'es' => 'Controles', 'fr' => 'Commandes' }
+
+	TITLE_MENU = [
+		["      commands[cmd_quit = commands.length]      = _INTL('Quit Game')\n",
+		 "      cmd_retrodex_controls = commands.length\n" \
+		 "      commands[cmd_retrodex_controls] = RetrodexControls.pick(RetrodexReunion::MENU)\n" \
+		 "      commands[cmd_quit = commands.length]      = _INTL('Quit Game')\n"],
+		["        when cmd_debug\n",
+		 "        when cmd_retrodex_controls\n          pbFadeOutIn { RetrodexReunion.show_controls }\n        when cmd_debug\n"],
+	]
+
+	module Buttons
+		%i[trigger? press? repeat? release?].each do |m|
+			define_method(m) do |b, *rest|
+				hit = super(b, *rest)
+				hit || (b == Input::Y && !RetrodexReunion.in_battle? ? super(Input::R, *rest) : hit)
+			end
+		end
+	end
+
+	def self.in_battle?
+		$game_temp && $game_temp.respond_to?(:in_battle) && $game_temp.in_battle ? true : false
+	end
+
+	def self.game?
+		RetrodexControls.game_title =~ /\AProjet Reunion\z/i ? true : false
+	end
+
+	def self.show_controls
+		viewport = Viewport.new(0, 0, Graphics.width, Graphics.height)
+		viewport.z = 99999
+		sprite = Sprite.new(viewport)
+		sprite.bitmap = Bitmap.new(512, 384)
+		RetrodexControls.draw_page(sprite.bitmap, RetrodexControls.pick(ROWS), :back)
+		sprite.x = (Graphics.width - 512) / 2
+		sprite.y = (Graphics.height - 384) / 2
+		loop do
+			Graphics.update
+			Input.update
+			break if Input.trigger?(Input::B) || Input.trigger?(Input::C)
+		end
+		Input.update
+	ensure
+		sprite.bitmap.dispose if sprite && sprite.bitmap
+		sprite.dispose if sprite
+		viewport.dispose if viewport
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
+			RetrodexSource.patch_plugins(data, [['Re:Union: Controls in the title menu', TITLE_MENU]])
+		end
+	end
+end
+# <<< retrodex-reunion
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Bugs of Pokemon Essentials itself, in every game built on it, fixed in the
 # game's scripts as loaded (files untouched).
@@ -4619,7 +4729,7 @@ module RetrodexEssentialsFixes
 
 	# Plugins (Data/PluginScripts.rxdata), changed only where the code is
 	# exactly this. Universe map (Re:Union's Story Line): zoom was Ctrl held
-	# with Up/Down (reset: Ctrl + X/START); R held too.
+	# with Up/Down (reset: Ctrl + phone Y); R held too.
 	PLUGINS = [
 		['Universe map: hold R to zoom', [
 			["      if Input.press?(Input::CTRL)\n        if Input.trigger?(Input::UP)\n          @sprites['principal'].zoom_x += 0.1\n",
@@ -4797,6 +4907,8 @@ module RetrodexKeyTexts
 			[/in battle by pressing S\./, 'in battle by pressing X.'],
 			[/press D in battle to access/, 'press SELECT in battle to access'],
 			[/you can press Control in battle to toggle/, 'you can press Y in battle to toggle'],
+			# Online connection and sign-in: C is phone A.
+			[/\(Press C \/ Enter \/ Space\)/, '(Press A)'],
 		],
 		# Speed on Y, quick save on L.
 		'RetrodexFireAsh' => [
@@ -5033,5 +5145,6 @@ RetrodexDesolation.run
 RetrodexGSVitro.run
 RetrodexTGOM.run
 RetrodexTGOMRankUp.run
+RetrodexReunion.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
