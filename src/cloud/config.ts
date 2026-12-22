@@ -1,8 +1,8 @@
 /**
- * Address of the public server, written here once it is online (see
- * docs/cloud-setup.md): every build and update then has it.
+ * Address of the public server (docs/cloud-setup.md). Every build and update
+ * has it; empty hides the accounts.
  */
-const PUBLIC_SERVER = '';
+const PUBLIC_SERVER = 'https://retrodex-cloud.niohammer.workers.dev';
 
 /**
  * Address of the Retrodex cloud server (cloud/server). Without it every
