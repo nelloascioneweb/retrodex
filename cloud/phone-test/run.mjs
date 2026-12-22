@@ -150,6 +150,8 @@ async function signIn() {
   throw new Error('The browser did not come back to the app');
 }
 async function play() {
+  await wait(1000);
+  if (screen().some(([t]) => /^\W*back$/i.test(t))) await go(/^\W*back$/i, en.tabs.library);
   await go(en.tabs.library, PLAY);
   await tap(PLAY);
 }
@@ -199,7 +201,6 @@ try {
   await addGame();
   await signIn();
   shot('second-signed-in');
-  await wait(2000);
   await play();
   await find(en.cloud.foundResume, 60);
   shot('found');
