@@ -232,6 +232,8 @@ module RetrodexScreen
 		h = ((DEFAULTSCREENHEIGHT + 2 * $ResizeOffsetY.to_f) * $ResizeFactor).round
 		return if w < 160 || h < 120 || (w == WIDTH.call && h == HEIGHT.call)
 		RESIZE.call(w, h)
+		# RESIZE is older than the Windows app's own resize_screen.
+		RetrodexPC.fit if $RETRODEX_DESKTOP
 		System.puts("[Retrodex] screen size #{w}x#{h}") rescue nil
 	rescue Exception => e
 		@off = true
@@ -959,7 +961,7 @@ module RetrodexPC
 	end
 
 	def self.fit
-		w, h = Graphics.width, Graphics.height
+		w, h = @size.map(&:call)
 		z = zoom(w, h, $RETRODEX_SCREEN)
 		return if z == 1 || !Graphics.respond_to?(:resize_window)
 		Graphics.resize_window((w * z).to_i, (h * z).to_i, true)
@@ -982,6 +984,8 @@ module RetrodexPC
 	def self.run
 		USER_FOLDERS.each { |k| ENV.delete(k) }
 		return unless defined?(Graphics) && Graphics.respond_to?(:resize_screen)
+		# The engine's own: old games give another size through Graphics.width.
+		@size = [Graphics.method(:width), Graphics.method(:height)]
 		Graphics.singleton_class.prepend(Window)
 		fit
 	end

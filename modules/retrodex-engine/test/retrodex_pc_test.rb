@@ -54,6 +54,23 @@ class PcTest < Minitest::Test
     assert_equal 1, Graphics.calls.size
   end
 
+  # Old Essentials (Opalo): the preload changes the game screen by itself, with
+  # the engine's method taken before this section.
+  def test_c2_the_preloads_own_change_grows_the_window_too
+    section = SOURCE[/^module RetrodexScreen\n.*?^end\n/m] or raise 'section not found'
+    Graphics.resize_screen(640, 480)
+    eval(section, TOPLEVEL_BINDING) # rubocop:disable all
+    screen = Object.const_get(:RetrodexScreen)
+    screen.send(:remove_const, :RESIZE)
+    screen.const_set(:RESIZE, ->(w, h) { Graphics.instance_variable_set(:@size, [w, h]) })
+    $ResizeFactor = 1.0
+    Object.const_set(:DEFAULTSCREENWIDTH, 512)
+    Object.const_set(:DEFAULTSCREENHEIGHT, 384)
+    Graphics.calls.clear
+    screen.fit
+    assert_equal [[:window, 1024, 768, true]], Graphics.calls
+  end
+
   def test_d_only_a_size_chosen_by_the_player_is_applied
     Graphics.calls.clear
     Graphics.scale = 1.0
