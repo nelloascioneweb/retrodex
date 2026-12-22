@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { Miniflare } from 'miniflare';
 
 const bindings = { SESSION_SECRET: 'test-secret-test-secret-test-secret-1234', DEV_LOGIN: '1' };
-const make = (extra) =>
+const make = (extra, more = {}) =>
   new Miniflare({
     workers: [
       {
@@ -16,6 +16,7 @@ const make = (extra) =>
         compatibilityDate: '2026-08-01',
         durableObjects: { PLAYERS: { className: 'Player', useSQLite: true } },
         bindings: { ...bindings, ...extra },
+        ...more,
       },
     ],
   });
@@ -81,6 +82,40 @@ test('a save goes up on one device and comes down on another', async () => {
   assert.equal(list.length, 1);
   assert.equal(list[0].device, 'Phone');
   assert.ok((await pc.get(list[0].files[0].sha)).equals(data));
+});
+
+test('an id nobody has is only signed out', async () => {
+  const headers = { Authorization: `Bearer ${'ab'.repeat(32)}.${'x'.repeat(32)}` };
+  for (const [method, path] of [['GET', 'saves'], ['PUT', 'blobs/' + sha('x')], ['DELETE', 'me']])
+    assert.equal((await go('/v1/' + path, { method, headers, body: method === 'PUT' ? 'eA==' : undefined })).status, 401, path);
+  const body = JSON.stringify({ code: `${'cd'.repeat(32)}.${'x'.repeat(32)}`, verifier: 'v' });
+  assert.equal((await go('/v1/session', { method: 'POST', body })).status, 401);
+});
+
+test('a body bigger than allowed is refused, declared or not', async () => {
+  const a = await device('otto', 'A');
+  const headers = { Authorization: `Bearer ${a.session.token}`, 'Content-Type': 'application/octet-stream' };
+  const piece = new Uint8Array(1024 * 1024);
+  let left = 26;
+  const stream = new ReadableStream({ pull: (c) => (left-- > 0 ? c.enqueue(piece) : c.close()) });
+  const r = await go('/v1/blobs/' + sha('x'), { method: 'PUT', headers, body: stream, duplex: 'half' });
+  assert.equal(r.status, 413);
+  assert.equal((await a.call('POST', 'saves/x~1', 'x'.repeat(1024 * 1024 + 1))).status, 413);
+  assert.equal((await a.put('x~1', 0, 'one')).status, 200);
+});
+
+test('too many requests from one address: busy, and the others go on', async () => {
+  const few = make({}, { ratelimits: { LIMIT: { namespace_id: '1', simple: { limit: 5, period: 60 } } } });
+  const ask = async (ip) => {
+    const r = await few.dispatchFetch(O + '/v1/status', { headers: { 'CF-Connecting-IP': ip } });
+    await r.text();
+    return r.status;
+  };
+  const many = [];
+  for (let i = 0; i < 8; i++) many.push(await ask('192.0.2.1'));
+  assert.deepEqual([many[0], many.at(-1)], [200, 429]);
+  assert.equal(await ask('192.0.2.2'), 200);
+  await few.dispose();
 });
 
 test('two different games of the same title: nobody overwrites anybody', async () => {

@@ -30,7 +30,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Clone engine
         run: |
           for i in 1 2 3 4; do
@@ -51,7 +51,7 @@ jobs:
           done >/dev/null
           iconutil -c icns icon.iconset -o mkxp-z/macos/icon.icns
       - name: Restore dependency cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: mkxp-z/macos/Dependencies/build-macosx-*
           key: engine-mac-${{ hashFiles('mkxp-z/macos/Dependencies/*.make', 'mkxp-z/macos/Dependencies/*.sh') }}-${{ github.run_id }}
@@ -69,7 +69,7 @@ jobs:
           ls -la build-macosx-universal/lib
           test -f build-macosx-universal/lib/libruby.3.1.dylib
       - name: Save dependency cache
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: mkxp-z/macos/Dependencies/build-macosx-*
           key: engine-mac-${{ hashFiles('mkxp-z/macos/Dependencies/*.make', 'mkxp-z/macos/Dependencies/*.sh') }}-${{ github.run_id }}
@@ -102,11 +102,11 @@ jobs:
           tar -czf engine-macos.tar.gz -C out .
       - name: Pack sources (GPL)
         run: tar --exclude=.git --exclude='macos/Dependencies/build-*' --exclude='macos/Dependencies/downloads' -czf engine-macos-src.tar.gz mkxp-z
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: engine-macos
           path: engine-macos.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: engine-macos-src
           path: engine-macos-src.tar.gz

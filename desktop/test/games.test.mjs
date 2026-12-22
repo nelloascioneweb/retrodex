@@ -94,4 +94,6 @@ test('a patch replaces files whatever their letter case', async () => {
   assert.deepEqual([g.patchLanguage, g.patchAuthor], ['ITA', 'itsX']);
   const setup = zip(join(app.dir, 'setup.zip'), [['install.bat', 'x']]);
   await assert.rejects(app.engine.applyPatch(setup, 'setup.zip', 0, game), { code: 'ERR_PATCH_INSTALLER' });
+  const out = zip(join(app.dir, 'out.zip'), [['../../Data/Scripts.rxdata', 'x']]);
+  await assert.rejects(app.engine.applyPatch(out, 'out.zip', 0, game), { code: 'ERR_ZIP_INCOMPLETE' });
 });

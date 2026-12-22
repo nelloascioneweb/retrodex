@@ -49,12 +49,12 @@ const no = (status: number, error: string, extra: object = {}): Reply => ({ stat
 export class Player extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
 
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    this.schema();
+  /** Any id reaches an object: only a login fills it, and one never filled answers "signed out". */
+  private exists(): boolean {
+    return this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").toArray().length > 0;
   }
 
-  private schema() {
+  private create() {
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
       CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, challenge TEXT, exp INTEGER);
@@ -81,6 +81,7 @@ export class Player extends DurableObject<Env> {
   async loginCode(provider: Provider, email: string | null, refresh: string | null, challenge: string): Promise<string> {
     const code = randomToken();
     const hash = hex(await sha256(code));
+    this.create();
     this.setMeta('provider', provider);
     if (email) this.setMeta('email', email);
     if (refresh) this.setMeta('refresh', refresh);
@@ -94,6 +95,7 @@ export class Player extends DurableObject<Env> {
   async openSession(code: string, verifier: string, device: string, platform: string): Promise<Reply> {
     const hash = hex(await sha256(code));
     const proof = b64url(await sha256(verifier));
+    if (!this.exists()) return no(401, 'code');
     const row = this.sql.exec('SELECT * FROM codes WHERE hash = ?', hash).toArray()[0];
     this.sql.exec('DELETE FROM codes WHERE hash = ?', hash);
     if (!row || (row.exp as number) < Date.now() || row.challenge !== proof) return no(401, 'code');
@@ -108,17 +110,24 @@ export class Player extends DurableObject<Env> {
 
   // ---------- requests of a signed-in device ----------
 
-  async call(token: string, method: string, path: string, body: unknown): Promise<Reply> {
-    const session = hex(await sha256(token));
-    const row = this.sql.exec('SELECT * FROM sessions WHERE hash = ?', session).toArray()[0];
-    if (!row) return no(401, 'session');
+  /** The device that is asking, or null when its session ended. */
+  private async session(token: string): Promise<Row | null> {
+    const hash = hex(await sha256(token));
+    if (!this.exists()) return null;
+    const row = this.sql.exec('SELECT * FROM sessions WHERE hash = ?', hash).toArray()[0];
+    if (!row) return null;
     const now = Date.now();
     if ((row.seen as number) < now - SESSION_MS) {
-      this.sql.exec('DELETE FROM sessions WHERE hash = ?', session);
-      return no(401, 'session');
+      this.sql.exec('DELETE FROM sessions WHERE hash = ?', hash);
+      return null;
     }
-    if ((row.seen as number) < now - 86_400_000)
-      this.sql.exec('UPDATE sessions SET seen = ? WHERE hash = ?', now, session);
+    if ((row.seen as number) < now - 86_400_000) this.sql.exec('UPDATE sessions SET seen = ? WHERE hash = ?', now, hash);
+    return row;
+  }
+
+  async call(token: string, method: string, path: string, body: unknown): Promise<Reply> {
+    const session = await this.session(token);
+    if (!session) return no(401, 'session');
 
     const [kind, id, what] = path.split('/').map(decodeURIComponent);
     const route = `${method} ${kind}${id ? '/:id' : ''}${what ? `/${what}` : ''}`;
@@ -128,12 +137,12 @@ export class Player extends DurableObject<Env> {
       case 'DELETE me':
         return this.erase();
       case 'DELETE session':
-        this.sql.exec('DELETE FROM sessions WHERE hash = ?', session);
+        this.sql.exec('DELETE FROM sessions WHERE hash = ?', session.hash);
         return { status: 200, body: {} };
       case 'GET saves':
         return { status: 200, body: { saves: this.list() } };
       case 'POST saves/:id':
-        return this.commit(id, body as CommitBody, row);
+        return this.commit(id, body as CommitBody, session);
       case 'GET saves/:id/versions':
         return { status: 200, body: { versions: this.versions(id) } };
       case 'POST saves/:id/restore':
@@ -241,8 +250,7 @@ export class Player extends DurableObject<Env> {
   // ---------- files ----------
 
   async putBlob(token: string, sha: string, data: Uint8Array): Promise<Reply> {
-    const allowed = this.sql.exec('SELECT 1 FROM sessions WHERE hash = ?', hex(await sha256(token))).toArray().length;
-    if (!allowed) return no(401, 'session');
+    if (!(await this.session(token))) return no(401, 'session');
     if (data.length > MAX_FILE) return no(413, 'size');
     if (hex(await sha256(data)) !== sha) return no(400, 'sha');
     if (this.sql.exec('SELECT 1 FROM blobs WHERE sha = ?', sha).toArray().length) return { status: 200, body: {} };
@@ -273,7 +281,6 @@ export class Player extends DurableObject<Env> {
     if (refresh) await revokeApple(this.env, refresh).catch(() => false);
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    this.schema();
     return { status: 200, body: {} };
   }
 
@@ -285,6 +292,7 @@ export class Player extends DurableObject<Env> {
 
   /** Housekeeping after logins that were never finished and after uploads left halfway. */
   async alarm() {
+    if (!this.exists()) return;
     this.sql.exec('DELETE FROM codes WHERE exp < ?', Date.now());
     this.sql.exec('DELETE FROM sessions WHERE seen < ?', Date.now() - SESSION_MS);
     this.sweep();

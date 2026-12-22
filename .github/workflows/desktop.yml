@@ -40,17 +40,24 @@ jobs:
       - name: Keep line endings
         run: git config --global core.autocrlf false
         working-directory: .
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Same version as the phone app
         run: node -e "const a=require('../app.json').expo.version,b=require('./package.json').version;if(a!==b)throw Error('app.json '+a+', desktop/package.json '+b)"
+      - name: 7-Zip
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/7z.exe" https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe
+          echo "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec *$RUNNER_TEMP/7z.exe" | sha256sum -c
+          mkdir -p resources/7zip
+          "/c/Program Files/7-Zip/7z.exe" e "$RUNNER_TEMP/7z.exe" -oresources/7zip 7z.exe 7z.dll License.txt
+          ls -la resources/7zip
       - run: npm ci
       - run: npm run check
       - name: Tests (with the 7-Zip that ships in the app)
         env:
-          RETRODEX_7Z: C:\Program Files\7-Zip\7z.exe
+          RETRODEX_7Z: ${{ github.workspace }}\desktop\resources\7zip\7z.exe
         run: npm test
       - name: Engine of the last good build
         run: |
@@ -65,9 +72,8 @@ jobs:
           [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No GBA and DS player yet: run handheld.yml first"; exit 1; }
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n handheld-windows -D resources/handheld
           ls -la resources/handheld
-      - name: 7-Zip, icon and licences
+      - name: Icon and licences
         run: |
-          cp "/c/Program Files/7-Zip/7z.exe" "/c/Program Files/7-Zip/7z.dll" "/c/Program Files/7-Zip/License.txt" resources/7zip/
           cp build/icon.png resources/icon.png
           cp ../LICENSE resources/LICENSE-Retrodex.txt
       - name: The app's pages
@@ -77,12 +83,12 @@ jobs:
           npx expo export -p web --output-dir desktop/resources/web
       - name: Installer
         run: npm run build && npx electron-builder --win
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: retrodex-windows
           path: desktop/out/Retrodex-Setup-*.exe
       # This machine has no graphics card: a software OpenGL, only for the trial.
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         id: msys2
         with:
           msystem: mingw64
@@ -115,7 +121,7 @@ jobs:
           npm install --no-save playwright-core@1
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
           CONTROLLER="$RUNNER_TEMP/vgamepad-0.2.0" GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs out/win-unpacked/Retrodex.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: retrodex-windows-pictures

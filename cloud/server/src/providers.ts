@@ -5,6 +5,8 @@ export interface Env {
   PLAYERS: DurableObjectNamespace<import('./player').Player>;
   /** Long random text: signs login states and turns provider ids into player ids. */
   SESSION_SECRET: string;
+  /** Absent in the tests. */
+  LIMIT?: RateLimit;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** Apple Services ID, e.g. io.github.nelloascioneweb.retrodex.login */

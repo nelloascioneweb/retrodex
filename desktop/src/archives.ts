@@ -125,7 +125,10 @@ export class SevenZip {
       const get = (k: string) => new RegExp(`^${k} = (.*)$`, 'm').exec(block)?.[1]?.trim();
       const name = get('Path');
       if (!name || get('Folder') === '+' || /^D/.test(get('Attributes') ?? '')) continue;
-      out.push({ name: name.replaceAll('\\', '/'), size: Number(get('Size') ?? 0) || 0 });
+      const plain = name.replaceAll('\\', '/');
+      // Folders are chosen from these names: none may lead out of the archive.
+      if (plain.split('/').includes('..')) throw new CodedError('ERR_ZIP_INCOMPLETE', 'Name outside the archive: ' + name);
+      out.push({ name: plain, size: Number(get('Size') ?? 0) || 0 });
     }
     return out;
   }
