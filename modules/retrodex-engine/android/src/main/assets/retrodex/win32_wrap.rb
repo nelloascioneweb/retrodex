@@ -4683,6 +4683,8 @@ module RetrodexKeyTexts
 			[/in battle by pressing S\./, 'in battle by pressing X.'],
 			[/press D in battle to access/, 'press SELECT in battle to access'],
 			[/you can press Control in battle to toggle/, 'you can press Y in battle to toggle'],
+			# Online connection and sign-in: C is phone A.
+			[/\(Press C \/ Enter \/ Space\)/, '(Press A)'],
 		],
 		# Speed on Y, quick save on L.
 		'RetrodexFireAsh' => [
