@@ -1773,7 +1773,22 @@ module RetrodexControls
 	# table: { 'it' => ..., 'en' => ..., 'es' => ..., 'fr' => ... }; the app's
 	# language, else English.
 	def self.pick(table)
-		table[lang] || table['en']
+		keys(table[lang] || table['en'])
+	end
+
+	# "{A}" in a text is a phone button: its name here, or its key on a PC.
+	def self.keys(text)
+		return text.map { |t| keys(t) } if text.is_a?(Array)
+		return text unless text.is_a?(String)
+		text.gsub(/\{(A|B|X|Y|L|R|SELECT|START)\}/) { label($1) }
+	end
+
+	# The title's "PRESS ENTER".
+	PRESS = { 'it' => 'PREMI {A}', 'en' => 'PRESS {A}', 'es' => 'PULSA {A}', 'fr' => 'APPUIE SUR {A}' }
+	PC_PRESS = { 'it' => 'PREMI INVIO', 'en' => 'PRESS ENTER', 'es' => 'PULSA INTRO', 'fr' => "APPUIE SUR ENTR\u00c9E" }
+
+	def self.press
+		pick(keyboard? ? PC_PRESS : PRESS)
 	end
 
 	# On a PC without a controller the pages show the keys instead of the phone
@@ -1791,7 +1806,9 @@ module RetrodexControls
 		'es' => ["Escribe con el teclado.\nIntro confirma, Esc cancela.", "Escribe con el teclado.\nIntro para confirmar."],
 		'fr' => ["\u00c9cris avec le clavier.\nEntr\u00e9e confirme, \u00c9chap annule.", "\u00c9cris avec le clavier.\nEntr\u00e9e pour confirmer."],
 	}
-	START_TOO = /[ ]?\([^()]*START[^()]*\)/
+	# Remarks true only on a phone: START is a second button for the menu, A
+	# confirms typed texts too (on a PC, Enter).
+	PHONE_ONLY = /[ ]?\([^()]*(?:START|anche i testi|typed text|textos|textes)[^()]*\)/
 
 	def self.keyboard?
 		$RETRODEX_DESKTOP && !RetrodexPad.connected?
@@ -1851,7 +1868,7 @@ module RetrodexControls
 			else
 				pill(b, 34, ky, 64, size, label)
 			end
-			desc = desc.sub(START_TOO, '') if keyboard?
+			desc = desc.sub(PHONE_ONLY, '') if keyboard?
 			fit_text(b, 110, y, 366, box, desc, WHITE, compact ? 22 : 24)
 		end
 		if footer
@@ -2511,7 +2528,7 @@ module RetrodexReborn
 		scene.instance_variable_set(:@retrodex_move, false)
 		true
 	end
-	CHOICE = {
+	CHOICE = $RETRODEX_DESKTOP ? { 'it' => 'Comandi', 'en' => 'Controls', 'es' => 'Controles', 'fr' => 'Commandes' } : {
 		'it' => 'Comandi telefono',
 		'en' => 'Phone controls',
 		'es' => "Controles del tel\u00e9fono",
@@ -2737,7 +2754,7 @@ module RetrodexReborn
 		RetrodexSource.patch_file('Scene_Map.rb', 'Reborn: X/START menu, L quick save, R items', SCENE_MAP)
 		RetrodexSource.patch_file('Walk_Run.rb', 'Reborn: hold B to run', WALK_RUN)
 		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: A confirms typed text', TEXT_ENTRY)
-		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: typing help names A and B', TEXT_HELP)
+		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: typing help names A and B', TEXT_HELP) unless $RETRODEX_DESKTOP
 		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: B cancels typed text', TEXT_CANCEL)
 		RetrodexSource.patch_file('TextEntry.rb', 'Reborn: A and B in free text', FREE_TEXT)
 		RetrodexSource.patch_file('Controls.rb', 'Reborn: phone controls page', [], CONTROLS)
@@ -2823,7 +2840,7 @@ module RetrodexFireAsh
 			b.font.bold = true rescue nil
 			b.font.size = 14
 			b.font.color = Color.new(*CREAM)
-			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, label, 1)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(label), 1)
 		end
 	end
 
@@ -2877,7 +2894,7 @@ module RetrodexFireAsh
 
 	# The details open with USE (phone A); this one line skips _INTL, so
 	# RetrodexKeyTexts does not see it.
-	ENEMY_BUFFS = [['desc = "Press Enter for more details."', 'desc = "Press A for more details."']]
+	ENEMY_BUFFS = [['desc = "Press Enter for more details."', 'desc = RetrodexControls.keys("Press {A} for more details.")']]
 
 	def self.swap(key)
 		return Input::R if key == Input::Z
@@ -2964,16 +2981,16 @@ module RetrodexUT
 		'fr' => ["\u00c9cris avec le clavier du t\u00e9l\u00e9phone.\nA ou Entr\u00e9e pour confirmer.", "\u00c9cris avec le clavier du t\u00e9l\u00e9phone.\nA ou Entr\u00e9e pour confirmer."],
 	}
 	TURBO_TEXT = {
-		'it' => "Per attivare il <b>turbo</b> premi il tasto <b>Y</b>. Consigliato solo in lotta e fuori dalle scene. Si disattiva premendolo di nuovo.",
-		'en' => "To activate <b>turbo</b> mode, press the <b>Y</b> button. It's only recommended in battle and outside cutscenes. It deactivates by pressing it a second time.",
-		'es' => "Para activar el <b>turbo</b> pulsa el bot\u00f3n <b>Y</b>. Solo se recomienda en combate y fuera de las escenas. Se desactiva puls\u00e1ndolo otra vez.",
-		'fr' => "Pour activer le <b>turbo</b>, appuie sur le bouton <b>Y</b>. Conseill\u00e9 seulement en combat et hors des cin\u00e9matiques. Il se d\u00e9sactive en appuyant une seconde fois.",
+		'it' => "Per attivare il <b>turbo</b> premi il tasto <b>{Y}</b>. Consigliato solo in lotta e fuori dalle scene. Si disattiva premendolo di nuovo.",
+		'en' => "To activate <b>turbo</b> mode, press the <b>{Y}</b> button. It's only recommended in battle and outside cutscenes. It deactivates by pressing it a second time.",
+		'es' => "Para activar el <b>turbo</b> pulsa el bot\u00f3n <b>{Y}</b>. Solo se recomienda en combate y fuera de las escenas. Se desactiva puls\u00e1ndolo otra vez.",
+		'fr' => "Pour activer le <b>turbo</b>, appuie sur le bouton <b>{Y}</b>. Conseill\u00e9 seulement en combat et hors des cin\u00e9matiques. Il se d\u00e9sactive en appuyant une seconde fois.",
 	}
 	SHOOT_TEXT = {
-		'it' => "Il tuo stato cambier\u00e0 temporaneamente in \"trasformato\" e potrai \\c[2]sparare\\c[0] con il \\c[2]tasto A\\c[0].",
-		'en' => "Your state will temporarily change to \"transformed\" and you'll be able to \\c[2]shoot\\c[0] with the \\c[2]A button\\c[0].",
-		'es' => "Tu estado cambiar\u00e1 temporalmente a \"transformado\" y podr\u00e1s \\c[2]disparar\\c[0] con el \\c[2]bot\u00f3n A\\c[0].",
-		'fr' => "Ton \u00e9tat passera temporairement \u00e0 \"transform\u00e9\" et tu pourras \\c[2]tirer\\c[0] avec le \\c[2]bouton A\\c[0].",
+		'it' => "Il tuo stato cambier\u00e0 temporaneamente in \"trasformato\" e potrai \\c[2]sparare\\c[0] con il \\c[2]tasto {A}\\c[0].",
+		'en' => "Your state will temporarily change to \"transformed\" and you'll be able to \\c[2]shoot\\c[0] with the \\c[2]{A} button\\c[0].",
+		'es' => "Tu estado cambiar\u00e1 temporalmente a \"transformado\" y podr\u00e1s \\c[2]disparar\\c[0] con el \\c[2]bot\u00f3n {A}\\c[0].",
+		'fr' => "Ton \u00e9tat passera temporairement \u00e0 \"transform\u00e9\" et tu pourras \\c[2]tirer\\c[0] avec le \\c[2]bouton {A}\\c[0].",
 	}
 	HELP_PICTURE = %r{(\A|[/\\])Controls help[/\\]help_bg(\.png)?\z}i
 	NAMING_PICTURE = %r{(\A|[/\\])Naming[/\\]overlay_controls(\.png)?\z}i
@@ -2998,10 +3015,10 @@ module RetrodexUT
 		 "    elsif Input.triggerex?(:RETURN) || RetrodexControls.confirm_text?\n      ret=window.text\n"],
 	]
 	SUMMARY = [
-		["Press <c3=C60000,FF7373>D or SPECIAL<c3=404040,B0B0B0> for more info", "Press <c3=C60000,FF7373>R<c3=404040,B0B0B0> for more info"],
+		["Press <c3=C60000,FF7373>D or SPECIAL<c3=404040,B0B0B0> for more info", "Press <c3=C60000,FF7373>\#{RetrodexControls.label('R')}<c3=404040,B0B0B0> for more info"],
 	]
 	SUMMARY_BACK = [
-		["Press <c3=C60000,FF7373>X or ESC<c3=404040,B0B0B0> to go back", "Press <c3=C60000,FF7373>B<c3=404040,B0B0B0> to go back"],
+		["Press <c3=C60000,FF7373>X or ESC<c3=404040,B0B0B0> to go back", "Press <c3=C60000,FF7373>\#{RetrodexControls.label('B')}<c3=404040,B0B0B0> to go back"],
 	]
 	MENU = [
 		# X/START close the pause menu they opened, like B.
@@ -3192,25 +3209,25 @@ module RetrodexXeno
 	# keyboard Z is X on the phone (Input::A), keyboard X is B, keyboard A
 	# is SELECT, F5 is L; running is now B held.
 	KEY_TEXTS = [
-		[/al tasto F5/, 'al tasto L'],
-		[/with the F5-key/, 'with the L button'],
-		[/premere il tasto Z(\s+)per correre/, 'tenere premuto il tasto B\1per correre'],
-		[/hold Z-key to run/, 'hold the B button to run'],
-		[/basta premere Z!/, 'basta premere X!'],
-		[/moved by pressing Z!/, 'moved by pressing X!'],
-		[/il processo premendo X\./, 'il processo premendo B.'],
-		[/press the X-key\./, 'press the B button.'],
-		[/usa il tasto A come scorciatoia/, 'usa il tasto SELECT come scorciatoia'],
-		[/click the A-key as a shortcut/, 'press the SELECT button as a shortcut'],
-		[/Premi Z per il Retrodex/, 'Premi X per il Retrodex'],
-		[/Press Z to open the Retrodex/, 'Press X to open the Retrodex'],
-		[%r{the <b>R-key</b>}, 'the <b>R button</b>'],
+		[/al tasto F5/, 'al tasto {L}'],
+		[/with the F5-key/, 'with the {L} button'],
+		[/premere il tasto Z(\s+)per correre/, 'tenere premuto il tasto {B}\1per correre'],
+		[/hold Z-key to run/, 'hold the {B} button to run'],
+		[/basta premere Z!/, 'basta premere {X}!'],
+		[/moved by pressing Z!/, 'moved by pressing {X}!'],
+		[/il processo premendo X\./, 'il processo premendo {B}.'],
+		[/press the X-key\./, 'press the {B} button.'],
+		[/usa il tasto A come scorciatoia/, 'usa il tasto {SELECT} come scorciatoia'],
+		[/click the A-key as a shortcut/, 'press the {SELECT} button as a shortcut'],
+		[/Premi Z per il Retrodex/, 'Premi {X} per il Retrodex'],
+		[/Press Z to open the Retrodex/, 'Press {X} to open the Retrodex'],
+		[%r{the <b>R-key</b>}, 'the <b>{R} button</b>'],
 	]
 
 	def self.phone_keys(text)
-		return text if $RETRODEX_DESKTOP || !text.is_a?(String)
+		return text unless text.is_a?(String)
 		out = text
-		KEY_TEXTS.each { |re, to| out = out.gsub(re, to) if out =~ re }
+		KEY_TEXTS.each { |re, to| out = out.gsub(re, RetrodexControls.keys(to)) if out =~ re }
 		out
 	rescue Exception
 		text
@@ -3568,7 +3585,6 @@ module RetrodexPokeZ
 			['SELECT', "Dans le menu : soigner avec la Pok\u00e9 Fiole"],
 		],
 	}
-	PRESS = { 'it' => 'PREMI A', 'en' => 'PRESS A', 'es' => 'PULSA A', 'fr' => 'APPUIE SUR A' }
 	# Said after the controls page of the Controls item (it named F1).
 	AFTER_PAGE = {
 		'it' => 'Puoi rivedere i comandi quando vuoi usando questo strumento.',
@@ -3611,9 +3627,9 @@ module RetrodexPokeZ
 		# X/START close the menu they opened, like B.
 		["break if Input.trigger?(Input::B) || @done",
 		 "break if Input.trigger?(Input::B) || Input.trigger?(Input::A) || @done"],
-		['["[A] Heal",', '["[SELECT] Heal",'],
-		['["[S] Travel",', '["[R] Travel",'],
-		['["[D] Compass",', '["[L] Compass",'],
+		['["[A] Heal",', '["[#{RetrodexControls.label(\'SELECT\')}] Heal",'],
+		['["[S] Travel",', '["[#{RetrodexControls.label(\'R\')}] Travel",'],
+		['["[D] Compass",', '["[#{RetrodexControls.label(\'L\')}] Compass",'],
 		['["F1: Change Controls",', '["",'],
 	]
 	# Vsync option: on PC it rewrote mkxp.json and restarted Game.exe. On the
@@ -3626,8 +3642,8 @@ module RetrodexPokeZ
 	]
 	# Dialogue texts that name PC keys (the Mega Evolution tip names Z).
 	TEXTS = [
-		[/press Z \(or the key you have assigned to the Z key\)/, 'press X'],
-		[/pulsa Z \(o la tecla que\s+tengas asignada a la tecla Z\)/, 'pulsa X'],
+		[/press Z \(or the key you have assigned to the Z key\)/, 'press {X}'],
+		[/pulsa Z \(o la tecla que\s+tengas asignada a la tecla Z\)/, 'pulsa {X}'],
 	]
 
 	def self.game?
@@ -3661,7 +3677,7 @@ module RetrodexPokeZ
 
 	module Texts
 		def pbMessageDisplay(msgwindow, message, *rest, &block)
-			RetrodexPokeZ::TEXTS.each { |re, to| message = message.gsub(re, to) if message.is_a?(String) && message =~ re }
+			RetrodexPokeZ::TEXTS.each { |re, to| message = message.gsub(re, RetrodexControls.keys(to)) if message.is_a?(String) && message =~ re }
 			super(msgwindow, message, *rest, &block)
 		end
 	end
@@ -3678,17 +3694,17 @@ module RetrodexPokeZ
 		oy = RetrodexControls.ink_offset(b, h)
 		[[-1, 0], [1, 0], [0, -1], [0, 1]].each do |dx, dy|
 			b.font.color = Color.new(40, 40, 48)
-			b.draw_text(x + dx, y + oy + dy, w, h, 'R', 1)
+			b.draw_text(x + dx, y + oy + dy, w, h, RetrodexControls.label('R'), 1)
 		end
 		b.font.color = Color.new(248, 248, 248)
-		b.draw_text(x, y + oy, w, h, 'R', 1)
+		b.draw_text(x, y + oy, w, h, RetrodexControls.label('R'), 1)
 	end
 
 	def self.draw_title(b)
 		b.clear
 		b.font.bold = true rescue nil
 		b.font.size = b.height
-		text = RetrodexControls.pick(PRESS)
+		text = RetrodexControls.press
 		y = RetrodexControls.ink_offset(b, b.height)
 		[[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]].each do |dx, dy|
 			b.font.color = Color.new(40, 40, 48)
@@ -3705,7 +3721,7 @@ module RetrodexPokeZ
 			b.font.bold = true rescue nil
 			b.font.size = 14
 			b.font.color = Color.new(*LABEL_INK)
-			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, label, 1)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(label), 1)
 		end
 	end
 
@@ -3810,12 +3826,8 @@ module RetrodexDesolation
 		 "      if (Input.triggerex?(:ESCAPE) || RetrodexControls.cancel_text?) && @minlength==0\n"],
 		["      elsif Input.triggerex?(:RETURN) && @sprites[\"entry\"].text.length>=@minlength\n",
 		 "      elsif (Input.triggerex?(:RETURN) || RetrodexControls.confirm_text?) && @sprites[\"entry\"].text.length>=@minlength\n"],
-		# The source writes the line break as backslash + n inside the string.
-		['Enter text using the keyboard.  Press\nESC to cancel, or ENTER to confirm.',
-		 'Type with the phone keyboard.\nEnter (or A) confirms, B cancels.'],
-		['Enter text using the keyboard.\nPress ENTER to confirm.',
-		 'Type with the phone keyboard.\nEnter (or A) confirms.'],
 	]
+	TEXT_HELP = RetrodexReborn::TEXT_HELP
 	# Title menu: "Controls" opened mkxp-z's keyboard binding window, and
 	# "Open Save Folder" a PC file manager (nothing on a phone).
 	LOAD = [
@@ -3898,6 +3910,7 @@ module RetrodexDesolation
 		RetrodexSource.patch_file('Scene_Map.rb', 'Desolation: X/START menu', SCENE_MAP)
 		RetrodexSource.patch_file('System.rb', 'Desolation: Y turbo', TURBO)
 		RetrodexSource.patch_file('TextEntry.rb', 'Desolation: A and B in typed text', TEXT_ENTRY)
+		RetrodexSource.patch_file('TextEntry.rb', 'Desolation: typing help names A and B', TEXT_HELP) unless $RETRODEX_DESKTOP
 		RetrodexSource.patch_file('Load.rb', 'Desolation: title menu Controls page', LOAD)
 		RetrodexSource.patch_file('PauseMenu.rb', 'Desolation: menu Controls page', PAUSE_MENU)
 		RetrodexSource.patch_file('Options.rb', 'Desolation: no Portable mode', OPTIONS)
@@ -3967,7 +3980,6 @@ module RetrodexGSVitro
 			['SELECT', "Objet enregistr\u00e9. Dans le Sac : trier"],
 		],
 	}
-	PRESS = { 'it' => 'PREMI A', 'en' => 'PRESS A', 'es' => 'PULSA A', 'fr' => 'APPUIE SUR A' }
 	ITEM_BUTTONS = %w[SELECT L].freeze
 
 	# Texts of the game in its own language ($PokemonSystem.language:
@@ -3986,17 +3998,17 @@ module RetrodexGSVitro
 	# Dialogue texts that name PC keys (any language of the game): the Q key
 	# skips texts (phone L), the evolution tip names X (Input::B, phone B).
 	TEXTS = [
-		[/pulses la tecla Q\b/, "pulses el bot\u00f3n L"],
-		[/pulses la Q\b/, 'pulses el L'],
-		[/press the Q key\b/, 'press the L button'],
-		[/press Q\b/, 'press L'],
-		[/sur la touche Q\b/, 'sur le bouton L'],
-		[/sur Q\b/, 'sur L'],
-		[/aperte a tecla Q\b/, "aperte o bot\u00e3o L"],
-		[/aperte o Q\b/, 'aperte o L'],
-		[/bot\u00f3n X(?= para detener)/, "bot\u00f3n B"],
-		[/bouton X(?= pour interrompre)/, 'bouton B'],
-		[/bot\u00e3o X(?= para interromper)/, "bot\u00e3o B"],
+		[/pulses la tecla Q\b/, "pulses el bot\u00f3n {L}"],
+		[/pulses la Q\b/, 'pulses el {L}'],
+		[/press the Q key\b/, 'press the {L} button'],
+		[/press Q\b/, 'press {L}'],
+		[/sur la touche Q\b/, 'sur le bouton {L}'],
+		[/sur Q\b/, 'sur {L}'],
+		[/aperte a tecla Q\b/, "aperte o bot\u00e3o {L}"],
+		[/aperte o Q\b/, 'aperte o {L}'],
+		[/bot\u00f3n X(?= para detener)/, "bot\u00f3n {B}"],
+		[/bouton X(?= pour interrompre)/, 'bouton {B}'],
+		[/bot\u00e3o X(?= para interromper)/, "bot\u00e3o {B}"],
 	]
 
 	# "PRESS ENTER" (10 px tall, centred by the title screen) and the black
@@ -4031,7 +4043,7 @@ module RetrodexGSVitro
 	# Registered items: two buttons on the phone (SELECT and L).
 	CONTROLS = [
 		['ITEMKEYS      = [Input::F5,Input::F4,Input::F3]', 'ITEMKEYS      = [Input::F5,Input::F4]'],
-		['ITEMKEYSNAMES = [_INTL("F5"),_INTL("F4"),_INTL("F3")]', 'ITEMKEYSNAMES = RetrodexGSVitro::ITEM_BUTTONS'],
+		['ITEMKEYSNAMES = [_INTL("F5"),_INTL("F4"),_INTL("F3")]', 'ITEMKEYSNAMES = RetrodexGSVitro::ITEM_BUTTONS.map { |b| RetrodexControls.label(b) }'],
 	]
 	HOTKEYS = [
 		# "Keyboard shortcuts" option (named F1): no keyboard on the phone.
@@ -4057,8 +4069,8 @@ module RetrodexGSVitro
 	BAG = [
 		['_INTL("Escoge una tecla.",itemname)', 'RetrodexGSVitro.say(:choose)'],
 		# Sorting keys under the pockets: Z (auto) is phone X, A is SELECT.
-		['_INTL("[Z] Organizar Auto")', '_INTL("[Z] Organizar Auto").sub("[Z]", "[X]")'],
-		['_INTL("[A] Organizar")', '_INTL("[A] Organizar").sub("[A]", "[SELECT]")'],
+		['_INTL("[Z] Organizar Auto")', '_INTL("[Z] Organizar Auto").sub("[Z]", RetrodexControls.keys("[{X}]"))'],
+		['_INTL("[A] Organizar")', '_INTL("[A] Organizar").sub("[A]", RetrodexControls.keys("[{SELECT}]"))'],
 	]
 	FIELD = [
 		["def pbUseKeyItem(itemKeyNumber)\n",
@@ -4105,7 +4117,7 @@ module RetrodexGSVitro
 	# alias taken over a prepended module calls itself forever.
 	def self.fix_text(message)
 		return message unless message.is_a?(String)
-		TEXTS.each { |re, to| message = message.gsub(re, to) if message =~ re }
+		TEXTS.each { |re, to| message = message.gsub(re, RetrodexControls.keys(to)) if message =~ re }
 		message
 	rescue StandardError
 		message
@@ -4126,7 +4138,7 @@ module RetrodexGSVitro
 		b.fill_rect(0, 0, b.width, b.height, Color.new(0, 0, 0)) if strip
 		b.font.bold = true rescue nil
 		b.font.size = [b.height, 12].max
-		text = RetrodexControls.pick(PRESS)
+		text = RetrodexControls.press
 		y = RetrodexControls.ink_offset(b, b.height)
 		[[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]].each do |dx, dy|
 			b.font.color = Color.new(40, 40, 48)
@@ -4143,7 +4155,7 @@ module RetrodexGSVitro
 			b.font.bold = true rescue nil
 			b.font.size = 14
 			b.font.color = Color.new(248, 248, 240)
-			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, label, 1)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(label), 1)
 		end
 	end
 
@@ -4178,8 +4190,8 @@ module RetrodexGSVitro
 		RetrodexControls.replace_picture(TITLE_PICTURE, 174, 18) { |b| draw_title(b) }
 		RetrodexControls.replace_picture(STRIP_PICTURE, 512, 18) { |b| draw_title(b, true) }
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
-		RetrodexControls.modify_picture(BAG_MARK0) { |b| draw_mark(b, 'SEL') }
-		RetrodexControls.modify_picture(BAG_MARK1) { |b| draw_mark(b, 'L') }
+		RetrodexControls.modify_picture(BAG_MARK0) { |b| draw_mark(b, RetrodexControls.keyboard? ? RetrodexControls.label('SELECT') : 'SEL') }
+		RetrodexControls.modify_picture(BAG_MARK1) { |b| draw_mark(b, RetrodexControls.label('L')) }
 		RetrodexSource.log('GS Vitro: phone buttons ready, Y = turbo')
 	rescue Exception => e
 		RetrodexSource.log("GS Vitro controls not set: #{e.class}: #{e.message}")
@@ -4234,12 +4246,11 @@ module RetrodexTGOM
 			['SELECT', "Objets enregistr\u00e9s. Noms : change les lettres"],
 		],
 	}
-	PRESS = { 'it' => 'PREMI A', 'en' => 'PRESS A', 'es' => 'PULSA A', 'fr' => 'APPUIE SUR A' }
 	EMPTY_READY = {
-		'it' => "Un oggetto della Borsa pu\u00f2 essere registrato per usarlo subito con SELECT.",
-		'en' => 'An item in the Bag can be registered to SELECT for instant use.',
-		'es' => "Un objeto de la Mochila puede registrarse en SELECT para usarlo al instante.",
-		'fr' => "Un objet du Sac peut \u00eatre enregistr\u00e9 sur SELECT pour l'utiliser tout de suite.",
+		'it' => "Un oggetto della Borsa pu\u00f2 essere registrato per usarlo subito con {SELECT}.",
+		'en' => 'An item in the Bag can be registered to {SELECT} for instant use.',
+		'es' => "Un objeto de la Mochila puede registrarse en {SELECT} para usarlo al instante.",
+		'fr' => "Un objet du Sac peut \u00eatre enregistr\u00e9 sur {SELECT} pour l'utiliser tout de suite.",
 	}
 	HELP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]helpbg(\.png)?\z}i
 	STRIP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]start(\.png)?\z}i
@@ -4325,7 +4336,7 @@ module RetrodexTGOM
 		b.font.bold = true rescue nil
 		b.font.size = 12
 		b.font.color = Color.new(248, 248, 248)
-		b.draw_text(0, RetrodexControls.ink_offset(b, b.height), b.width, b.height, RetrodexControls.pick(PRESS), 1)
+		b.draw_text(0, RetrodexControls.ink_offset(b, b.height), b.width, b.height, RetrodexControls.press, 1)
 	end
 
 	# [x, y, w, h, bar colour, label] over "F KEY", "X KEY" and "Z KEY" of the
@@ -4343,7 +4354,7 @@ module RetrodexTGOM
 			b.font.bold = true rescue nil
 			b.font.size = 14
 			b.font.color = Color.new(248, 240, 208)
-			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, label, 1)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(label), 1)
 		end
 	end
 
@@ -4382,7 +4393,7 @@ module RetrodexTGOMRankUp
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Menu (anche START). Salta le animazioni'],
 			['Y', 'Menu rapido degli oggetti registrati'],
-			['L', 'Pagina precedente negli elenchi (anche SELECT)'],
+			['L', 'Pagina precedente negli elenchi (anche {SELECT})'],
 			['R', 'Pagina successiva negli elenchi'],
 		],
 		'en' => [
@@ -4391,7 +4402,7 @@ module RetrodexTGOMRankUp
 			['B', 'Back. Hold it to run'],
 			['X', 'Menu (START too). Skip animations'],
 			['Y', 'Ready menu of registered items'],
-			['L', 'Previous page of lists (SELECT too)'],
+			['L', 'Previous page of lists ({SELECT} too)'],
 			['R', 'Next page of lists'],
 		],
 		'es' => [
@@ -4400,7 +4411,7 @@ module RetrodexTGOMRankUp
 			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
 			['X', "Men\u00fa (tambi\u00e9n START). Salta animaciones"],
 			['Y', "Men\u00fa r\u00e1pido de objetos registrados"],
-			['L', "P\u00e1gina anterior de las listas (tambi\u00e9n SELECT)"],
+			['L', "P\u00e1gina anterior de las listas (tambi\u00e9n {SELECT})"],
 			['R', "P\u00e1gina siguiente de las listas"],
 		],
 		'fr' => [
@@ -4409,15 +4420,15 @@ module RetrodexTGOMRankUp
 			['B', 'Retour. Maintiens-le pour courir'],
 			['X', "Menu (START aussi). Passe les animations"],
 			['Y', "Menu rapide des objets enregistr\u00e9s"],
-			['L', "Page pr\u00e9c\u00e9dente des listes (SELECT aussi)"],
+			['L', "Page pr\u00e9c\u00e9dente des listes ({SELECT} aussi)"],
 			['R', 'Page suivante des listes'],
 		],
 	}
 	EMPTY_READY = {
-		'it' => "Un oggetto della Borsa pu\u00f2 essere registrato per usarlo subito con Y.",
-		'en' => 'An item in the Bag can be registered to Y for instant use.',
-		'es' => "Un objeto de la Mochila puede registrarse en Y para usarlo al instante.",
-		'fr' => "Un objet du Sac peut \u00eatre enregistr\u00e9 sur Y pour l'utiliser tout de suite.",
+		'it' => "Un oggetto della Borsa pu\u00f2 essere registrato per usarlo subito con {Y}.",
+		'en' => 'An item in the Bag can be registered to {Y} for instant use.',
+		'es' => "Un objeto de la Mochila puede registrarse en {Y} para usarlo al instante.",
+		'fr' => "Un objet du Sac peut \u00eatre enregistr\u00e9 sur {Y} pour l'utiliser tout de suite.",
 	}
 	HELP_PICTURE = %r{(\A|[/\\])Controls help[/\\]help_bg(\.png)?\z}i
 	STRIP_PICTURE = RetrodexTGOM::STRIP_PICTURE
@@ -4486,7 +4497,7 @@ module RetrodexTGOMRankUp
 			b.font.bold = true rescue nil
 			b.font.size = 14
 			b.font.color = Color.new(248, 240, 208)
-			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, label, 1)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(label), 1)
 		end
 	end
 
@@ -4497,7 +4508,7 @@ module RetrodexTGOMRankUp
 		b.font.bold = true rescue nil
 		b.font.size = 14
 		b.font.color = Color.new(144, 144, 144)
-		b.draw_text(84, 15 + RetrodexControls.ink_offset(b, 14), 44, 14, 'X', 1)
+		b.draw_text(84, 15 + RetrodexControls.ink_offset(b, 14), 44, 14, RetrodexControls.label('X'), 1)
 	end
 
 	def self.run
@@ -4666,7 +4677,8 @@ module RetrodexEssentialsFixes
 			s[3] = out if out
 		end
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
-			RetrodexSource.patch_plugins(data, PLUGINS)
+			# On a PC its own keys work: the legend stays as it is.
+			RetrodexSource.patch_plugins(data, $RETRODEX_DESKTOP ? PLUGINS[0, 1] : PLUGINS)
 			fix_plugins(data)
 		end
 	rescue Exception => e

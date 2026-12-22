@@ -574,8 +574,8 @@ class RetrodexGamesTest < Minitest::Test
     end
     [RetrodexReborn::CHOICE, RetrodexReborn::AFTER, RetrodexUT::TYPE_HELP,
      RetrodexUT::TURBO_TEXT, RetrodexUT::SHOOT_TEXT, RetrodexXeno::TYPE_HELP,
-     RetrodexPokeZ::PRESS, RetrodexPokeZ::AFTER_PAGE, RetrodexGSVitro::PRESS,
-     RetrodexTGOM::PRESS, RetrodexTGOM::EMPTY_READY, RetrodexTGOMRankUp::EMPTY_READY].each { |t| assert_equal langs, t.keys }
+     RetrodexControls::PRESS, RetrodexControls::PC_PRESS, RetrodexPokeZ::AFTER_PAGE,
+     RetrodexTGOM::EMPTY_READY, RetrodexTGOMRankUp::EMPTY_READY].each { |t| assert_equal langs, t.keys }
   end
 
   # Opalo "Map - Klein": a screen capture made of Windows calls gave an empty
@@ -626,6 +626,21 @@ class RetrodexGamesTest < Minitest::Test
     $RETRODEX_LANG = nil
   end
 
+  # The Windows app: a PC without a controller shows its keys, never the
+  # phone buttons they stand for.
+  def test_a_pc_shows_its_keys
+    assert_equal "PRESS A", RetrodexControls.press
+    assert_includes RetrodexControls.pick(RetrodexUT::TURBO_TEXT), "<b>Y</b>"
+    RetrodexControls.stub(:keyboard?, true) do
+      assert_equal "PRESS ENTER", RetrodexControls.press
+      assert_includes RetrodexControls.pick(RetrodexUT::TURBO_TEXT), "<b>D</b>"
+      assert_includes RetrodexControls.pick(RetrodexTGOM::EMPTY_READY), "registered to A for"
+      assert_equal "hold the X button to run", RetrodexXeno.phone_keys("hold Z-key to run")
+      assert_equal "press the Q button", RetrodexGSVitro.fix_text("press the Q key")
+      assert_equal "Interact and confirm", "Interact and confirm (typed text too)".sub(RetrodexControls::PHONE_ONLY, "")
+    end
+  end
+
   # Pokemon Z 2.13 (Data/Scripts.rxdata, scripts by name).
   def test_pokez_scene_map_and_run
     map = "    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true\n        $game_temp.menu_beep = true\n      end\n    end\n" \
@@ -644,13 +659,13 @@ class RetrodexGamesTest < Minitest::Test
            "    [\"[A] Heal\", 1],\r\n    [\"[S] Travel\", 2],\r\n    [\"[D] Compass\", 3],\r\n    [\"F1: Change Controls\", 4],\r\n"
     out = RetrodexSource.apply(menu, RetrodexPokeZ::MENU, "test")
     refute_nil out
-    %w[[SELECT] [R] [L]].each { |k| assert_includes out, k }
+    %w[SELECT R L].each { |k| assert_includes out, "[\#{RetrodexControls.label('#{k}')}]" }
     refute_includes out, "F1"
     assert_includes out, "Input.trigger?(Input::A) || @done"
     item = 'Kernel.pbMessage("Recuerda que puedes cambiar los controles pulsando F1.")'
     assert_includes RetrodexSource.apply(item, RetrodexPokeZ::CONTROLS_ITEM, "test"), "RetrodexPokeZ::AFTER_PAGE"
     tip = "To Mega Evolve, press Z (or the key you have assigned to the Z key) when choosing a move."
-    RetrodexPokeZ::TEXTS.each { |re, to| tip = tip.gsub(re, to) }
+    RetrodexPokeZ::TEXTS.each { |re, to| tip = tip.gsub(re, RetrodexControls.keys(to)) }
     assert_equal "To Mega Evolve, press X when choosing a move.", tip
     assert_match RetrodexPokeZ::HELP_PICTURE, "Graphics/Pictures/helpbg"
     refute_match RetrodexPokeZ::HELP_PICTURE, "Graphics/Pictures/helpbg2"
@@ -687,6 +702,7 @@ class RetrodexGamesTest < Minitest::Test
           '         _INTL("Enter text using the keyboard.\nPress ENTER to confirm."),' + "\n"
     out = RetrodexSource.apply(src, RetrodexDesolation::TEXT_ENTRY, "test")
     refute_nil out
+    out = RetrodexSource.apply(out, RetrodexDesolation::TEXT_HELP, "test")
     assert_equal 2, out.scan("RetrodexControls.cancel_text?").length
     assert_equal 2, out.scan("RetrodexControls.confirm_text?").length
     assert_includes out, 'Enter (or A) confirms, B cancels.'
