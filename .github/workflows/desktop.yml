@@ -59,6 +59,12 @@ jobs:
           mkdir -p resources/7zip
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n engine-windows -D resources/engine
           cat resources/engine/engine-commit.txt
+      - name: GBA and DS player of the last good build
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/handheld.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
+          [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No GBA and DS player yet: run handheld.yml first"; exit 1; }
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n handheld-windows -D resources/handheld
+          ls -la resources/handheld
       - name: 7-Zip, icon and licences
         run: |
           cp "/c/Program Files/7-Zip/7z.exe" "/c/Program Files/7-Zip/7z.dll" "/c/Program Files/7-Zip/License.txt" resources/7zip/

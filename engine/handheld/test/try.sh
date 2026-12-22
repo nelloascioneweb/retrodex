@@ -3,7 +3,7 @@
 # going on from where the player left, touch screen, patches.
 #   try.sh PLAYER ROMS WORK
 # ROMS holds sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
-# (engine/ios/test/handheld/ds). The pictures stay in WORK.
+# (engine/ios/test/handheld/ds) with a.xdelta, which adds "hello world" to it. The pictures stay in WORK.
 set -euo pipefail
 player=$1 roms=$2 work=$3
 export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy}
@@ -53,14 +53,9 @@ printf 'not a patch' >"$p/no"
 ! "$player" --patch "$p/src" "$p/no" "$p/out2" 2>"$work/no.log" || fail "a bad patch was accepted"
 grep -q "^patch:" "$work/no.log" || fail "reason of the bad patch"
 [ ! -e "$p/out2" ] || fail "something was left after a bad patch"
-if command -v xdelta3 >/dev/null; then
-  cat "$p/RetrodexDS.nds" "$p/src" >"$p/want"
-  xdelta3 -e -f -S lzma -s "$p/RetrodexDS.nds" "$p/want" "$p/a.xdelta" || (cd "$p" && xdelta3 -e -f -s RetrodexDS.nds want a.xdelta)
-  "$player" --patch "$p/RetrodexDS.nds" "$p/a.xdelta" "$p/out" || fail "xdelta"
-  cmp "$p/out" "$p/want" || fail "xdelta result"
-  ! "$player" --patch "$p/sram.gba" "$p/a.xdelta" "$p/out3" 2>"$work/no2.log" || fail "xdelta on another game"
-  cat "$work/no2.log"
-else
-  echo "xdelta3 is not here: not tried"
-fi
+cat "$p/RetrodexDS.nds" "$p/src" >"$p/want"
+"$player" --patch "$p/RetrodexDS.nds" "$p/a.xdelta" "$p/out" || fail "xdelta"
+cmp "$p/out" "$p/want" || fail "xdelta result"
+! "$player" --patch "$p/sram.gba" "$p/a.xdelta" "$p/out3" 2>"$work/no2.log" || fail "xdelta on another game"
+cat "$work/no2.log"
 echo "ALL FINE"

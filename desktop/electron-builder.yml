@@ -41,8 +41,8 @@ mac:
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # The engine and 7-Zip are already made for both chips.
-  x64ArchFiles: "**/{engine,7zip}/**"
+  # The engine, the GBA and DS player and 7-Zip are already made for both chips.
+  x64ArchFiles: "**/{engine,handheld,7zip}/**"
   extendInfo:
     NSHumanReadableCopyright: GPL-3.0-or-later, niohammer
 dmg:

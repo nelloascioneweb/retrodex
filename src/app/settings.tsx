@@ -213,6 +213,7 @@ function KeysCard() {
           <InfoRow key={what} label={what} value={pad ? button : key} divider />
         ))}
       </Card>
+      <Text style={styles.keysNote}>{t('cloud.keysHandheld')}</Text>
     </>
   );
 }
@@ -515,5 +516,6 @@ const styles = StyleSheet.create({
   creditsEndRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   creditsCursor: { color: Colors.accent, fontFamily: Fonts.title, fontSize: 10 },
   creditsEnd: { color: Colors.accent, fontFamily: Fonts.labelBold, fontSize: 15 },
+  keysNote: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19 },
   disclaimer: { color: Colors.textMuted, fontSize: 13, lineHeight: 19, marginTop: Spacing.sm },
 });

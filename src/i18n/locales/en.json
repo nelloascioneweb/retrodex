@@ -284,7 +284,6 @@
     "hours": "{{hours}} h {{minutes}} min",
     "noSave": "No save",
     "notHere": "Not on this device: add the game and you’ll find your save.",
-    "phoneOnly": "For now this game only opens on the phone.",
     "otherHere": "You have another version of the game here.",
     "versions": "Previous versions",
     "versionsMenu": "Previous versions from the cloud",
@@ -411,6 +410,7 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Full screen",
     "keysFullscreenKeys": "Alt + Enter",
+    "keysHandheld": "In GBA and DS games press Esc: the menu has all the controls and the save states.",
     "languageWindows": "Same as Windows",
     "matchText": "These are two different playthroughs of the same game. Which one do you want to continue on this device?",
     "matchSafe": "The other one stays in the cloud, in its own place: you can pick it up from “My saves in the cloud”.",
@@ -421,7 +421,7 @@
     "matchDone": "✓ Done. You’ll find it when you open the game.",
     "switching": "Bringing the save here",
     "switchingText": "The one you have now stays in the cloud.",
-    "statesNote": "For GBA and DS games, the save made inside the game goes to the cloud. Save states stay on the phone only."
+    "statesNote": "For GBA and DS games, the save made inside the game goes to the cloud. Save states stay only on the device where you make them."
   },
   "pc": {
     "library": {
@@ -430,8 +430,7 @@
     "add": {
       "intro": "You only need two files, downloaded from the creators' official pages. You can also drag them into this window.",
       "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
-      "checkingDownload": "Reading the file… {{percent}}%",
-      "errorRomNeedsUpdate": "GBA and DS games only work in Retrodex for phones for now."
+      "checkingDownload": "Reading the file… {{percent}}%"
     },
     "settings": {
       "reportsBody": "When a game or the app fails, Retrodex sends the developers the error message, the log, the game and patch names, the versions and a random code. Never saves, game files or personal data."

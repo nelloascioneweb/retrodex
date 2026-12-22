@@ -284,7 +284,6 @@
     "hours": "{{hours}} h {{minutes}} min",
     "noSave": "Nessun salvataggio",
     "notHere": "Non è su questo dispositivo: aggiungi il gioco e ritrovi la partita.",
-    "phoneOnly": "Questo gioco per ora si apre solo sul telefono.",
     "otherHere": "Qui hai un’altra versione del gioco.",
     "versions": "Versioni precedenti",
     "versionsMenu": "Versioni precedenti dal cloud",
@@ -411,6 +410,7 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Schermo intero",
     "keysFullscreenKeys": "Alt + Invio",
+    "keysHandheld": "Nei giochi GBA e DS premi Esc: nel menu trovi tutti i comandi e i salvataggi di stato.",
     "languageWindows": "Come Windows",
     "matchText": "Sono due partite diverse dello stesso gioco. Quale vuoi continuare su questo dispositivo?",
     "matchSafe": "L’altra resta nel cloud, al suo posto: puoi riprenderla da «I miei salvataggi nel cloud».",
@@ -421,7 +421,7 @@
     "matchDone": "✓ Fatto. La trovi quando apri il gioco.",
     "switching": "Porto qui la partita",
     "switchingText": "Quella di adesso resta nel cloud.",
-    "statesNote": "Per i giochi GBA e DS nel cloud va il salvataggio fatto dentro il gioco. I salvataggi di stato restano solo sul telefono."
+    "statesNote": "Per i giochi GBA e DS nel cloud va il salvataggio fatto dentro il gioco. I salvataggi di stato restano solo sul dispositivo dove li fai."
   },
   "pc": {
     "library": {
@@ -430,8 +430,7 @@
     "add": {
       "intro": "Servono solo due file, scaricati dai siti ufficiali dei creatori. Puoi anche trascinarli dentro questa finestra.",
       "errorInstaller": "Questa patch è un programma di installazione che Retrodex non conosce ancora (file .bat, .ps1 o .exe): non posso applicarla al posto tuo.",
-      "checkingDownload": "Leggo il file… {{percent}}%",
-      "errorRomNeedsUpdate": "I giochi GBA e DS per ora funzionano solo su Retrodex per telefono."
+      "checkingDownload": "Leggo il file… {{percent}}%"
     },
     "settings": {
       "reportsBody": "Se un gioco o l'app va in errore, Retrodex invia agli sviluppatori il messaggio d'errore, il registro, i nomi del gioco e della patch, le versioni e un codice casuale. Mai salvataggi, file dei giochi o dati personali."

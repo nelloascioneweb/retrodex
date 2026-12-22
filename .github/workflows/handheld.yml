@@ -34,6 +34,10 @@ jobs:
           for f in ppu/hello save/sram; do
             curl -sSfL --retry 5 -o "roms/${f##*/}.gba" "https://raw.githubusercontent.com/jsmolka/gba-tests/master/$f.gba"
           done
+          # A patch as the players' ones: the DS program with some text after it.
+          apt-get update -q && apt-get install -yq xdelta3
+          (cat roms/RetrodexDS.nds; printf 'hello world') >want
+          xdelta3 -e -S lzma -s roms/RetrodexDS.nds want roms/a.xdelta
           ls -l roms
       - uses: actions/upload-artifact@v4
         with:
@@ -61,7 +65,6 @@ jobs:
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-xdelta3
       - name: Build
         run: engine/handheld/build.sh windows
       - name: Only Windows' own libraries
@@ -99,7 +102,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: brew install ninja xdelta || brew install ninja
+      - run: brew install ninja
       - name: Build
         run: engine/handheld/build.sh mac
       - name: Signature, and only the system's own libraries

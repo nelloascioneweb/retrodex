@@ -287,7 +287,6 @@
     "hours": "{{hours}} h {{minutes}} min",
     "noSave": "Aucune sauvegarde",
     "notHere": "Pas sur cet appareil : ajoute le jeu et tu retrouves ta partie.",
-    "phoneOnly": "Pour l’instant, ce jeu ne s’ouvre que sur le téléphone.",
     "otherHere": "Ici tu as une autre version du jeu.",
     "versions": "Versions précédentes",
     "versionsMenu": "Versions précédentes du cloud",
@@ -414,6 +413,7 @@
     "keysMenu": "Menu",
     "keysFullscreen": "Plein écran",
     "keysFullscreenKeys": "Alt + Entrée",
+    "keysHandheld": "Dans les jeux GBA et DS, appuie sur Échap : le menu contient toutes les commandes et les sauvegardes d’état.",
     "languageWindows": "Comme Windows",
     "matchText": "Ce sont deux parties différentes du même jeu. Laquelle veux-tu continuer sur cet appareil ?",
     "matchSafe": "L’autre reste dans le cloud, à sa place : tu peux la reprendre depuis « Mes sauvegardes dans le cloud ».",
@@ -424,7 +424,7 @@
     "matchDone": "✓ C’est fait. Tu la retrouves en ouvrant le jeu.",
     "switching": "Je récupère la partie",
     "switchingText": "Celle de maintenant reste dans le cloud.",
-    "statesNote": "Pour les jeux GBA et DS, c’est la sauvegarde faite dans le jeu qui va dans le cloud. Les sauvegardes d’état restent seulement sur le téléphone."
+    "statesNote": "Pour les jeux GBA et DS, c’est la sauvegarde faite dans le jeu qui va dans le cloud. Les sauvegardes d’état restent seulement sur l’appareil où tu les fais."
   },
   "pc": {
     "library": {
@@ -433,8 +433,7 @@
     "add": {
       "intro": "Il te faut seulement deux fichiers, téléchargés depuis les pages officielles des créateurs. Tu peux aussi les faire glisser dans cette fenêtre.",
       "errorInstaller": "Ce patch est un programme d'installation que Retrodex ne connaît pas encore (fichiers .bat, .ps1 ou .exe) : je ne peux pas l'appliquer à ta place.",
-      "checkingDownload": "Lecture du fichier… {{percent}} %",
-      "errorRomNeedsUpdate": "Les jeux GBA et DS ne fonctionnent pour l'instant que sur Retrodex pour téléphone."
+      "checkingDownload": "Lecture du fichier… {{percent}} %"
     },
     "settings": {
       "reportsBody": "Quand un jeu ou l'app plante, Retrodex envoie aux développeurs le message d'erreur, le journal, les noms du jeu et du patch, les versions et un code aléatoire. Jamais de sauvegardes, de fichiers de jeu ni de données personnelles."
