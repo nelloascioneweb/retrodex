@@ -51,8 +51,8 @@ jobs:
           mkdir work && java -cp classes CloudSavesTest games $T/expected.txt work
 
   ios-code:
-    runs-on: macos-latest
-    # Mostly the wait for a free Mac.
+    runs-on: macos-15-intel
+    # Intel: far shorter queue than the Apple chip machines. Mostly the wait for a free Mac.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
