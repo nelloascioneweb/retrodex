@@ -1,0 +1,291 @@
+// Every text of the site: [Italian, English, Spanish, French].
+export const LANGS = ['it', 'en', 'es', 'fr'];
+export const LANG_NAMES = ['Italiano', 'English', 'Español', 'Français'];
+export const STRINGS = {
+  skip: ['Vai al contenuto', 'Skip to content', 'Ir al contenido', 'Aller au contenu'],
+  navGuide: ['Guida', 'Guide', 'Guía', 'Guide'],
+  navNews: ['Novità', 'What’s new', 'Novedades', 'Nouveautés'],
+  navHelp: ['Aiuto', 'Help', 'Ayuda', 'Aide'],
+  navGet: ['Scarica', 'Download', 'Descargar', 'Télécharger'],
+  navHome: ['Inizio', 'Home', 'Inicio', 'Accueil'],
+  getApp: ['Scarica Retrodex', 'Download Retrodex', 'Descarga Retrodex', 'Télécharger Retrodex'],
+  howLink: ['Come funziona', 'How it works', 'Cómo funciona', 'Comment ça marche'],
+  newsPage: ['Novità di Retrodex', 'What’s new in Retrodex', 'Novedades de Retrodex', 'Nouveautés de Retrodex'],
+  crumbs: ['Percorso', 'Breadcrumb', 'Ruta', 'Fil d’Ariane'],
+  menu: ['Menu', 'Menu', 'Menú', 'Menu'],
+  close: ['Chiudi', 'Close', 'Cerrar', 'Fermer'],
+  language: ['Lingua', 'Language', 'Idioma', 'Langue'],
+
+  heroTitle: ['I tuoi fan game, su ogni schermo', 'Your fan games, on every screen', 'Tus fan games, en cada pantalla', 'Tes fan games, sur tous tes écrans'],
+  heroText: ['Retrodex apre i giochi fatti con RPG Maker XP e le ROM GBA e DS. Scegli il file e, se c’è, la patch di traduzione: al resto pensa lui.', 'Retrodex opens games made with RPG Maker XP, plus GBA and DS ROMs. Pick the file and, if there is one, the translation patch: it does the rest.', 'Retrodex abre juegos hechos con RPG Maker XP y ROM de GBA y DS. Elige el archivo y, si lo hay, el parche de traducción: él hace el resto.', 'Retrodex ouvre les jeux faits avec RPG Maker XP et les ROM GBA et DS. Choisis le fichier et, s’il existe, le patch de traduction : il fait le reste.'],
+  getFor: ['Scarica per {x}', 'Download for {x}', 'Descargar para {x}', 'Télécharger pour {x}'],
+  allVersions: ['Tutte le versioni', 'All versions', 'Todas las versiones', 'Toutes les versions'],
+  heroNote: ['Gratis, senza pubblicità, open source', 'Free, no ads, open source', 'Gratis, sin anuncios, código abierto', 'Gratuit, sans pub, open source'],
+  worldHint: ['Tocca il prato per camminare. Nell’erba alta c’è qualcuno.', 'Tap the meadow to walk. Someone is in the tall grass.', 'Toca el prado para caminar. Hay alguien en la hierba alta.', 'Touche la prairie pour marcher. Il y a quelqu’un dans les hautes herbes.'],
+  worldHintKeys: ['Clicca il prato per camminare, poi usa le frecce. Nell’erba alta c’è qualcuno.', 'Click the meadow to walk, then use the arrow keys. Someone is in the tall grass.', 'Haz clic en el prado para caminar y luego usa las flechas. Hay alguien en la hierba alta.', 'Clique dans la prairie pour marcher, puis utilise les flèches. Il y a quelqu’un dans les hautes herbes.'],
+  worldLabel: ['Un piccolo mondo in pixel art da esplorare con le frecce', 'A little pixel-art world to explore with the arrow keys', 'Un pequeño mundo pixel art para explorar con las flechas', 'Un petit monde en pixel art à explorer avec les flèches'],
+
+  howTitle: ['Due file, un tasto', 'Two files, one button', 'Dos archivos, un botón', 'Deux fichiers, un bouton'],
+  how1: ['Scegli i file', 'Pick the files', 'Elige los archivos', 'Choisis les fichiers'],
+  how1t: ['Il gioco così come l’hai scaricato: .zip, .rar, .7z o una ROM GBA e DS. La patch è facoltativa.', 'The game just as you downloaded it: .zip, .rar, .7z or a GBA or DS ROM. The patch is optional.', 'El juego tal como lo descargaste: .zip, .rar, .7z o una ROM de GBA o DS. El parche es opcional.', 'Le jeu tel que tu l’as téléchargé : .zip, .rar, .7z ou une ROM GBA ou DS. Le patch est facultatif.'],
+  how2: ['Retrodex lo prepara', 'Retrodex sets it up', 'Retrodex lo prepara', 'Retrodex le prépare'],
+  how2t: ['Estrae, applica la patch e sistema le parti nate solo per Windows. Niente cartelle da spostare.', 'It extracts the game, applies the patch and fixes the parts made only for Windows. No folders to move.', 'Extrae el juego, aplica el parche y arregla las partes hechas solo para Windows. Sin mover carpetas.', 'Il extrait le jeu, applique le patch et corrige ce qui était prévu pour Windows seulement. Aucun dossier à déplacer.'],
+  how3: ['Giochi', 'You play', 'Juegas', 'Tu joues'],
+  how3t: ['Lo trovi in Libreria con la sua copertina. Tasti sullo schermo, tastiera o controller.', 'It waits in your Library with its cover. On-screen buttons, keyboard or controller.', 'Te espera en la Biblioteca con su portada. Botones en pantalla, teclado o mando.', 'Il t’attend dans la Bibliothèque avec sa jaquette. Boutons à l’écran, clavier ou manette.'],
+
+  cloudTitle: ['Inizi sul telefono, continui sul computer', 'Start on your phone, continue on your computer', 'Empiezas en el móvil, sigues en el ordenador', 'Commence sur ton téléphone, continue sur ton ordinateur'],
+  cloudText: ['Accedi con Google o Apple e la partita ti segue. Salvi, esci, apri lo stesso gioco altrove: sei dove eri.', 'Sign in with Google or Apple and your game follows you. Save, leave, open the same game elsewhere: you are right where you were.', 'Inicia sesión con Google o Apple y tu partida te sigue. Guardas, sales, abres el mismo juego en otro sitio: estás donde estabas.', 'Connecte-toi avec Google ou Apple et ta partie te suit. Tu sauvegardes, tu quittes, tu ouvres le même jeu ailleurs : tu reprends au même endroit.'],
+  cloud1: ['<b>È facoltativo.</b> Senza account i salvataggi restano sul tuo dispositivo.', '<b>It’s optional.</b> Without an account your saves stay on your device.', '<b>Es opcional.</b> Sin cuenta, tus partidas se quedan en tu dispositivo.', '<b>C’est facultatif.</b> Sans compte, tes sauvegardes restent sur ton appareil.'],
+  cloud2: ['<b>Due partite diverse?</b> Scegli tu quale continuare. L’altra non si perde.', '<b>Two different games in progress?</b> You choose which to continue. The other is kept.', '<b>¿Dos partidas distintas?</b> Tú eliges cuál seguir. La otra no se pierde.', '<b>Deux parties différentes ?</b> Tu choisis laquelle continuer. L’autre n’est pas perdue.'],
+  cloud3: ['<b>Nel cloud vanno solo i salvataggi</b>, mai i giochi o le patch.', '<b>Only saves go to the cloud</b>, never games or patches.', '<b>A la nube solo van las partidas</b>, nunca los juegos ni los parches.', '<b>Seules les sauvegardes vont dans le cloud</b>, jamais les jeux ni les patchs.'],
+
+  featTitle: ['Cosa c’è nello zaino', 'What’s in the backpack', 'Qué hay en la mochila', 'Ce qu’il y a dans le sac'],
+  feat1: ['Patch di traduzione', 'Translation patches', 'Parches de traducción', 'Patchs de traduction'],
+  feat1t: ['Anche quelle nate come installatore per Windows. In Libreria vedi lingua e autore della patch.', 'Even the ones made as Windows installers. The Library shows the patch’s language and author.', 'Incluso los que venían como instalador de Windows. En la Biblioteca ves el idioma y el autor del parche.', 'Même ceux conçus comme installateurs Windows. La Bibliothèque affiche la langue et l’auteur du patch.'],
+  feat2: ['RPG Maker XP, GBA e DS', 'RPG Maker XP, GBA and DS', 'RPG Maker XP, GBA y DS', 'RPG Maker XP, GBA et DS'],
+  feat2t: ['Fan game in stile Essentials e hack di ROM nella stessa Libreria, con gli stessi tasti.', 'Essentials-style fan games and ROM hacks in the same Library, with the same buttons.', 'Fan games al estilo Essentials y hacks de ROM en la misma Biblioteca, con los mismos botones.', 'Fan games de style Essentials et hacks de ROM dans la même Bibliothèque, avec les mêmes boutons.'],
+  feat3: ['Controller e tastiera', 'Controller and keyboard', 'Mando y teclado', 'Manette et clavier'],
+  feat3t: ['Collega un controller quando vuoi: i tasti sono gli stessi del telefono.', 'Plug in a controller whenever you like: the buttons match the ones on your phone.', 'Conecta un mando cuando quieras: los botones son los mismos que en el móvil.', 'Branche une manette quand tu veux : les boutons sont les mêmes que sur le téléphone.'],
+  feat4: ['Salvataggi che puoi portare via', 'Saves you can take with you', 'Partidas que te puedes llevar', 'Des sauvegardes à emporter'],
+  feat4t: ['Importi quelli fatti con altri programmi ed esporti i tuoi quando vuoi.', 'Import the ones made with other programs and export yours any time.', 'Importas las hechas con otros programas y exportas las tuyas cuando quieras.', 'Importe celles faites avec d’autres programmes et exporte les tiennes quand tu veux.'],
+  feat5: ['Errori che si correggono', 'Bugs that get fixed', 'Errores que se corrigen', 'Des bugs corrigés'],
+  feat5t: ['Se un gioco si blocca, ci arriva un rapporto anonimo. L’app ti avvisa quando è risolto.', 'If a game crashes we get an anonymous report. The app tells you when it’s fixed.', 'Si un juego se bloquea nos llega un informe anónimo. La app te avisa cuando está resuelto.', 'Si un jeu plante, nous recevons un rapport anonyme. L’app te prévient quand c’est corrigé.'],
+  screenAlt: ['La Libreria di Retrodex su un telefono, con giochi di esempio', 'The Retrodex Library on a phone, with sample games', 'La Biblioteca de Retrodex en un móvil, con juegos de ejemplo', 'La Bibliothèque de Retrodex sur un téléphone, avec des jeux d’exemple'],
+  addAlt: ['La schermata Aggiungi gioco di Retrodex', 'The Add game screen of Retrodex', 'La pantalla Añadir juego de Retrodex', 'L’écran Ajouter un jeu de Retrodex'],
+  screenNote: ['I giochi nella schermata sono inventati.', 'The games shown are made up.', 'Los juegos de la pantalla son inventados.', 'Les jeux affichés sont inventés.'],
+
+  getTitle: ['Scegli dove giocare', 'Choose where to play', 'Elige dónde jugar', 'Choisis où jouer'],
+  getText: ['Versione {v}. Gratis su tutto, e puoi averlo su più dispositivi.', 'Version {v}. Free everywhere, on as many devices as you like.', 'Versión {v}. Gratis en todo, en todos los dispositivos que quieras.', 'Version {v}. Gratuit partout, sur autant d’appareils que tu veux.'],
+  yours: ['Il tuo dispositivo', 'Your device', 'Tu dispositivo', 'Ton appareil'],
+  playName: ['Google Play', 'Google Play', 'Google Play', 'Google Play'],
+  play: ['Android, da Google Play', 'Android, from Google Play', 'Android, desde Google Play', 'Android, depuis Google Play'],
+  playT: ['La via più semplice: si aggiorna da solo.', 'The easiest way: it updates by itself.', 'La forma más fácil: se actualiza solo.', 'Le plus simple : il se met à jour tout seul.'],
+  apk: ['Android, file APK', 'Android, APK file', 'Android, archivo APK', 'Android, fichier APK'],
+  apkT: ['Senza Play Store. Circa 31 MB, telefoni a 64 bit.', 'Without the Play Store. About 31 MB, 64-bit phones.', 'Sin Play Store. Unos 31 MB, móviles de 64 bits.', 'Sans le Play Store. Environ 31 Mo, téléphones 64 bits.'],
+  ios: ['iPhone e iPad', 'iPhone and iPad', 'iPhone y iPad', 'iPhone et iPad'],
+  iosT: ['In prova chiusa: puoi entrare come tester. Le istruzioni sono su Discord.', 'In closed testing: you can join as a tester. Instructions are on Discord.', 'En prueba cerrada: puedes entrar como tester. Las instrucciones están en Discord.', 'En test fermé : tu peux devenir testeur. Les instructions sont sur Discord.'],
+  win: ['Windows', 'Windows', 'Windows', 'Windows'],
+  winT: ['Windows a 64 bit. Un solo file, nessuna domanda.', '64-bit Windows. One file, no questions asked.', 'Windows de 64 bits. Un solo archivo, sin preguntas.', 'Windows 64 bits. Un seul fichier, aucune question.'],
+  mac: ['Mac', 'Mac', 'Mac', 'Mac'],
+  macT: ['Da macOS 12, con chip Apple o Intel.', 'macOS 12 or later, Apple chip or Intel.', 'Desde macOS 12, con chip Apple o Intel.', 'À partir de macOS 12, puce Apple ou Intel.'],
+  btnPlay: ['Apri Google Play', 'Open Google Play', 'Abrir Google Play', 'Ouvrir Google Play'],
+  btnApk: ['Scarica APK', 'Download APK', 'Descargar APK', 'Télécharger l’APK'],
+  btnIos: ['Diventa tester', 'Become a tester', 'Hazte tester', 'Devenir testeur'],
+  btnWin: ['Scarica .exe', 'Download .exe', 'Descargar .exe', 'Télécharger .exe'],
+  btnMac: ['Scarica .dmg', 'Download .dmg', 'Descargar .dmg', 'Télécharger .dmg'],
+  noGames: ['Retrodex non contiene giochi né patch e non dice dove trovarli: usa solo i file che scegli tu.', 'Retrodex ships no games or patches and doesn’t tell you where to find them: it only uses the files you pick.', 'Retrodex no incluye juegos ni parches ni indica dónde encontrarlos: solo usa los archivos que tú eliges.', 'Retrodex ne contient ni jeux ni patchs et n’indique pas où les trouver : il utilise seulement les fichiers que tu choisis.'],
+
+  installTitle: ['Come si installa', 'How to install it', 'Cómo se instala', 'Comment l’installer'],
+  installPlay: [['Apri la pagina di Google Play e tocca Installa.', 'Apri Retrodex: la guida iniziale dura un minuto.'], ['Open the Google Play page and tap Install.', 'Open Retrodex: the first guide takes a minute.'], ['Abre la página de Google Play y toca Instalar.', 'Abre Retrodex: la guía inicial dura un minuto.'], ['Ouvre la page Google Play et touche Installer.', 'Ouvre Retrodex : le guide de départ dure une minute.']],
+  installApk: [['Scarica il file e aprilo dalla notifica.', 'Android chiede il permesso: attiva «Consenti da questa fonte» per il tuo browser e torna indietro.', 'Tocca Installa. Gli aggiornamenti arrivano poi dentro Retrodex.'], ['Download the file and open it from the notification.', 'Android asks for permission: turn on “Allow from this source” for your browser, then go back.', 'Tap Install. Later updates arrive inside Retrodex.'], ['Descarga el archivo y ábrelo desde la notificación.', 'Android pide permiso: activa «Permitir de esta fuente» para tu navegador y vuelve atrás.', 'Toca Instalar. Las actualizaciones llegan después dentro de Retrodex.'], ['Télécharge le fichier et ouvre-le depuis la notification.', 'Android demande l’autorisation : active « Autoriser cette source » pour ton navigateur, puis reviens.', 'Touche Installer. Les mises à jour arrivent ensuite dans Retrodex.']],
+  installIos: [['Entra nel nostro Discord e apri il canale con le istruzioni per i tester.', 'Segui i passi per chiedere l’accesso alla prova.', 'Ricevuto l’invito, installa TestFlight dall’App Store e da lì Retrodex.'], ['Join our Discord and open the channel with the tester instructions.', 'Follow the steps to ask for access to the test.', 'Once you’re invited, install TestFlight from the App Store, then Retrodex from there.'], ['Entra en nuestro Discord y abre el canal con las instrucciones para testers.', 'Sigue los pasos para pedir acceso a la prueba.', 'Cuando recibas la invitación, instala TestFlight desde la App Store y, desde ahí, Retrodex.'], ['Rejoins notre Discord et ouvre le salon avec les instructions pour les testeurs.', 'Suis les étapes pour demander l’accès au test.', 'Après l’invitation, installe TestFlight depuis l’App Store, puis Retrodex depuis TestFlight.']],
+  installWin: [['Apri il file scaricato con un doppio clic.', 'Windows può mostrare «PC protetto da Windows», perché l’app non ha una firma a pagamento. Clicca Ulteriori informazioni, poi Esegui comunque.', 'Retrodex si apre da solo e resta sul desktop.'], ['Double-click the downloaded file.', 'Windows may show “Windows protected your PC”, because the app has no paid signature. Click More info, then Run anyway.', 'Retrodex opens by itself and stays on your desktop.'], ['Abre el archivo descargado con doble clic.', 'Windows puede mostrar «Windows protegió su PC», porque la app no tiene una firma de pago. Haz clic en Más información y luego en Ejecutar de todas formas.', 'Retrodex se abre solo y queda en el escritorio.'], ['Ouvre le fichier téléchargé d’un double clic.', 'Windows peut afficher « Windows a protégé votre ordinateur », car l’app n’a pas de signature payante. Clique sur Informations complémentaires, puis Exécuter quand même.', 'Retrodex s’ouvre tout seul et reste sur le bureau.']],
+  installMac: [['Apri il file .dmg e trascina Retrodex in Applicazioni.', 'Apri Retrodex da Applicazioni.', 'Se il Mac la blocca, vai in Impostazioni di Sistema, Privacy e sicurezza, e clicca Apri comunque.'], ['Open the .dmg file and drag Retrodex into Applications.', 'Open Retrodex from Applications.', 'If your Mac blocks it, go to System Settings, Privacy & Security, and click Open Anyway.'], ['Abre el archivo .dmg y arrastra Retrodex a Aplicaciones.', 'Abre Retrodex desde Aplicaciones.', 'Si el Mac lo bloquea, ve a Ajustes del Sistema, Privacidad y seguridad, y haz clic en Abrir igualmente.'], ['Ouvre le fichier .dmg et glisse Retrodex dans Applications.', 'Ouvre Retrodex depuis Applications.', 'Si le Mac le bloque, va dans Réglages Système, Confidentialité et sécurité, et clique sur Ouvrir quand même.']],
+  dlTitle: ['Il download parte ora', 'Your download is starting', 'La descarga empieza ahora', 'Le téléchargement démarre'],
+  dlOpen: ['Ti porto alla pagina giusta', 'Taking you to the right page', 'Te llevo a la página correcta', 'Je t’emmène à la bonne page'],
+  dlTester: ['Prova Retrodex su iPhone e iPad', 'Try Retrodex on iPhone and iPad', 'Prueba Retrodex en iPhone y iPad', 'Essaie Retrodex sur iPhone et iPad'],
+  dlRetry: ['Non è partito? Usa questo link', 'Didn’t start? Use this link', '¿No empezó? Usa este enlace', 'Rien ne se passe ? Utilise ce lien'],
+  dlSoon: ['Arriva con la versione {v}.', 'Coming with version {v}.', 'Llega con la versión {v}.', 'Arrive avec la version {v}.'],
+
+  newsTitle: ['Novità', 'What’s new', 'Novedades', 'Nouveautés'],
+  newsLast: ['Cosa cambia nella {v}', 'What’s new in {v}', 'Qué cambia en la {v}', 'Ce qui change dans la {v}'],
+  newsText: ['Le ultime versioni, in breve.', 'The latest versions, in short.', 'Las últimas versiones, en breve.', 'Les dernières versions, en bref.'],
+  newsAll: ['Tutte le novità', 'All the news', 'Todas las novedades', 'Toutes les nouveautés'],
+  newsOld: ['Versioni precedenti su GitHub', 'Earlier versions on GitHub', 'Versiones anteriores en GitHub', 'Versions précédentes sur GitHub'],
+  soon: ['In arrivo', 'Coming soon', 'Próximamente', 'Bientôt'],
+
+  faqTitle: ['Domande frequenti', 'Common questions', 'Preguntas frecuentes', 'Questions fréquentes'],
+  faqAll: ['Tutte le domande', 'All questions', 'Todas las preguntas', 'Toutes les questions'],
+  helpTitle: ['Aiuto e domande frequenti', 'Help and common questions', 'Ayuda y preguntas frecuentes', 'Aide et questions fréquentes'],
+  search: ['Cerca una domanda', 'Search a question', 'Busca una pregunta', 'Cherche une question'],
+  searchNone: ['Nessuna risposta con queste parole. Prova con una parola sola, oppure chiedi su Discord.', 'No answer with these words. Try a single word, or ask on Discord.', 'Ninguna respuesta con esas palabras. Prueba con una sola, o pregunta en Discord.', 'Aucune réponse avec ces mots. Essaie un seul mot, ou demande sur Discord.'],
+  reportTitle: ['Un gioco non funziona?', 'A game not working?', '¿Un juego no funciona?', 'Un jeu ne marche pas ?'],
+  reportText: ['Tieni premuto il gioco in Libreria e scegli «Segnala un problema». Ci arriva insieme ai dati tecnici che servono per correggerlo.', 'Press and hold the game in the Library and choose “Report a problem”. It reaches us with the technical details we need to fix it.', 'Mantén pulsado el juego en la Biblioteca y elige «Informar de un problema». Nos llega con los datos técnicos necesarios para corregirlo.', 'Appuie longuement sur le jeu dans la Bibliothèque et choisis « Signaler un problème ». Nous le recevons avec les données techniques nécessaires.'],
+  discordTitle: ['Parla con noi', 'Talk to us', 'Habla con nosotros', 'Parle avec nous'],
+  discordText: ['Su Discord trovi chi gioca, chi traduce e chi sviluppa Retrodex. Puoi anche chiedere di aggiungere un gioco.', 'On Discord you’ll find players, translators and the people building Retrodex. You can also ask us to support a game.', 'En Discord están quienes juegan, quienes traducen y quienes desarrollan Retrodex. También puedes pedir que añadamos un juego.', 'Sur Discord, tu trouves des joueurs, des traducteurs et l’équipe de Retrodex. Tu peux aussi demander la prise en charge d’un jeu.'],
+  discordBtn: ['Entra su Discord', 'Join the Discord', 'Entrar en Discord', 'Rejoindre le Discord'],
+  discordSoon: ['Il link d’invito arriva a breve.', 'The invite link is coming shortly.', 'El enlace de invitación llegará en breve.', 'Le lien d’invitation arrive bientôt.'],
+
+  guideTitle: ['Come giocare ai fan game su telefono e computer', 'How to play fan games on your phone and computer', 'Cómo jugar a fan games en el móvil y el ordenador', 'Comment jouer aux fan games sur téléphone et ordinateur'],
+  guideText: ['Cinque passi, uguali su telefono e computer.', 'Five steps, the same on phone and computer.', 'Cinco pasos, iguales en el móvil y el ordenador.', 'Cinq étapes, identiques sur téléphone et ordinateur.'],
+  g1: ['Controlla che il gioco sia supportato', 'Check that the game is supported', 'Comprueba que el juego sea compatible', 'Vérifie que le jeu est compatible'],
+  g1t: ['Chiedi su Discord prima di scaricare qualche gigabyte. Se il gioco non c’è ancora, puoi proporlo.', 'Ask on Discord before downloading a few gigabytes. If the game isn’t supported yet, you can suggest it.', 'Pregunta en Discord antes de descargar varios gigas. Si el juego aún no está, puedes proponerlo.', 'Demande sur Discord avant de télécharger plusieurs gigaoctets. Si le jeu n’est pas encore pris en charge, propose-le.'],
+  g2: ['Scarica il gioco sul dispositivo', 'Download the game to your device', 'Descarga el juego en el dispositivo', 'Télécharge le jeu sur ton appareil'],
+  g2t: ['Prendilo dal sito ufficiale di chi l’ha creato, insieme alla patch se la vuoi. Non estrarre niente.', 'Get it from its creators’ official site, with the patch if you want it. Don’t extract anything.', 'Consíguelo en el sitio oficial de sus creadores, con el parche si lo quieres. No descomprimas nada.', 'Prends-le sur le site officiel de ses créateurs, avec le patch si tu le veux. N’extrais rien.'],
+  g2w: ['Aspetta la fine del download. Un file aperto direttamente da Drive, Discord o WhatsApp è lentissimo o non si apre.', 'Wait for the download to finish. A file opened straight from Drive, Discord or WhatsApp is very slow or won’t open.', 'Espera a que termine la descarga. Un archivo abierto directamente desde Drive, Discord o WhatsApp va muy lento o no se abre.', 'Attends la fin du téléchargement. Un fichier ouvert directement depuis Drive, Discord ou WhatsApp est très lent ou ne s’ouvre pas.'],
+  g3: ['Aggiungilo a Retrodex', 'Add it to Retrodex', 'Añádelo a Retrodex', 'Ajoute-le à Retrodex'],
+  g3t: ['Apri Aggiungi e scegli il file del gioco nel riquadro 1. Se hai la patch, va nel riquadro 2. Poi premi Importa.', 'Open Add and choose the game file in box 1. If you have the patch, it goes in box 2. Then press Import.', 'Abre Añadir y elige el archivo del juego en el recuadro 1. Si tienes el parche, va en el recuadro 2. Luego pulsa Importar.', 'Ouvre Ajouter et choisis le fichier du jeu dans le cadre 1. Si tu as le patch, il va dans le cadre 2. Puis appuie sur Importer.'],
+  g3w: ['Tieni l’app aperta: un gioco grande può metterci qualche minuto.', 'Keep the app open: a big game can take a few minutes.', 'Mantén la app abierta: un juego grande puede tardar unos minutos.', 'Garde l’app ouverte : un gros jeu peut prendre quelques minutes.'],
+  g4: ['Gioca', 'Play', 'Juega', 'Joue'],
+  g4t: ['Premi Gioca in Libreria. Questi sono i tasti, uguali in tutti i giochi. Provali.', 'Press Play in the Library. These are the buttons, the same in every game. Try them.', 'Pulsa Jugar en la Biblioteca. Estos son los botones, iguales en todos los juegos. Pruébalos.', 'Appuie sur Jouer dans la Bibliothèque. Voici les boutons, les mêmes dans tous les jeux. Essaie-les.'],
+  padD: ['Le frecce muovono il personaggio e il cursore nei menu.', 'The arrows move your character and the menu cursor.', 'Las flechas mueven al personaje y el cursor de los menús.', 'Les flèches déplacent le personnage et le curseur des menus.'],
+  padA: ['A conferma e parla con chi hai davanti.', 'A confirms and talks to whoever is in front of you.', 'A confirma y habla con quien tienes delante.', 'A valide et parle à la personne en face de toi.'],
+  padB: ['B torna indietro. Tienilo premuto per correre.', 'B goes back. Hold it to run.', 'B vuelve atrás. Mantenlo pulsado para correr.', 'B revient en arrière. Maintiens-le pour courir.'],
+  padX: ['X apre il menu del gioco. Nei giochi GBA e DS fa da START.', 'X opens the game’s menu. In GBA and DS games it works as START.', 'X abre el menú del juego. En los juegos de GBA y DS hace de START.', 'X ouvre le menu du jeu. Dans les jeux GBA et DS, il sert de START.'],
+  padStart: ['Tocca un tasto per sapere cosa fa.', 'Tap a button to see what it does.', 'Toca un botón para saber qué hace.', 'Touche un bouton pour savoir ce qu’il fait.'],
+  g5: ['Continua dove vuoi', 'Continue anywhere', 'Sigue donde quieras', 'Continue où tu veux'],
+  g5t: ['Se vuoi, accedi da Impostazioni, Account. Sull’altro dispositivo aggiungi lo stesso gioco con la stessa patch: ritrovi la partita.', 'If you like, sign in from Settings, Account. On the other device add the same game with the same patch: your save is there.', 'Si quieres, inicia sesión en Ajustes, Cuenta. En el otro dispositivo añade el mismo juego con el mismo parche: ahí está tu partida.', 'Si tu veux, connecte-toi dans Réglages, Compte. Sur l’autre appareil, ajoute le même jeu avec le même patch : ta partie est là.'],
+
+  privTitle: ['Privacy, in chiaro', 'Privacy, in plain words', 'Privacidad, en claro', 'Confidentialité, en clair'],
+  privText: ['Niente pubblicità, niente statistiche, niente tracciamento, nell’app e su questo sito.', 'No ads, no analytics, no tracking, in the app or on this site.', 'Sin anuncios, sin estadísticas, sin rastreo, ni en la app ni en este sitio.', 'Pas de pub, pas de statistiques, pas de pistage, ni dans l’app ni sur ce site.'],
+  priv1: ['Restano sul tuo dispositivo', 'Stays on your device', 'Se queda en tu dispositivo', 'Reste sur ton appareil'],
+  priv1t: ['Giochi e patch, sempre. Anche i salvataggi, a meno che tu non scelga di accedere.', 'Games and patches, always. Saves too, unless you choose to sign in.', 'Juegos y parches, siempre. También las partidas, salvo que decidas iniciar sesión.', 'Les jeux et les patchs, toujours. Les sauvegardes aussi, sauf si tu choisis de te connecter.'],
+  priv2: ['Cosa invia l’app', 'What the app sends', 'Qué envía la app', 'Ce que l’app envoie'],
+  priv2t: ['Rapporti di errore anonimi e il segnale per contare i giocatori online: li spegni entrambi in Impostazioni. Poi il titolo del gioco per trovare la copertina, e il controllo degli aggiornamenti.', 'Anonymous error reports and the signal for the online players counter: you can turn both off in Settings. Then the game’s title to find its cover, and update checks.', 'Informes de error anónimos y la señal para contar jugadores en línea: puedes desactivar ambos en Ajustes. Además, el título del juego para buscar la portada y la comprobación de actualizaciones.', 'Des rapports d’erreur anonymes et le signal du compteur de joueurs en ligne : les deux se désactivent dans Réglages. Puis le titre du jeu pour trouver sa jaquette, et la vérification des mises à jour.'],
+  priv3: ['Se accedi', 'If you sign in', 'Si inicias sesión', 'Si tu te connectes'],
+  priv3t: ['Conserviamo la tua e-mail, le copie dei salvataggi e il tipo di dispositivo da cui arrivano. Mai la password. Non ti scriviamo e non diamo i dati a nessuno.', 'We keep your e-mail, the copies of your saves and the kind of device they come from. Never your password. We don’t write to you or give the data to anyone.', 'Guardamos tu correo, las copias de tus partidas y el tipo de dispositivo del que vienen. Nunca la contraseña. No te escribimos ni damos los datos a nadie.', 'Nous conservons ton e-mail, les copies de tes sauvegardes et le type d’appareil d’où elles viennent. Jamais ton mot de passe. Nous ne t’écrivons pas et ne donnons ces données à personne.'],
+  priv4: ['Quando cancelliamo', 'When we delete', 'Cuándo borramos', 'Quand nous supprimons'],
+  priv4t: ['I rapporti di errore dopo 90 giorni. L’account e tutti i salvataggi nel cloud subito, da Impostazioni, Account, Elimina account.', 'Error reports after 90 days. Your account and every cloud save at once, from Settings, Account, Delete account.', 'Los informes de error a los 90 días. La cuenta y todas las partidas en la nube al instante, desde Ajustes, Cuenta, Eliminar cuenta.', 'Les rapports d’erreur après 90 jours. Le compte et toutes les sauvegardes du cloud immédiatement, depuis Réglages, Compte, Supprimer le compte.'],
+  privFull: ['Informativa completa', 'Full privacy policy', 'Política completa', 'Politique complète'],
+  privSite: ['Questo sito ricorda solo la lingua e le creature trovate, nel tuo browser. Quando scarichi un file, chiede a GitHub qual è l’ultima versione.', 'This site only remembers your language and the creatures you found, in your browser. When you download a file, it asks GitHub for the newest version.', 'Este sitio solo recuerda tu idioma y las criaturas encontradas, en tu navegador. Cuando descargas un archivo, pregunta a GitHub cuál es la última versión.', 'Ce site retient seulement ta langue et les créatures trouvées, dans ton navigateur. Quand tu télécharges un fichier, il demande à GitHub la dernière version.'],
+
+  credTitle: ['Titoli di coda', 'Credits', 'Créditos', 'Crédits'],
+  cred1: ['Ideato, voluto e collaudato da', 'Imagined, driven and tested by', 'Ideado, impulsado y probado por', 'Imaginé, porté et testé par'],
+  cred2: ['Traduzioni, video e divulgazione', 'Translations, videos and outreach', 'Traducciones, vídeos y divulgación', 'Traductions, vidéos et diffusion'],
+  cred3: ['Motore di gioco', 'Game engine', 'Motor de juego', 'Moteur de jeu'],
+  cred4: ['Giochi GBA e DS', 'GBA and DS games', 'Juegos de GBA y DS', 'Jeux GBA et DS'],
+  cred5: ['Musica MIDI', 'MIDI music', 'Música MIDI', 'Musique MIDI'],
+  cred6: ['Copertine', 'Covers', 'Portadas', 'Jaquettes'],
+  cred7: ['Codice scritto insieme a', 'Code written together with', 'Código escrito junto con', 'Code écrit avec'],
+  credEnd: ['E grazie a te che giochi', 'And thank you for playing', 'Y gracias a ti por jugar', 'Et merci à toi qui joues'],
+  credOpen: ['Il codice è aperto, licenza GPL v3', 'The code is open, GPL v3 licence', 'El código es abierto, licencia GPL v3', 'Le code est ouvert, licence GPL v3'],
+
+  lostTitle: ['Questa strada finisce qui', 'The road ends here', 'El camino termina aquí', 'La route s’arrête ici'],
+  lostText: ['La pagina che cerchi non esiste, o si è spostata. Però hai compagnia.', 'The page you’re looking for doesn’t exist, or has moved. You do have company, though.', 'La página que buscas no existe o se ha movido. Pero tienes compañía.', 'La page que tu cherches n’existe pas, ou a changé de place. Mais tu as de la compagnie.'],
+  lostBtn: ['Torna all’inizio', 'Back to the start', 'Volver al inicio', 'Retour au début'],
+
+  dex: ['Creature trovate', 'Creatures found', 'Criaturas encontradas', 'Créatures trouvées'],
+  dexText: ['Sei creature vivono in questo sito. Tocca quelle che incontri.', 'Six creatures live on this site. Tap the ones you meet.', 'Seis criaturas viven en este sitio. Toca las que encuentres.', 'Six créatures vivent sur ce site. Touche celles que tu croises.'],
+  dexAll: ['Le hai trovate tutte. Il drago sulla luna ti saluta.', 'You found them all. The dragon by the moon says hello.', 'Las has encontrado todas. El dragón de la luna te saluda.', 'Tu les as toutes trouvées. Le dragon de la lune te salue.'],
+  dexReset: ['Ricomincia', 'Start over', 'Empezar de nuevo', 'Recommencer'],
+  meetNew: ['Hai trovato {x}!', 'You found {x}!', '¡Has encontrado a {x}!', 'Tu as trouvé {x} !'],
+  meetOld: ['È di nuovo {x}', 'It’s {x} again', 'Es {x} otra vez', 'C’est encore {x}'],
+  meetGo: ['Ciao!', 'Bye!', '¡Adiós!', 'Salut !'],
+  dexOpen: ['Vedi le creature', 'See the creatures', 'Ver las criaturas', 'Voir les créatures'],
+
+  footText: ['Lettore gratuito e open source per fan game RPG.', 'Free, open-source player for fan-made RPGs.', 'Reproductor gratuito y de código abierto para fan games RPG.', 'Lecteur gratuit et open source pour fan games RPG.'],
+  footSite: ['Il sito', 'The site', 'El sitio', 'Le site'],
+  footProject: ['Il progetto', 'The project', 'El proyecto', 'Le projet'],
+  footCode: ['Codice sorgente', 'Source code', 'Código fuente', 'Code source'],
+  footCredits: ['Crediti', 'Credits', 'Créditos', 'Crédits'],
+  footPrivacy: ['Privacy', 'Privacy', 'Privacidad', 'Confidentialité'],
+  footLegal: ['Progetto amatoriale, non affiliato ai creatori dei giochi né a produttori di console. Marchi e nomi appartengono ai rispettivi proprietari.', 'A hobby project, not affiliated with the games’ creators or any console maker. Names and trademarks belong to their owners.', 'Proyecto aficionado, no afiliado a los creadores de los juegos ni a fabricantes de consolas. Las marcas pertenecen a sus dueños.', 'Projet amateur, non affilié aux créateurs des jeux ni aux fabricants de consoles. Les marques appartiennent à leurs propriétaires.'],
+  footMade: ['Sviluppato da niohammer con passione, pixel e pazienza', 'Developed by niohammer with passion, pixels and patience', 'Desarrollado por niohammer con pasión, píxeles y paciencia', 'Développé par niohammer avec passion, pixels et patience'],
+};
+
+export const CREATURE_TEXT = {
+  germolo: ['Dorme sottoterra finché qualcuno non preme Start.', 'Sleeps underground until someone presses Start.', 'Duerme bajo tierra hasta que alguien pulsa Start.', 'Dort sous terre jusqu’à ce que quelqu’un appuie sur Start.'],
+  lumeo: ['Illumina i sentieri a chi ha dimenticato di salvare.', 'Lights the path for those who forgot to save.', 'Ilumina el camino a quien olvidó guardar.', 'Éclaire le chemin de ceux qui ont oublié de sauvegarder.'],
+  tizzolo: ['Si scalda quando la barra di caricamento va piano.', 'Heats up when the loading bar is slow.', 'Se calienta cuando la barra de carga va lenta.', 'Chauffe quand la barre de chargement traîne.'],
+  muschiotto: ['Fa la guardia ai download. Non ne ha mai perso uno.', 'Guards the downloads. Has never lost one.', 'Vigila las descargas. Nunca ha perdido una.', 'Garde les téléchargements. N’en a jamais perdu un.'],
+  gocciolo: ['Ha letto tutta la guida. Due volte.', 'Has read the whole guide. Twice.', 'Se ha leído toda la guía. Dos veces.', 'A lu tout le guide. Deux fois.'],
+  glitcho: ['Abita nelle pagine che non esistono. Paga l’affitto in pixel.', 'Lives in pages that don’t exist. Pays rent in pixels.', 'Vive en páginas que no existen. Paga el alquiler en píxeles.', 'Habite les pages qui n’existent pas. Paie son loyer en pixels.'],
+};
+export const CREATURE_HINT = {
+  germolo: ['Nell’erba alta, all’inizio', 'In the tall grass, on the home page', 'En la hierba alta, en el inicio', 'Dans les hautes herbes, à l’accueil'],
+  lumeo: ['Vicino a un lampione', 'Near a street lamp', 'Cerca de una farola', 'Près d’un lampadaire'],
+  tizzolo: ['Nell’erba oltre la casa', 'In the grass past the house', 'En la hierba, más allá de la casa', 'Dans l’herbe, après la maison'],
+  muschiotto: ['Dove si scarica', 'Where you download', 'Donde se descarga', 'Là où l’on télécharge'],
+  gocciolo: ['In fondo alla guida', 'At the end of the guide', 'Al final de la guía', 'À la fin du guide'],
+  glitcho: ['In una pagina che non esiste', 'On a page that doesn’t exist', 'En una página que no existe', 'Sur une page qui n’existe pas'],
+};
+
+export const NEWS = [
+  { v: '0.2.17', items: [
+    ['Retrodex arriva su Windows e Mac', 'Salvataggi nel cloud, facoltativi, con Google o Apple', 'Trova da solo le partite fatte con altri programmi sul PC', '«Segnala un problema» nel menu di ogni gioco'],
+    ['Retrodex comes to Windows and Mac', 'Optional cloud saves, with Google or Apple', 'Finds saves made with other programs on your PC by itself', '“Report a problem” in every game’s menu'],
+    ['Retrodex llega a Windows y Mac', 'Partidas en la nube, opcionales, con Google o Apple', 'Encuentra solo las partidas hechas con otros programas en el PC', '«Informar de un problema» en el menú de cada juego'],
+    ['Retrodex arrive sur Windows et Mac', 'Sauvegardes dans le cloud, facultatives, avec Google ou Apple', 'Trouve tout seul les parties faites avec d’autres programmes sur PC', '« Signaler un problème » dans le menu de chaque jeu']] },
+  { v: '0.2.16', d: '2026-12-20', items: [
+    ['Tre nuovi giochi compatibili', 'Corretti i blocchi durante le dissolvenze', 'Il meteo si muove di nuovo in alcuni giochi'],
+    ['Three more games supported', 'Fixed freezes during screen fades', 'Weather moves again in some games'],
+    ['Tres nuevos juegos compatibles', 'Corregidos los bloqueos durante los fundidos', 'El clima vuelve a moverse en algunos juegos'],
+    ['Trois nouveaux jeux compatibles', 'Blocages pendant les fondus corrigés', 'La météo bouge à nouveau dans certains jeux']] },
+  { v: '0.2.15', d: '2026-12-19', items: [
+    ['Giochi GBA e DS, con ROM e patch', 'Due nuovi fan game compatibili', 'Avviso degli aggiornamenti per chi usa Google Play'],
+    ['GBA and DS games, with ROM and patch', 'Two more fan games supported', 'Update notice for Google Play users'],
+    ['Juegos de GBA y DS, con ROM y parche', 'Dos nuevos fan games compatibles', 'Aviso de actualizaciones para quien usa Google Play'],
+    ['Jeux GBA et DS, avec ROM et patch', 'Deux nouveaux fan games compatibles', 'Avis de mise à jour pour les utilisateurs de Google Play']] },
+  { v: '0.2.14', d: '2026-12-18', items: [
+    ['Retrodex è su Google Play', 'Contatore dei giocatori online', 'Il menu laterale scorre su tutti i telefoni'],
+    ['Retrodex is on Google Play', 'Online players counter', 'The side menu scrolls on every phone'],
+    ['Retrodex está en Google Play', 'Contador de jugadores en línea', 'El menú lateral se desplaza en todos los móviles'],
+    ['Retrodex est sur Google Play', 'Compteur de joueurs en ligne', 'Le menu latéral défile sur tous les téléphones']] },
+  { v: '0.2.13', d: '2026-12-18', items: [
+    ['Apre da solo gli zip dentro altri zip', 'Mappe visibili anche dove erano nere', 'Nuova guida iniziale'],
+    ['Opens zips inside other zips by itself', 'Maps that were black are now visible', 'New first guide'],
+    ['Abre solo los zip dentro de otros zip', 'Mapas visibles donde antes salían negros', 'Nueva guía inicial'],
+    ['Ouvre tout seul les zips dans d’autres zips', 'Les cartes noires sont à nouveau visibles', 'Nouveau guide de départ']] },
+];
+
+export const FAQ = [
+  { text: [['Come gioco ai fan game RPG Maker XP su Android?', 'Installa Retrodex da Google Play, scarica il gioco sul telefono e scegli il file dalla scheda Aggiungi. Non serve un PC e non devi estrarre niente.'], ['How do I play RPG Maker XP fan games on Android?', 'Install Retrodex from Google Play, download the game to your phone and choose the file in the Add tab. No PC needed and nothing to extract.'], ['¿Cómo juego a fan games de RPG Maker XP en Android?', 'Instala Retrodex desde Google Play, descarga el juego en el móvil y elige el archivo en la pestaña Añadir. No hace falta un PC ni descomprimir nada.'], ['Comment jouer aux fan games RPG Maker XP sur Android ?', 'Installe Retrodex depuis Google Play, télécharge le jeu sur ton téléphone et choisis le fichier dans l’onglet Ajouter. Pas besoin de PC ni d’extraire quoi que ce soit.']] },
+  { text: [['Si può giocare su iPhone e iPad?', 'Sì, in una prova chiusa tramite TestFlight. Per entrare come tester segui le istruzioni nel nostro canale Discord.'], ['Can I play on iPhone and iPad?', 'Yes, in a closed test through TestFlight. To join as a tester, follow the instructions in our Discord channel.'], ['¿Se puede jugar en iPhone y iPad?', 'Sí, en una prueba cerrada con TestFlight. Para entrar como tester sigue las instrucciones de nuestro canal de Discord.'], ['Peut-on jouer sur iPhone et iPad ?', 'Oui, dans un test fermé via TestFlight. Pour devenir testeur, suis les instructions de notre salon Discord.']] },
+  { text: [['Posso giocare in italiano a un gioco in inglese?', 'Sì, se qualcuno ha creato una patch di traduzione. Scegli il gioco e la patch insieme: Retrodex la applica da solo. Se hai già il gioco in Libreria, tienilo premuto e scegli Applica patch.'], ['Can I play a game in my language?', 'Yes, if someone has made a translation patch. Choose the game and the patch together and Retrodex applies it by itself. If the game is already in your Library, press and hold it and choose Apply patch.'], ['¿Puedo jugar en español a un juego en inglés?', 'Sí, si alguien ha creado un parche de traducción. Elige el juego y el parche juntos y Retrodex lo aplica solo. Si el juego ya está en la Biblioteca, mantenlo pulsado y elige Aplicar parche.'], ['Puis-je jouer en français à un jeu en anglais ?', 'Oui, si quelqu’un a créé un patch de traduction. Choisis le jeu et le patch ensemble : Retrodex l’applique tout seul. Si le jeu est déjà dans la Bibliothèque, appuie longuement dessus et choisis Appliquer le patch.']] },
+  { text: [['Quali giochi funzionano?', 'I fan game fatti con RPG Maker XP, compresi quelli in stile Essentials, e i giochi GBA e DS. RPG Maker MV e MZ non sono supportati. Se hai un dubbio su un titolo, chiedi su Discord.'], ['Which games work?', 'Fan games made with RPG Maker XP, Essentials-style ones included, and GBA and DS games. RPG Maker MV and MZ are not supported. If you’re unsure about a title, ask on Discord.'], ['¿Qué juegos funcionan?', 'Los fan games hechos con RPG Maker XP, incluidos los de estilo Essentials, y los juegos de GBA y DS. RPG Maker MV y MZ no son compatibles. Si dudas de un título, pregunta en Discord.'], ['Quels jeux fonctionnent ?', 'Les fan games faits avec RPG Maker XP, y compris ceux de style Essentials, et les jeux GBA et DS. RPG Maker MV et MZ ne sont pas pris en charge. En cas de doute sur un titre, demande sur Discord.']] },
+  { text: [['Dove trovo i giochi?', 'Non possiamo dirtelo noi: Retrodex è un lettore, come quelli per i video. Non contiene giochi, non li ospita e non li collega. Usa solo file che hai il diritto di usare.'], ['Where do I find games?', 'We can’t tell you: Retrodex is a player, like a video player. It contains, hosts and links to no games. Only use files you have the right to use.'], ['¿Dónde encuentro los juegos?', 'No podemos decírtelo: Retrodex es un reproductor, como los de vídeo. No incluye, aloja ni enlaza juegos. Usa solo archivos que tengas derecho a usar.'], ['Où trouver les jeux ?', 'Nous ne pouvons pas te le dire : Retrodex est un lecteur, comme un lecteur vidéo. Il ne contient, n’héberge et ne signale aucun jeu. N’utilise que des fichiers auxquels tu as droit.']] },
+  { text: [['È davvero gratis?', 'Sì. Niente acquisti, niente pubblicità, niente versione a pagamento. Il codice è pubblico.'], ['Is it really free?', 'Yes. No purchases, no ads, no paid version. The code is public.'], ['¿De verdad es gratis?', 'Sí. Sin compras, sin anuncios, sin versión de pago. El código es público.'], ['C’est vraiment gratuit ?', 'Oui. Pas d’achats, pas de pub, pas de version payante. Le code est public.']] },
+  { next: true, text: [['Devo creare un account?', 'No. Serve solo se vuoi ritrovare le partite su un altro dispositivo. Accedi con Google o Apple, senza una nuova password.'], ['Do I need an account?', 'No. It’s only for finding your saves on another device. You sign in with Google or Apple, with no new password.'], ['¿Necesito una cuenta?', 'No. Solo sirve para encontrar tus partidas en otro dispositivo. Inicias sesión con Google o Apple, sin contraseña nueva.'], ['Faut-il créer un compte ?', 'Non. Il sert seulement à retrouver tes parties sur un autre appareil. Tu te connectes avec Google ou Apple, sans nouveau mot de passe.']] },
+  { next: true, text: [['Ho già una partita fatta sul PC. La perdo?', 'No. Su Windows, quando aggiungi il gioco, Retrodex cerca i salvataggi degli altri programmi e ti propone di copiarli. Sul telefono li importi dal menu del gioco.'], ['I already have a save on my PC. Do I lose it?', 'No. On Windows, when you add the game, Retrodex looks for saves from other programs and offers to copy them. On your phone you import them from the game’s menu.'], ['Ya tengo una partida en el PC. ¿La pierdo?', 'No. En Windows, al añadir el juego, Retrodex busca las partidas de otros programas y te ofrece copiarlas. En el móvil las importas desde el menú del juego.'], ['J’ai déjà une partie sur PC. Je la perds ?', 'Non. Sous Windows, quand tu ajoutes le jeu, Retrodex cherche les sauvegardes des autres programmes et te propose de les copier. Sur téléphone, tu les importes depuis le menu du jeu.']] },
+  { next: true, text: [['Perché Windows dice «Autore sconosciuto»?', 'Perché la firma digitale costa ogni anno e Retrodex è gratis. Clicca Ulteriori informazioni, poi Esegui comunque. Il codice è pubblico e chiunque può controllarlo.'], ['Why does Windows say “Unknown publisher”?', 'Because a digital signature costs money every year and Retrodex is free. Click More info, then Run anyway. The code is public and anyone can check it.'], ['¿Por qué Windows dice «Editor desconocido»?', 'Porque la firma digital cuesta dinero cada año y Retrodex es gratis. Haz clic en Más información y luego en Ejecutar de todas formas. El código es público y cualquiera puede revisarlo.'], ['Pourquoi Windows dit « Éditeur inconnu » ?', 'Parce qu’une signature numérique coûte de l’argent chaque année et que Retrodex est gratuit. Clique sur Informations complémentaires, puis Exécuter quand même. Le code est public et chacun peut le vérifier.']] },
+  { text: [['L’importazione si ferma o dà errore', 'Quasi sempre il file non è completo. Scaricalo di nuovo sul dispositivo, aspetta la fine e sceglilo dalla cartella Download. Controlla anche lo spazio libero.'], ['Importing stops or fails', 'Almost always the file is incomplete. Download it to the device again, wait for it to finish and pick it from the Downloads folder. Check your free space too.'], ['La importación se detiene o da error', 'Casi siempre el archivo está incompleto. Descárgalo de nuevo en el dispositivo, espera a que termine y elígelo en la carpeta Descargas. Revisa también el espacio libre.'], ['L’importation s’arrête ou échoue', 'Presque toujours, le fichier est incomplet. Télécharge-le à nouveau sur l’appareil, attends la fin et choisis-le dans le dossier Téléchargements. Vérifie aussi l’espace libre.']] },
+  { text: [['Se aggiorno Retrodex perdo i giochi?', 'No. Giochi e salvataggi restano al loro posto. Se invece disinstalli l’app dal telefono si cancellano: prima esporta i salvataggi o accedi al cloud.'], ['Do I lose my games if I update Retrodex?', 'No. Games and saves stay where they are. Uninstalling the app from your phone does delete them: export your saves or sign in to the cloud first.'], ['¿Pierdo los juegos si actualizo Retrodex?', 'No. Los juegos y las partidas se quedan en su sitio. Si desinstalas la app del móvil sí se borran: antes exporta tus partidas o inicia sesión en la nube.'], ['Je perds mes jeux si je mets à jour Retrodex ?', 'Non. Les jeux et les sauvegardes restent en place. Par contre, désinstaller l’app du téléphone les efface : exporte d’abord tes sauvegardes ou connecte-toi au cloud.']] },
+];
+
+/** Page addresses, one per language. Italian lives at the root, the others under /en, /es, /fr. */
+export const SLUGS = {
+  home: ['', '', '', ''],
+  scarica: ['scarica', 'download', 'descargar', 'telecharger'],
+  guida: ['guida', 'guide', 'guia', 'guide'],
+  novita: ['novita', 'news', 'novedades', 'nouveautes'],
+  aiuto: ['aiuto', 'help', 'ayuda', 'aide'],
+  privacy: ['privacy', 'privacy', 'privacidad', 'confidentialite'],
+  crediti: ['crediti', 'credits', 'creditos', 'credits'],
+};
+
+/** What search engines show: title (up to 60 characters) and description (up to 160). */
+export const META = {
+  home: [
+    ['Retrodex: gioca ai fan game RPG su Android, PC e iPhone', 'Lettore gratuito per fan game RPG Maker XP, GBA e DS. Scegli il gioco e la patch di traduzione, Retrodex prepara tutto. Senza pubblicità, open source.'],
+    ['Retrodex: play fan-made RPGs on Android, PC and iPhone', 'Free player for RPG Maker XP fan games, GBA and DS. Pick the game and its translation patch, Retrodex sets everything up. No ads, open source.'],
+    ['Retrodex: juega a fan games RPG en Android, PC y iPhone', 'Reproductor gratuito para fan games de RPG Maker XP, GBA y DS. Elige el juego y el parche de traducción y Retrodex lo prepara todo. Sin anuncios.'],
+    ['Retrodex : joue aux fan games RPG sur Android, PC, iPhone', 'Lecteur gratuit pour fan games RPG Maker XP, GBA et DS. Choisis le jeu et le patch de traduction, Retrodex prépare tout. Sans pub, open source.']],
+  scarica: [
+    ['Scarica Retrodex per Android, Windows, Mac e iPhone', 'Scarica Retrodex gratis: Google Play o APK per Android, prova chiusa su iPhone e iPad, versioni per Windows e Mac. Con le istruzioni passo per passo.'],
+    ['Download Retrodex for Android, Windows, Mac and iPhone', 'Download Retrodex for free: Google Play or APK for Android, closed test on iPhone and iPad, Windows and Mac versions. With step-by-step instructions.'],
+    ['Descarga Retrodex para Android, Windows, Mac y iPhone', 'Descarga Retrodex gratis: Google Play o APK para Android, prueba cerrada en iPhone y iPad, versiones para Windows y Mac. Con instrucciones paso a paso.'],
+    ['Télécharger Retrodex pour Android, Windows, Mac, iPhone', 'Télécharge Retrodex gratuitement : Google Play ou APK pour Android, test fermé sur iPhone et iPad, versions Windows et Mac. Avec les instructions.']],
+  guida: [
+    ['Come giocare ai fan game RPG Maker XP su Android | Retrodex', 'Guida in 5 passi: scarica il fan game, aggiungi la patch in italiano, importalo in Retrodex e gioca sul telefono. Con comandi ed errori da evitare.'],
+    ['How to play RPG Maker XP fan games on Android | Retrodex', 'A 5-step guide: download the fan game, add its translation patch, import it into Retrodex and play on your phone. With controls and mistakes to avoid.'],
+    ['Cómo jugar a fan games de RPG Maker XP en Android', 'Guía en 5 pasos: descarga el fan game, añade el parche en español, impórtalo en Retrodex y juega en el móvil. Con controles y errores que evitar.'],
+    ['Jouer aux fan games RPG Maker XP sur Android | Retrodex', 'Guide en 5 étapes : télécharge le fan game, ajoute le patch français, importe-le dans Retrodex et joue sur ton téléphone. Avec les commandes.']],
+  novita: [
+    ['Novità di Retrodex: cosa cambia in ogni versione', 'Le ultime versioni di Retrodex in breve: nuovi giochi compatibili, funzioni aggiunte ed errori corretti, dalla più recente.'],
+    ['What’s new in Retrodex: changes in every version', 'The latest Retrodex versions in short: newly supported games, added features and fixed bugs, newest first.'],
+    ['Novedades de Retrodex: qué cambia en cada versión', 'Las últimas versiones de Retrodex en breve: nuevos juegos compatibles, funciones añadidas y errores corregidos, de la más reciente a la más antigua.'],
+    ['Nouveautés de Retrodex : ce qui change à chaque version', 'Les dernières versions de Retrodex en bref : nouveaux jeux compatibles, fonctions ajoutées et bugs corrigés, de la plus récente à la plus ancienne.']],
+  aiuto: [
+    ['Aiuto Retrodex: domande su giochi, patch e salvataggi', 'Quali fan game funzionano, come applicare una patch in italiano, dove sono i salvataggi e cosa fare se un gioco non parte. Risposte brevi.'],
+    ['Retrodex help: questions about games, patches and saves', 'Which fan games work, how to apply a translation patch, where your saves are and what to do if a game won’t start. Short answers.'],
+    ['Ayuda de Retrodex: juegos, parches y partidas guardadas', 'Qué fan games funcionan, cómo aplicar un parche en español, dónde están tus partidas y qué hacer si un juego no arranca. Respuestas breves.'],
+    ['Aide Retrodex : jeux, patchs et sauvegardes', 'Quels fan games fonctionnent, comment appliquer un patch français, où sont tes sauvegardes et que faire si un jeu ne démarre pas. Réponses courtes.']],
+  privacy: [
+    ['Privacy di Retrodex: quali dati usa e quali no', 'Niente pubblicità né tracciamento. Cosa resta sul tuo dispositivo, cosa invia Retrodex, per quanto tempo e come cancellare tutto.'],
+    ['Retrodex privacy: which data it uses and which it doesn’t', 'No ads and no tracking. What stays on your device, what Retrodex sends, for how long and how to delete everything.'],
+    ['Privacidad de Retrodex: qué datos usa y cuáles no', 'Sin anuncios ni rastreo. Qué se queda en tu dispositivo, qué envía Retrodex, durante cuánto tiempo y cómo borrarlo todo.'],
+    ['Confidentialité de Retrodex : quelles données, et pourquoi', 'Ni pub ni pistage. Ce qui reste sur ton appareil, ce que Retrodex envoie, pendant combien de temps et comment tout supprimer.']],
+  crediti: [
+    ['Crediti: chi ha creato Retrodex', 'Le persone e i progetti open source dietro Retrodex: niohammer, itsDEEZ, mkxp-z, mGBA, melonDS DS, FluidSynth e SteamGridDB.'],
+    ['Credits: who made Retrodex', 'The people and open-source projects behind Retrodex: niohammer, itsDEEZ, mkxp-z, mGBA, melonDS DS, FluidSynth and SteamGridDB.'],
+    ['Créditos: quién ha creado Retrodex', 'Las personas y los proyectos de código abierto detrás de Retrodex: niohammer, itsDEEZ, mkxp-z, mGBA, melonDS DS, FluidSynth y SteamGridDB.'],
+    ['Crédits : qui a créé Retrodex', 'Les personnes et les projets open source derrière Retrodex : niohammer, itsDEEZ, mkxp-z, mGBA, melonDS DS, FluidSynth et SteamGridDB.']],
+  persi: [['Pagina non trovata | Retrodex', ''], ['Page not found | Retrodex', ''], ['Página no encontrada | Retrodex', ''], ['Page introuvable | Retrodex', '']],
+};
+
+/** All the text in one language, as plain values. */
+export function textIn(lang) {
+  const i = LANGS.indexOf(lang);
+  const one = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v[i]]));
+  return { ...one(STRINGS), creatures: one(CREATURE_TEXT), hints: one(CREATURE_HINT) };
+}
