@@ -157,6 +157,7 @@ jobs:
         timeout-minutes: 8
         run: |
           npm ci --ignore-scripts
+          npm run test:build
           npm install --no-save --ignore-scripts playwright-core@1
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
           GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs "$HOME/Applications/Retrodex.app/Contents/MacOS/Retrodex"
