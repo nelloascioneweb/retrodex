@@ -178,6 +178,25 @@ async function play() {
   await tap(PLAY);
 }
 
+/** A game new to this phone opens on the page of its controls: a tap goes on. */
+async function pastControls() {
+  const [w, h] = /(\d+)x(\d+)/.exec(sh('wm size')).slice(1).map(Number);
+  let opened = false;
+  for (const end = Date.now() + 120_000; Date.now() < end; ) {
+    await wait(5000);
+    const running = !!sh(`pidof ${APP}:engine || true`).trim();
+    if (!running && opened) return;
+    if (!running) continue;
+    if (!opened) {
+      opened = true;
+      await wait(3000);
+      shot('controls');
+    }
+    // The middle of the picture (landscape), away from the buttons.
+    sh(`input swipe ${Math.round(h / 2)} ${Math.round(w / 2)} ${Math.round(h / 2)} ${Math.round(w / 2)} 200`);
+  }
+}
+
 let failed;
 try {
   const zipFile = zip(join(tmp, 'Phone Test.zip'), [
@@ -205,8 +224,7 @@ try {
   await find(PLAY, 90);
   shot('library');
   await play();
-  await wait(5000);
-  shot('game');
+  await pastControls();
   await saved('plays 1');
   await find(PLAY, 60);
   await soundReady();
@@ -236,6 +254,7 @@ try {
   await find(en.cloud.foundResume, 90);
   shot('found');
   await tap(en.cloud.foundResume);
+  const controls = pastControls();
   // On a machine this slow the save may not arrive in time: the app says so
   // and the player tries again. It must never start a new game instead.
   for (const end = Date.now() + 90_000; save() !== 'plays 3' && Date.now() < end; await wait(1000)) {
@@ -246,6 +265,7 @@ try {
       await tap(en.cloud.foundResume);
     }
   }
+  await controls;
   await saved('plays 3');
   await find(PLAY, 60);
   shot('end');
