@@ -114,3 +114,7 @@ All trademarks belong to their owners. Retrodex does not distribute copyrighted 
 ## License
 
 [GNU General Public License v3.0](LICENSE). The mkxp-z engine is also GPL-licensed.
+
+Games with MIDI music and no sound bank of their own use
+[GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) by S. Christian Collins, downloaded by the app when needed
+([licence](src/lib/spare-sound/LICENSE-GeneralUser-GS.txt)).
