@@ -209,11 +209,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
-  { v: '0.2.17', items: [
-    ['Retrodex arriva su Windows e Mac', 'Salvataggi nel cloud, facoltativi, con Google o Apple', 'Trova da solo le partite fatte con altri programmi sul PC', '«Segnala un problema» nel menu di ogni gioco'],
-    ['Retrodex comes to Windows and Mac', 'Optional cloud saves, with Google or Apple', 'Finds saves made with other programs on your PC by itself', '“Report a problem” in every game’s menu'],
-    ['Retrodex llega a Windows y Mac', 'Partidas en la nube, opcionales, con Google o Apple', 'Encuentra solo las partidas hechas con otros programas en el PC', '«Informar de un problema» en el menú de cada juego'],
-    ['Retrodex arrive sur Windows et Mac', 'Sauvegardes dans le cloud, facultatives, avec Google ou Apple', 'Trouve tout seul les parties faites avec d’autres programmes sur PC', '« Signaler un problème » dans le menu de chaque jeu']] },
+  { v: '0.2.17', d: '2026-12-23', items: [
+    ['Retrodex arriva su Windows e Mac', 'Salvataggi nel cloud, facoltativi, con Google o Apple', 'Copie di sicurezza delle partite, anche senza account', 'Ogni gioco ti mostra i suoi comandi'],
+    ['Retrodex comes to Windows and Mac', 'Optional cloud saves, with Google or Apple', 'Safety copies of your saves, even without an account', 'Every game shows you its controls'],
+    ['Retrodex llega a Windows y Mac', 'Partidas en la nube, opcionales, con Google o Apple', 'Copias de seguridad de tus partidas, incluso sin cuenta', 'Cada juego te muestra sus controles'],
+    ['Retrodex arrive sur Windows et Mac', 'Sauvegardes dans le cloud, facultatives, avec Google ou Apple', 'Copies de sécurité de tes parties, même sans compte', 'Chaque jeu te montre ses commandes']] },
   { v: '0.2.16', d: '2026-12-20', items: [
     ['Tre nuovi giochi compatibili', 'Corretti i blocchi durante le dissolvenze', 'Il meteo si muove di nuovo in alcuni giochi'],
     ['Three more games supported', 'Fixed freezes during screen fades', 'Weather moves again in some games'],
