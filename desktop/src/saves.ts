@@ -17,6 +17,8 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
+import { SAVE_FILE } from './handheld';
+
 /** Files modified less than this long after the import are the game's own. */
 const IMPORT_MARGIN_MS = 60_000;
 /** Copies of replaced saves kept on the PC for each game. */
@@ -33,12 +35,21 @@ export class Saves {
     private saves: string,
     private backups: string,
     /** When the game or its patch was imported (ms), 0 if unknown. */
-    private installedAt: number
+    private installedAt: number,
+    /** A GBA or DS game: one save, the cartridge's. */
+    private handheld = false
   ) {}
+
+  private isSave = (name: string) => (this.handheld ? name === SAVE_FILE : isSaveName(name));
 
   /** The current saves by name; with two files of the same name the last one written counts. */
   list(): Map<string, string> {
     const found = new Map<string, string>();
+    if (this.handheld) {
+      const file = join(resolve(this.saves), SAVE_FILE);
+      if (existsSync(file) && statSync(file).size) found.set(SAVE_FILE, file);
+      return found;
+    }
     collect(this.saves, found, 0, 0);
     collect(this.game, found, this.installedAt > 0 ? this.installedAt + IMPORT_MARGIN_MS : 0, 0);
     return found;
@@ -59,7 +70,7 @@ export class Saves {
   replace(files: Map<string, Buffer>): void {
     if (!files.size) throw new Error('No saves to write');
     for (const name of files.keys()) {
-      if (/[\\/:]/.test(name) || name.startsWith('.') || !isSaveName(name)) throw new Error('Not a save: ' + name);
+      if (/[\\/:]/.test(name) || name.startsWith('.') || !this.isSave(name)) throw new Error('Not a save: ' + name);
     }
     const old = this.list();
     mkdirSync(this.saves, { recursive: true });
@@ -76,14 +87,14 @@ export class Saves {
     }
 
     // 2. The new files, complete, next to where they go.
-    const inGame = !old.size || [...old.values()].some((p) => !p.startsWith(resolve(this.saves) + sep));
+    const inGame = !this.handheld && (!old.size || [...old.values()].some((p) => !p.startsWith(resolve(this.saves) + sep)));
     const moves: [string, string][] = [];
     try {
       for (const [name, data] of files) {
         const targets = [join(this.saves, name)];
         const was = old.get(name);
         if (was && was !== targets[0]) targets.push(was);
-        else if (inGame || existsSync(join(this.game, name))) targets.push(join(this.game, name));
+        else if (inGame || (!this.handheld && existsSync(join(this.game, name)))) targets.push(join(this.game, name));
         for (const target of targets) {
           const part = join(dirname(target), basename(target) + '.cloudpart');
           moves.push([part, target]);
@@ -110,6 +121,9 @@ export class Saves {
 
     // 4. Slots that the other save does not have (their copy is in step 1).
     for (const [name, path] of this.list()) if (!files.has(name)) rmSync(path);
+
+    // 5. Where the player had left the game: it belongs to the old save.
+    if (this.handheld) rmSync(join(this.saves, 'resume.state'), { force: true });
     this.trim();
   }
 

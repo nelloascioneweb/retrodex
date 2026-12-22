@@ -1,0 +1,278 @@
+// GBA, GB and DS games, with invented ROMs.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { crc32, inflateSync } from 'node:zlib';
+
+import { GAME, install, make, put, root, zip } from './helpers.mjs';
+
+after(() => rmSync(root, { recursive: true, force: true }));
+const player = [process.execPath, join(dirname(fileURLToPath(import.meta.url)), 'player.mjs')];
+const crc = (b) => crc32(b).toString(16).toUpperCase().padStart(8, '0');
+
+function gba(title = 'INVENTED', code = 'ZZZE') {
+  const b = Buffer.alloc(4096, 1);
+  b.fill(0, 0xa0, 0xb0).write(title, 0xa0, 'latin1');
+  b.write(code, 0xac, 'latin1');
+  b[0xb2] = 0x96;
+  return b;
+}
+function gb() {
+  const b = Buffer.alloc(1024);
+  b.write('TINY', 0x134, 'latin1');
+  b.set([0xce, 0xed], 0x104);
+  return b;
+}
+/** A DS ROM whose icon has one red pixel, second from the left in the top row. */
+function nds(offset = 0x400) {
+  const b = Buffer.alloc(8192);
+  b.write('TWOSCREENS', 0, 'latin1');
+  b.write('YYYE', 0x0c, 'latin1');
+  b.set([0x56, 0xcf], 0x15c);
+  b.writeUInt32LE(offset, 0x68);
+  if (offset + 0x240 <= b.length) {
+    b[offset + 0x20] = 0x30; // colour 3
+    b.writeUInt16LE(31, offset + 0x220 + 6);
+  }
+  return b;
+}
+const patch = (word, format = 'UPS1') => Buffer.from(format.padEnd(8, '\0') + word, 'latin1');
+
+/** Picks a file, looks at it and imports it, as the app does. */
+async function add(app, path) {
+  const picked = app.engine.picked(path);
+  await app.engine.prepareZip(path, picked.size, 'game');
+  const info = await app.engine.inspectZip(path, picked.name);
+  return [info, await app.engine.importZip(path, picked.name)];
+}
+async function apply(app, path, game) {
+  const picked = app.engine.picked(path);
+  await app.engine.prepareZip(path, picked.size, 'patch');
+  return app.engine.applyPatch(path, picked.name, picked.size, game);
+}
+const meta = (game) => JSON.parse(readFileSync(join(game, 'retrodex.json'), 'utf8'));
+const ended = async (app, n = 1) => {
+  while (app.host.events.filter(([e]) => e === 'onGameEnded').length < n) await new Promise((r) => setTimeout(r, 20));
+  return app.host.events.filter(([e]) => e === 'onGameEnded')[n - 1][1];
+};
+
+test('a ROM is imported as it is, with the same notes as on the phones', async () => {
+  const app = make({ player, data: 'dati di Niccolò' });
+  assert.ok(app.engine.emulatorsInstalled());
+  assert.ok(!make().engine.emulatorsInstalled());
+  const rom = gba();
+  const [info, game] = await add(app, put(join(app.dir, '1636 - la città_blu v1.2 (U) [a1].GBA'), rom));
+  assert.deepEqual([info.kind, info.system, info.title], ['rom', 'gba', 'La città blu']);
+  assert.ok(readFileSync(join(game, 'game.gba')).equals(rom));
+  const { importedAt, ...notes } = meta(game);
+  assert.ok(Date.now() - importedAt < 60_000);
+  assert.deepEqual(notes, {
+    system: 'gba',
+    rom: 'game.gba',
+    title: 'La città blu',
+    romTitle: 'INVENTED',
+    romCode: 'ZZZE',
+    romCrc: crc(rom),
+    source: '1636 - la città_blu v1.2 (U) [a1].GBA',
+  });
+  const [g] = app.engine.listGames();
+  assert.deepEqual([g.title, g.system, g.path, g.cover], ['La città blu', 'gba', game, undefined]);
+  assert.deepEqual(await app.engine.gameInfo(game), {
+    fp: crc(rom),
+    system: 'gba',
+    iniTitle: null,
+    source: notes.source,
+    patchName: null,
+    patchLanguage: null,
+    romCode: 'ZZZE',
+    romTitle: 'INVENTED',
+  });
+  assert.equal(app.engine.needsSpareSound(game), false);
+  assert.equal(await app.engine.outsideSaves(game), null);
+  assert.deepEqual(readdirSync(join(app.dir, 'dati di Niccolò/temp')), []);
+  // Again: another folder.
+  assert.match((await add(app, join(app.dir, notes.source)))[1], / 2$/);
+});
+
+test('a ROM in an archive: the largest one, whatever is around it', async () => {
+  const app = make({ player });
+  const z = zip(join(app.dir, 'Pack.zip'), [
+    ['readme.txt', 'x'],
+    ['__MACOSX/big.gba', Buffer.alloc(9000)],
+    ['roms/demo.gb', gb()],
+    ['-Città [b1] (E).gba', gba('CITY')],
+    ['fix.ips', patch('ok', 'PATCH')],
+  ]);
+  const [info, game] = await add(app, z);
+  assert.deepEqual([info.kind, info.system, info.files, info.bytes, info.title], ['rom', 'gba', 5, 4096, 'Città']);
+  assert.deepEqual([meta(game).romTitle, meta(game).source], ['CITY', '-Città [b1] (E).gba']);
+  // An archive in an archive.
+  const [, tiny] = await add(app, zip(join(app.dir, 'Wrap.zip'), [['in.zip', readFileSync(zip(join(app.dir, 'in.zip'), [['Tiny.gbc', gb()]]))]]));
+  assert.deepEqual([meta(tiny).system, meta(tiny).rom, meta(tiny).romTitle], ['gbc', 'game.gbc', 'TINY']);
+});
+
+test('a file that only has the name of a ROM is refused and leaves nothing', async () => {
+  const app = make({ player });
+  for (const name of ['a.gba', 'b.nds', 'c.gb']) {
+    const file = put(join(app.dir, name), Buffer.alloc(name === 'c.gb' ? 20 : 5000));
+    await assert.rejects(add(app, file), { code: 'ERR_NOT_A_ROM' });
+  }
+  await assert.rejects(add(app, put(join(app.dir, 'd.txt'))), { code: 'ERR_NOT_A_GAME' });
+  assert.deepEqual(app.engine.listGames(), []);
+  assert.deepEqual(readdirSync(join(app.dir, 'data/temp')), []);
+});
+
+test('a DS game has its icon as cover', async () => {
+  const app = make({ player });
+  const [, game] = await add(app, put(join(app.dir, 'Two.nds'), nds()));
+  const [g] = app.engine.listGames();
+  assert.equal(g.cover, join(game, 'cover.png'));
+  assert.ok(app.engine.isPicture(g.cover));
+  const png = readFileSync(g.cover);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [128, 128]);
+  const data = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+  const pixel = (x, y) => [...data.subarray(y * 513 + 1 + x * 4, y * 513 + 5 + x * 4)];
+  assert.deepEqual([pixel(3, 0), pixel(4, 0), pixel(7, 3), pixel(8, 0), pixel(4, 4)], [
+    [0, 0, 0, 0],
+    [255, 0, 0, 255],
+    [255, 0, 0, 255],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+  ]);
+  // No icon, or one outside the file: a game without a cover.
+  for (const at of [0, 8000]) assert.ok(!existsSync(join((await add(app, put(join(app.dir, `No${at}.nds`), nds(at))))[1], 'cover.png')));
+});
+
+test('a patch makes the hack, a wrong one leaves the game as it was', async () => {
+  const app = make({ player, data: 'dati di Niccolò' });
+  const rom = gba();
+  const [, game] = await add(app, put(join(app.dir, 'Base.gba'), rom));
+  const codes = {
+    wrong: 'ERR_ROM_WRONG',
+    source: 'ERR_ROM_WRONG',
+    already: 'ERR_ROM_ALREADY_PATCHED',
+    patch: 'ERR_PATCH_DAMAGED',
+    io: 'ERR_PATCH_IO',
+    broken: 'ERR_PATCH_DAMAGED',
+  };
+  const before = meta(game);
+  for (const [word, code] of Object.entries(codes))
+    await assert.rejects(apply(app, put(join(app.dir, word + '.ups'), patch(word)), game), { code }, word);
+  await assert.rejects(apply(app, put(join(app.dir, 'no.ups'), 'text'), game), { code: 'ERR_NOT_A_PATCH' });
+  await assert.rejects(apply(app, zip(join(app.dir, 'no.zip'), [['a.txt', 'x']]), game), { code: 'ERR_NOT_A_PATCH' });
+  assert.ok(readFileSync(join(game, 'game.gba')).equals(rom));
+  assert.deepEqual(meta(game), before);
+
+  const z = zip(join(app.dir, 'Hack.zip'), [['readme.txt', 'x'], ['Città Nuova Official Patch 2.1.1.ups', patch('ok')]]);
+  const info = await app.engine.inspectZip(z, 'Hack.zip');
+  assert.deepEqual([info.kind, info.title], ['rompatch', 'Città Nuova']);
+  assert.equal(await apply(app, z, game), 1);
+  const now = Buffer.concat([rom, Buffer.from('patched')]);
+  assert.ok(readFileSync(join(game, 'game.gba')).equals(now));
+  const m = meta(game);
+  assert.deepEqual(
+    [m.title, m.patchName, m.patchSource, m.patchFormat, m.romCrc, m.source],
+    ['Città Nuova', 'Città Nuova Official Patch 2.1.1.ups', 'Hack.zip', 'UPS', crc(now), 'Base.gba']
+  );
+  assert.equal((await app.engine.gameInfo(game)).fp, crc(now));
+  // The player's own name for the game stays.
+  await app.engine.renameGame(game, 'Mio');
+  await apply(app, put(join(app.dir, 'x.xdelta'), patch('ok', '\xd6\xc3\xc4\0')), game);
+  assert.deepEqual([meta(game).title, meta(game).patchFormat], ['Mio', 'VCDIFF']);
+  assert.deepEqual(readdirSync(game).sort(), ['game.gba', 'retrodex.json']);
+  assert.deepEqual(readdirSync(join(app.dir, 'dati di Niccolò/temp')), []);
+});
+
+test('it starts with its own folders, and tells when it cannot', async () => {
+  const app = make({ player, data: 'dati di Niccolò' });
+  const [, game] = await add(app, put(join(app.dir, 'Città.gba'), gba()));
+  app.engine.setPreload("$RETRODEX_LANG = 'it'\n");
+  app.engine.launchGame(game);
+  assert.throws(() => app.engine.launchGame(game), /già aperto/);
+  assert.deepEqual(await ended(app), { path: game });
+  const data = join(app.dir, 'dati di Niccolò');
+  const saves = join(data, 'saves', 'Citt_');
+  assert.deepEqual(JSON.parse(readFileSync(join(data, 'handheld/arguments.json'), 'utf8')), {
+    system: 'gba',
+    rom: join(game, 'game.gba'),
+    saves,
+    data: join(data, 'handheld'),
+    title: 'Città',
+    lang: 'it',
+  });
+  assert.deepEqual(app.host.events.filter(([e]) => e !== 'onExtractProgress').map(([e]) => e), ['started', 'onGameOpened', 'ended', 'onGameEnded']);
+  // Nothing of the RPG Maker engine; save states are not saves.
+  assert.deepEqual(readdirSync(saves).sort(), ['game.sav', 'quick.state']);
+  assert.deepEqual((await app.engine.listSaves(game)).map((s) => s.name), ['game.sav']);
+  assert.deepEqual(app.engine.listErrorReports(), []);
+
+  await app.engine.renameGame(game, 'Broken');
+  app.engine.launchGame(game);
+  assert.deepEqual(await ended(app, 2), { path: game, reason: 'No picture on this PC' });
+  await app.engine.renameGame(game, 'Crash');
+  app.engine.launchGame(game);
+  assert.deepEqual(await ended(app, 3), { path: game });
+  const reports = app.engine.listErrorReports().map((r) => JSON.parse(r.json).message);
+  assert.equal(reports.length, 2);
+  assert.match(reports[0], /No picture on this PC/);
+  assert.match(reports[1], /code 5/);
+});
+
+test('only the cartridge save is shared, imported and exported', async () => {
+  const app = make({ player });
+  const [, game] = await add(app, put(join(app.dir, 'Uno: due.gba'.replace(':', '')), gba()));
+  await app.engine.renameGame(game, 'Uno: due?');
+  const item = (name, text) => ({
+    name,
+    data: Buffer.from(text).toString('base64'),
+    sha: createHash('sha256').update(text).digest('hex'),
+  });
+  const dir = join(app.dir, 'data/saves/Uno due');
+  const now = () => readFileSync(join(dir, 'game.sav'), 'utf8');
+  for (const name of ['Game.rxdata', 'quick.state', 'other.sav']) await assert.rejects(app.engine.replaceSaves(game, [item(name, 'x')]), /Not a save/);
+  await app.engine.replaceSaves(game, [item('game.sav', 'one')]);
+  put(join(dir, 'quick.state'), 'state');
+  put(join(dir, 'resume.state'), 'where the game was left');
+  assert.equal(now(), 'one');
+  assert.deepEqual((await app.engine.listSaves(game)).map((s) => s.name), ['game.sav']);
+  assert.ok(!existsSync(join(game, 'game.sav')));
+
+  const footer = '|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:';
+  const files = ['no.txt', 'big.sav', 'mine.dsv', 'more.srm'].map((f) => join(app.dir, 'in', f));
+  put(files[0]);
+  put(files[1], Buffer.alloc(16 * 1024 * 1024 + 1));
+  put(files[2], 'two' + footer + 'xxxx');
+  put(files[3], 'three');
+  app.host.picks = [files];
+  assert.ok(existsSync(join(dir, 'resume.state')));
+  assert.deepEqual(await app.engine.importSaves(game), { imported: ['mine.dsv'], skipped: ['no.txt', 'big.sav', 'more.srm'] });
+  assert.equal(now(), 'two');
+  assert.equal(readFileSync(join(dir, 'quick.state'), 'utf8'), 'state');
+  // It belongs to the save that was replaced.
+  assert.ok(!existsSync(join(dir, 'resume.state')));
+  const copies = join(app.dir, 'data/save-backups/Uno due');
+  assert.equal(readFileSync(join(copies, readdirSync(copies)[0], 'game.sav'), 'utf8'), 'one');
+
+  const out = join(app.dir, 'out');
+  mkdirSync(out);
+  app.host.picks = [[out]];
+  assert.deepEqual(await app.engine.exportSaves(game), { exported: ['Uno due.sav'] });
+  assert.equal(readFileSync(join(out, 'Uno due.sav'), 'utf8'), 'two');
+  await app.engine.deleteGame(game);
+  assert.ok(!existsSync(game) && !existsSync(dir) && !existsSync(copies));
+});
+
+test('the two kinds of games do not mix', async () => {
+  const app = make({ player });
+  const rpg = await install(app, GAME());
+  const [, rom] = await add(app, put(join(app.dir, 'Uno.gba'), gba()));
+  assert.deepEqual(app.engine.listGames().map((g) => g.system), ['rgss', 'gba']);
+  await assert.rejects(apply(app, put(join(app.dir, 'p.ups'), patch('ok')), rpg), { code: 'ERR_PATCH_DATA' });
+  await assert.rejects(app.engine.replaceSaves(rpg, [{ name: 'game.sav', data: '', sha: createHash('sha256').digest('hex') }]), /Not a save/);
+  // A folder that says it is something else is not a game.
+  writeFileSync(join(rom, 'retrodex.json'), '{"system":"toString"}');
+  assert.equal(app.engine.listGames().length, 1);
+});
