@@ -21,7 +21,8 @@ env:
 
 concurrency:
   group: engine-macos-${{ github.ref }}
-  cancel-in-progress: true
+  # The first build takes long: let it save its dependencies for the next one.
+  cancel-in-progress: false
 
 jobs:
   mac:
