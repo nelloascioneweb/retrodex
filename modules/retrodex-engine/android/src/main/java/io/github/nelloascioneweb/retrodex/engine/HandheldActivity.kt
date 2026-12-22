@@ -690,7 +690,7 @@ class HandheldActivity : Activity() {
     scope.launch {
       try {
         val data = LibretroDroidSession.serializeSRAM()
-        if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeAtomically(sramFile, data) }
+        if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
       } catch (e: Throwable) {
         Log.e(TAG, "SRAM save failed", e)
       }
@@ -702,11 +702,20 @@ class HandheldActivity : Activity() {
     try {
       runBlocking {
         val data = withTimeout(3000) { LibretroDroidSession.serializeSRAM() }
-        if (data.isNotEmpty()) writeAtomically(sramFile, data)
+        if (data.isNotEmpty()) writeIfChanged(sramFile, data)
       }
     } catch (e: Throwable) {
       Log.e(TAG, "SRAM save failed", e)
     }
+  }
+
+  /**
+   * The same save written again would look newer than the resume point
+   * (closing writes the cartridge save once more): only real changes.
+   */
+  private fun writeIfChanged(file: File, data: ByteArray) {
+    if (file.isFile && file.length() == data.size.toLong() && file.readBytes().contentEquals(data)) return
+    writeAtomically(file, data)
   }
 
   private fun writeAtomically(file: File, data: ByteArray) {
@@ -748,6 +757,9 @@ class HandheldActivity : Activity() {
     }
     if (started) {
       saveSramNow()
+      // Last: newer than the cartridge save just written (the core's own
+      // save files, written when it is destroyed, follow within the slack).
+      saveResumeNow()
       try {
         LibretroDroidSession.detach()
         LibretroDroidSession.destroy()
