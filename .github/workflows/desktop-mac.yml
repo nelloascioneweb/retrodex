@@ -22,6 +22,7 @@ on:
       - "src/**"
       - "modules/**"
       - ".github/workflows/desktop-mac.yml"
+      - ".github/scripts/last-build.sh"
 
 permissions:
   contents: read
@@ -72,17 +73,13 @@ jobs:
         run: npm test
       - name: Engine of the last good build
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/engine-macos.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
-          [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No Mac engine yet: run engine-macos.yml first"; exit 1; }
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n engine-macos -D "$RUNNER_TEMP/engine"
+          ../.github/scripts/last-build.sh engine-macos.yml engine-macos "$RUNNER_TEMP/engine"
           mkdir -p resources/engine
           tar -xzf "$RUNNER_TEMP/engine/engine-macos.tar.gz" -C resources/engine
           cat resources/engine/engine-commit.txt
       - name: GBA and DS player of the last good build
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=handheld-macos&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|max_by(.id).workflow_run.id')
-          [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No GBA and DS player yet: run handheld.yml first"; exit 1; }
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n handheld-macos -D "$RUNNER_TEMP/handheld"
+          ../.github/scripts/last-build.sh handheld.yml handheld-macos "$RUNNER_TEMP/handheld"
           mkdir -p resources/handheld
           tar -xzf "$RUNNER_TEMP/handheld/handheld-macos.tar.gz" -C resources/handheld
       - name: Icon and licences
