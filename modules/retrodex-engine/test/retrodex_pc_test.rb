@@ -22,6 +22,19 @@ module Graphics
   end
 end
 
+module System
+  def self.platform = 'Windows'
+  def self.data_directory = 'retrodex/saves'
+end
+
+# As in Pokemon Reborn and Desolation.
+module RTP
+  def self.getSaveFolder
+    return ENV['USERPROFILE'] + '/Saved Games/' if System.platform[/Windows/]
+    System.data_directory + '/'
+  end
+end
+
 SOURCE = File.read(File.expand_path('../android/src/main/assets/retrodex/win32_wrap.rb', __dir__), encoding: 'UTF-8')
 SECTION = SOURCE[/# >>> retrodex-pc .*?# <<< retrodex-pc/m] or abort 'section not found'
 
@@ -45,13 +58,19 @@ class PcTest < Minitest::Test
     RetrodexPC::USER_FOLDERS.each { |k| assert_nil ENV[k] }
   end
 
+  def test_b_reborn_saves_where_retrodex_looks
+    assert_equal 'retrodex/saves/', RTP.getSaveFolder
+    assert_equal 'Windows', System.platform
+  end
+
   def test_c_the_window_grows_with_the_game_screen
     assert_equal [[:window, 960, 720, true]], Graphics.calls # 640x480 at start
     Graphics.calls.clear
     Graphics.resize_screen(512, 384)
     assert_equal [[:window, 1024, 768, true]], Graphics.calls
+    # The engine goes back to 1x even when the size does not change (Reborn).
     Graphics.resize_screen(512, 384)
-    assert_equal 1, Graphics.calls.size
+    assert_equal 2, Graphics.calls.size
   end
 
   # Old Essentials (Opalo): the preload changes the game screen by itself, with

@@ -946,7 +946,9 @@ end
 # phone never needs:
 # - old games look for "Saved Games" through these variables and would write to
 #   the real one: without them they save in their own folder, as on a phone,
-#   where Retrodex finds the saves;
+#   where Retrodex finds the saves. Reborn, Desolation and the games made like
+#   them would stop there (nil + "/Saved Games/"): their save folder is chosen as
+#   on every other system, System.data_directory, which is Retrodex's own;
 # - a 512x384 window is tiny on today's screens: it opens at the biggest zoom
 #   that fits (1, 1.5, 2...). The size asked by the game when it starts is its default,
 #   not a choice, and is skipped; another one (its Options) is the player's.
@@ -971,8 +973,8 @@ module RetrodexPC
 
 	module Window
 		def resize_screen(width, height)
-			before = [self.width, self.height]
-			super.tap { RetrodexPC.fit if before != [self.width, self.height] }
+			# Also with the same size (Reborn): the engine puts the window back to 1x.
+			super.tap { RetrodexPC.fit }
 		end
 
 		def scale=(factor)
@@ -981,8 +983,15 @@ module RetrodexPC
 		end
 	end
 
+	module SaveFolder
+		def platform
+			caller_locations(1, 1)&.first&.base_label == 'getSaveFolder' ? 'Linux' : super
+		end
+	end
+
 	def self.run
 		USER_FOLDERS.each { |k| ENV.delete(k) }
+		System.singleton_class.prepend(SaveFolder) if defined?(System) && System.respond_to?(:platform)
 		return unless defined?(Graphics) && Graphics.respond_to?(:resize_screen)
 		# The engine's own: old games give another size through Graphics.width.
 		@size = [Graphics.method(:width), Graphics.method(:height)]
@@ -2449,7 +2458,7 @@ module RetrodexReborn
 			['A', 'Interagisci e conferma (anche i testi)'],
 			['B', 'Indietro. Tienilo premuto per correre'],
 			['X', 'Apri il menu (anche START). In lotta: Appunti campo'],
-			['Y', 'Turbo. In lotta: stadi di tutti i Pok\u00e9mon'],
+			['Y', "Turbo. In lotta: stadi di tutti i Pok\u00e9mon"],
 			['L', 'Salvataggio rapido'],
 			['R', 'Oggetti registrati (Usa oggetto)'],
 			['SELECT', 'In lotta: Megaevoluzione e PULSE Dex'],
