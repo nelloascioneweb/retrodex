@@ -111,8 +111,7 @@ await server.ready;
 
 const PLAY = /^\W*(play|continue)\W*$/i;
 async function addGame() {
-  await tap(en.guide.skip, 90);
-  await tap(en.tabs.add);
+  await go(en.tabs.add, en.add.choose);
   // The first of the two boxes: the game, not the patch.
   await find(en.add.choose);
   const [, x, y] = screen().find(([t]) => has(t, en.add.choose));
@@ -126,8 +125,6 @@ async function addGame() {
   await tap(/^Phone Test\.zip/);
   shot('file-chosen');
   await tap(en.add.import);
-  await find(PLAY, 90);
-  shot('library');
 }
 const ACCOUNT = new RegExp(`^${en.cloud.notConnected}\\W*$`, 'i');
 async function signIn() {
@@ -177,7 +174,10 @@ try {
 
   console.log('--- first phone, before the account');
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+  await tap(en.guide.skip, 90);
   await addGame();
+  await find(PLAY, 90);
+  shot('library');
   await play();
   await wait(5000);
   shot('game');
@@ -200,11 +200,13 @@ try {
   // Android still closes the old app for a moment, and would close the new one too.
   await wait(8000);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
-  await addGame();
+  // Signed in first: as soon as the game is added, its save is offered.
+  await tap(en.guide.skip, 90);
   await signIn();
   shot('second-signed-in');
-  await play();
-  await find(en.cloud.foundResume, 60);
+  await go(/^\W*back$/i, en.tabs.library);
+  await addGame();
+  await find(en.cloud.foundResume, 90);
   shot('found');
   await tap(en.cloud.foundResume);
   await saved('plays 3');
