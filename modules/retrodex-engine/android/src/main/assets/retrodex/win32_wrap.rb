@@ -618,7 +618,14 @@ class Win32API
 		end
 
 		if TOLERATE_ERRORS
-			System.puts("[Win32API] [#{@dll}:#{@func}] #{args.to_s}") if !@called
+			# Once per function and game: games that make a new Win32API each
+			# frame (This Gym of Mine's battery clock, GetSystemPowerStatus)
+			# filled the whole log of an error report with the same line.
+			key = "#{@dll}:#{@func}"
+			unless @called || Win32API.retrodex_logged[key]
+				System.puts("[Win32API] [#{@dll}:#{@func}] #{args.to_s}")
+				Win32API.retrodex_logged[key] = true
+			end
 			@called = true
 			return 0
 		else
@@ -632,6 +639,10 @@ end
 # would bypass the wrapper above. Point it at the wrapped call too.
 class Win32API
 	alias_method :Call, :call
+
+	def self.retrodex_logged
+		@retrodex_logged ||= {}
+	end
 end
 
 # Retrodex: write every Ruby exception raised by the game to the Android log
