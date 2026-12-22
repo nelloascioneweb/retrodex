@@ -40,8 +40,7 @@ SECTION = SOURCE[/# >>> retrodex-pc .*?# <<< retrodex-pc/m] or abort 'section no
 
 ENV['APPDATA'] = 'C:/Users/x/AppData'
 eval(SECTION) # rubocop:disable all
-PHONE = [ENV['APPDATA'], Graphics.calls.dup, Graphics.singleton_class.ancestors.include?(RetrodexPC::Window)]
-RetrodexPC.send(:remove_const, :Window)
+PHONE = [ENV['APPDATA'], Graphics.calls.dup, Graphics.respond_to?(:retrodex_resize_screen)]
 Object.send(:remove_const, :RetrodexPC)
 $RETRODEX_DESKTOP = true
 $RETRODEX_SCREEN = [1920, 1040]
@@ -88,6 +87,13 @@ class PcTest < Minitest::Test
     Graphics.calls.clear
     screen.fit
     assert_equal [[:window, 1024, 768, true]], Graphics.calls
+    # Essentials 18 (This Gym of Mine): the same with other names.
+    Object.send(:remove_const, :DEFAULTSCREENWIDTH)
+    Object.send(:remove_const, :DEFAULTSCREENHEIGHT)
+    assert_nil screen.nominal
+    Object.const_set(:SCREEN_WIDTH, 480)
+    Object.const_set(:SCREEN_HEIGHT, 320)
+    assert_equal [480, 320], screen.nominal
   end
 
   def test_d_only_a_size_chosen_by_the_player_is_applied
@@ -99,6 +105,17 @@ class PcTest < Minitest::Test
     assert_equal [[:scale, 2.0]], Graphics.calls
     Graphics.scale = 1.0
     assert_equal 1, Graphics.calls.size
+  end
+
+  # Essentials 18 (This Gym of Mine) keeps the engine's method and replaces it.
+  def test_g_a_game_with_its_own_resize_screen
+    class << Graphics
+      alias oldresizescreen resize_screen
+      def resize_screen(w, h) = oldresizescreen(w, h)
+    end
+    Graphics.calls.clear
+    Graphics.resize_screen(512, 384)
+    assert_equal [[:window, 1024, 768, true]], Graphics.calls
   end
 
   def test_e_zoom

@@ -222,14 +222,23 @@ module RetrodexScreen
 	RESIZE = Graphics.method(:resize_screen)
 	@last = nil
 
+	# The size the game draws at; Essentials 18 (This Gym of Mine) calls it
+	# SCREEN_WIDTH.
+	def self.nominal
+		[%i[DEFAULTSCREENWIDTH DEFAULTSCREENHEIGHT], %i[SCREEN_WIDTH SCREEN_HEIGHT]].each do |names|
+			return names.map { |n| Object.const_get(n) } if names.all? { |n| Object.const_defined?(n) }
+		end
+		nil
+	end
+
 	def self.fit
 		return if @off
-		return unless $ResizeFactor.is_a?(Numeric) && Object.const_defined?(:DEFAULTSCREENWIDTH)
+		return unless $ResizeFactor.is_a?(Numeric) && (width, height = nominal)
 		key = [$ResizeFactor, $ResizeOffsetX, $ResizeOffsetY]
 		return if key == @last
 		@last = key
-		w = ((DEFAULTSCREENWIDTH + 2 * $ResizeOffsetX.to_f) * $ResizeFactor).round
-		h = ((DEFAULTSCREENHEIGHT + 2 * $ResizeOffsetY.to_f) * $ResizeFactor).round
+		w = ((width + 2 * $ResizeOffsetX.to_f) * $ResizeFactor).round
+		h = ((height + 2 * $ResizeOffsetY.to_f) * $ResizeFactor).round
 		return if w < 160 || h < 120 || (w == WIDTH.call && h == HEIGHT.call)
 		RESIZE.call(w, h)
 		# RESIZE is older than the Windows app's own resize_screen.
@@ -971,15 +980,24 @@ module RetrodexPC
 		RetrodexPath.log("[Retrodex] window size not changed: #{e.class}: #{e.message}")
 	end
 
-	module Window
-		def resize_screen(width, height)
-			# Also with the same size (Reborn): the engine puts the window back to 1x.
-			super.tap { RetrodexPC.fit }
-		end
+	# Aliases, not a prepended module: games that keep the engine's resize_screen
+	# under another name and write their own (This Gym of Mine) would get this
+	# one calling theirs again.
+	def self.watch_window
+		class << Graphics
+			alias_method(:retrodex_resize_screen, :resize_screen)
+			def resize_screen(width, height)
+				# Also with the same size (Reborn): the engine puts the window back to 1x.
+				retrodex_resize_screen(width, height).tap { RetrodexPC.fit }
+			end
 
-		def scale=(factor)
-			@retrodex_game_scale ||= factor
-			super unless factor == @retrodex_game_scale
+			if method_defined?(:scale=)
+				alias_method(:retrodex_scale=, :scale=)
+				def scale=(factor)
+					@retrodex_game_scale ||= factor
+					self.retrodex_scale = factor unless factor == @retrodex_game_scale
+				end
+			end
 		end
 	end
 
@@ -995,7 +1013,7 @@ module RetrodexPC
 		return unless defined?(Graphics) && Graphics.respond_to?(:resize_screen)
 		# The engine's own: old games give another size through Graphics.width.
 		@size = [Graphics.method(:width), Graphics.method(:height)]
-		Graphics.singleton_class.prepend(Window)
+		watch_window
 		fit
 	end
 end
