@@ -203,7 +203,9 @@ jobs:
           SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=3 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
             xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-slow.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
           sleep 25; cat shots/emu-slow.txt
-          N=$(find "$GAMES/saves" -path '*slow*' -name game.sav -exec cat {} + | LC_ALL=C tr -dc Z | wc -c)
+          # The game's folder takes its name from the file: "Slow save".
+          ls -l "$GAMES/saves/"[Ss]low*
+          N=$(find "$GAMES/saves" -ipath '*slow*' -name game.sav -exec cat {} + | LC_ALL=C tr -dc Z | wc -c)
           grep -q "finishing first" shots/emu-slow.txt && [ "$N" -eq 300 ] || { echo "::error::half a save: $N bytes of 300"; exit 1; }
       - name: iPad
         run: |
