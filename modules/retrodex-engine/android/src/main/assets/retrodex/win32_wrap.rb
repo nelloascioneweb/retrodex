@@ -1330,26 +1330,15 @@ module RetrodexRuby18
 	end
 
 	# Essentials' FontInstaller copies the game's fonts into the Windows font
-	# folder and says the text "will not be optimal" when it cannot. The engine
-	# already loads the game's Fonts folder: skip it when Font.exist? finds
-	# every font (This Gym of Mine).
+	# folder and says the text "will not be optimal" when they are not there.
+	# The engine only reads the game's own Fonts folder, so this is never of
+	# use: This Gym of Mine and Xenoverse asked for it, and on a PC, where
+	# Windows refuses the copy, Xenoverse asked again at every start.
 	FONT_INSTALL = /^([ \t]*)def self\.install[ \t]*\r?\n/
 
 	def self.fix_fonts(src)
 		return nil unless src.include?('module FontInstaller') && src =~ FONT_INSTALL
-		src.sub(FONT_INSTALL) { "#{$&}#{$1}  return if (Names.all? { |n| Font.exist?(n) } rescue false)\n" }
-	end
-
-	def self.run_fonts
-		$RGSS_SCRIPTS.each do |s|
-			next unless s.is_a?(Array) && s[3].is_a?(String)
-			fixed = fix_fonts(s[3])
-			next unless fixed
-			s[3] = fixed
-			System.puts('[Retrodex] game fonts come from its Fonts folder') rescue nil
-		end
-	rescue Exception => e
-		System.puts("[Retrodex] font check not changed: #{e.class}: #{e.message}") rescue nil
+		src.sub(FONT_INSTALL) { "#{$&}#{$1}  return\n" }
 	end
 
 	def self.run_bytes
@@ -1468,7 +1457,6 @@ if $RETRODEX_RUBY18 || $RETRODEX_RUBY18_FILES
 	RetrodexRuby18.run_bytes
 	RetrodexRuby18.run_procs
 	RetrodexRuby18.run_text_entry unless $RETRODEX_DESKTOP
-	RetrodexRuby18.run_fonts
 	RetrodexStringInput18.watch
 	RetrodexEventScript18.watch
 	class Hash
@@ -4641,11 +4629,16 @@ module RetrodexEssentialsFixes
 		src.gsub(DELETE_COMBO) { "#{$1}(Input.press?(Input::CTRL) || Input.press?(Input::L))" }
 	end
 
+	def self.fix_fonts(src)
+		RetrodexRuby18.fix_fonts(src)
+	end
+
 	FIXES = [
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
 		[:fix_voltorb, 'Voltorb Flip notes on X/START'],
 		[:fix_delete_combo, 'delete save data with Down + B + L'],
+		[:fix_fonts, 'game fonts come from its Fonts folder'],
 	]
 
 	# All the fixes on one script's code: the new code, or nil if unchanged.
