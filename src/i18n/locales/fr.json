@@ -40,6 +40,11 @@
     "playTimeHours": "{{hours}} h {{minutes}} min",
     "playTimeMinutes": "{{minutes}} min",
     "options": "Options",
+    "report": "Signaler un problème",
+    "reportHint": "Que s'est-il passé, et à quel moment du jeu ? N'écris pas de données personnelles.",
+    "reportGo": "Envoyer",
+    "reportDone": "Merci !",
+    "reportDoneText": "Le message arrive aux développeurs. Sans connexion, il part dès qu'elle revient.",
     "deleteGame": "Supprimer le jeu",
     "cancel": "Annuler",
     "deleteTitle": "Supprimer {{title}} ?",
@@ -216,25 +221,34 @@
     "next": "Suivant",
     "start": "C'est parti !",
     "welcomeTitle": "Bienvenue dans Retrodex",
-    "welcomeBody": "Avec Retrodex, tu joues sur ton téléphone à tes fan games préférés, même avec des patchs de traduction. Je t'explique tout en une minute.",
-    "welcomeCloudBody": "Avec Retrodex, tu joues sur ton téléphone à tes fan games préférés, même avec des patchs de traduction. Je t'explique tout en une minute.",
+    "welcomeBody": "Avec Retrodex, tu joues sur ton téléphone à tes fan games préférés, même avec des patchs de traduction, et aux jeux GBA et DS. Je t'explique tout en une minute.",
     "gamesTitle": "D'abord : le jeu est-il compatible ?",
     "gamesBody": "Avant de télécharger un jeu, vérifie qu'il est compatible et testé par les développeurs de Retrodex. S'il ne l'est pas, demande-nous de l'ajouter !",
-    "downloadTitle": "1. Télécharge le zip",
-    "downloadBody": "Télécharge le jeu sur ton téléphone (.zip, .rar ou .7z), et le patch de traduction s'il y en a un. Laisse-les dans le dossier Téléchargements : pas besoin de les extraire, Retrodex s'en charge.",
-    "downloadWarn": "Télécharge-le d'abord ! Un zip ouvert directement depuis Drive, Discord ou WhatsApp est très lent ou ne s'ouvre pas.",
+    "downloadTitle": "1. Télécharge le jeu",
+    "downloadBody": "Télécharge le jeu sur ton téléphone (.zip, .rar ou .7z, ou une ROM .gba, .gb ou .nds), et le patch s'il y en a un. Laisse-les dans le dossier Téléchargements : pas besoin de les extraire, Retrodex s'en charge.",
+    "downloadWarn": "Télécharge-le d'abord ! Un fichier ouvert directement depuis Drive, Discord ou WhatsApp est très lent ou ne s'ouvre pas.",
     "downloadFolder": "Téléchargements",
     "addTitle": "2. Ajoute le jeu",
-    "addBody": "Touche Ajouter, puis Choisir et sélectionne le zip du jeu. Si tu as le patch, choisis-le dans le deuxième cadre. Puis touche Importer.",
+    "addBody": "Touche Ajouter, puis Choisir et sélectionne le fichier du jeu. Si tu as le patch, choisis-le dans le deuxième cadre. Puis touche Importer.",
     "addTip": "Ne ferme pas l'app pendant l'importation : un gros jeu peut prendre quelques minutes.",
     "playTitle": "3. Joue !",
-    "playBody": "Dans la Bibliothèque, touche Jouer. Les boutons à l'écran fonctionnent ainsi :",
+    "playBody": "Dans la Bibliothèque, touche Jouer. Tu peux connecter une manette ou utiliser les boutons à l'écran :",
     "keyA": "valider et parler",
     "keyB": "retour (maintiens-le pour courir)",
     "keyX": "ouvre le menu (jeux GBA et DS : START)",
     "playTip": "Appuie longuement sur un jeu dans la Bibliothèque pour les sauvegardes, la jaquette et le patch.",
+    "cloudTitle": "4. Continue où tu veux",
+    "cloudBody": "Sauvegarde depuis le menu du jeu, comme toujours. Si tu te connectes avec Google ou Apple, tes sauvegardes vont toutes seules dans le cloud : tu commences sur ton téléphone et tu continues sur l'ordinateur, ou sur un nouveau téléphone.",
+    "cloudTip": "C'est facultatif : tu trouves Compte dans Réglages. Sans compte, tes sauvegardes restent sur cet appareil.",
+    "cloudSearch": "Tu as déjà joué avec un autre programme ? Quand tu ajoutes le jeu, je cherche tes sauvegardes. Tu peux aussi les chercher depuis le menu ⋯ du jeu.",
+    "devicesTitle": "Sur tous tes appareils",
+    "devicesBody": "Retrodex existe pour Android, iPhone, iPad, PC Windows et Mac. Sur chacun, connecte-toi avec le même compte et ajoute le même jeu, avec le même patch : tu reprends où tu en étais.",
+    "devicesBodyIos": "Retrodex existe pour iPhone, iPad, PC Windows et Mac. Sur chacun, connecte-toi avec le même compte et ajoute le même jeu, avec le même patch : tu reprends où tu en étais.",
+    "devicesTip": "Seules les sauvegardes vont dans le cloud, jamais les jeux. Si la version du jeu est différente, je te préviens avant de toucher à ta partie.",
     "helpTitle": "Un problème ?",
-    "helpBody": "Si un jeu plante, Retrodex envoie un rapport anonyme pour que nous puissions le corriger (tu peux le désactiver dans Réglages). Tu retrouves ce guide dans Réglages → Guide."
+    "helpBody": "Si un jeu plante, Retrodex nous envoie tout seul un rapport anonyme (désactivable dans Réglages). Nous corrigeons l'erreur et l'app te prévient quand c'est résolu.",
+    "helpReport": "Tu as remarqué un problème ? Appuie longuement sur le jeu dans la Bibliothèque et choisis « Signaler un problème » : écris ce qui s'est passé.",
+    "helpAgain": "Tu retrouves ce guide dans Réglages → Guide."
   },
   "resolved": {
     "titleOne": "Problème résolu !",
@@ -464,14 +478,14 @@
       "bodyManyAfter": " que tu as eues, grâce aux rapports envoyés par ton PC."
     },
     "guide": {
-      "welcomeBody": "Avec Retrodex, tu joues sur PC à tes fan games préférés, même avec les patchs de traduction. Je t'explique tout en une minute.",
-      "welcomeCloudBody": "Avec Retrodex, tu joues sur PC à tes fan games préférés, même avec les patchs de traduction. Si tu te connectes, tu continues tes parties sur le téléphone. Je t'explique tout en une minute.",
-      "downloadBody": "Télécharge le jeu (.zip, .rar ou .7z), et aussi le patch de traduction s'il y en a un. Pas besoin de les extraire, Retrodex s'en charge.",
+      "welcomeBody": "Avec Retrodex, tu joues sur PC à tes fan games préférés, même avec les patchs de traduction, et aux jeux GBA et DS. Je t'explique tout en une minute.",
+      "downloadBody": "Télécharge le jeu (.zip, .rar ou .7z, ou une ROM .gba, .gb ou .nds), et aussi le patch s'il y en a un. Pas besoin de les extraire, Retrodex s'en charge.",
       "downloadWarn": "Attends que le navigateur ait fini de télécharger le fichier avant de l'ajouter.",
-      "addBody": "Ouvre Ajouter, clique sur Choisir et sélectionne le zip du jeu. Si tu as le patch, choisis-le dans le deuxième cadre. Puis clique sur Importer.",
+      "addBody": "Ouvre Ajouter, clique sur Choisir et sélectionne le fichier du jeu. Si le jeu est déjà dans un dossier, choisis son Game.exe. Si tu as le patch, choisis-le dans le deuxième cadre. Puis clique sur Importer.",
       "playBody": "Dans la Bibliothèque, clique sur Jouer. Tu peux utiliser le clavier ou une manette :",
       "playTip": "Clique sur ⋯ sur un jeu de la Bibliothèque pour les sauvegardes, la jaquette et le patch.",
-      "helpBody": "Si un jeu se bloque, Retrodex envoie un rapport anonyme pour que nous puissions le corriger (désactivable dans les Réglages). Tu retrouveras ce guide dans Réglages → Guide."
+      "cloudBody": "Sauvegarde depuis le menu du jeu, comme toujours. Si tu te connectes avec Google ou Apple, tes sauvegardes vont toutes seules dans le cloud : tu commences sur l'ordinateur et tu continues sur ton téléphone, ou l'inverse.",
+      "helpReport": "Tu as remarqué un problème ? Clique sur ⋯ sur le jeu dans la Bibliothèque et choisis « Signaler un problème » : écris ce qui s'est passé."
     }
   },
   "mac": {
@@ -500,8 +514,7 @@
       "outTitle": "Tu as déjà joué à {{title}} sur ce Mac"
     },
     "guide": {
-      "welcomeBody": "Avec Retrodex, tu joues sur Mac à tes fan games préférés, même avec les patchs de traduction. Je t'explique tout en une minute.",
-      "welcomeCloudBody": "Avec Retrodex, tu joues sur Mac à tes fan games préférés, même avec les patchs de traduction. Si tu te connectes, tu continues tes parties sur le téléphone. Je t'explique tout en une minute."
+      "welcomeBody": "Avec Retrodex, tu joues sur Mac à tes fan games préférés, même avec les patchs de traduction, et aux jeux GBA et DS. Je t'explique tout en une minute."
     }
   }
 }

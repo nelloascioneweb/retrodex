@@ -37,6 +37,7 @@ begin
     async = Win32API.new('user32', 'GetAsyncKeyState', 'i', 'i')
     before = RetrodexControls.keyboard?
     seen = {}
+    felt = {}
     1500.times do
       break if seen.size == expected.size
       Graphics.update
@@ -44,11 +45,12 @@ begin
       next unless pad.connected?
       expected.each do |name, (down, code, key)|
         next if seen[name] || !down.call
-        ok = Input.press?(code) && Input.pressex?(key) && async.call(windows[key] || key.to_s.ord) != 0
-        seen[name] = true if ok
+        ways = [Input.press?(code), Input.pressex?(key), async.call(windows[key] || key.to_s.ord) != 0]
+        felt[name] = ways
+        seen[name] = true if ways.all?
       end
     end
-    missing = expected.keys - seen.keys
+    missing = (expected.keys - seen.keys).map { |name| "#{name} #{felt[name] || 'never pressed'}" }
     log << "controller #{pad.connected? ? pad.name : 'ERROR not there'}, #{seen.size} of #{expected.size} buttons as on the phone#{" ERROR #{missing.join(', ')}" unless missing.empty?}"
     log << "texts name #{RetrodexControls.keyboard? ? 'the keyboard ERROR' : "the phone's buttons"} (at the start: #{before ? 'keyboard' : 'buttons'})"
   end

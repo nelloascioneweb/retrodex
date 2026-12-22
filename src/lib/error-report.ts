@@ -79,6 +79,12 @@ export function reportError(kind: string, e: unknown, extra?: Record<string, unk
   }
 }
 
+/** What the player wrote about a game (Library → menu of the game). */
+export function reportProblem(game: InstalledGame, text: string): void {
+  saveErrorReport({ kind: 'user_report', message: text.trim().slice(0, 1000), game_path: game.path });
+  void flushErrorReports();
+}
+
 /** Saves JS crashes before React Native shows the red screen / closes. */
 export function installJsErrorHandler(): void {
   const g = globalThis as unknown as {
@@ -111,12 +117,13 @@ export async function flushErrorReports(): Promise<void> {
   if (flushing || !canReportErrors()) return;
   flushing = true;
   try {
-    const pending = listErrorReports();
+    let pending = listErrorReports();
     if (pending.length === 0) return;
     if (!(await isReportingEnabled())) {
-      // Turned off: drop them instead of keeping them forever.
-      pending.forEach((r) => deleteErrorReport(r.id));
-      return;
+      // Turned off: only what the player chose to send, the others are not kept forever.
+      const chosen = pending.filter((r) => r.json.includes('"user_report"'));
+      pending.filter((r) => !chosen.includes(r)).forEach((r) => deleteErrorReport(r.id));
+      pending = chosen;
     }
     const id = await installId();
     let games: InstalledGame[] = [];

@@ -15,6 +15,7 @@ import {
   canManageSaves,
   canRenameGames,
   clearArt,
+  canReportErrors,
   desktopBridge,
   deleteGame,
   exportSaves,
@@ -57,6 +58,7 @@ import { GameStarting } from '@/components/game-starting';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { TextPrompt } from '@/components/text-prompt';
+import { reportProblem } from '@/lib/error-report';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import {
   cartridgeCover,
@@ -250,6 +252,15 @@ export default function LibraryScreen() {
     if (canDeleteGames()) setOptionsFor(game);
   };
 
+  // Game the player is writing about.
+  const [reportFor, setReportFor] = useState<InstalledGame | null>(null);
+  const runReport = (text: string) => {
+    if (reportFor) reportProblem(reportFor, text);
+    setReportFor(null);
+    // An iPhone shows no message while the box above is closing.
+    setTimeout(() => Alert.alert(t('library.reportDone'), t('library.reportDoneText')), 400);
+  };
+
   const optionActions = (game: InstalledGame): SheetAction[] => [
     ...(canRenameGames() ? [{ label: t('library.rename'), onPress: () => setRenameFor(game) }] : []),
     ...(canManageSaves()
@@ -287,6 +298,7 @@ export default function LibraryScreen() {
             : []),
         ]
       : []),
+    ...(canReportErrors() ? [{ label: t('library.report'), onPress: () => setReportFor(game) }] : []),
     { label: t('library.deleteGame'), destructive: true, onPress: () => void confirmDelete(game) },
   ];
 
@@ -615,6 +627,17 @@ export default function LibraryScreen() {
         cancelLabel={t('library.cancel')}
         onConfirm={runRename}
         onClose={() => setRenameFor(null)}
+      />
+
+      <TextPrompt
+        key={`report-${reportFor?.path ?? 'none'}`}
+        title={reportFor ? t('library.report') : null}
+        hint={t('library.reportHint')}
+        long
+        confirmLabel={t('library.reportGo')}
+        cancelLabel={t('library.cancel')}
+        onConfirm={runReport}
+        onClose={() => setReportFor(null)}
       />
 
       <ActionSheet

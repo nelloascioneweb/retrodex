@@ -7,6 +7,7 @@ import {
   Animated,
   Easing,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -44,8 +45,8 @@ export function openGuide() {
   setGuideOpen(true);
 }
 
-type Page = 'welcome' | 'games' | 'download' | 'add' | 'play' | 'help';
-const PAGES: Page[] = ['welcome', 'games', 'download', 'add', 'play', 'help'];
+type Page = 'welcome' | 'games' | 'download' | 'add' | 'play' | 'cloud' | 'devices' | 'help';
+const PAGES: Page[] = ['welcome', 'games', 'download', 'add', 'play', ...(CLOUD_URL ? (['cloud', 'devices'] as const) : []), 'help'];
 
 export function WelcomeGuide() {
   const { t } = useTranslation();
@@ -126,7 +127,7 @@ export function WelcomeGuide() {
 
         <View style={[styles.bottom, wide && styles.column]}>
           {page > 0 && (
-            <View style={[styles.backButton, wide && { width: 170 }]}>
+            <View style={styles.backButton}>
               <Button label={t('guide.back')} variant="secondary" onPress={() => go(page - 1)} />
             </View>
           )}
@@ -164,8 +165,19 @@ function GuidePage({ page, active, still }: { page: Page; active: boolean; still
 
   let art: ReactNode;
   let extra: ReactNode = null;
-  if (page === 'welcome' || page === 'help') art = <LogoArt active={active && !still} />;
-  else if (page === 'games') {
+  if (page === 'welcome') art = <LogoArt active={active && !still} />;
+  else if (page === 'help') {
+    art = <FixArt active={active && !still} />;
+    extra = (
+      <>
+        <Text style={styles.tip}>{t('guide.helpReport')}</Text>
+        <Text style={styles.tip}>{t('guide.helpAgain')}</Text>
+      </>
+    );
+  } else if (page === 'devices') {
+    art = <DevicesArt active={active && !still} />;
+    extra = <Text style={styles.tip}>{t('guide.devicesTip')}</Text>;
+  } else if (page === 'games') {
     art = <TrophyArt active={active && !still} />;
   } else if (page === 'download') {
     art = <DownloadArt active={active && !still} />;
@@ -173,6 +185,14 @@ function GuidePage({ page, active, still }: { page: Page; active: boolean; still
   } else if (page === 'add') {
     art = <AddArt active={active && !still} />;
     extra = <Text style={styles.tip}>{t('guide.addTip')}</Text>;
+  } else if (page === 'cloud') {
+    art = <CloudArt active={active && !still} />;
+    extra = (
+      <>
+        <Text style={styles.tip}>{t('guide.cloudTip')}</Text>
+        {desktopBridge() && <Text style={styles.tip}>{t('guide.cloudSearch')}</Text>}
+      </>
+    );
   } else {
     art = <PadArt active={active && !still} />;
     extra = (
@@ -197,7 +217,7 @@ function GuidePage({ page, active, still }: { page: Page; active: boolean; still
       <View style={styles.art}>{art}</View>
       <Animated.View style={[styles.text, rise]}>
         <Text style={styles.title}>{t(`guide.${page}Title`)}</Text>
-        <Text style={styles.body}>{t(page === 'welcome' && CLOUD_URL ? 'guide.welcomeCloudBody' : `guide.${page}Body`)}</Text>
+        <Text style={styles.body}>{t(page === 'devices' && Platform.OS === 'ios' ? 'guide.devicesBodyIos' : `guide.${page}Body`)}</Text>
         {extra}
       </Animated.View>
     </>
@@ -310,6 +330,70 @@ function AddArt({ active }: { active: boolean }) {
   );
 }
 
+/** A save that goes from the phone to the computer, and back. */
+function CloudArt({ active }: { active: boolean }) {
+  const move = useLoop(active, 1800, true);
+  return (
+    <View style={styles.devices}>
+      <View style={styles.phone}>
+        <View style={styles.phoneScreen} />
+      </View>
+      <View style={styles.way}>
+        <View style={styles.wayLine} />
+        <Animated.View
+          style={[
+            styles.save,
+            {
+              left: move.interpolate({ inputRange: [0, 1], outputRange: ['0%', '82%'] }),
+              transform: [{ translateY: move.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, -22, 0] }) }],
+            },
+          ]}
+        />
+      </View>
+      <View style={styles.computer}>
+        <View style={styles.computerScreen} />
+        <View style={styles.computerFoot} />
+      </View>
+    </View>
+  );
+}
+
+/** Phone, tablet and computer that light up in turn. */
+function DevicesArt({ active }: { active: boolean }) {
+  const turn = useLoop(active, 2400);
+  const lit = (i: number) =>
+    turn.interpolate({ inputRange: [0, i / 3, (i + 0.5) / 3, (i + 1) / 3, 1.01], outputRange: [0.2, 0.2, 1, 0.2, 0.2] });
+  return (
+    <View style={styles.devices}>
+      <View style={styles.phone}>
+        <Animated.View style={[styles.lit, { opacity: lit(0) }]} />
+      </View>
+      <View style={styles.tablet}>
+        <Animated.View style={[styles.lit, { opacity: lit(1) }]} />
+      </View>
+      <View style={styles.computer}>
+        <View style={styles.computerScreen}>
+          <Animated.View style={[styles.lit, { opacity: lit(2) }]} />
+        </View>
+        <View style={styles.computerFoot} />
+      </View>
+    </View>
+  );
+}
+
+/** An error that turns into a tick. */
+function FixArt({ active }: { active: boolean }) {
+  const fix = useLoop(active, 2000);
+  const at = (from: number, to: number) =>
+    fix.interpolate({ inputRange: [0, 0.4, 0.6, 1], outputRange: [from, from, to, to] });
+  return (
+    <View style={styles.fix}>
+      <Animated.Text style={[styles.bigGlyph, styles.fixGlyph, styles.broken, { opacity: active ? at(1, 0) : 0 }]}>!</Animated.Text>
+      <Animated.Text style={[styles.bigGlyph, styles.fixGlyph, { opacity: active ? at(0, 1) : 1 }]}>✓</Animated.Text>
+    </View>
+  );
+}
+
 const GAME_KEYS = ['A', 'B', 'X'] as const;
 
 /** The same keys as the player finds them: on the screen of a phone, on the keyboard of a PC. */
@@ -412,7 +496,7 @@ const styles = StyleSheet.create({
   keyCapText: { color: Colors.accent, fontFamily: Fonts.title, fontSize: 10, marginLeft: 2 },
   keyText: { color: Colors.text, fontSize: 15, flex: 1 },
   bottom: { flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Spacing.lg, paddingTop: Spacing.sm },
-  backButton: { width: 150 },
+  backButton: { width: '46%', maxWidth: 170 },
   logo: { width: 150, height: 150 },
   bigGlyph: { color: Colors.accent, fontSize: 96, lineHeight: 110, fontFamily: Fonts.title },
   dlRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
@@ -446,6 +530,28 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 4,
   },
   folderText: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 12 },
+  devices: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  phone: { width: 50, height: 88, borderWidth: 4, borderColor: Colors.primary, borderRadius: 8, padding: 4 },
+  phoneScreen: { flex: 1, backgroundColor: Colors.accent, opacity: 0.35 },
+  tablet: { width: 66, height: 88, borderWidth: 4, borderColor: Colors.primary, borderRadius: 8, padding: 4 },
+  lit: { flex: 1, backgroundColor: Colors.accent },
+  fix: { width: 120, height: 110 },
+  fixGlyph: { position: 'absolute', left: 0, right: 0, textAlign: 'center' },
+  broken: { color: '#FF8A8A' },
+  way: { width: 72, height: 60, justifyContent: 'center' },
+  wayLine: { borderTopWidth: 3, borderColor: Colors.border, borderStyle: 'dashed' },
+  save: { position: 'absolute', top: 22, width: 16, height: 16, backgroundColor: Colors.accent },
+  computer: { alignItems: 'center' },
+  computerScreen: {
+    width: 104,
+    height: 70,
+    padding: 4,
+    borderWidth: 4,
+    borderColor: Colors.primary,
+    borderRadius: 6,
+    backgroundColor: Colors.surfaceRaised,
+  },
+  computerFoot: { width: 56, height: 10, backgroundColor: Colors.primary },
   mini: { width: '84%', gap: Spacing.sm },
   miniCard: {
     flexDirection: 'row',

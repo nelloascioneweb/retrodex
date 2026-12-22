@@ -40,6 +40,11 @@
     "playTimeHours": "{{hours}} h {{minutes}} min",
     "playTimeMinutes": "{{minutes}} min",
     "options": "Opciones",
+    "report": "Informar de un problema",
+    "reportHint": "¿Qué ha pasado y en qué punto del juego? No escribas datos personales.",
+    "reportGo": "Enviar",
+    "reportDone": "¡Gracias!",
+    "reportDoneText": "El aviso llega a los desarrolladores. Si no hay conexión, sale en cuanto vuelva.",
     "deleteGame": "Eliminar juego",
     "cancel": "Cancelar",
     "deleteTitle": "¿Eliminar {{title}}?",
@@ -216,25 +221,34 @@
     "next": "Siguiente",
     "start": "¡Vamos!",
     "welcomeTitle": "Bienvenido a Retrodex",
-    "welcomeBody": "Con Retrodex juegas en el móvil a tus fan games favoritos, también con parches de traducción. Te lo explico todo en un minuto.",
-    "welcomeCloudBody": "Con Retrodex juegas en el móvil a tus fan games favoritos, también con parches de traducción. Te lo explico todo en un minuto.",
+    "welcomeBody": "Con Retrodex juegas en el móvil a tus fan games favoritos, también con parches de traducción, y a los juegos de GBA y DS. Te lo explico todo en un minuto.",
     "gamesTitle": "Primero: ¿el juego es compatible?",
     "gamesBody": "Antes de descargar un juego, asegúrate de que sea compatible y esté probado por los desarrolladores de Retrodex. Si no lo está, ¡pídenos que lo añadamos!",
-    "downloadTitle": "1. Descarga el zip",
-    "downloadBody": "Descarga el juego en el móvil (.zip, .rar o .7z), y también el parche de traducción si lo hay. Déjalos en la carpeta Descargas: no hace falta descomprimirlos, lo hace Retrodex.",
-    "downloadWarn": "¡Descárgalo primero! Un zip abierto directamente desde Drive, Discord o WhatsApp va muy lento o no se abre.",
+    "downloadTitle": "1. Descarga el juego",
+    "downloadBody": "Descarga el juego en el móvil (.zip, .rar o .7z, o una ROM .gba, .gb o .nds), y también el parche si lo hay. Déjalos en la carpeta Descargas: no hace falta descomprimirlos, lo hace Retrodex.",
+    "downloadWarn": "¡Descárgalo primero! Un archivo abierto directamente desde Drive, Discord o WhatsApp va muy lento o no se abre.",
     "downloadFolder": "Descargas",
     "addTitle": "2. Añade el juego",
-    "addBody": "Toca Añadir, luego Elegir archivo y selecciona el zip del juego. Si tienes el parche, elígelo en el segundo recuadro. Después toca Importar.",
+    "addBody": "Toca Añadir, luego Elegir archivo y selecciona el archivo del juego. Si tienes el parche, elígelo en el segundo recuadro. Después toca Importar.",
     "addTip": "No cierres la app durante la importación: un juego grande puede tardar unos minutos.",
     "playTitle": "3. ¡Juega!",
-    "playBody": "En la Biblioteca toca Jugar. Los botones en pantalla funcionan así:",
+    "playBody": "En la Biblioteca toca Jugar. Puedes conectar un mando o usar los botones en pantalla:",
     "keyA": "confirmar y hablar",
     "keyB": "atrás (mantenlo para correr)",
     "keyX": "abre el menú (juegos de GBA y DS: START)",
     "playTip": "Mantén pulsado un juego en la Biblioteca para partidas guardadas, portada y parche.",
+    "cloudTitle": "4. Sigue donde quieras",
+    "cloudBody": "Guarda desde el menú del juego, como siempre. Si inicias sesión con Google o Apple, tus partidas van solas a la nube: empiezas en el móvil y sigues en el ordenador, o en un móvil nuevo.",
+    "cloudTip": "Es opcional: encuentras Cuenta en Ajustes. Sin cuenta, las partidas se quedan en este dispositivo.",
+    "cloudSearch": "¿Ya jugaste con otro programa? Al añadir el juego busco tus partidas. También puedes buscarlas desde el menú ⋯ del juego.",
+    "devicesTitle": "En todos tus dispositivos",
+    "devicesBody": "Retrodex está en Android, iPhone, iPad, PC con Windows y Mac. En cada uno inicia sesión con la misma cuenta y añade el mismo juego, con el mismo parche: sigues donde lo dejaste.",
+    "devicesBodyIos": "Retrodex está en iPhone, iPad, PC con Windows y Mac. En cada uno inicia sesión con la misma cuenta y añade el mismo juego, con el mismo parche: sigues donde lo dejaste.",
+    "devicesTip": "A la nube van solo las partidas, nunca los juegos. Si la versión del juego es distinta, te aviso antes de tocar la partida.",
     "helpTitle": "¿Algo va mal?",
-    "helpBody": "Si un juego se bloquea, Retrodex envía un informe anónimo para que podamos corregirlo (puedes desactivarlo en Ajustes). Esta guía la encuentras en Ajustes → Guía."
+    "helpBody": "Si un juego se bloquea, Retrodex nos envía solo un informe anónimo (puedes desactivarlo en Ajustes). Corregimos el error y la app te avisa cuando está resuelto.",
+    "helpReport": "¿Has notado un problema? Mantén pulsado el juego en la Biblioteca y elige «Informar de un problema»: escribe qué ha pasado.",
+    "helpAgain": "Esta guía la encuentras en Ajustes → Guía."
   },
   "resolved": {
     "titleOne": "¡Problema resuelto!",
@@ -464,14 +478,14 @@
       "bodyManyAfter": " que tuviste, gracias a los informes que envió tu PC."
     },
     "guide": {
-      "welcomeBody": "Con Retrodex juegas en el PC a tus fan games favoritos, también con los parches de traducción. Te lo explico todo en un minuto.",
-      "welcomeCloudBody": "Con Retrodex juegas en el PC a tus fan games favoritos, también con los parches de traducción. Si inicias sesión, sigues tus partidas en el teléfono. Te lo explico todo en un minuto.",
-      "downloadBody": "Descarga el juego (.zip, .rar o .7z), y también el parche de traducción si lo hay. No hace falta extraerlos, lo hace Retrodex.",
+      "welcomeBody": "Con Retrodex juegas en el PC a tus fan games favoritos, también con los parches de traducción, y a los juegos de GBA y DS. Te lo explico todo en un minuto.",
+      "downloadBody": "Descarga el juego (.zip, .rar o .7z, o una ROM .gba, .gb o .nds), y también el parche si lo hay. No hace falta extraerlos, lo hace Retrodex.",
       "downloadWarn": "Espera a que el navegador termine de descargar el archivo antes de añadirlo.",
-      "addBody": "Abre Añadir, pulsa Elegir archivo y selecciona el zip del juego. Si tienes el parche, elígelo en el segundo recuadro. Después pulsa Importar.",
+      "addBody": "Abre Añadir, pulsa Elegir archivo y selecciona el archivo del juego. Si el juego ya está en una carpeta, elige su Game.exe. Si tienes el parche, elígelo en el segundo recuadro. Después pulsa Importar.",
       "playBody": "En la Biblioteca pulsa Jugar. Puedes usar el teclado o un mando:",
       "playTip": "Pulsa ⋯ en un juego de la Biblioteca para partidas, portada y parche.",
-      "helpBody": "Si un juego se bloquea, Retrodex envía un informe anónimo para que podamos corregirlo (puedes desactivarlo en Ajustes). Encontrarás esta guía en Ajustes → Guía."
+      "cloudBody": "Guarda desde el menú del juego, como siempre. Si inicias sesión con Google o Apple, tus partidas van solas a la nube: empiezas en el ordenador y sigues en el móvil, o al revés.",
+      "helpReport": "¿Has notado un problema? Pulsa ⋯ en el juego de la Biblioteca y elige «Informar de un problema»: escribe qué ha pasado."
     }
   },
   "mac": {
@@ -500,8 +514,7 @@
       "outTitle": "Ya has jugado a {{title}} en este Mac"
     },
     "guide": {
-      "welcomeBody": "Con Retrodex juegas en el Mac a tus fan games favoritos, también con los parches de traducción. Te lo explico todo en un minuto.",
-      "welcomeCloudBody": "Con Retrodex juegas en el Mac a tus fan games favoritos, también con los parches de traducción. Si inicias sesión, sigues tus partidas en el teléfono. Te lo explico todo en un minuto."
+      "welcomeBody": "Con Retrodex juegas en el Mac a tus fan games favoritos, también con los parches de traducción, y a los juegos de GBA y DS. Te lo explico todo en un minuto."
     }
   }
 }

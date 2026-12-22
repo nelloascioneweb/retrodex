@@ -38,6 +38,11 @@
     "playTimeHours": "{{hours}} h {{minutes}} min",
     "playTimeMinutes": "{{minutes}} min",
     "options": "Options",
+    "report": "Report a problem",
+    "reportHint": "What happened, and where in the game? Don't write personal details.",
+    "reportGo": "Send",
+    "reportDone": "Thank you!",
+    "reportDoneText": "Your report goes to the developers. If you're offline, it leaves as soon as you're back online.",
     "deleteGame": "Delete game",
     "cancel": "Cancel",
     "deleteTitle": "Delete {{title}}?",
@@ -213,25 +218,34 @@
     "next": "Next",
     "start": "Let's go!",
     "welcomeTitle": "Welcome to Retrodex",
-    "welcomeBody": "Retrodex lets you play your favourite fan games on your phone, translation patches included. Here is everything in one minute.",
-    "welcomeCloudBody": "Retrodex lets you play your favourite fan games on your phone, translation patches included. Here is everything in one minute.",
+    "welcomeBody": "Retrodex lets you play your favourite fan games on your phone, translation patches included, and GBA and DS games too. Here is everything in one minute.",
     "gamesTitle": "First: is the game supported?",
     "gamesBody": "Before downloading a game, make sure it's supported and tested by the Retrodex developers. If it isn't, just ask us to add it!",
-    "downloadTitle": "1. Download the zip",
-    "downloadBody": "Download the game to your phone (.zip, .rar or .7z), and the translation patch too if there is one. Leave them in the Downloads folder: no need to extract them, Retrodex does it.",
-    "downloadWarn": "Download it first! A zip opened straight from Drive, Discord or WhatsApp is very slow or won't open.",
+    "downloadTitle": "1. Download the game",
+    "downloadBody": "Download the game to your phone (.zip, .rar or .7z, or a .gba, .gb or .nds ROM), and the patch too if there is one. Leave them in the Downloads folder: no need to extract them, Retrodex does it.",
+    "downloadWarn": "Download it first! A file opened straight from Drive, Discord or WhatsApp is very slow or won't open.",
     "downloadFolder": "Downloads",
     "addTitle": "2. Add the game",
-    "addBody": "Tap Add, then Choose file and pick the game zip. If you have a patch, choose it in the second box. Then tap Import.",
+    "addBody": "Tap Add, then Choose file and pick the game file. If you have a patch, choose it in the second box. Then tap Import.",
     "addTip": "Don't close the app while importing: a big game can take a few minutes.",
     "playTitle": "3. Play!",
-    "playBody": "In the Library tap Play. The on-screen buttons work like this:",
+    "playBody": "In the Library tap Play. You can connect a controller or use the on-screen buttons:",
     "keyA": "confirm and talk",
     "keyB": "back (hold it to run)",
     "keyX": "opens the menu (GBA and DS games: START)",
     "playTip": "Press and hold a game in the Library for saves, cover and patch.",
+    "cloudTitle": "4. Carry on anywhere",
+    "cloudBody": "Save from the game's menu, as always. If you sign in with Google or Apple, your saves go to the cloud by themselves: start on your phone and continue on your computer, or on a new phone.",
+    "cloudTip": "It's optional: you'll find Account in Settings. Without an account your saves stay on this device.",
+    "cloudSearch": "Already played with another program? When you add the game I look for your saves. You can also search from the game's ⋯ menu.",
+    "devicesTitle": "On all your devices",
+    "devicesBody": "Retrodex is available for Android, iPhone, iPad, Windows PC and Mac. On each one sign in with the same account and add the same game, with the same patch: you continue where you left off.",
+    "devicesBodyIos": "Retrodex is available for iPhone, iPad, Windows PC and Mac. On each one sign in with the same account and add the same game, with the same patch: you continue where you left off.",
+    "devicesTip": "Only saves go to the cloud, never games. If the game's version is different, I tell you before touching your save.",
     "helpTitle": "Something wrong?",
-    "helpBody": "If a game crashes, Retrodex sends an anonymous report so we can fix it (you can turn it off in Settings). You'll find this guide again in Settings → Guide."
+    "helpBody": "If a game crashes, Retrodex sends us an anonymous report by itself (you can turn it off in Settings). We fix the error and the app tells you when it's solved.",
+    "helpReport": "Noticed a problem? Press and hold the game in the Library and choose “Report a problem”: write what happened.",
+    "helpAgain": "You'll find this guide again in Settings → Guide."
   },
   "resolved": {
     "titleOne": "Problem fixed!",
@@ -461,14 +475,14 @@
       "bodyManyAfter": " you had, thanks to the reports your PC sent."
     },
     "guide": {
-      "welcomeBody": "Retrodex lets you play your favourite fan games on your PC, translation patches included. Here is everything in one minute.",
-      "welcomeCloudBody": "Retrodex lets you play your favourite fan games on your PC, translation patches included. Sign in and you can carry on playing on your phone. Here is everything in one minute.",
-      "downloadBody": "Download the game (.zip, .rar or .7z), and the translation patch too if there is one. No need to extract them, Retrodex does it.",
+      "welcomeBody": "Retrodex lets you play your favourite fan games on your PC, translation patches included, and GBA and DS games too. Here is everything in one minute.",
+      "downloadBody": "Download the game (.zip, .rar or .7z, or a .gba, .gb or .nds ROM), and the patch too if there is one. No need to extract them, Retrodex does it.",
       "downloadWarn": "Wait for your browser to finish downloading the file before you add it.",
-      "addBody": "Open Add, press Choose file and pick the game zip. If you have a patch, choose it in the second box. Then press Import.",
+      "addBody": "Open Add, press Choose file and pick the game file. If the game is already in a folder, pick its Game.exe. If you have a patch, choose it in the second box. Then press Import.",
       "playBody": "In the Library press Play. You can use the keyboard or a controller:",
       "playTip": "Press ⋯ on a game in the Library for saves, cover and patch.",
-      "helpBody": "If a game crashes, Retrodex sends an anonymous report so we can fix it (you can turn it off in Settings). You'll find this guide again in Settings → Guide."
+      "cloudBody": "Save from the game's menu, as always. If you sign in with Google or Apple, your saves go to the cloud by themselves: start on your computer and continue on your phone, or the other way round.",
+      "helpReport": "Noticed a problem? Press ⋯ on the game in the Library and choose “Report a problem”: write what happened."
     }
   },
   "mac": {
@@ -497,8 +511,7 @@
       "outTitle": "You’ve already played {{title}} on this Mac"
     },
     "guide": {
-      "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included. Here is everything in one minute.",
-      "welcomeCloudBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included. Sign in and you can carry on playing on your phone. Here is everything in one minute."
+      "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included, and GBA and DS games too. Here is everything in one minute."
     }
   }
 }

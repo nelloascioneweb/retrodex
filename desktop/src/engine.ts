@@ -122,6 +122,7 @@ export class Engine {
   /** What outsideSaves() last found, by game. */
   private outside = new Map<string, string[]>();
   private running: { path: string } | null = null;
+  private lastLog: { game: string; text: string } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
   private readonly sound: typeof SPARE_SOUND;
@@ -986,6 +987,7 @@ export class Engine {
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
     const keep = (d: string) => {
       log = (log + d).slice(-60_000);
+      this.lastLog = { game, text: log };
       file.write(d);
       // Only now the game has its window: earlier, Windows would bring another
       // program to the front and could open the game behind it.
@@ -1014,17 +1016,12 @@ export class Engine {
   // ---------- error reports ----------
 
   private reportCrash(game: string, code: number | null, error: Error | undefined, log: string): void {
-    const tail = log
-      .split('\n')
-      .filter((l) => !l.includes('warning:') && !l.includes('bLocation'))
-      .join('\n')
-      .slice(-8000);
     this.saveErrorReport(
       JSON.stringify({
         kind: 'native',
         message: `${MAC ? 'Mac' : 'Windows'}: ${error ? error.message : `engine closed with code ${code}`}`,
         game_path: game.replaceAll('\\', '/'),
-        log_tail: tail,
+        log_tail: logTail(log),
       })
     );
   }
@@ -1032,7 +1029,10 @@ export class Engine {
   saveErrorReport(json: string): void {
     const dir = this.reportsDir();
     mkdirSync(dir, { recursive: true });
-    const report = { occurred_at: new Date().toISOString(), ...(JSON.parse(json) as object) };
+    const said = JSON.parse(json) as Record<string, unknown>;
+    // Written by the player: what the game did the last time helps to understand.
+    if (said.kind === 'user_report' && this.lastLog && this.lastLog.game === said.game_path) said.log_tail = logTail(this.lastLog.text);
+    const report = { occurred_at: new Date().toISOString(), ...said };
     writeFileSync(join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.json`), JSON.stringify(report));
     const all = readdirSync(dir).sort();
     for (const f of all.slice(0, Math.max(0, all.length - 20))) rmSync(join(dir, f), { force: true });
@@ -1093,6 +1093,13 @@ const ALREADY_OPEN: Record<string, string> = {
   es: 'Ya hay un juego abierto. Ciérralo para abrir otro.',
   fr: 'Un jeu est déjà ouvert. Ferme-le pour en ouvrir un autre.',
 };
+
+const logTail = (log: string) =>
+  log
+    .split('\n')
+    .filter((l) => !l.includes('warning:') && !l.includes('bLocation'))
+    .join('\n')
+    .slice(-8000);
 
 const isFolder = (path: string) => statSync(path).isDirectory();
 

@@ -24,6 +24,7 @@ When something goes wrong (a game that does not start, a failed import, a crash)
 Retrodex sends a technical report so the problem can be fixed. A report contains:
 
 - the error message and the last lines of the technical log;
+- what you write, if you choose "Report a problem" in a game's menu (this one is sent even with automatic reports turned off);
 - the name of the game folder, the game title and the name of the translation patch, if any;
 - the versions of the app, of the update and of the game engine;
 - the phone model (for example "OPPO CPH2659") and the Android version (on a PC, only the Windows version);
@@ -159,6 +160,7 @@ chiusura improvvisa), Retrodex invia un rapporto tecnico per poter correggere il
 problema. Contiene:
 
 - il messaggio di errore e le ultime righe del log tecnico;
+- quello che scrivi tu, se scegli «Segnala un problema» nel menu di un gioco (parte anche con i rapporti automatici spenti);
 - il nome della cartella del gioco, il titolo del gioco e il nome dell'eventuale patch di traduzione;
 - le versioni dell'app, dell'aggiornamento e del motore di gioco;
 - il modello del telefono (per esempio "OPPO CPH2659") e la versione di Android (su PC solo la versione di Windows);

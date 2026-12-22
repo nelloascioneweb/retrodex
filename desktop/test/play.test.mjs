@@ -145,6 +145,13 @@ test('a game starts with its own folders and says when it ends', { skip: process
   assert.match(JSON.parse(r.json).message, /code 3/);
   assert.match(JSON.parse(r.json).log_tail, /boom/);
   app.engine.deleteErrorReport(r.id);
+  // What the player writes about this game goes with its last log.
+  app.engine.saveErrorReport(JSON.stringify({ kind: 'user_report', message: 'Too dark', game_path: game }));
+  app.engine.saveErrorReport(JSON.stringify({ kind: 'user_report', message: 'Other', game_path: game + '2' }));
+  const said = app.engine.listErrorReports().map((x) => JSON.parse(x.json)).sort((a, b) => (a.message < b.message ? 1 : -1));
+  assert.match(said[0].log_tail, /boom/);
+  assert.equal(said[1].log_tail, undefined);
+  for (const x of app.engine.listErrorReports()) app.engine.deleteErrorReport(x.id);
   assert.deepEqual(app.engine.listErrorReports(), []);
   // A PC without a graphics card: the engine's words reach the page.
   put(join(engine, ENGINE_EXE), '#!/bin/sh\necho "[Retrodex] cannot start: OpenGL 2.0 is required" >&2\n');
