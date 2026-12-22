@@ -27,7 +27,12 @@ const game = zip(join(data, 'Test game.zip'), [
 
 const app = await _electron.launch({
   ...(packed ? { executablePath: packed, args: [] } : { args: ['--no-sandbox', desktop] }),
-  env: { ...process.env, RETRODEX_DATA: join(data, 'Retrodex') },
+  // The GBA player plays by itself: a picture, a save state in slot 1, then back to the Library.
+  env: {
+    ...process.env,
+    RETRODEX_DATA: join(data, 'Retrodex'),
+    RETRODEX_HANDHELD_SCRIPT: 'wait 600;key Escape;key Down;key Return;wait 5;key Return;wait 60;quit',
+  },
 });
 const errors = [];
 let failed = null;
@@ -101,6 +106,32 @@ try {
   await picture('4-library');
   const now = await state();
   if (now.minimized || !now.visible) throw new Error('The library did not come back after the game');
+  // A GBA game: a free test program (jsmolka/gba-tests), when the workflow brings it.
+  if (process.env.GBA_ROM) {
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+    }, process.env.GBA_ROM);
+    await press(/^(Aggiungi|Add)$/);
+    await press(/^(Scegli file|Choose file)$/);
+    await press(/^(Importa|Import)$/);
+    const play = page.getByText(/^\W*(Gioca|Play)\W*$/i).first();
+    await play.waitFor();
+    await page.waitForTimeout(500);
+    await picture('5-library');
+    await play.click();
+    await page.waitForTimeout(3000);
+    await wholeScreen('6-gba');
+    const folder = join(data, 'Retrodex', 'saves', readdirSync(join(data, 'Retrodex', 'saves')).find((n) => n !== 'Test game') ?? 'none');
+    for (let i = 0; i < 40 && !existsSync(join(folder, 'resume.state')); i++) await page.waitForTimeout(500);
+    await page.waitForTimeout(3000);
+    const kept = existsSync(folder) ? readdirSync(folder) : [];
+    console.log('GBA saves:', kept.join(' '));
+    console.log(readFileSync(join(data, 'Retrodex', 'engine.log'), 'utf8').slice(-2000));
+    for (const f of ['game.sav', 'quick.state', 'state-1.png', 'resume.state']) if (!kept.includes(f)) throw new Error('GBA: no ' + f);
+    const after = await state();
+    if (after.minimized || !after.visible) throw new Error('The library did not come back after the GBA game');
+    await picture('7-library');
+  }
   if (errors.length) throw new Error(errors.join('\n'));
 } catch (e) {
   failed = e;

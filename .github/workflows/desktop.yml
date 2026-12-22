@@ -61,7 +61,7 @@ jobs:
           cat resources/engine/engine-commit.txt
       - name: GBA and DS player of the last good build
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/handheld.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=handheld-windows&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|max_by(.id).workflow_run.id')
           [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No GBA and DS player yet: run handheld.yml first"; exit 1; }
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n handheld-windows -D resources/handheld
           ls -la resources/handheld
@@ -104,7 +104,8 @@ jobs:
           GDB: ${{ steps.msys2.outputs.msys2-location }}\mingw64\bin\gdb.exe
         run: |
           npm install --no-save playwright-core@1
-          node test/window.mjs out/win-unpacked/Retrodex.exe
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
+          GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs out/win-unpacked/Retrodex.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -74,10 +74,6 @@ jobs:
             echo "== $f"; objdump -p "$f" | grep "DLL Name"
             ! ldd "$f" | grep -i "/mingw64/"
           done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: handheld-windows
-          path: out
       - name: Sources (GPL)
         run: tar --exclude=.git -czf handheld-src.tar.gz src build/*/_deps/*-src engine/handheld emulators modules/retrodex-engine/ios/libretro.h modules/retrodex-engine/ios/RetrodexRomPatch.c modules/retrodex-engine/ios/RetrodexRomPatch.h
       - uses: actions/upload-artifact@v4
@@ -91,6 +87,11 @@ jobs:
       - name: Try it
         timeout-minutes: 6
         run: engine/handheld/test/try.sh "$(cygpath -m "$PWD")/out/handheld.exe" roms "$(cygpath -m "$PWD")/try"
+      # Only a player that passed the trial: the apps' workflows take the newest one.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handheld-windows
+          path: out
       - name: Pictures
         if: always()
         run: |
@@ -117,10 +118,6 @@ jobs:
           codesign --force --options runtime --entitlements desktop/build/entitlements.mac.plist --sign - "$A"
           codesign --verify --deep --strict "$A"
           tar -czf handheld-macos.tar.gz -C out .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: handheld-macos
-          path: handheld-macos.tar.gz
       - uses: actions/download-artifact@v4
         with:
           name: handheld-test-roms
@@ -128,6 +125,11 @@ jobs:
       - name: Try it
         timeout-minutes: 6
         run: engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"
+      # Only a player that passed the trial: the apps' workflows take the newest one.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handheld-macos
+          path: handheld-macos.tar.gz
       - name: Pictures
         if: always()
         run: |
