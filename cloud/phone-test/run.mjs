@@ -74,7 +74,8 @@ async function tap(what, seconds) {
   sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
   await wait(900);
 }
-const save = () => sh(`cat $(find /sdcard/Android/data/${APP} /data/data/${APP} -name Game.rxdata -path "*saves*" 2>/dev/null | head -1) 2>/dev/null || true`).trim();
+const FILES = `/data/media/0/Android/data/${APP}`;
+const save = () => sh(`cat $(find ${FILES} -name Game.rxdata -path "*saves*" 2>/dev/null | head -1) </dev/null 2>/dev/null || true`).trim();
 async function saved(text, seconds = 90) {
   for (const end = Date.now() + seconds * 1000; save() !== text; await wait(1000))
     if (Date.now() > end) throw new Error(`The save says "${save()}", not "${text}"`);
@@ -152,7 +153,7 @@ try {
   adb('wait-for-device');
   sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0');
   // A machine this slow makes Android complain about its own programs.
-  sh('settings put global hide_error_dialogs 1');
+  sh('settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');
   await wait(20_000);
   // Chrome without its welcome pages.
   sh(`echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome`);
@@ -181,7 +182,6 @@ try {
 
   console.log('--- second phone');
   sh(`pm clear ${APP}`);
-  sh(`rm -rf /sdcard/Android/data/${APP}`);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await addGame();
   await signIn();
@@ -199,7 +199,8 @@ try {
   failed = e;
   console.log(String(e.stack ?? e));
   try { shot('failed'); } catch {}
-  console.log(adb('logcat', '-d', '-t', '400', '-s', 'ReactNativeJS:*', 'AndroidRuntime:*', 'mkxp:*', 'DEBUG:*', 'ActivityManager:W'));
+  console.log(sh(`find ${FILES} -type f | head -40`));
+  console.log(adb('logcat', '-d').split('\n').filter((l) => /ReactNativeJS|mkxp|Retrodex|SDL|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-150).join('\n'));
 }
 await server.dispose();
 process.exit(failed ? 1 : 0);
