@@ -87,6 +87,8 @@ export class Sync {
   private readonly cloud: Cloud;
   private readonly store: MemoryStore;
   private readonly now: () => number;
+  /** Told about errors that are not the network's: the player only reads that it will be tried again. */
+  private readonly report: (err: unknown) => void;
   private memory: Memory = { games: {}, cloud: [] };
   private loaded: Promise<void> | null = null;
   /** One job at a time for each game. */
@@ -94,11 +96,12 @@ export class Sync {
   /** Saves being written on this device right now. */
   private writing = new Map<string, Promise<unknown>>();
 
-  constructor(device: Device, cloud: Cloud, store: MemoryStore, now: () => number = Date.now) {
+  constructor(device: Device, cloud: Cloud, store: MemoryStore, now: () => number = Date.now, report: (err: unknown) => void = () => {}) {
     this.device = device;
     this.cloud = cloud;
     this.store = store;
     this.now = now;
+    this.report = report;
   }
 
   private ready(): Promise<void> {
@@ -403,6 +406,12 @@ export class Sync {
     });
   }
 
+  /** The save of this device goes among the previous versions. Throws if it could not: then nothing may replace it here. */
+  private async archive(game: SyncGame, l: Look): Promise<void> {
+    const r = await this.push(game.path, l.slot, { ...this.body(l, game, this.entry(l.slot)?.rev ?? 0), archive: true });
+    if (!r.ok) throw new CloudError(409, 'conflict');
+  }
+
   // ---------- what the screens call ----------
 
   /** Resolves when no save of this game is being written: only then the game may start. */
@@ -470,7 +479,9 @@ export class Sync {
         if (e && base?.hash === l.hash) return 'same';
         return await this.upload(game, l);
       } catch (err) {
-        return noteOf(err);
+        const note = noteOf(err);
+        if (note === 'failed') this.report(err);
+        return note;
       }
     });
   }
@@ -491,8 +502,7 @@ export class Sync {
       const l = await this.look(game);
       const e = this.entry(l.slot);
       if (!e) return;
-      if (l.files.length && setHash(e.files) !== l.hash)
-        await this.push(game.path, l.slot, { ...this.body(l, game, e.rev), archive: true });
+      if (l.files.length && setHash(e.files) !== l.hash) await this.archive(game, l);
       await this.take(game, l, e);
     });
   }
@@ -504,13 +514,10 @@ export class Sync {
       const e = this.entry(slot);
       if (!e) return;
       const l = await this.look(game);
-      const there = this.entry(l.slot);
       if (l.files.length && l.slot !== slot) {
         const state = this.stateOf(l);
-        if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick'))
-          await this.push(game.path, l.slot, { ...this.body(l, game, there?.rev ?? 0), archive: true });
-      } else if (l.files.length && setHash(e.files) !== l.hash)
-        await this.push(game.path, l.slot, { ...this.body(l, game, e.rev), archive: true });
+        if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick')) await this.archive(game, l);
+      } else if (l.files.length && setHash(e.files) !== l.hash) await this.archive(game, l);
       const ignore = [...new Set([...l.memory.ignore, l.slot])].filter((s) => s !== slot);
       await this.take(game, { ...l, memory: { ...l.memory, ignore } }, e);
     });
@@ -532,7 +539,10 @@ export class Sync {
       const from = this.entry(slot);
       if (!from) return;
       let l = await this.look(game);
-      if (l.files.length && this.stateOf(l) === 'wait') await this.upload(game, l);
+      if (l.files.length) {
+        const state = this.stateOf(l);
+        if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick')) await this.archive(game, l);
+      }
       l = await this.look(game);
       await this.download(game.path, from.files);
       l = { ...(await this.look(game)), memory: { ...l.memory, playMs: from.playMs } };

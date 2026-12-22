@@ -14,6 +14,10 @@ import {
   canManageArt,
   canManageSaves,
   canRenameGames,
+  canRestoreSaves,
+  listSaveCopies,
+  restoreSaveCopy,
+  type SaveCopy,
   clearArt,
   canReportErrors,
   desktopBridge,
@@ -38,6 +42,7 @@ import {
   cloudAvailable,
   deleteWarning,
   gameAdded,
+  when,
   gameDeleted,
   gameEnded,
   openGameVersions,
@@ -270,12 +275,39 @@ export default function LibraryScreen() {
     setTimeout(() => Alert.alert(t('library.reportDone'), t('library.reportDoneText')), 400);
   };
 
+  // The safety copies of a game, to choose one.
+  const [copiesFor, setCopiesFor] = useState<{ game: InstalledGame; copies: SaveCopy[] } | null>(null);
+
+  const showCopies = async (game: InstalledGame) => {
+    const copies = await listSaveCopies(game.path).catch(() => []);
+    if (copies.length) setCopiesFor({ game, copies });
+    else Alert.alert(t('library.copiesNone'), t('library.copiesNoneText'));
+  };
+
+  const askCopy = (game: InstalledGame, copy: SaveCopy) =>
+    Alert.alert(t('library.copyTitle'), t('library.copyText', { when: when(copy.savedAt) }), [
+      { text: t('library.cancel'), style: 'cancel' },
+      {
+        text: t('library.copyGo'),
+        onPress: async () => {
+          try {
+            await restoreSaveCopy(game.path, copy.id);
+            void savesChanged(game);
+            Alert.alert(t('library.copyDone'));
+          } catch (e) {
+            Alert.alert(t('library.savesError', { message: (e as Error).message }));
+          }
+        },
+      },
+    ]);
+
   const optionActions = (game: InstalledGame): SheetAction[] => [
     ...(canRenameGames() ? [{ label: t('library.rename'), onPress: () => setRenameFor(game) }] : []),
     ...(canManageSaves()
       ? [
           { label: t('library.exportSaves'), onPress: () => saveExport(game) },
           { label: t('library.importSaves'), onPress: () => saveImport(game) },
+          ...(canRestoreSaves() ? [{ label: t('library.copies'), onPress: () => void showCopies(game) }] : []),
           ...(desktopBridge() ? [{ label: t('library.searchSaves'), onPress: () => void searchOutside(game) }] : []),
         ]
       : []),
@@ -655,6 +687,17 @@ export default function LibraryScreen() {
         actions={optionsFor ? optionActions(optionsFor) : []}
         cancelLabel={t('library.cancel')}
         onClose={() => setOptionsFor(null)}
+      />
+      <ActionSheet
+        title={copiesFor ? t('library.copies') : null}
+        note={t('library.copiesNote')}
+        actions={(copiesFor?.copies ?? []).map((copy) => ({
+          key: copy.id,
+          label: when(copy.savedAt),
+          onPress: () => copiesFor && askCopy(copiesFor.game, copy),
+        }))}
+        cancelLabel={t('library.cancel')}
+        onClose={() => setCopiesFor(null)}
       />
     </Screen>
   );

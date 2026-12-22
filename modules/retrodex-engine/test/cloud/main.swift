@@ -74,5 +74,48 @@ for i in 0..<8 {
   usleep(3000)
 }
 ok(read(gba.saves.appendingPathComponent("quick.state")) == "state", "quick state untouched")
-ok(try FileManager.default.contentsOfDirectory(atPath: gba.backups.path).count == 5, "five backups")
+ok(gba.copies().count == 6, "six copies")
+
+// Safety copies: only when something changed, the last of each day, back in use when asked.
+let safe = make("Safe")
+try safe.snapshot()
+ok(safe.copies().isEmpty, "nothing to copy")
+try write(safe.saves.appendingPathComponent("Game.rxdata"), "good", t + 100_000)
+try safe.snapshot()
+try safe.snapshot()
+ok(safe.copies().count == 1, "one copy of the same save")
+ok(safe.files(of: safe.copies()[0])[0].mtime == t + 100_000, "the copy keeps its date")
+try write(safe.saves.appendingPathComponent("Game.rxdata"), "damaged", t + 200_000)
+try safe.restore(safe.copies()[0])
+ok(read(safe.saves.appendingPathComponent("Game.rxdata")) == "good", "restored")
+ok(read(safe.files(of: safe.copies()[0])[0].url) == "damaged", "what was there is a copy too")
+for day in 1...12 {
+  for n in 0..<2 {
+    let id = Int64(t) + Int64(day) * 86_400_000 + Int64(n)
+    try write(safe.backups.appendingPathComponent("\(id)/Game.rxdata"), "\(day).\(n)", t)
+  }
+}
+try write(safe.saves.appendingPathComponent("Game.rxdata"), "today", t + 300_000)
+try safe.snapshot()
+ok(safe.copies().count == 10, "last six and seven days: \(safe.copies())")
+try write(safe.backups.appendingPathComponent("part/Game.rxdata"), "half a copy", t)
+ok(safe.copies().count == 10, "a copy left halfway does not count")
+ok((try? safe.restore(1)) == nil, "restored a copy that is not there")
+
+// A patch, or the game again, over a game that saves next to Game.ini.
+let before = make("Patched")
+try write(before.game.appendingPathComponent("Game.rxdata"), "forty hours", t + 100_000)
+let beside = try before.protect()
+try write(before.game.appendingPathComponent("Game.rxdata"), "ships with the patch", t + 500_000)
+try RetrodexCloudSaves.giveBack(beside)
+let after = RetrodexCloudSaves(game: before.game, saves: before.saves, backups: before.backups, handheld: false,
+                               installedAt: Date().timeIntervalSince1970 * 1000)
+ok(read(before.game.appendingPathComponent("Game.rxdata")) == "forty hours", "the game still finds the save")
+ok(read(after.list()[0].url) == "forty hours", "still the player's save")
+
+// A file of the game replaced by a save from the cloud is kept as well.
+let hidden = make("Hidden")
+try write(hidden.game.appendingPathComponent("Game.rxdata"), "looks old", t)
+try hidden.replace(set("Game.rxdata", "cloud"))
+ok(read(hidden.files(of: hidden.copies()[0])[0].url) == "looks old", "kept before replacing")
 print("\(checks) checks passed")

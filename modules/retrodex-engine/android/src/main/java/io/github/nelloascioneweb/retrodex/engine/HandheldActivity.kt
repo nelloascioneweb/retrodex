@@ -52,6 +52,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.io.IOException
 
 /**
  * Plays GBA / GB / DS games with the libretro cores (mGBA, melonDS DS)
@@ -109,6 +110,8 @@ class HandheldActivity : Activity() {
   // never stop writing are not waited for longer than SAVING_MAX_MS.
   private var sramSeen: ByteArray? = null
   private var sramWriting = false
+  /** The last save did not fit on the storage: it is tried again. */
+  private var notSaved = false
   private var sramSince = 0L
   private var sramChanged = 0L
   private var leaving = false
@@ -605,7 +608,7 @@ class HandheldActivity : Activity() {
           null
         }
         withContext(Dispatchers.IO) {
-          writeAtomically(stateFile(slot), data)
+          CloudSaves.write(stateFile(slot), data)
           val png = thumbFile(slot)
           if (shot != null) {
             val tmp = File(png.path + ".part")
@@ -678,7 +681,7 @@ class HandheldActivity : Activity() {
     try {
       runBlocking {
         val data = withTimeout(3000) { LibretroDroidSession.serializeState() }
-        if (data.isNotEmpty()) writeAtomically(resumeFile, data)
+        if (data.isNotEmpty()) CloudSaves.write(resumeFile, data)
       }
     } catch (e: Throwable) {
       Log.e(TAG, "Resume state not saved", e)
@@ -749,9 +752,9 @@ class HandheldActivity : Activity() {
         if (data.isEmpty()) return@launch
         val before = sramWriting
         isWriting(data)
-        if (before && !sramWriting) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
+        if ((before || notSaved) && !sramWriting) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
       } catch (e: Throwable) {
-        Log.e(TAG, "SRAM save failed", e)
+        warnNotSaved(e)
       }
     }
   }
@@ -764,7 +767,7 @@ class HandheldActivity : Activity() {
         if (data.isNotEmpty() && !isWriting(data)) writeIfChanged(sramFile, data)
       }
     } catch (e: Throwable) {
-      Log.e(TAG, "SRAM save failed", e)
+      warnNotSaved(e)
     }
   }
 
@@ -776,16 +779,16 @@ class HandheldActivity : Activity() {
     if (file.isFile && file.length() == data.size.toLong() && file.readBytes().contentEquals(data)) return
     // Nothing was ever saved: no file, or it would look like a save.
     if (!file.isFile && data.all { it == data[0] }) return
-    writeAtomically(file, data)
+    CloudSaves.write(file, data)
+    if (file == sramFile) notSaved = false
   }
 
-  private fun writeAtomically(file: File, data: ByteArray) {
-    val tmp = File(file.path + ".part")
-    tmp.writeBytes(data)
-    if (!tmp.renameTo(file)) {
-      file.delete()
-      tmp.renameTo(file)
-    }
+  /** The game believes it has saved: if the storage did not take it, the player must know. */
+  private fun warnNotSaved(e: Throwable) {
+    Log.e(TAG, "SRAM save failed", e)
+    if (e !is IOException || notSaved) return
+    notSaved = true
+    runOnUiThread { Toast.makeText(this, getString(R.string.emu_not_saved), Toast.LENGTH_LONG).show() }
   }
 
   /** Back to the Library. A save the game is writing is finished first, without sound. */
@@ -809,7 +812,7 @@ class HandheldActivity : Activity() {
         }
         if (data.isNotEmpty()) withContext(Dispatchers.IO) { writeIfChanged(sramFile, data) }
       } catch (e: Throwable) {
-        Log.e(TAG, "SRAM save failed", e)
+        warnNotSaved(e)
       }
       finish()
     }

@@ -952,6 +952,48 @@ end
 RetrodexPath.log("[Retrodex] preload active: case-insensitive file names on")
 # <<< retrodex-path
 
+# >>> retrodex-whole-save (tested by modules/retrodex-engine/test/retrodex_whole_save_test.rb)
+# Games empty the old save and then write the new one in its place: an app
+# closed in that moment, or a full storage, leaves half a save and no old one.
+# The new save is written beside it and takes its place only when complete.
+module RetrodexWholeSave
+	NAME = /\.(rxdata|rvdata2?)\z/i
+
+	def open(path, *args, **opts, &block)
+		return super unless block && opts.empty? && args.length == 1 && args[0].is_a?(String) && args[0] =~ /\Aw[bt]?\z/
+		return super unless path.is_a?(String) && path =~ NAME
+		to = RetrodexPath.real_for_write(path)
+		return super unless File.retrodex_exact_file?(to)
+		part = "#{to}.part"
+		error = $!
+		begin
+			super(part, *args) do |f|
+				begin
+					block.call(f)
+				ensure
+					unless f.closed?
+						f.flush
+						f.fsync rescue nil
+					end
+				end
+			end
+		ensure
+			# Also after a "return" or "break" in the game's block: only an error leaves the old save.
+			$!.equal?(error) ? RetrodexWholeSave.put(part, to) : (File.delete(part) rescue nil)
+		end
+	end
+
+	def self.put(part, to)
+		File.rename(part, to)
+	rescue SystemCallError
+		# Something is reading the old file (an antivirus on Windows): written over it.
+		IO.binwrite(to, IO.binread(part))
+		File.delete(part)
+	end
+end
+File.singleton_class.prepend(RetrodexWholeSave)
+# <<< retrodex-whole-save
+
 # Windows always has %TEMP%; Android has no TEMP/TMP (Essentials does
 # Dir.chdir(ENV["TEMP"]) and stops with a TypeError).
 begin

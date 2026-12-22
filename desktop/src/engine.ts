@@ -267,9 +267,17 @@ export class Engine {
   async deleteGame(path: string): Promise<void> {
     const game = this.game(path);
     if (this.running?.path === game) throw new Error('The game is open');
+    // The saves become a safety copy: adding the game again offers it.
+    try {
+      this.saves(game).snapshot();
+    } catch {
+      // No space left, maybe the reason for deleting: the pictures go first.
+      rmSync(join(game, 'Graphics'), { recursive: true, force: true });
+      this.saves(game).snapshot();
+    }
     // The game first: if a file is in use the saves stay.
     rmSync(game, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    for (const dir of [this.saveDir(game), this.artDir(game), this.backupsDir(game)])
+    for (const dir of [this.saveDir(game), this.artDir(game)])
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
@@ -528,6 +536,7 @@ export class Engine {
     const name = this.prepared.get(uri)?.inner ?? pickedName;
     if (this.system(game)) return this.applyRomPatch(uri, path, name, pickedName, game);
     if (!archiveType(path)) throw new CodedError('ERR_PATCH_DATA', 'Not an archive: ' + name);
+    const giveBack = this.saves(game).protect();
     const names = (await this.zip().list(path)).map((e) => e.name);
     const adaptive = dataPrefix(names);
     if (adaptive === null && classify(names) === 'installer')
@@ -579,6 +588,7 @@ export class Engine {
       report(1);
       return written;
     } finally {
+      giveBack();
       rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     }
   }
@@ -642,6 +652,15 @@ export class Engine {
       content.set(f.name, data);
     }
     this.saves(path).replace(content);
+  }
+
+  /** The safety copies kept on this computer, newest first. */
+  async listSaveCopies(path: string) {
+    return this.saves(path).copies();
+  }
+
+  async restoreSaveCopy(path: string, id: string): Promise<void> {
+    this.saves(path).restore(id);
   }
 
   /** While a game runs, "onSavesChanged" when it has finished writing a save. */
@@ -924,12 +943,18 @@ export class Engine {
     if (this.running) throw new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en);
     const saves = this.saveDir(game);
     mkdirSync(saves, { recursive: true });
+    try {
+      // Whatever happens during the game, the saves of before are kept.
+      this.saves(game).snapshot();
+    } catch (e) {
+      console.error('No safety copy of the saves', e);
+    }
     const system = this.system(game);
     if (system) {
       const own = join(this.paths.data, 'handheld');
       mkdirSync(own, { recursive: true });
       const title = String(this.meta(game).title || basename(game));
-      const args = { system, rom: this.rom(game), saves, data: own, title, lang: this.language() };
+      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language() };
       this.run(
         game,
         this.emulator(...Object.entries(args).flatMap(([name, value]) => ['--' + name, value])),

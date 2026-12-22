@@ -108,7 +108,56 @@ public class CloudSavesTest {
             Thread.sleep(3);
         }
         ok(read(new File(saves, "quick.state")).equals("state"), "quick state untouched");
-        ok(new File(root, "backups/Gba").listFiles().length == 5, "five backups");
+        ok(gba.copies().size() == 6, "six copies");
+
+        // Safety copies: only when something changed, the last of each day, back in use when asked.
+        saves = new File(root, "saves/Safe");
+        back = new File(root, "backups/Safe");
+        game = new File(root, "games/Safe");
+        CloudSaves safe = new CloudSaves(game, saves, back, false, t);
+        safe.snapshot();
+        ok(safe.copies().isEmpty(), "nothing to copy");
+        write(new File(saves, "Game.rxdata"), "good", t + 100_000);
+        safe.snapshot();
+        safe.snapshot();
+        ok(safe.copies().size() == 1, "one copy of the same save");
+        ok(CloudSaves.filesOf(safe.copies().get(0)).get(0).lastModified() == t + 100_000, "the copy keeps its date");
+        write(new File(saves, "Game.rxdata"), "damaged", t + 200_000);
+        safe.restore(safe.copies().get(0).getName());
+        ok(read(new File(saves, "Game.rxdata")).equals("good"), "restored");
+        ok(read(new File(safe.copies().get(0), "Game.rxdata")).equals("damaged"), "what was there is a copy too");
+        for (int day = 1; day <= 12; day++)
+            for (int n = 0; n < 2; n++) write(new File(back, (t + day * 86_400_000L + n) + "/Game.rxdata"), day + "." + n, t);
+        write(new File(saves, "Game.rxdata"), "today", t + 300_000);
+        safe.snapshot();
+        ok(safe.copies().size() == 10, "last six and seven days: " + safe.copies());
+        write(new File(back, "part/Game.rxdata"), "half a copy", t);
+        ok(safe.copies().size() == 10, "a copy left halfway does not count");
+        try {
+            safe.restore("part");
+            ok(false, "restored half a copy");
+        } catch (java.io.IOException e) {
+            checks++;
+        }
+
+        // A patch, or the game again, over a game that saves next to Game.ini.
+        game = new File(root, "games/Patched");
+        saves = new File(root, "saves/Patched");
+        write(new File(game, "Game.rxdata"), "forty hours", t + 100_000);
+        CloudSaves before = new CloudSaves(game, saves, new File(root, "backups/Patched"), false, t);
+        Map<File, byte[]> beside = before.protect();
+        write(new File(game, "Game.rxdata"), "ships with the patch", t + 500_000);
+        CloudSaves.giveBack(beside);
+        CloudSaves after = new CloudSaves(game, saves, new File(root, "backups/Patched"), false, System.currentTimeMillis());
+        ok(read(new File(game, "Game.rxdata")).equals("forty hours"), "the game still finds the save");
+        ok(read(after.list().get("Game.rxdata")).equals("forty hours"), "still the player's save");
+
+        // A file of the game replaced by a save from the cloud is kept as well.
+        game = new File(root, "games/Hidden");
+        write(new File(game, "Game.rxdata"), "looks old", t);
+        CloudSaves hidden = new CloudSaves(game, new File(root, "saves/Hidden"), new File(root, "backups/Hidden"), false, t);
+        hidden.replace(set("Game.rxdata", "cloud"));
+        ok(read(new File(hidden.copies().get(0), "Game.rxdata")).equals("looks old"), "kept before replacing");
         System.out.println(checks + " checks passed");
     }
 }

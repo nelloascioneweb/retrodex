@@ -949,18 +949,19 @@ class RetrodexEngineModule : Module() {
   /** Fingerprints already computed (path -> what they were computed from, result). */
   private val fingerprints = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
-  private fun saveBackupsDir(game: File) = File(File(context.filesDir, "save-backups"), game.name)
-
   private fun cloudSaves(game: File): CloudSaves {
     if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
-    val meta = readMeta(game)
-    return CloudSaves(
-      game,
-      MainActivity.saveDirFor(context, game.absolutePath),
-      saveBackupsDir(game),
-      isHandheldGame(game),
-      maxOf(meta.optLong("importedAt", 0), meta.optLong("patchedAt", 0))
-    )
+    return GameSaves.of(context, game)
+  }
+
+  /** Runs [install], which puts files over an installed game, without touching the player's saves. */
+  private fun <T> keepingSaves(game: File?, install: () -> T): T {
+    val beside = game?.takeIf { isGameDir(it) }?.let { cloudSaves(it).protect() } ?: return install()
+    return try {
+      install()
+    } finally {
+      CloudSaves.giveBack(beside)
+    }
   }
 
   private fun gameInfo(game: File): Map<String, String?> {
@@ -1001,13 +1002,13 @@ class RetrodexEngineModule : Module() {
 
   /**
    * Imports one cartridge save (.sav, .srm, .dsv, .sa1) made by another
-   * emulator into a GBA/DS game. The previous save is kept as game.sav.bak.
+   * emulator into a GBA/DS game. The previous save is kept
+   * among the safety copies.
    * Returns (imported names, skipped names).
    */
   private fun importCartridgeSave(game: File, uris: List<Uri>): Pair<List<String>, List<String>> {
     val imported = mutableListOf<String>()
     val skipped = mutableListOf<String>()
-    val dir = MainActivity.saveDirFor(context, game.absolutePath).apply { mkdirs() }
     for (uri in uris) {
       val name = SaveTransfer.displayName(context, uri) ?: uri.lastPathSegment ?: "?"
       val ext = name.substringAfterLast('.', "").lowercase()
@@ -1026,14 +1027,7 @@ class RetrodexEngineModule : Module() {
         skipped.add(name)
         continue
       }
-      val sram = File(dir, HandheldActivity.SRAM_FILE)
-      if (sram.isFile) sram.copyTo(File(dir, HandheldActivity.SRAM_FILE + ".bak"), overwrite = true)
-      val tmp = File(dir, HandheldActivity.SRAM_FILE + ".part")
-      tmp.writeBytes(Handheld.stripDesmumeFooter(data))
-      if (!tmp.renameTo(sram)) {
-        tmp.copyTo(sram, overwrite = true)
-        tmp.delete()
-      }
+      cloudSaves(game).replace(mapOf(HandheldActivity.SRAM_FILE to Handheld.stripDesmumeFooter(data)))
       imported.add(name)
     }
     return imported to skipped
@@ -1184,6 +1178,86 @@ class RetrodexEngineModule : Module() {
     return 1
   }
 
+  private fun applyPatch(uriString: String, pickedName: String, pickedSize: Double, gamePath: String): Int {
+    val ready = prepared[uriString]
+    val uri = sourceFor(uriString)
+    val size = ready?.size?.toDouble() ?: pickedSize
+    val name = ready?.inner ?: pickedName
+    val game = File(gamePath).canonicalFile
+    if (Handheld.isRomSystem(readMeta(game).optString("system", null))) {
+      return applyRomPatch(uri, uriString, name, pickedName, game)
+    }
+    if (!File(game, "Game.ini").isFile) throw IllegalArgumentException("Game.ini not found in $gamePath")
+    val names = zipErrors { zipEntries(uri) }.map { it.name }
+    AdaptivePatch.dataPrefix(names)?.let { prefix ->
+      return applyAdaptivePatch(uri, uriString, name, size, game, names, prefix)
+    }
+    if (classify(names) == "installer") {
+      throw CodedException("ERR_PATCH_INSTALLER", "The patch is a Windows installer", null)
+    }
+    val prefix = patchRoot(names, game)
+    val cache = mutableMapOf<File, Map<String, String>>()
+    var written = 0
+    for (charset in charsetsFor(uri)) {
+      try {
+        val raw = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open the file")
+        val counting = CountingStream(raw.buffered(1024 * 1024))
+        ZipInputStream(counting, charset).use { zip ->
+          val buffer = ByteArray(256 * 1024)
+          var lastReport = 0L
+          written = 0
+          while (true) {
+            val entry = zip.nextEntry ?: break
+            val entryName = zipName(entry, charset)
+            if (entry.isDirectory || !entryName.startsWith(prefix)) continue
+            val relative = entryName.removePrefix(prefix)
+            if (relative.isEmpty()) continue
+            val out = resolveCaseInsensitive(game, relative, cache).canonicalFile
+            if (!out.path.startsWith(game.path + File.separator)) {
+              throw IOException("Invalid path in archive: $entryName")
+            }
+            out.parentFile?.mkdirs()
+            out.outputStream().use { output ->
+              while (true) {
+                val n = zip.read(buffer)
+                if (n < 0) break
+                output.write(buffer, 0, n)
+              }
+            }
+            written++
+            if (counting.count - lastReport > 4L * 1024 * 1024) {
+              lastReport = counting.count
+              sendEvent("onExtractProgress", mapOf("path" to uriString, "done" to counting.count.toDouble(), "total" to size, "files" to written))
+            }
+          }
+        }
+        break
+      } catch (e: IllegalArgumentException) {
+        continue
+      } catch (e: org.apache.commons.compress.archivers.zip.UnsupportedZipFeatureException) {
+        // Password-protected zips and rare methods (PPMd, AES…).
+        throw unsupportedZip(e)
+      } catch (e: java.util.zip.ZipException) {
+        throw CodedException("ERR_ZIP_INCOMPLETE", e.message ?: "Damaged zip", e)
+      } catch (e: java.io.EOFException) {
+        throw CodedException("ERR_ZIP_INCOMPLETE", e.message ?: "Truncated zip", e)
+      } catch (e: IOException) {
+        // Commons Compress reports a cut-off zip as "Truncated ZIP file".
+        if (e.message?.contains("Truncated", ignoreCase = true) == true) {
+          throw CodedException("ERR_ZIP_INCOMPLETE", e.message ?: "Truncated zip", e)
+        }
+        throw e
+      }
+    }
+    prepareForAndroid(game)
+    writeMeta(game) { meta ->
+      meta.put("patchName", name).put("patchFiles", written).put("patchedAt", System.currentTimeMillis())
+      guessLanguage("$pickedName $name", names)?.let { meta.put("patchLanguage", it) } ?: meta.remove("patchLanguage")
+      (guessAuthor(name) ?: guessAuthor(pickedName))?.let { meta.put("patchAuthor", it) } ?: meta.remove("patchAuthor")
+    }
+    return written
+  }
+
   override fun definition() = ModuleDefinition {
     Name("RetrodexEngine")
 
@@ -1254,6 +1328,20 @@ class RetrodexEngineModule : Module() {
       }
       cloudSaves(File(gamePath)).replace(content)
     }
+
+    // The safety copies kept on this device, newest first: [{ id, savedAt, names }].
+    AsyncFunction("listSaveCopies") { gamePath: String ->
+      cloudSaves(File(gamePath)).copies().map { copy ->
+        val files = CloudSaves.filesOf(copy)
+        mapOf(
+          "id" to copy.name,
+          "savedAt" to (files.maxOfOrNull { it.lastModified() } ?: 0L).toDouble(),
+          "names" to files.map { it.name }
+        )
+      }
+    }
+
+    AsyncFunction("restoreSaveCopy") { gamePath: String, id: String -> cloudSaves(File(gamePath)).restore(id) }
 
     // While a game runs, "onSavesChanged" { path } when it writes a save.
     // An empty path stops looking.
@@ -1379,13 +1467,15 @@ class RetrodexEngineModule : Module() {
       val dest = File(importedGamesDir(), folderName)
       val existed = dest.exists()
       try {
-        zipErrors {
-          val charsets = charsetsFor(uri)
-          try {
-            extractZipStream(uri, dest, charsets[0], size.toLong(), uriString)
-          } catch (e: IllegalArgumentException) {
-            if (charsets.size == 1) throw IOException("Cannot read the file names", e)
-            extractZipStream(uri, dest, charsets[1], size.toLong(), uriString)
+        keepingSaves(if (existed) findGameFolder(dest) else null) {
+          zipErrors {
+            val charsets = charsetsFor(uri)
+            try {
+              extractZipStream(uri, dest, charsets[0], size.toLong(), uriString)
+            } catch (e: IllegalArgumentException) {
+              if (charsets.size == 1) throw IOException("Cannot read the file names", e)
+              extractZipStream(uri, dest, charsets[1], size.toLong(), uriString)
+            }
           }
         }
       } catch (e: Exception) {
@@ -1492,83 +1582,7 @@ class RetrodexEngineModule : Module() {
     // with the same path whatever their letter case. Resolves with the number
     // of files written.
     AsyncFunction("applyPatch") { uriString: String, pickedName: String, pickedSize: Double, gamePath: String ->
-      val ready = prepared[uriString]
-      val uri = sourceFor(uriString)
-      val size = ready?.size?.toDouble() ?: pickedSize
-      val name = ready?.inner ?: pickedName
-      val game = File(gamePath).canonicalFile
-      if (Handheld.isRomSystem(readMeta(game).optString("system", null))) {
-        return@AsyncFunction applyRomPatch(uri, uriString, name, pickedName, game)
-      }
-      if (!File(game, "Game.ini").isFile) throw IllegalArgumentException("Game.ini not found in $gamePath")
-      val names = zipErrors { zipEntries(uri) }.map { it.name }
-      AdaptivePatch.dataPrefix(names)?.let { prefix ->
-        return@AsyncFunction applyAdaptivePatch(uri, uriString, name, size, game, names, prefix)
-      }
-      if (classify(names) == "installer") {
-        throw CodedException("ERR_PATCH_INSTALLER", "The patch is a Windows installer", null)
-      }
-      val prefix = patchRoot(names, game)
-      val cache = mutableMapOf<File, Map<String, String>>()
-      var written = 0
-      for (charset in charsetsFor(uri)) {
-        try {
-          val raw = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open the file")
-          val counting = CountingStream(raw.buffered(1024 * 1024))
-          ZipInputStream(counting, charset).use { zip ->
-            val buffer = ByteArray(256 * 1024)
-            var lastReport = 0L
-            written = 0
-            while (true) {
-              val entry = zip.nextEntry ?: break
-              val entryName = zipName(entry, charset)
-              if (entry.isDirectory || !entryName.startsWith(prefix)) continue
-              val relative = entryName.removePrefix(prefix)
-              if (relative.isEmpty()) continue
-              val out = resolveCaseInsensitive(game, relative, cache).canonicalFile
-              if (!out.path.startsWith(game.path + File.separator)) {
-                throw IOException("Invalid path in archive: $entryName")
-              }
-              out.parentFile?.mkdirs()
-              out.outputStream().use { output ->
-                while (true) {
-                  val n = zip.read(buffer)
-                  if (n < 0) break
-                  output.write(buffer, 0, n)
-                }
-              }
-              written++
-              if (counting.count - lastReport > 4L * 1024 * 1024) {
-                lastReport = counting.count
-                sendEvent("onExtractProgress", mapOf("path" to uriString, "done" to counting.count.toDouble(), "total" to size, "files" to written))
-              }
-            }
-          }
-          break
-        } catch (e: IllegalArgumentException) {
-          continue
-        } catch (e: org.apache.commons.compress.archivers.zip.UnsupportedZipFeatureException) {
-          // Password-protected zips and rare methods (PPMd, AES…).
-          throw unsupportedZip(e)
-        } catch (e: java.util.zip.ZipException) {
-          throw CodedException("ERR_ZIP_INCOMPLETE", e.message ?: "Damaged zip", e)
-        } catch (e: java.io.EOFException) {
-          throw CodedException("ERR_ZIP_INCOMPLETE", e.message ?: "Truncated zip", e)
-        } catch (e: IOException) {
-          // Commons Compress reports a cut-off zip as "Truncated ZIP file".
-          if (e.message?.contains("Truncated", ignoreCase = true) == true) {
-            throw CodedException("ERR_ZIP_INCOMPLETE", e.message ?: "Truncated zip", e)
-          }
-          throw e
-        }
-      }
-      prepareForAndroid(game)
-      writeMeta(game) { meta ->
-        meta.put("patchName", name).put("patchFiles", written).put("patchedAt", System.currentTimeMillis())
-        guessLanguage("$pickedName $name", names)?.let { meta.put("patchLanguage", it) } ?: meta.remove("patchLanguage")
-        (guessAuthor(name) ?: guessAuthor(pickedName))?.let { meta.put("patchAuthor", it) } ?: meta.remove("patchAuthor")
-      }
-      written
+      keepingSaves(File(gamePath).canonicalFile) { applyPatch(uriString, pickedName, pickedSize, gamePath) }
     }
 
     // Changes the name shown in the Library (kept in retrodex.json).
@@ -1663,9 +1677,18 @@ class RetrodexEngineModule : Module() {
         .firstNotNullOfOrNull { root ->
           generateSequence(target) { it.parentFile }.firstOrNull { it.parentFile == root }
         } ?: throw IllegalArgumentException("Not an installed game: $path")
+      // The saves become a safety copy: adding the game again offers it.
+      (if (isHandheldGame(top)) top else findGameFolder(top))?.let { game ->
+        try {
+          cloudSaves(game).snapshot()
+        } catch (e: IOException) {
+          // No space left, maybe the reason for deleting: the pictures go first.
+          File(game, "Graphics").deleteRecursively()
+          cloudSaves(game).snapshot()
+        }
+      }
       MainActivity.saveDirFor(context, top.absolutePath).deleteRecursively()
       artDir(top).deleteRecursively()
-      saveBackupsDir(top).deleteRecursively()
       if (!top.deleteRecursively()) throw IOException("Could not delete $top")
     }
 
@@ -1832,6 +1855,12 @@ class RetrodexEngineModule : Module() {
 
     Function("launchGame") { path: String ->
       val dir = File(path)
+      try {
+        // Whatever happens during the game, the saves of before are kept.
+        if (isGameDir(dir)) cloudSaves(dir).snapshot()
+      } catch (e: IOException) {
+        Log.w("Retrodex", "No safety copy of the saves", e)
+      }
       if (isHandheldGame(dir)) {
         val meta = readMeta(dir)
         val intent = Intent(context, HandheldActivity::class.java)

@@ -77,7 +77,8 @@ static NSString *T(NSString *key)
         @"startError": @"Non è stato possibile avviare questo gioco",
         @"restart": @"Ricomincia da capo", @"restartTitle": @"Ricominciare il gioco?",
         @"restartBody": @"Il gioco riparte dall'inizio. I salvataggi del gioco e gli slot restano come sono.",
-        @"resumed": @"Ripreso da dove eri rimasto", @"finishing": @"Finisco di salvare la partita…", @"menu": @"Menu",
+        @"resumed": @"Ripreso da dove eri rimasto", @"finishing": @"Finisco di salvare la partita…",
+        @"notSaved": @"Non riesco a scrivere il salvataggio: forse la memoria è piena. Libera spazio prima di uscire dal gioco.", @"menu": @"Menu",
       },
       @"en": @{
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
@@ -92,7 +93,8 @@ static NSString *T(NSString *key)
         @"startError": @"This game could not be started",
         @"restart": @"Start over", @"restartTitle": @"Start the game over?",
         @"restartBody": @"The game restarts from its beginning. Your in-game saves and the slots stay as they are.",
-        @"resumed": @"Back where you left off", @"finishing": @"Finishing your save…", @"menu": @"Menu",
+        @"resumed": @"Back where you left off", @"finishing": @"Finishing your save…",
+        @"notSaved": @"Your save could not be written: the storage may be full. Free some space before you leave the game.", @"menu": @"Menu",
       },
       @"es": @{
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
@@ -107,7 +109,8 @@ static NSString *T(NSString *key)
         @"startError": @"No se pudo iniciar este juego",
         @"restart": @"Empezar de nuevo", @"restartTitle": @"¿Empezar el juego de nuevo?",
         @"restartBody": @"El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.",
-        @"resumed": @"Has vuelto a donde lo dejaste", @"finishing": @"Terminando de guardar la partida…", @"menu": @"Menú",
+        @"resumed": @"Has vuelto a donde lo dejaste", @"finishing": @"Terminando de guardar la partida…",
+        @"notSaved": @"No puedo escribir la partida guardada: puede que no quede espacio. Libera espacio antes de salir del juego.", @"menu": @"Menú",
       },
       @"fr": @{
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
@@ -122,7 +125,8 @@ static NSString *T(NSString *key)
         @"startError": @"Impossible de lancer ce jeu",
         @"restart": @"Recommencer", @"restartTitle": @"Recommencer le jeu ?",
         @"restartBody": @"Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.",
-        @"resumed": @"De retour là où tu t'étais arrêté", @"finishing": @"Fin de la sauvegarde en cours…", @"menu": @"Menu",
+        @"resumed": @"De retour là où tu t'étais arrêté", @"finishing": @"Fin de la sauvegarde en cours…",
+        @"notSaved": @"Impossible d’écrire la sauvegarde : la mémoire est peut-être pleine. Libère de la place avant de quitter le jeu.", @"menu": @"Menu",
       },
     };
   });
@@ -523,9 +527,28 @@ static void DrainTasks(void)
     t();
 }
 
-static void WriteAtomically(NSData *data, NSString *path)
+static void WarnNotSaved(void);
+
+/// The last save did not fit on the storage: it is tried again.
+static bool gNotSaved = false; // core thread only
+
+/// Before a quick state brings back an older save: the current one is kept
+/// among the safety copies of the game (RetrodexCloudSaves.swift).
+static void KeepCartridgeCopy(NSString *saveDir)
 {
-  [data writeToFile:path options:NSDataWritingAtomic error:nil];
+  NSFileManager *fm = NSFileManager.defaultManager;
+  NSString *save = [saveDir stringByAppendingPathComponent:kSramFile];
+  if (![fm fileExistsAtPath:save])
+    return;
+  NSString *copies = [[[saveDir stringByDeletingLastPathComponent] stringByDeletingLastPathComponent]
+      stringByAppendingPathComponent:[@"save-backups" stringByAppendingPathComponent:saveDir.lastPathComponent]];
+  NSString *part = [copies stringByAppendingPathComponent:@"part"];
+  [fm removeItemAtPath:part error:nil];
+  [fm createDirectoryAtPath:part withIntermediateDirectories:YES attributes:nil error:nil];
+  if (![fm copyItemAtPath:save toPath:[part stringByAppendingPathComponent:kSramFile] error:nil])
+    return;
+  long long now = (long long)(NSDate.date.timeIntervalSince1970 * 1000);
+  [fm moveItemAtPath:part toPath:[copies stringByAppendingPathComponent:@(now).stringValue] error:nil];
 }
 
 /// Core thread only: writes game.sav when the core keeps the cartridge save
@@ -544,8 +567,13 @@ static void SaveSramOnCore(void)
   // Nothing was ever saved: no file, or it would look like a save.
   if (!old && !memcmp(mem, (const char *)mem + 1, size - 1))
     return;
-  if (![old isEqualToData:data])
-    WriteAtomically(data, path);
+  if ([old isEqualToData:data])
+    return;
+  bool ok = [data writeToFile:path options:NSDataWritingAtomic error:nil];
+  // The game believes it has saved: the player must know.
+  if (!ok && (!gNotSaved || !gRunning.load()))
+    WarnNotSaved();
+  gNotSaved = !ok;
 }
 
 // A game takes seconds to write its save: a file copied half way through is a
@@ -600,7 +628,7 @@ static void WatchSramOnCore(void)
 {
   bool before = gCartridge.writing;
   CartridgeWriting();
-  if (before && !gCartridge.writing)
+  if ((before || gNotSaved) && !gCartridge.writing)
     SaveSramOnCore();
 }
 
@@ -658,7 +686,7 @@ static void SaveResumeOnCore(void)
   if (!gResumeChecked.load() || !gCore.serialize) return;
   size_t size = gCore.serialize_size();
   NSMutableData *d = [NSMutableData dataWithLength:size];
-  if (size && gCore.serialize(d.mutableBytes, size)) WriteAtomically(d, ResumePath());
+  if (size && gCore.serialize(d.mutableBytes, size)) [d writeToFile:ResumePath() options:NSDataWritingAtomic error:nil];
   else EmuLog(@"resume state not saved");
 }
 
@@ -1113,6 +1141,8 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 @implementation RetrodexEmuWindow
 @end
 
+static __weak RetrodexEmuViewController *gScreen;
+
 @implementation RetrodexEmuViewController {
   CALayer *_screen;
   UIView *_controls;
@@ -1179,6 +1209,7 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   _audio = [RetrodexEmuAudio new];
   [_audio start];
 
+  gScreen = self;
   _observers = [NSMutableArray new];
   NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
   __weak RetrodexEmuViewController *weak = self;
@@ -1685,7 +1716,11 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   }
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     __block BOOL ok = NO;
-    RunOnCore(^{ ok = gCore.unserialize(state.bytes, state.length); });
+    RunOnCore(^{
+      if (!CartridgeWriting()) SaveSramOnCore();
+      KeepCartridgeCopy(@(gSaveDir.c_str()));
+      ok = gCore.unserialize(state.bytes, state.length);
+    });
     EmuLog(@"load state %d: %@", slot, ok ? @"ok" : @"failed");
     dispatch_async(dispatch_get_main_queue(), ^{
       [self toast:ok ? [NSString stringWithFormat:T(@"loaded"), slot] : T(@"error")];
@@ -1710,6 +1745,12 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
     });
   }]];
   [self presentViewController:ask animated:YES completion:nil];
+}
+
+static void WarnNotSaved(void)
+{
+  EmuLog(@"cannot write the save");
+  dispatch_async(dispatch_get_main_queue(), ^{ [gScreen toast:T(@"notSaved") seconds:8]; });
 }
 
 - (void)toast:(NSString *)text { [self toast:text seconds:1.8]; }
@@ -1781,7 +1822,11 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
       while (writing && CACurrentMediaTime() < limit)
         RunOnCore(^{ writing = FinishCartridgeStep(); });
     }
-    RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); });
+    __block bool lost = false;
+    RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); lost = gNotSaved; });
+    // The message is on this screen: time to read it.
+    if (lost) sleep(5);
+    gNotSaved = false;
     gResumeChecked.store(false);
     gPaused.store(false);
     gRunning.store(false);

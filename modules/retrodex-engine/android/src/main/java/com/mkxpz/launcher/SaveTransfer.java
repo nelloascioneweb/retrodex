@@ -21,6 +21,9 @@ import java.util.Map;
 
 import org.json.JSONObject;
 
+import io.github.nelloascioneweb.retrodex.engine.CloudSaves;
+import io.github.nelloascioneweb.retrodex.engine.GameSaves;
+
 /**
  * Imports and exports RPG Maker save files ({@code .rxdata}, {@code .rvdata}
  * and {@code .rvdata2}) between the game and user-chosen storage via the
@@ -224,7 +227,20 @@ public final class SaveTransfer
         if (saveDir.isDirectory())
             collectSaveFiles(saveDir, existing);
         boolean gameFolderSaves = existing.isEmpty();
+        for (String name : existing.keySet())
+            if (gameDir != null && new File(gameDir, name).isFile())
+                gameFolderSaves = true;
         saveDir.mkdirs();
+        try {
+            if (gameDir != null)
+                GameSaves.of(context, gameDir).snapshot();
+        } catch (IOException e) {
+            // No copy of the saves about to be replaced: nothing is replaced.
+            Log.w(TAG, "No safety copy, nothing imported", e);
+            for (Uri uri : uris)
+                result.skipped.add(String.valueOf(displayName(context, uri)));
+            return result;
+        }
         for (Uri uri : uris) {
             String name = queryDisplayName(resolver, uri);
             if (name == null || name.isEmpty())
@@ -339,12 +355,16 @@ public final class SaveTransfer
     private static void copyFromUri(ContentResolver resolver, Uri uri, File dest)
         throws IOException
     {
-        try (InputStream in = resolver.openInputStream(uri);
-             OutputStream out = new FileOutputStream(dest)) {
+        java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+        try (InputStream in = resolver.openInputStream(uri)) {
             if (in == null)
                 throw new IOException("Could not open " + uri);
-            copy(in, out);
+            copy(in, data);
         }
+        if (data.size() == 0)
+            throw new IOException("Empty file " + uri);
+        // All of it or nothing: a file cut short never replaces a save.
+        CloudSaves.write(dest, data.toByteArray());
     }
 
     /**

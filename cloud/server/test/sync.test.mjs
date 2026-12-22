@@ -20,19 +20,33 @@ after(() => mf.dispose());
 const O = 'https://cloud.test';
 const sha = (d) => createHash('sha256').update(d).digest('hex');
 let clock = 1_800_000_000_000;
+/** The same numbers at every run. */
+let seed = 7;
+const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
 /** A phone or PC: games in memory, a switch for the network, a real session. */
 async function device(who, name) {
-  const net = { on: true };
+  /** [weak]: how often a request is lost, half of the times after the server has done its job. */
+  const net = { on: true, weak: 0 };
   const d = { name, games: new Map(), backups: [], net, token: null };
-  const api = new CloudApi(O, () => d.token, async (u, i) => {
-    if (!net.on) throw new TypeError('Network request failed');
-    return mf.dispatchFetch(u, { ...i, redirect: 'manual' });
-  });
+  const api = new CloudApi(
+    O,
+    () => d.token,
+    async (u, i) => {
+      if (!net.on) throw new TypeError('Network request failed');
+      const lost = random() < net.weak;
+      if (lost && random() < 0.5) throw new TypeError('Network request failed');
+      const answer = await mf.dispatchFetch(u, { ...i, redirect: 'manual' });
+      if (lost) throw new TypeError('Network request failed');
+      return answer;
+    },
+  );
   d.signIn = async () => {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const a = await mf.dispatchFetch(api.loginUrl('dev', challenge, 'retrodex-login://auth') + '&as=' + who, { redirect: 'manual' });
+    const a = await mf.dispatchFetch(api.loginUrl('dev', challenge, 'retrodex-login://auth') + '&as=' + who, {
+      redirect: 'manual',
+    });
     const page = await (await mf.dispatchFetch(a.headers.get('location'))).text();
     d.token = (await api.openSession(/code=([\w.-]+)/.exec(page)[1], verifier, name, 'test')).token;
   };
@@ -40,7 +54,10 @@ async function device(who, name) {
   const g = (path) => d.games.get(path);
   d.install = (id, version, extra = {}) => {
     const path = `/${name}/${id}`;
-    d.games.set(path, { files: {}, info: { fp: `${id}-${version}`, system: 'rgss', iniTitle: id, source: `${id} v${version}.zip`, ...extra } });
+    d.games.set(path, {
+      files: {},
+      info: { fp: `${id}-${version}`, system: 'rgss', iniTitle: id, source: `${id} v${version}.zip`, ...extra },
+    });
     return { path, title: id };
   };
   d.write = (game, content, file = 'Game.rxdata') => {
@@ -51,21 +68,38 @@ async function device(who, name) {
   const memory = { text: null };
   d.memory = memory;
   d.api = api;
-  d.sync = new Sync(
-    {
-      info: async (p) => g(p).info,
-      saves: async (p) =>
-        Object.entries(g(p).files).map(([n, f]) => ({ name: n, size: f.data.length, mtime: f.mtime, sha: sha(f.data) })),
-      read: async (p, n) => Buffer.from(g(p).files[n].data).toString('base64'),
-      replace: async (p, files) => {
-        for (const f of files) assert.equal(sha(Buffer.from(f.data, 'base64')), f.sha);
-        d.backups.push(g(p).files);
-        g(p).files = Object.fromEntries(files.map((f) => [f.name, { data: Buffer.from(f.data, 'base64').toString(), mtime: ++clock }]));
+  d.errors = [];
+  /** The app opened again: only what it had written down is left. */
+  d.restart = () => {
+    d.sync = new Sync(
+      {
+        info: async (p) => g(p).info,
+        saves: async (p) =>
+          Object.entries(g(p).files).map(([n, f]) => ({
+            name: n,
+            size: f.data.length,
+            mtime: f.mtime,
+            sha: sha(f.data),
+          })),
+        read: async (p, n) => Buffer.from(g(p).files[n].data).toString('base64'),
+        replace: async (p, files) => {
+          for (const f of files) assert.equal(sha(Buffer.from(f.data, 'base64')), f.sha);
+          d.backups.push(g(p).files);
+          g(p).files = Object.fromEntries(
+            files.map((f) => [f.name, { data: Buffer.from(f.data, 'base64').toString(), mtime: ++clock }]),
+          );
+        },
       },
-    },
-    api,
-    { load: async () => (memory.text ? JSON.parse(memory.text) : null), save: async (m) => void (memory.text = JSON.stringify(m)) }
-  );
+      api,
+      {
+        load: async () => (memory.text ? JSON.parse(memory.text) : null),
+        save: async (m) => void (memory.text = JSON.stringify(m)),
+      },
+      () => clock,
+      (e) => d.errors.push(e),
+    );
+  };
+  d.restart();
   return d;
 }
 
@@ -129,7 +163,10 @@ test('first sign-in: asks, copies, finds the other phone already there', async (
   // Played before having an account.
   await phone.sync.counted({ [x.path]: 7_200_000, [y.path]: 0 });
   const list = await phone.sync.toCopy([x, y, empty]);
-  assert.deepEqual(list.map((l) => l.game.title), ['One', 'Two']);
+  assert.deepEqual(
+    list.map((l) => l.game.title),
+    ['One', 'Two'],
+  );
   assert.deepEqual(await phone.sync.sendAll([x, y, empty]), ['sent', 'sent']);
   assert.equal((await phone.sync.slotOf(x)).playMs, 7_200_000);
   assert.deepEqual(await phone.sync.toCopy([x, y, empty]), []);
@@ -201,7 +238,11 @@ const obj = (name, vars) =>
   Buffer.concat([Buffer.from('o'), sym(name), int(vars.length), ...vars.flatMap(([k, v]) => [sym(k), v])]);
 /** The save of a player: old Essentials (several dumps) or new (one hash). */
 function rpg(id, text, modern = false) {
-  const me = obj(modern ? 'Player' : 'PokeBattle_Trainer', [['@name', str(text)], ['@id', num(id)], ['@party', Buffer.from('[\0')]]);
+  const me = obj(modern ? 'Player' : 'PokeBattle_Trainer', [
+    ['@name', str(text)],
+    ['@id', num(id)],
+    ['@party', Buffer.from('[\0')],
+  ]);
   const body = modern ? Buffer.concat([Buffer.from('{'), int(2), sym('version'), str('21'), sym('player'), me]) : me;
   return Buffer.concat([Buffer.from([4, 8]), body, Buffer.from([4, 8]), num(7)]).toString('latin1');
 }
@@ -209,7 +250,8 @@ const b64 = (s) => Buffer.from(s, 'latin1').toString('base64');
 
 test('the playthrough is read from the save', () => {
   for (const id of [5, 255, 65_535, 2 ** 29, 2 ** 31 + 9, 4_294_967_295])
-    for (const modern of [false, true]) assert.equal(matchOf('Game.rxdata', b64(rpg(id, 'RED', modern))), id.toString(16));
+    for (const modern of [false, true])
+      assert.equal(matchOf('Game.rxdata', b64(rpg(id, 'RED', modern))), id.toString(16));
   assert.equal(matchOf('Game.rxdata', b64('plays 1')), null);
   assert.equal(matchOf('Game.rxdata', b64(rpg(5, 'RED').slice(0, 20))), null);
   assert.equal(matchOf('Game.rxdata', ''), null);
@@ -283,7 +325,10 @@ test('a new game from the menu of the game never replaces the save of the phone'
 });
 
 test('start over: the new game has its own place', async () => {
-  for (const [who, make] of [['m2', rpg], ['m3', (id, text) => text]]) {
+  for (const [who, make] of [
+    ['m2', rpg],
+    ['m3', (id, text) => text],
+  ]) {
     const { phone, pc, p, c } = await two(who, make);
     assert.ok(await pc.sync.found(c));
     await pc.sync.startOver(c);
@@ -505,7 +550,13 @@ test('two sends at once from the same device', async () => {
 
 test('two hacks of the same ROM are two games, two versions of one hack are not', async () => {
   const phone = await device('hacks', 'Phone');
-  const rom = { system: 'gba', iniTitle: null, romCode: 'BPRE', romTitle: 'POKEMON FIRE', source: 'Pokemon Fire Red (U).gba' };
+  const rom = {
+    system: 'gba',
+    iniTitle: null,
+    romCode: 'BPRE',
+    romTitle: 'POKEMON FIRE',
+    source: 'Pokemon Fire Red (U).gba',
+  };
   const unbound = phone.install('Unbound 2.1', '2.1', { ...rom, patchName: 'Pokemon Unbound 2.1.ups' });
   phone.write(unbound, 'unbound', 'game.sav');
   await phone.sync.send(unbound);
@@ -526,10 +577,125 @@ test('names and versions', () => {
   assert.equal(key('Pokémon Z'), 'z');
   assert.equal(key('Pokémon'), 'pokemon');
   assert.equal(key('ポケモン'), 'game');
-  assert.equal(gameKey({ fp: 'x', system: 'gba', romCode: 'BPRE', romTitle: 'POKEMON FIRE' }, 'Unbound'), 'bprepokemonfire');
+  assert.equal(
+    gameKey({ fp: 'x', system: 'gba', romCode: 'BPRE', romTitle: 'POKEMON FIRE' }, 'Unbound'),
+    'bprepokemonfire',
+  );
   const label = (source, patchLanguage) => versionLabel({ fp: 'x', system: 'rgss', source, patchLanguage });
   assert.equal(label('Pokemon Opalo V2.11.zip', 'ITA'), '2.11 · ITA');
   assert.equal(label('Xenoverse-public-1.5.5.zip'), '1.5.5');
   assert.equal(label('ReUnion_ITA.zip'), '');
   assert.equal(label('Pokemon Reborn 19.5.zip'), '19.5');
+});
+
+test('the cloud refuses the copy of the save that is here: it is not replaced', async () => {
+  const phone = await device('refuse', 'Phone');
+  const pc = await device('refuse', 'PC');
+  const p = phone.install('Opalo', '2.11');
+  const c = pc.install('Opalo', '2.11');
+  phone.write(p, 'phone');
+  await phone.sync.send(p);
+  pc.write(c, 'pc');
+  assert.equal((await pc.sync.beforePlay(c)).kind, 'pick');
+  const commit = pc.api.commit.bind(pc.api);
+  pc.api.commit = async () => ({ ok: false, conflict: null });
+  await assert.rejects(pc.sync.takeCloud(c));
+  assert.equal(pc.content(c), 'pc');
+  pc.api.commit = async () => {
+    throw new Error('full');
+  };
+  await assert.rejects(pc.sync.takeCloud(c));
+  assert.equal(pc.content(c), 'pc');
+  assert.equal(await pc.sync.send(c), 'failed');
+  assert.equal(pc.errors.length, 1);
+  pc.api.commit = commit;
+  await pc.sync.takeCloud(c);
+  assert.equal(pc.content(c), 'phone');
+});
+
+test('opening the save of another version keeps the one that is here, also when both went on', async () => {
+  const phone = await device('both', 'Phone');
+  const pc = await device('both', 'PC');
+  const old = phone.install('Opalo old', '2.10', { iniTitle: 'Opalo' });
+  const p = phone.install('Opalo', '2.11');
+  const c = pc.install('Opalo', '2.11');
+  phone.write(p, 'phone, new version');
+  await phone.sync.send(p);
+  phone.write(old, 'old version');
+  await phone.sync.send(old);
+  pc.write(c, 'pc, never sent');
+  const slot = (await pc.sync.refresh()).find((x) => x.fp === 'Opalo old-2.10').slot;
+  await pc.sync.takeVersion(c, slot);
+  assert.equal(pc.content(c), 'old version');
+  const mine = (await pc.sync.slotOf(c)).slot;
+  const shas = (await pc.sync.versions(mine)).flatMap((v) => v.files.map((f) => f.sha));
+  assert.ok(shas.includes(sha('pc, never sent')) && shas.includes(sha('phone, new version')));
+});
+
+test('hundreds of random moves on a bad network: the last save of every device is never lost', async () => {
+  const names = ['Phone', 'PC', 'Tablet'];
+  for (let round = 0; round < 6; round++) {
+    const all = [];
+    for (const n of names) {
+      const d = await device('chaos' + round, n);
+      all.push({ d, game: d.install('Opalo', '2.11'), last: null, wrong: (random() - 0.5) * 4 * 86_400_000 });
+    }
+    const someone = () => all[Math.floor(random() * all.length)];
+    const everywhere = async () => {
+      const kept = new Set(
+        all
+          .map(({ d, game }) => d.content(game))
+          .filter(Boolean)
+          .map(sha),
+      );
+      const reader = all[0].d;
+      const weak = reader.net.weak;
+      reader.net.weak = 0;
+      for (const slot of await reader.api.list()) {
+        for (const f of slot.files) kept.add(f.sha);
+        for (const v of await reader.api.versions(slot.slot)) for (const f of v.files) kept.add(f.sha);
+      }
+      reader.net.weak = weak;
+      return kept;
+    };
+    const check = async (step) => {
+      const kept = await everywhere();
+      for (const x of all) if (x.last) assert.ok(kept.has(sha(x.last)), `round ${round}, step ${step}: lost the save of ${x.d.name}`);
+    };
+    for (let step = 0; step < 70; step++) {
+      const me = someone();
+      const { d, game } = me;
+      d.net.weak = random() < 0.5 ? 0.35 : 0;
+      const move = random();
+      if (move < 0.15) d.restart();
+      if (move < 0.6) {
+        // Plays: the answer to each question is any of the buttons.
+        const a = await d.sync.beforePlay(game);
+        const any = random();
+        try {
+          if (a.kind === 'pick') await (any < 0.5 ? d.sync.keepLocal(game) : d.sync.takeCloud(game));
+          else if (a.kind === 'match')
+            await (any < 0.5 ? d.sync.ignoreVersion(game, a.cloud.slot) : d.sync.takeMatch(game, a.cloud.slot));
+          else if (a.kind === 'away') continue;
+        } catch {
+          continue; // "It did not work, try again": the game does not open.
+        }
+        await check(step);
+        const text = d.content(game);
+        // Goes on with the save that is here, or starts a new game over it.
+        const id = text && random() < 0.85 ? Number(/id(\d+)/.exec(text)[1]) : 1 + Math.floor(random() * 110);
+        me.last = rpg(id, `id${id} step ${step} ${d.name}`);
+        d.write(game, me.last);
+        // The clock of each device is wrong in its own way.
+        d.games.get(game.path).files['Game.rxdata'].mtime += me.wrong;
+        if (random() < 0.7) await d.sync.send(game);
+      } else if (move < 0.8) await d.sync.sendAll([game]).catch(() => {});
+      else {
+        const slot = (await d.sync.known())[0];
+        const v = slot && (await d.sync.versions(slot.slot).catch(() => []))[0];
+        if (v) await d.sync.restore(slot.slot, v.rev).catch(() => {});
+      }
+      await check(step);
+    }
+  }
 });

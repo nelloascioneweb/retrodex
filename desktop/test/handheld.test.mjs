@@ -231,6 +231,7 @@ test('it starts with its own folders, and tells when it cannot', async () => {
     system: 'gba',
     rom: join(game, 'game.gba'),
     saves,
+    copies: join(data, 'save-backups', 'Citt_'),
     data: join(data, 'handheld'),
     title: 'Città',
     lang: 'it',
@@ -294,7 +295,14 @@ test('only the cartridge save is shared, imported and exported', async () => {
   assert.deepEqual(await app.engine.exportSaves(game), { exported: ['Uno due.sav'] });
   assert.equal(readFileSync(join(out, 'Uno due.sav'), 'utf8'), 'two');
   await app.engine.deleteGame(game);
-  assert.ok(!existsSync(game) && !existsSync(dir) && !existsSync(copies));
+  assert.ok(!existsSync(game) && !existsSync(dir));
+  assert.equal((await app.engine.listSaveCopies(game).catch(() => []))[0], undefined);
+  // Added again: the save of before is offered.
+  const [, again] = await add(app, put(join(app.dir, 'Uno due.gba'), gba()));
+  assert.equal(again, game);
+  assert.deepEqual(await app.engine.listSaves(again), []);
+  await app.engine.restoreSaveCopy(again, (await app.engine.listSaveCopies(again))[0].id);
+  assert.equal(now(), 'two');
 });
 
 test('the two kinds of games do not mix', async () => {

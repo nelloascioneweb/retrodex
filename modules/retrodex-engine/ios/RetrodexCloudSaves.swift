@@ -26,7 +26,8 @@ struct RetrodexCloudSaves {
 
   /// Files modified less than this long after the import are the game's own.
   static let importMargin: Double = 60_000
-  static let keepBackups = 5
+  /// Safety copies kept for each game: the last ones, and the last one of each recent day.
+  static let keepLast = 6, keepDays = 7
   /// Folders of a game that never hold saves: some have thousands of files.
   static let skip: Set<String> = ["data", "graphics", "audio", "fonts", "scripts", "plugins"]
 
@@ -90,21 +91,22 @@ struct RetrodexCloudSaves {
     let old = list()
     try fm.createDirectory(at: saves, withIntermediateDirectories: true)
 
-    // 1. A copy of what is there now.
-    if !old.isEmpty {
-      let copy = backups.appendingPathComponent(String(Int64(Date().timeIntervalSince1970 * 1000)), isDirectory: true)
-      try fm.createDirectory(at: copy, withIntermediateDirectories: true)
-      for i in old {
-        let to = copy.appendingPathComponent(i.name)
-        try? fm.removeItem(at: to)
-        try fm.copyItem(at: i.url, to: to)
+    // 1. A copy of what is there now, and of the game's own files about to be replaced.
+    var kept = old
+    if !handheld {
+      for f in files where !old.contains(where: { $0.name == f.name }) {
+        if let beside = item(game.appendingPathComponent(f.name)) { kept.append(beside) }
       }
     }
+    try keep(kept)
 
-    // 2. The new files. Data.write(.atomic) replaces each one completely or not at all.
+    // 2. The new files, complete, next to where they go.
     let saveRoot = saves.standardizedFileURL.path + "/"
     // Never saved here: nobody knows yet where the game reads, so both places get the files.
-    let inGame = !handheld && (old.isEmpty || old.contains { !$0.url.standardizedFileURL.path.hasPrefix(saveRoot) })
+    let inGame = !handheld && (old.isEmpty || old.contains {
+      !$0.url.standardizedFileURL.path.hasPrefix(saveRoot) || fm.fileExists(atPath: game.appendingPathComponent($0.name).path)
+    })
+    var moves: [(part: URL, target: URL)] = []
     let now = Date()
     for f in files {
       var targets = [saves.appendingPathComponent(f.name)]
@@ -115,20 +117,130 @@ struct RetrodexCloudSaves {
         targets.append(beside)
       }
       for t in targets {
-        try f.data.write(to: t, options: .atomic)
-        try? fm.setAttributes([.modificationDate: now], ofItemAtPath: t.path)
+        let part = t.appendingPathExtension("cloudpart")
+        moves.append((part, t))
+        do {
+          try Self.write(f.data, to: part)
+        } catch {
+          for m in moves { try? fm.removeItem(at: m.part) }
+          throw error
+        }
       }
     }
 
-    // 3. Slots that the other save does not have (their copy is in step 1).
+    // 3. Renames only: each one happens completely or not at all.
+    for m in moves {
+      guard rename(m.part.path, m.target.path) == 0 else { throw cloudError("Cannot replace \(m.target.lastPathComponent)") }
+      try? fm.setAttributes([.modificationDate: now], ofItemAtPath: m.target.path)
+    }
+
+    // 4. Slots that the other save does not have (their copy is in step 1).
     let names = Set(files.map(\.name))
     for i in list() where !names.contains(i.name) { try? fm.removeItem(at: i.url) }
 
-    // 4. Where the player had left the game before: it belongs to the old save.
+    // 5. Where the player had left the game before: it belongs to the old save.
     if handheld { try? fm.removeItem(at: saves.appendingPathComponent("resume.state")) }
+  }
 
-    let all = ((try? fm.contentsOfDirectory(atPath: backups.path)) ?? []).filter { Int64($0) != nil }.sorted()
-    for name in all.dropLast(Self.keepBackups) { try? fm.removeItem(at: backups.appendingPathComponent(name)) }
+  // MARK: safety copies
+
+  /// A copy of the current saves, unless the last copy is the same. Made
+  /// before every game starts and before anything touches the saves: it needs
+  /// no account and is what "Safety copies" in the game's menu shows.
+  func snapshot() throws { try keep(list()) }
+
+  /// The safety copies, newest first.
+  func copies() -> [Int64] {
+    ((try? FileManager.default.contentsOfDirectory(atPath: backups.path)) ?? []).compactMap { Int64($0) }.sorted(by: >)
+  }
+
+  func files(of copy: Int64) -> [Item] {
+    let dir = backups.appendingPathComponent(String(copy))
+    return ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+      .compactMap { item(dir.appendingPathComponent($0)) }
+  }
+
+  /// Puts a safety copy back in use; the saves of now become a copy too.
+  func restore(_ copy: Int64) throws {
+    guard copies().contains(copy) else { throw cloudError("No copy \(copy)") }
+    try replace(try files(of: copy).map { ($0.name, try Data(contentsOf: $0.url)) })
+  }
+
+  private func keep(_ now: [Item]) throws {
+    if now.isEmpty { return }
+    let fm = FileManager.default
+    let all = copies()
+    if let last = all.first, try same(files(of: last), now) { return }
+    // Complete or not there at all: it gets its name only at the end.
+    let part = backups.appendingPathComponent("part", isDirectory: true)
+    try? fm.removeItem(at: part)
+    try fm.createDirectory(at: part, withIntermediateDirectories: true)
+    do {
+      for i in now {
+        let to = part.appendingPathComponent(i.name)
+        try Self.write(try Data(contentsOf: i.url), to: to)
+        try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: i.mtime / 1000)], ofItemAtPath: to.path)
+      }
+    } catch {
+      try? fm.removeItem(at: part)
+      throw error
+    }
+    // Always after the others, even if the clock went back.
+    let id = max(Int64(Date().timeIntervalSince1970 * 1000), (all.first ?? 0) + 1)
+    try fm.moveItem(at: part, to: backups.appendingPathComponent(String(id)))
+
+    var days = Set<Int64>()
+    for (n, copy) in copies().enumerated() {
+      let lastOfDay = days.insert(copy / 86_400_000).inserted && days.count <= Self.keepDays
+      if n >= Self.keepLast && !lastOfDay { try? fm.removeItem(at: backups.appendingPathComponent(String(copy))) }
+    }
+  }
+
+  private func same(_ a: [Item], _ b: [Item]) throws -> Bool {
+    guard a.count == b.count else { return false }
+    for i in a {
+      guard let other = b.first(where: { $0.name == i.name }), other.size == i.size,
+            try Data(contentsOf: i.url) == Data(contentsOf: other.url) else { return false }
+    }
+    return true
+  }
+
+  /// Returns only once the file is on the storage.
+  private static func write(_ data: Data, to url: URL) throws {
+    try data.write(to: url)
+    let h = try FileHandle(forWritingTo: url)
+    defer { try? h.close() }
+    try h.synchronize()
+  }
+
+  // MARK: files put over an installed game
+
+  /// Call before a patch, or the game itself, is extracted over an installed
+  /// game: a save next to Game.ini could be overwritten by one that ships
+  /// with it, and would look older than the installation. Give the result to
+  /// [giveBack] afterwards.
+  func protect() throws -> [(url: URL, data: Data)] {
+    try snapshot()
+    if handheld { return [] }
+    let saveRoot = saves.standardizedFileURL.path + "/"
+    var beside: [(url: URL, data: Data)] = []
+    for i in list() where !i.url.standardizedFileURL.path.hasPrefix(saveRoot) {
+      let data = try Data(contentsOf: i.url)
+      beside.append((i.url, data))
+      // The save folder has no date limit: there it stays the player's.
+      try FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
+      let to = saves.appendingPathComponent(i.name)
+      try data.write(to: to, options: .atomic)
+      try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: i.mtime / 1000)], ofItemAtPath: to.path)
+    }
+    return beside
+  }
+
+  static func giveBack(_ beside: [(url: URL, data: Data)]) throws {
+    for (url, data) in beside {
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try data.write(to: url, options: .atomic)
+    }
   }
 }
 

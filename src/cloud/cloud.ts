@@ -11,7 +11,15 @@ import i18n, { t } from 'i18next';
 import { useSyncExternalStore } from 'react';
 import { AppState, Platform, ToastAndroid } from 'react-native';
 
-import { cloudNative, desktopBridge, listGames, type InstalledGame } from '../../modules/retrodex-engine';
+import {
+  cloudNative,
+  desktopBridge,
+  listGames,
+  listSaveCopies,
+  restoreSaveCopy,
+  type InstalledGame,
+} from '../../modules/retrodex-engine';
+import { Alert } from '@/lib/alert';
 import { reportError } from '@/lib/error-report';
 import { loadPlayHistory, markPlayed } from '@/lib/play-history';
 
@@ -128,16 +136,22 @@ const device: Device = {
   replace: (path, files) => native!.replaceSaves(path, files),
 };
 
-const sync = new Sync(device, api, {
-  async load() {
-    try {
-      return JSON.parse((await AsyncStorage.getItem(MEMORY_KEY)) ?? 'null') as Memory | null;
-    } catch {
-      return null;
-    }
+const sync = new Sync(
+  device,
+  api,
+  {
+    async load() {
+      try {
+        return JSON.parse((await AsyncStorage.getItem(MEMORY_KEY)) ?? 'null') as Memory | null;
+      } catch {
+        return null;
+      }
+    },
+    save: (memory) => AsyncStorage.setItem(MEMORY_KEY, JSON.stringify(memory)),
   },
-  save: (memory) => AsyncStorage.setItem(MEMORY_KEY, JSON.stringify(memory)),
-});
+  Date.now,
+  (err) => reportError('cloud.send', err)
+);
 
 const active = () => cloudAvailable && !!account && !state.expired && state.auto;
 const toSync = (g: InstalledGame): SyncGame => ({ path: g.path, title: g.title });
@@ -655,8 +669,12 @@ export async function answerOutside(game: SyncGame, take: boolean, play: boolean
     return;
   }
   if (play) return check(game);
-  if (!take) return;
-  let next: Extract<Dialog, { kind: 'broughtIn' }>['next'] = cloudAvailable && !account ? 'signIn' : null;
+  if (take) await broughtIn(game);
+}
+
+/** Says that a save is here, and where else it is now. */
+async function broughtIn(game: SyncGame): Promise<void> {
+  let next: Extract<Dialog, { kind: 'broughtIn' }>['next'] = desktopBridge() && cloudAvailable && !account ? 'signIn' : null;
   if (active()) {
     const sent = await sync.send(game);
     results([sent]);
@@ -675,13 +693,36 @@ export async function gameAdded(path: string, start: (g: InstalledGame) => boole
   if (active()) await redraw();
   if (!cloud) {
     const outside = await desktopBridge()?.outsideSaves(path, 'added').catch(() => null);
-    if (outside && !state.dialog && !playing)
-      set({ dialog: { kind: 'outside', game: toSync(g), ...outside, from: 'added', replaces: false } });
+    if (state.dialog || playing) return;
+    if (outside) set({ dialog: { kind: 'outside', game: toSync(g), ...outside, from: 'added', replaces: false } });
+    else await offerCopy(g);
     return;
   }
   if (state.dialog) return;
   launch = () => start(g);
   set({ dialog: { kind: 'found', game: toSync(g), cloud } });
+}
+
+/** The game was here before and was deleted: its saves are still among the safety copies. */
+async function offerCopy(g: InstalledGame): Promise<void> {
+  const [copy] = await listSaveCopies(g.path).catch(() => []);
+  if (!copy || (await native?.listSaves?.(g.path).catch(() => []))?.length) return;
+  Alert.alert(t('library.keptTitle'), t('library.keptText', { when: when(copy.savedAt) }), [
+    { text: t('library.keptNo'), style: 'cancel' },
+    {
+      text: t('library.keptYes'),
+      onPress: async () => {
+        try {
+          await restoreSaveCopy(g.path, copy.id);
+          await markPlayed(g.path, copy.savedAt);
+          await broughtIn(toSync(g));
+        } catch (e) {
+          reportError('cloud.copy', e);
+          Alert.alert(t('library.savesError', { message: (e as Error).message }));
+        }
+      },
+    },
+  ]);
 }
 
 export async function answerFound(game: SyncGame, resume: boolean): Promise<void> {
@@ -710,6 +751,7 @@ export async function gameEnded(path: string, ms: number, totalMs: number): Prom
   if (r === 'sent' || r === 'same') say(t('cloud.sent'), 3000);
   else if (r === 'offline') say(t('cloud.sentLater'));
   else if (r === 'pick') say(t('cloud.sentPick'), 6500);
+  else if (r === 'failed') say(t('cloud.sentFailed'), 6500);
   await redraw();
 }
 

@@ -22,6 +22,7 @@ jobs:
           ruby-version: "3.1"
       - run: ruby -c modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb
       - run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_whole_save_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_names_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_ruby18_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_discord_test.rb

@@ -31,5 +31,6 @@
     <string name="emu_restart_body">Il gioco riparte dall\'inizio. I salvataggi del gioco e gli slot restano come sono.</string>
     <string name="emu_resumed">Ripreso da dove eri rimasto</string>
     <string name="emu_finishing">Finisco di salvare la partita…</string>
+    <string name="emu_not_saved">Non riesco a scrivere il salvataggio: forse la memoria è piena. Libera spazio prima di uscire dal gioco.</string>
     <string name="emu_error_start">Non è stato possibile avviare questo gioco</string>
 </resources>

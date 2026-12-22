@@ -15,7 +15,7 @@ play() { # name system rom script
   mkdir -p "$saves"
   echo "== $1"
   RETRODEX_HANDHELD_SCRIPT=$4 "$player" --system "$2" --rom "$work/gàme/$3" --saves "$saves" \
-    --data "$work/data" --title "Prova é" --lang it >"$work/$1.log" 2>&1 || fail "$1: exit $?"
+    --copies "$work/còpie $2-${3%%.*}" --data "$work/data" --title "Prova é" --lang it >"$work/$1.log" 2>&1 || fail "$1: exit $?"
   cat "$work/$1.log"
   grep -q "window open" "$work/$1.log" || fail "$1: no window"
   ! grep -q "shot .* failed" "$work/$1.log" || fail "$1: no picture"
@@ -41,6 +41,10 @@ play gba-4 gba hello.gba "wait 60;key Escape;wait 5;shot $work/menu.png;key Down
 s="$work/sàve ñ gba-hello"
 [ -s "$s/state-2.state" ] && [ -s "$s/state-2.png" ] || fail "no save state"
 [ ! -e "$s/game.sav" ] || fail "a cartridge save out of nothing"
+
+# A quick state loaded by mistake: the save of the game it replaces is among the safety copies.
+play gba-5 gba sram.gba "wait 60;key Escape;wait 5;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;key Return;wait 10;quit"
+cmp "$work/còpie gba-sram"/[0-9]*/game.sav "$work/sàve ñ gba-sram/game.sav" || fail "no copy before loading a state"
 
 play nds-1 nds RetrodexDS.nds "wait 240;down C;touch 0.5 0.75;wait 30;shot $work/nds-touch.png;release;up C;size 1100 620;wait 60;shot $work/nds-wide.png;key Tab;wait 60;shot $work/nds-swap.png;wait 1000;quit"
 grep -q "fps=" "$work/nds-1.log" || fail "no speed"

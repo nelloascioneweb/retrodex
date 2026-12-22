@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { Login } from './dist/login.mjs';
-import { ENGINE_EXE, GAME, install, make, put, root } from './helpers.mjs';
+import { ENGINE_EXE, GAME, install, make, put, root, zip } from './helpers.mjs';
 
 after(() => rmSync(root, { recursive: true, force: true }));
 const item = (name, text) => ({
@@ -41,7 +41,56 @@ test('saves are found, replaced with a copy, and never by a damaged download', a
   assert.deepEqual(await app.engine.importSaves(game), { imported: ['Game_3.rxdata'], skipped: ['no.txt'] });
   assert.equal((await app.engine.listSaves(game)).length, 2);
   await app.engine.deleteGame(game);
-  assert.ok(!existsSync(dir) && !existsSync(copies));
+  assert.ok(!existsSync(dir) && existsSync(copies));
+});
+
+test('safety copies: made before playing, back in use when asked', async () => {
+  const app = make();
+  const game = await install(app, GAME());
+  const file = join(app.dir, 'data/saves/Prova/Game.rxdata');
+  // No engine here: the game does not start, the copy is made all the same.
+  const play = async () => {
+    try {
+      app.engine.launchGame(game);
+    } catch {}
+    while (app.engine.isRunning()) await new Promise((r) => setTimeout(r, 5));
+  };
+  await play();
+  assert.deepEqual(await app.engine.listSaveCopies(game), []);
+  put(file, 'forty hours');
+  await play();
+  await play();
+  assert.equal((await app.engine.listSaveCopies(game)).length, 1);
+  writeFileSync(file, 'half');
+  const [copy] = await app.engine.listSaveCopies(game);
+  assert.deepEqual(copy.names, ['Game.rxdata']);
+  await app.engine.restoreSaveCopy(game, copy.id);
+  assert.equal(readFileSync(file, 'utf8'), 'forty hours');
+  assert.equal((await app.engine.listSaveCopies(game)).length, 2);
+  await assert.rejects(app.engine.restoreSaveCopy(game, '../Prova'), /No copy/);
+  // The last six, and the last one of each of seven days.
+  const copies = join(app.dir, 'data/save-backups/Prova');
+  for (let day = 1; day <= 12; day++) for (const n of [0, 1]) put(join(copies, String(1.7e12 + day * 86_400_000 + n), 'Game.rxdata'), `${day}.${n}`);
+  for (const id of readdirSync(copies)) if (Number(id) > 1.75e12) rmSync(join(copies, id), { recursive: true });
+  writeFileSync(file, 'today');
+  await play();
+  assert.equal((await app.engine.listSaveCopies(game)).length, 9);
+});
+
+test('a patch that brings a save of its own never takes the place of the player\'s', async () => {
+  const app = make();
+  const game = await install(app, GAME());
+  // An old game: it saves next to Game.ini.
+  const file = put(join(game, 'Game.rxdata'), 'forty hours');
+  const later = new Date(Date.now() + 120_000);
+  utimesSync(file, later, later);
+  assert.equal((await app.engine.listSaves(game)).length, 1);
+  const z = zip(join(app.dir, 'patch.zip'), [['Data/Map001.rxdata', 'translated'], ['Game.rxdata', 'of the patch']]);
+  await app.engine.prepareZip(z, 1, 'patch');
+  await app.engine.applyPatch(z, 'patch.zip', 1, game);
+  assert.equal(readFileSync(join(game, 'Data/Map001.rxdata'), 'utf8'), 'translated');
+  assert.equal(readFileSync(file, 'utf8'), 'forty hours');
+  assert.equal(await text(app, game, 'Game.rxdata'), 'forty hours');
 });
 
 test('the saves of a game in a folder are found, the last playthrough only', async () => {

@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -119,7 +120,7 @@ static struct {
 #undef X
 } core;
 
-static string gSystem, gSaves, gData, gTitle, gLang = "en";
+static string gSystem, gSaves, gCopies, gData, gTitle, gLang = "en";
 static retro_pixel_format gPixels = RETRO_PIXEL_FORMAT_0RGB1555;
 /** Core options: written on the core thread, or before it starts. */
 static std::map<string, string> gVars;
@@ -345,6 +346,10 @@ static void onCore(const std::function<void()> &job) {
 
 static string sramFile() { return gSaves + "/game.sav"; }
 
+/** The last save did not fit on the disk: it is tried again, and the player is told once. */
+static bool gNotSaved = false;
+static std::atomic<bool> gWarnNotSaved{false};
+
 /** Core thread: mGBA keeps the cartridge save in memory; melonDS DS also writes the file itself. */
 static void saveCartridge() {
   size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
@@ -355,7 +360,22 @@ static void saveCartridge() {
   if (there && old.size() == size && !memcmp(old.data(), mem, size)) return;
   // Nothing was ever saved: no file, or it would look like a save.
   if (!there && std::all_of(mem, mem + size, [&](uint8_t b) { return b == mem[0]; })) return;
-  if (!writeFile(sramFile(), mem, size)) say("cannot write the save: %s", strerror(errno));
+  const bool ok = writeFile(sramFile(), mem, size);
+  if (!ok) say("cannot write the save: %s", strerror(errno));
+  if (!ok && !gNotSaved) gWarnNotSaved = true;
+  gNotSaved = !ok;
+}
+
+/** Before a quick state brings back an older save: the current one becomes a safety copy of the app (desktop/src/saves.ts). */
+static void keepCopy() {
+  std::vector<uint8_t> data;
+  if (gCopies.empty() || !readFile(sramFile(), data) || data.empty()) return;
+  const auto now = std::chrono::system_clock::now().time_since_epoch();
+  const std::filesystem::path dir = std::filesystem::u8path(gCopies);
+  std::error_code e;
+  std::filesystem::create_directories(dir / "part", e);
+  if (!writeFile((dir / "part" / "game.sav").u8string(), data.data(), data.size())) return;
+  std::filesystem::rename(dir / "part", dir / std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now).count()), e);
 }
 
 // A game takes seconds to write its save: a file copied half way through is a
@@ -394,7 +414,7 @@ static bool cartridgeWriting() {
 static void watchCartridge() {
   const bool before = gCartridge.writing;
   cartridgeWriting();
-  if (before && !gCartridge.writing) saveCartridge();
+  if ((before || gNotSaved) && !gCartridge.writing) saveCartridge();
 }
 
 static void runFrame() {
@@ -694,6 +714,8 @@ static const char *t(const char *key) {
       {"resumed", {"Ripreso da dove eri. Esc: menu e comandi", "Back where you left off. Esc: menu and controls", "Has vuelto a donde lo dejaste. Esc: menú", "De retour là où tu étais. Échap : menu"}},
       {"resumedPad", {"Ripreso da dove eri. Levetta destra premuta: menu", "Back where you left off. Click the right stick: menu", "Has vuelto a donde lo dejaste. Pulsa el stick derecho: menú", "De retour là où tu étais. Clic du stick droit : menu"}},
       {"finishing", {"Finisco di salvare la partita…", "Finishing your save…", "Terminando de guardar la partida…", "Fin de la sauvegarde en cours…"}},
+      {"notWritten", {"Salvataggio non scritto: disco pieno?", "Save not written: is the disk full?", "Partida no guardada: ¿disco lleno?", "Sauvegarde non écrite : disque plein ?"}},
+      {"notSaved", {"Non riesco a scrivere il salvataggio: forse la memoria è piena. Libera spazio prima di uscire dal gioco.", "Your save could not be written: the storage may be full. Free some space before you leave the game.", "No puedo escribir la partida guardada: puede que no quede espacio. Libera espacio antes de salir del juego.", "Impossible d’écrire la sauvegarde : la mémoire est peut-être pleine. Libère de la place avant de quitter le jeu."}},
       {"back", {"Indietro", "Back", "Atrás", "Retour"}},
       {"hint", {"Esc: menu e comandi", "Esc: menu and controls", "Esc: menú y controles", "Échap : menu et commandes"}},
       {"hintPad", {"Levetta destra premuta: menu e comandi", "Click the right stick: menu and controls", "Pulsa el stick derecho: menú y controles", "Clic du stick droit : menu et commandes"}},
@@ -908,6 +930,7 @@ void Window::place() {
 }
 
 void Window::draw() {
+  if (gWarnNotSaved.exchange(false)) say(t("notWritten"), 10000);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   if (frame && game.w) {
     // Square pixels of the same size at any window size: first enlarged a
@@ -1183,7 +1206,8 @@ void Window::loadState(int slot) {
   bool ok = readFile(stateFile(slot), data) && !data.empty();
   if (ok) onCore([&] {
     // The save of the game as it was: a copy, in case the state was picked by mistake.
-    saveCartridge();
+    if (!cartridgeWriting()) saveCartridge();
+    keepCopy();
     ok = core.unserialize(data.data(), data.size());
   });
   show(Page::None);
@@ -1518,12 +1542,13 @@ int main(int argc, char **argv) {
     if (k == "--system") gSystem = v;
     else if (k == "--rom") rom = v;
     else if (k == "--saves") gSaves = v;
+    else if (k == "--copies") gCopies = v;
     else if (k == "--data") gData = v;
     else if (k == "--title") gTitle = v;
     else if (k == "--lang") gLang = v;
   }
   if (gSystem.empty() || rom.empty() || gSaves.empty() || gData.empty()) {
-    fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--title TEXT] [--lang it]\n", stderr);
+    fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--copies DIR] [--title TEXT] [--lang it]\n", stderr);
     return 2;
   }
   string error;
@@ -1576,6 +1601,7 @@ int main(int argc, char **argv) {
     saveCartridge();
     saveResume();
   });
+  if (gNotSaved) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, gTitle.c_str(), t("notSaved"), nullptr);
   gRunning = false;
   runner.join();
   if (sound) SDL_CloseAudioDevice(sound);

@@ -155,6 +155,8 @@ export type NativeEngine = {
   listSaves?(gamePath: string): Promise<SaveItem[]>;
   readSave?(gamePath: string, name: string): Promise<string>;
   replaceSaves?(gamePath: string, files: { name: string; sha: string; data: string }[]): Promise<void>;
+  listSaveCopies?(gamePath: string): Promise<SaveCopy[]>;
+  restoreSaveCopy?(gamePath: string, id: string): Promise<void>;
   watchSaves?(gamePath: string): void;
   takeLoginReturn?(): string | null;
   /** Only in the computer app (desktop/). */
@@ -397,6 +399,24 @@ export function cloudNative(): Required<
   } catch {
     return null;
   }
+}
+
+/** A safety copy of a game's saves, made by itself before each session and before every replacement. */
+export type SaveCopy = { id: string; savedAt: number; names: string[] };
+
+/** The safety copies on this device, newest first; none in builds that do not make them. */
+export async function listSaveCopies(gamePath: string): Promise<SaveCopy[]> {
+  return (await native?.listSaveCopies?.(gamePath)) ?? [];
+}
+
+export function canRestoreSaves(): boolean {
+  return !!native?.restoreSaveCopy;
+}
+
+/** Puts a safety copy back in use; the saves of now become a copy too. */
+export async function restoreSaveCopy(gamePath: string, id: string): Promise<void> {
+  if (!native?.restoreSaveCopy) throw new Error('Engine not available in this build');
+  await native.restoreSaveCopy(gamePath, id);
 }
 
 /** The Windows app's own functions, or null on phones. */

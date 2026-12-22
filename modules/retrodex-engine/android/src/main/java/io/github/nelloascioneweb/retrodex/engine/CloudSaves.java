@@ -23,8 +23,10 @@ import java.util.Map;
 public final class CloudSaves {
     /** Files modified less than this long after the import are the game's own. */
     private static final long IMPORT_MARGIN_MS = 60_000;
-    /** Copies of replaced saves kept on the device for each game. */
-    private static final int KEEP_BACKUPS = 5;
+    /** Safety copies kept for each game: the last ones, and the last one of each recent day. */
+    private static final int KEEP_LAST = 6;
+    private static final int KEEP_DAYS = 7;
+    private static final long DAY_MS = 86_400_000;
     /** Folders of a game that never hold saves: some have thousands of files. */
     private static final List<String> SKIP = Arrays.asList("data", "graphics", "audio", "fonts", "scripts", "plugins");
 
@@ -92,14 +94,14 @@ public final class CloudSaves {
         Map<String, File> old = list();
         saves.mkdirs();
 
-        // 1. A copy of what is there now.
-        if (!old.isEmpty()) {
-            File copy = new File(backups, String.valueOf(System.currentTimeMillis()));
-            if (!copy.mkdirs()) throw new IOException("Cannot create " + copy);
-            for (Map.Entry<String, File> e : old.entrySet())
-                Files.copy(e.getValue().toPath(), new File(copy, e.getKey()).toPath(),
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-        }
+        // 1. A copy of what is there now, and of the game's own files about to be replaced.
+        Map<String, File> kept = new LinkedHashMap<>(old);
+        if (!handheld)
+            for (String name : files.keySet()) {
+                File beside = new File(game, name);
+                if (beside.length() > 0) kept.putIfAbsent(name, beside);
+            }
+        keep(kept);
 
         // 2. The new files, complete, next to where they go.
         boolean inGame = !handheld && usesGameFolder(old);
@@ -137,25 +139,149 @@ public final class CloudSaves {
             if (!files.containsKey(e.getKey())) e.getValue().delete();
         // 5. Where the player had left the game before: it belongs to the old save.
         if (handheld) new File(saves, "resume.state").delete();
-        trimBackups();
     }
 
     /** True when this game keeps its saves next to Game.ini. */
     private boolean usesGameFolder(Map<String, File> old) {
         // Never saved here: nobody knows yet, so both places get the files.
         if (old.isEmpty()) return true;
-        for (File f : old.values()) if (!f.toPath().startsWith(saves.toPath())) return true;
+        for (Map.Entry<String, File> e : old.entrySet())
+            if (!e.getValue().toPath().startsWith(saves.toPath()) || new File(game, e.getKey()).isFile()) return true;
         return false;
     }
 
+    // ---------- safety copies ----------
+
+    /**
+     * A copy of the current saves, unless the last copy is the same. Made
+     * before every game starts and before anything touches the saves: it needs
+     * no account and is what "Safety copies" in the game's menu shows.
+     */
+    public void snapshot() throws IOException {
+        keep(list());
+    }
+
+    /** The safety copies, newest first. */
+    public List<File> copies() {
+        File[] all = backups.listFiles((dir, name) -> name.matches("\\d{1,18}"));
+        List<File> out = all == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(all));
+        out.sort((a, b) -> Long.compare(Long.parseLong(b.getName()), Long.parseLong(a.getName())));
+        return out;
+    }
+
+    /** Puts a safety copy back in use; the saves of now become a copy too. */
+    public void restore(String copy) throws IOException {
+        for (File dir : copies()) {
+            if (!dir.getName().equals(copy)) continue;
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            for (File f : filesOf(dir)) files.put(f.getName(), Files.readAllBytes(f.toPath()));
+            replace(files);
+            return;
+        }
+        throw new IOException("No copy " + copy);
+    }
+
+    public static List<File> filesOf(File copy) {
+        File[] files = copy.listFiles();
+        if (files == null) return new ArrayList<>();
+        Arrays.sort(files);
+        return Arrays.asList(files);
+    }
+
+    private void keep(Map<String, File> now) throws IOException {
+        if (now.isEmpty()) return;
+        List<File> all = copies();
+        if (!all.isEmpty() && same(all.get(0), now)) return;
+        // Complete or not there at all: it gets its name only at the end.
+        File part = new File(backups, "part");
+        deleteCopy(part);
+        if (!part.mkdirs()) throw new IOException("Cannot create " + part);
+        try {
+            for (Map.Entry<String, File> e : now.entrySet()) copy(e.getValue(), new File(part, e.getKey()));
+        } catch (IOException e) {
+            deleteCopy(part);
+            throw e;
+        }
+        // Always after the others, even if the clock went back.
+        long id = System.currentTimeMillis();
+        if (!all.isEmpty()) id = Math.max(id, Long.parseLong(all.get(0).getName()) + 1);
+        Files.move(part.toPath(), new File(backups, String.valueOf(id)).toPath());
+        trimBackups();
+    }
+
+    private static boolean same(File copy, Map<String, File> now) throws IOException {
+        List<File> files = filesOf(copy);
+        if (files.size() != now.size()) return false;
+        for (File f : files) {
+            File other = now.get(f.getName());
+            if (other == null || other.length() != f.length()
+                || !Arrays.equals(Files.readAllBytes(f.toPath()), Files.readAllBytes(other.toPath()))) return false;
+        }
+        return true;
+    }
+
+    private static void copy(File from, File to) throws IOException {
+        long time = from.lastModified();
+        write(to, Files.readAllBytes(from.toPath()));
+        to.setLastModified(time);
+    }
+
+    /** Writes a file completely or not at all, and only returns once it is on the storage. */
+    public static void write(File to, byte[] data) throws IOException {
+        File part = new File(to.getPath() + ".cloudpart");
+        try {
+            try (FileOutputStream out = new FileOutputStream(part)) {
+                out.write(data);
+                out.getFD().sync();
+            }
+            Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            part.delete();
+            throw e;
+        }
+    }
+
     private void trimBackups() {
-        File[] all = backups.listFiles(File::isDirectory);
-        if (all == null || all.length <= KEEP_BACKUPS) return;
-        Arrays.sort(all, (a, b) -> a.getName().compareTo(b.getName()));
-        for (int i = 0; i < all.length - KEEP_BACKUPS; i++) {
-            File[] files = all[i].listFiles();
-            if (files != null) for (File f : files) f.delete();
-            all[i].delete();
+        java.util.Set<Long> days = new java.util.HashSet<>();
+        int n = 0;
+        for (File dir : copies()) {
+            boolean lastOfDay = days.add(Long.parseLong(dir.getName()) / DAY_MS) && days.size() <= KEEP_DAYS;
+            if (n++ >= KEEP_LAST && !lastOfDay) deleteCopy(dir);
+        }
+    }
+
+    private static void deleteCopy(File dir) {
+        for (File f : filesOf(dir)) f.delete();
+        dir.delete();
+    }
+
+    // ---------- files put over an installed game ----------
+
+    /**
+     * Call before a patch, or the game itself, is extracted over an installed
+     * game: a save next to Game.ini could be overwritten by one that ships
+     * with it, and would look older than the installation. Give the result to
+     * [giveBack] afterwards.
+     */
+    public Map<File, byte[]> protect() throws IOException {
+        Map<File, byte[]> beside = new LinkedHashMap<>();
+        snapshot();
+        if (handheld) return beside;
+        for (Map.Entry<String, File> e : list().entrySet()) {
+            File f = e.getValue();
+            if (f.toPath().startsWith(saves.toPath())) continue;
+            beside.put(f, Files.readAllBytes(f.toPath()));
+            saves.mkdirs();
+            // The save folder has no date limit: there it stays the player's.
+            copy(f, new File(saves, e.getKey()));
+        }
+        return beside;
+    }
+
+    public static void giveBack(Map<File, byte[]> beside) throws IOException {
+        for (Map.Entry<File, byte[]> e : beside.entrySet()) {
+            e.getKey().getParentFile().mkdirs();
+            write(e.getKey(), e.getValue());
         }
     }
 }

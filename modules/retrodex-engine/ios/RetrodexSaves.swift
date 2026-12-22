@@ -74,14 +74,19 @@ enum RetrodexSaves {
     var existing: [String: URL] = [:]
     var order: [String] = []
     collect(saveDir, into: &existing, order: &order)
-    let gameFolderSaves = existing.isEmpty
+    let gameFolderSaves = existing.isEmpty || existing.keys.contains { fm.fileExists(atPath: game.appendingPathComponent($0).path) }
     var imported: [String] = []
     var skipped: [String] = []
+    // Without a copy of the saves about to be replaced, nothing is replaced.
+    guard (try? RetrodexEngineModule.cloudSaves(game.path).snapshot()) != nil else {
+      return ["imported": [], "skipped": urls.map(\.lastPathComponent)]
+    }
     for url in urls {
       let name = url.lastPathComponent
       guard isSaveFileName(name) else { skipped.append(name); continue }
       do {
         let data = try Data(contentsOf: url)
+        if data.isEmpty { throw cloudError("Empty file") }
         try data.write(to: saveDir.appendingPathComponent(name), options: .atomic)
         let inGame = game.appendingPathComponent(name)
         if fm.fileExists(atPath: inGame.path) || gameFolderSaves {

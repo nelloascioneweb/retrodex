@@ -252,6 +252,19 @@ public class RetrodexEngineModule: Module {
       try RetrodexEngineModule.cloudSaves(gamePath).replace(content)
     }
 
+    // The safety copies kept on this device, newest first: [{ id, savedAt, names }].
+    AsyncFunction("listSaveCopies") { (gamePath: String) -> [[String: Any]] in
+      let saves = try RetrodexEngineModule.cloudSaves(gamePath)
+      return saves.copies().map { copy in
+        let files = saves.files(of: copy)
+        return ["id": String(copy), "savedAt": files.map(\.mtime).max() ?? 0, "names": files.map(\.name)]
+      }
+    }
+
+    AsyncFunction("restoreSaveCopy") { (gamePath: String, id: String) in
+      try RetrodexEngineModule.cloudSaves(gamePath).restore(Int64(id) ?? -1)
+    }
+
     // While a game runs, "onSavesChanged" when it writes a save; '' stops.
     Function("watchSaves") { (gamePath: String) in
       if gamePath.isEmpty {
@@ -302,6 +315,15 @@ public class RetrodexEngineModule: Module {
       installedAt: max((meta["importedAt"] as? Double) ?? 0, (meta["patchedAt"] as? Double) ?? 0))
   }
 
+  /// Runs [install], which puts files over an installed game, without touching the player's saves.
+  static func keepingSaves<T>(_ game: URL?, _ install: () throws -> T) throws -> T {
+    guard let game, RetrodexHandheld.isGameDir(game) else { return try install() }
+    let beside = try cloudSaves(game.path).protect()
+    let result = Result { try install() }
+    try RetrodexCloudSaves.giveBack(beside)
+    return try result.get()
+  }
+
   static func gameInfo(_ game: URL) throws -> [String: String] {
     guard RetrodexHandheld.isGameDir(game) else { throw cloudError("Not a game: \(game.path)") }
     let meta = RetrodexImport.readMeta(game)
@@ -350,15 +372,19 @@ public class RetrodexEngineModule: Module {
 
   static func importAny(uri: String, name: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
     if let rom = try RetrodexHandheld.importRom(uri: uri, pickedName: name, progress: progress) { return rom }
-    return try RetrodexImport.importZip(uri: uri, pickedName: name, progress: progress)
+    return try keepingSaves(RetrodexImport.findGameFolder(RetrodexImport.folder(uri: uri, pickedName: name))) {
+      try RetrodexImport.importZip(uri: uri, pickedName: name, progress: progress)
+    }
   }
 
   static func applyAny(uri: String, name: String, gamePath: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> Int {
     let game = URL(fileURLWithPath: gamePath)
-    if RetrodexHandheld.isHandheldGame(game) {
-      return try RetrodexHandheld.applyRomPatch(uri: uri, pickedName: name, game: game, progress: progress)
+    return try keepingSaves(game) {
+      if RetrodexHandheld.isHandheldGame(game) {
+        return try RetrodexHandheld.applyRomPatch(uri: uri, pickedName: name, game: game, progress: progress)
+      }
+      return try RetrodexImport.applyPatch(uri: uri, pickedName: name, gamePath: gamePath, progress: progress)
     }
-    return try RetrodexImport.applyPatch(uri: uri, pickedName: name, gamePath: gamePath, progress: progress)
   }
 
   static func gameEnded(_ path: String) {
@@ -367,6 +393,8 @@ public class RetrodexEngineModule: Module {
 
   static func startGame(path: String, ended: (() -> Void)? = nil) throws {
     let dir = URL(fileURLWithPath: path)
+    // Whatever happens during the game, the saves of before are kept.
+    do { try cloudSaves(path).snapshot() } catch { NSLog("[Retrodex] no safety copy of the saves: %@", "\(error)") }
     if RetrodexHandheld.isHandheldGame(dir) {
       guard !RetrodexGameLauncher.isRunning else {
         throw Exception(name: "ERR_GAME_RUNNING", description: "A game is already running", code: "ERR_GAME_RUNNING")

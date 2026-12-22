@@ -372,14 +372,19 @@ enum RetrodexImport {
     ]
   }
 
-  static func importZip(uri: String, pickedName: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
-    let ready = prepared[uri]
-    let name = ready?.inner ?? pickedName
+  /// Where the game of a picked archive goes.
+  static func folder(uri: String, pickedName: String) -> URL {
+    let name = prepared[uri]?.inner ?? pickedName
     var folder = (name as NSString).deletingPathExtension
       .replacingOccurrences(of: "[^A-Za-z0-9 ._-]", with: "_", options: .regularExpression)
       .trimmingCharacters(in: .whitespaces)
     if folder.isEmpty { folder = "game" }
-    let dest = RetrodexPaths.games.appendingPathComponent(folder, isDirectory: true)
+    return RetrodexPaths.games.appendingPathComponent(folder, isDirectory: true)
+  }
+
+  static func importZip(uri: String, pickedName: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
+    let name = prepared[uri]?.inner ?? pickedName
+    let dest = folder(uri: uri, pickedName: pickedName)
     let fm = FileManager.default
     let existed = fm.fileExists(atPath: dest.path)
     do {
@@ -525,9 +530,24 @@ enum RetrodexImport {
       top = parent
     }
     let game = findGameFolder(top) ?? top
-    try? FileManager.default.removeItem(at: RetrodexPaths.support.appendingPathComponent("saves").appendingPathComponent(game.lastPathComponent))
+    // The saves become a safety copy: adding the game again offers it.
+    if let saves = try? RetrodexEngineModule.cloudSaves(game.path) {
+      do {
+        try saves.snapshot()
+      } catch {
+        // No space left, maybe the reason for deleting: the pictures go first.
+        try? FileManager.default.removeItem(at: game.appendingPathComponent("Graphics"))
+        try saves.snapshot()
+      }
+    }
+    // Two versions of a game can have the same folder name inside, and so the
+    // same save folder: it goes with the last one.
+    let others = ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
+      .filter { $0.lastPathComponent != top.lastPathComponent }
+    if !others.contains(where: { (findGameFolder($0) ?? $0).lastPathComponent == game.lastPathComponent }) {
+      try? FileManager.default.removeItem(at: RetrodexPaths.support.appendingPathComponent("saves").appendingPathComponent(game.lastPathComponent))
+    }
     try? FileManager.default.removeItem(at: RetrodexArt.dir(game))
-    try? FileManager.default.removeItem(at: RetrodexPaths.saveBackups(for: game))
     try FileManager.default.removeItem(at: top)
   }
 }

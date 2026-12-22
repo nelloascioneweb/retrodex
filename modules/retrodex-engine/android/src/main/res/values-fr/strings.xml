@@ -26,5 +26,6 @@
     <string name="emu_restart_body">Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.</string>
     <string name="emu_resumed">De retour là où tu t\'étais arrêté</string>
     <string name="emu_finishing">Fin de la sauvegarde en cours…</string>
+    <string name="emu_not_saved">Impossible d’écrire la sauvegarde : la mémoire est peut-être pleine. Libère de la place avant de quitter le jeu.</string>
     <string name="emu_error_start">Impossible de lancer ce jeu</string>
 </resources>
