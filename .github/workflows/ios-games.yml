@@ -22,7 +22,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   GAMES_REPO: nelloascioneweb/retrodex-test-files
@@ -122,19 +122,12 @@ jobs:
           GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
-          GH_TOKEN: ${{ github.token }}
           LANE: ${{ matrix.games }}
         run: |
-          gh release view ios-games-shots -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create ios-games-shots -R "$GITHUB_REPOSITORY" --prerelease --title "iOS games check (screenshots)" \
-              --notes "Screenshots and logs of the iOS simulator games check. No game files." || true
           failed=""
           for GAME in $LANE; do
             echo "=== $GAME"
             bash engine/ios/test/ios_game.sh "$GAME" || failed="$failed $GAME"
-            # Only screenshots and logs: never the game files.
-            (cd out && zip -qr "../ios-game-$GAME.zip" "$GAME") || true
-            gh release upload ios-games-shots -R "$GITHUB_REPOSITORY" --clobber "ios-game-$GAME.zip" || true
           done
           echo "failed:${failed:- none}"
           [ -z "$failed" ]
@@ -146,6 +139,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          # Screenshots of the games: only as a short-lived artifact, never in a
+          # public release (the old ios-games-shots release is gone).
           name: ios-games-${{ strategy.job-index }}
           path: out
-          retention-days: 14
+          retention-days: 3
