@@ -60,6 +60,14 @@ ones of TestFlight:
 Without them the app works, but at the first start the player has to allow it
 in System Settings, Privacy & Security.
 
+## GBA and DS games on Windows and Mac
+
+`handheld.yml` builds the player in `engine/handheld` (the same emulators as on
+the phones) and tries it on Windows, an Apple Mac and an Intel Mac.
+`desktop.yml` and `desktop-mac.yml` take the last good build of any branch, so
+when both start together run the app's workflow again afterwards. The release
+also needs `handheld-src.tar.gz` (GPL sources).
+
 ## Spare sound bank
 
 Games with MIDI music and no bank of their own download one (`SPARE_SOUND` in
