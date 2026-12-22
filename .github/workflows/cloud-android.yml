@@ -71,6 +71,12 @@ jobs:
         with:
           path: phone-test.apk
           key: ${{ steps.apk.outputs.cache-primary-key }}
+      # For a trial by hand with the Windows app on the same test server.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-test-apk
+          path: phone-test.apk
+          retention-days: 3
       - name: Server
         working-directory: cloud/server
         run: |
