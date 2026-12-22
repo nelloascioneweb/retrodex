@@ -37,7 +37,7 @@ export function make(options = {}) {
   const outside = join(dir, 'outside');
   mkdirSync(outside, { recursive: true });
   const engine = new Engine(
-    { data: join(dir, 'data'), engine: options.engine ?? join(dir, 'none'), sevenZip: seven, outside: [outside] },
+    { data: join(dir, options.data ?? 'data'), engine: options.engine ?? join(dir, 'none'), sevenZip: seven, outside: [outside], sound: options.sound },
     host
   );
   return { dir, engine, host, outside };

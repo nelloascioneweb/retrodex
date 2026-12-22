@@ -6,6 +6,7 @@
   },
   "library": {
     "title": "Bibliothèque",
+    "soundComing": "Les sons de la musique de ce jeu arrivent (32 Mo, une seule fois). Tu peux jouer en attendant.",
     "emptyTitle": "Aucun jeu pour l'instant",
     "emptyBody": "Ajoute un jeu : choisis le fichier du jeu et, si tu veux, le patch. Retrodex s'occupe du reste.",
     "addFirst": "Ajoute ton premier jeu",

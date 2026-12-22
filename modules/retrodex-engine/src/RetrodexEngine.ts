@@ -138,6 +138,10 @@ export type DesktopBridge = {
   outsideSaves(gamePath: string): Promise<{ savedAt: number } | null>;
   takeOutsideSaves(gamePath: string): Promise<void>;
   ignoreOutsideSaves(gamePath: string): Promise<void>;
+  /** The spare sound bank for MIDI music (src/lib/spare-sound). */
+  hasSpareSound?(): Promise<boolean>;
+  needsSpareSound?(gamePath: string): Promise<boolean>;
+  getSpareSound?(): Promise<void>;
   /** Files dragged over the window, then dropped (at most two). */
   onFiles?(listener: (over: boolean, files?: PickedZip[]) => void): () => void;
 };

@@ -3,7 +3,7 @@
  * archives and patches, saves, covers and the start of the game. No Electron
  * here, so that the tests can run it anywhere.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
@@ -20,6 +20,9 @@ import {
 } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as WebStream } from 'node:stream/web';
 import { Worker } from 'node:worker_threads';
 
 import { AdaptivePatch, dataPrefix, PatchStop } from './adaptive-patch';
@@ -38,6 +41,7 @@ import {
 } from './archives';
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
 import { collect, isSaveName, Saves, sha256 } from './saves';
+import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
 
 export type Paths = {
   /** Games, saves, covers: %LOCALAPPDATA%\Retrodex, on a Mac Library/Application Support/Retrodex. */
@@ -47,6 +51,8 @@ export type Paths = {
   sevenZip: string;
   /** Folders where Game.exe keeps saves: "Saved Games" and %APPDATA%. */
   outside: string[];
+  /** Another spare sound bank or another address (tests). */
+  sound?: Partial<typeof SPARE_SOUND>;
 };
 
 export type Host = {
@@ -84,6 +90,7 @@ export class Engine {
   private running: { path: string; process: Worker } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
+  private readonly sound: typeof SPARE_SOUND;
 
   constructor(
     private paths: Paths,
@@ -91,6 +98,7 @@ export class Engine {
   ) {
     this.gamesDir = join(paths.data, 'games');
     mkdirSync(this.gamesDir, { recursive: true });
+    this.sound = { ...SPARE_SOUND, ...paths.sound };
     // Left by an import that did not finish.
     rmSync(this.temp(), { recursive: true, force: true });
   }
@@ -591,6 +599,52 @@ export class Engine {
     return inside && IMAGES.includes(extname(full).slice(1).toLowerCase());
   }
 
+  // ---------- spare sound bank (src/lib/spare-sound) ----------
+
+  private soundFile = () => join(this.paths.data, 'soundfont', SPARE_SOUND.file);
+
+  hasSpareSound(): boolean {
+    const file = this.soundFile();
+    return existsSync(file) && statSync(file).size === this.sound.size;
+  }
+
+  needsSpareSound(path: string): boolean {
+    return needsSpare(disk, this.game(path));
+  }
+
+  /** Written under another name until it is complete and checked. */
+  async getSpareSound(): Promise<void> {
+    if (this.hasSpareSound()) return;
+    const file = this.soundFile();
+    const part = file + '.part';
+    const max = this.sound.size;
+    mkdirSync(dirname(file), { recursive: true });
+    try {
+      const res = await fetch(this.sound.url, {
+        headers: { 'User-Agent': 'Retrodex' },
+        signal: AbortSignal.timeout(20 * 60_000),
+      });
+      if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+      const hash = createHash('sha256');
+      await pipeline(
+        Readable.fromWeb(res.body as WebStream),
+        async function* (chunks: AsyncIterable<Uint8Array>) {
+          let size = 0;
+          for await (const c of chunks) {
+            if ((size += c.length) > max) throw new Error('Wrong file');
+            hash.update(c);
+            yield c;
+          }
+        },
+        createWriteStream(part)
+      );
+      if (hash.digest('hex') !== this.sound.sha256) throw new Error('Wrong file');
+      await move(part, file);
+    } finally {
+      rmSync(part, { force: true });
+    }
+  }
+
   // ---------- play ----------
 
   setPreload(source: string): void {
@@ -611,6 +665,11 @@ export class Engine {
     // Read by the engine after the game's own settings; the player may change it.
     const conf = join(saves, 'mkxp.json');
     if (!existsSync(conf)) writeFileSync(conf, JSON.stringify(SCREEN, null, 2));
+    try {
+      setSpare(disk, saves, needsSpare(disk, game) ? this.soundFile() : null);
+    } catch {
+      // Silent music, as without the bank.
+    }
 
     // In a thread of its own: an antivirus that checks a new program holds
     // whoever starts it, even for half a minute, and the app would freeze.
@@ -705,6 +764,13 @@ export class Engine {
     if (/^[\w-]+$/.test(id)) rmSync(join(this.reportsDir(), id + '.json'), { force: true });
   }
 }
+
+const disk: Disk = {
+  list: (dir) =>
+    existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).map((e) => e.name + (e.isDirectory() ? '/' : '')) : [],
+  read: (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null),
+  write: (file, text) => writeFileSync(file, text),
+};
 
 /** Starts the game and passes on what it writes and how it ends. */
 const STARTER = `

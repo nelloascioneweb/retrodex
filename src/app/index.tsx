@@ -77,6 +77,7 @@ import {
   type PlayHistory,
 } from '@/lib/play-history';
 import { markInGame } from '@/lib/online-players';
+import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
@@ -148,6 +149,7 @@ export default function LibraryScreen() {
     const list = engine ? listGames() : [];
     setGames(list);
     setArchives(engine ? listArchives() : []);
+    void fetchSpareSound(list);
     // Download covers for new games in the background, then show them.
     fetchMissingArt(list)
       .then((changed) => changed && setGames(listGames()))
@@ -171,6 +173,7 @@ export default function LibraryScreen() {
   useFocusEffect(refresh);
 
   const start = (game: InstalledGame): boolean => {
+    prepareSpareSound(game);
     try {
       launchGame(game.path, i18n.language);
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
@@ -379,6 +382,7 @@ export default function LibraryScreen() {
           try {
             await deleteGame(game.path);
             void gameDeleted(game.path);
+            forgetSpareSound(game.path);
           } catch (e) {
             Alert.alert(t('library.deleteError', { message: (e as Error).message }));
           }
@@ -391,6 +395,7 @@ export default function LibraryScreen() {
   // Most recently played first; games never played keep alphabetical order.
   const sorted = [...games].sort((a, b) => (history[b.path]?.last ?? 0) - (history[a.path]?.last ?? 0));
   const [featured, ...others] = sorted;
+  const soundComing = useSoundComing(featured?.path);
 
   const lastPlayedText = (game: InstalledGame) => {
     const stats = history[game.path];
@@ -463,6 +468,7 @@ export default function LibraryScreen() {
                 <CloudStatus status={cloudStatus(cloud, featured.path)!} />
               </View>
             )}
+            {soundComing && <Text style={styles.heroNote}>♪ {t('library.soundComing')}</Text>}
             <View style={styles.heroActions}>
               <View style={styles.continueButton}>
                 <Text style={styles.continueLabel}>
@@ -687,6 +693,7 @@ const styles = StyleSheet.create({
   },
   heroCloud: { flexDirection: 'row', marginTop: -Spacing.sm, marginBottom: Spacing.md },
   heroMeta: { color: Colors.textSecondary, fontSize: 13, flexShrink: 1 },
+  heroNote: { color: Colors.textSecondary, fontSize: 13, marginTop: -Spacing.sm, marginBottom: Spacing.md },
   heroActions: { flexDirection: 'row', gap: Spacing.sm },
   moreButton: {
     width: 52,

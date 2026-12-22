@@ -6,6 +6,7 @@
   },
   "library": {
     "title": "Biblioteca",
+    "soundComing": "Descargando los sonidos de la música de este juego (32 MB, solo una vez). Mientras tanto puedes jugar.",
     "emptyTitle": "Aún no hay juegos",
     "emptyBody": "Añade un juego: elige el archivo del juego y, si quieres, el parche. Retrodex se encarga del resto.",
     "addFirst": "Añade tu primer juego",
