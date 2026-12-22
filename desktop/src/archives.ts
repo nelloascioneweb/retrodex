@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';
 
 import { dataPrefix } from './adaptive-patch';
+import { isJunk, isRomPatch, romSystem } from './handheld';
 
 export class CodedError extends Error {
   constructor(
@@ -89,7 +90,7 @@ export class SevenZip {
   private run(args: string[], onOut: (text: string) => void): Promise<void> {
     return new Promise((done, fail) => {
       // An empty password: a protected archive answers with an error instead of asking.
-      const p = spawn(this.exe, [...args, '-p', '-sccUTF-8'], {
+      const p = spawn(this.exe, ['-p', '-sccUTF-8', ...args], {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         // A Mac app starts with no language set, and 7-Zip would write accented names wrong.
@@ -132,7 +133,7 @@ export class SevenZip {
   /** Extracts everything (or only `only`) into `dest`; progress from 0 to 1. */
   async extract(path: string, dest: string, onProgress: (part: number) => void, only: string[] = []): Promise<void> {
     mkdirSync(dest, { recursive: true });
-    await this.run(['x', '-y', '-bso0', '-bsp1', '-spd', ...this.names(path), `-o${dest}`, path, ...only], (t) => {
+    await this.run(['x', '-y', '-bso0', '-bsp1', '-spd', ...this.names(path), `-o${dest}`, '--', path, ...only], (t) => {
       const all = t.match(/(\d+)%/g);
       if (all) onProgress(Number.parseInt(all[all.length - 1], 10) / 100);
     });
@@ -140,12 +141,8 @@ export class SevenZip {
   }
 }
 
-const ROMS: Record<string, string> = { gba: 'gba', gb: 'gb', gbc: 'gb', sgb: 'gb', nds: 'nds', srl: 'nds' };
 const ext = (name: string) => /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? '';
 const base = (name: string) => name.slice(name.lastIndexOf('/') + 1);
-export const romSystem = (name: string) => ROMS[ext(name)] ?? null;
-export const isRomPatch = (name: string) => ['ips', 'ups', 'bps', 'xdelta', 'xdelta3', 'vcdiff'].includes(ext(name));
-const isJunk = (name: string) => name.startsWith('__MACOSX/') || base(name).startsWith('._');
 
 /** Same answers as classify() on the phone. */
 export function classify(names: string[]): Kind {

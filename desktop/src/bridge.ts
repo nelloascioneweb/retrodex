@@ -54,7 +54,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
 
 (globalThis as Record<string, unknown>).__RETRODEX_WEB_PREVIEW__ = {
   ...all(
-    'getGamesDirectory isEngineInstalled listGames launchGame setPreload setOnlineSession engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves',
+    'getGamesDirectory isEngineInstalled emulatorsInstalled listGames launchGame setPreload setOnlineSession engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves',
     now
   ),
   ...all(

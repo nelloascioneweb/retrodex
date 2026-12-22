@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
+  createReadStream,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -34,12 +35,28 @@ import {
   guessAuthor,
   guessLanguage,
   innerArchives,
-  isRomPatch,
   patchRoot,
-  romSystem,
   SevenZip,
 } from './archives';
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
+import {
+  isCartridgeSave,
+  isRomPatch,
+  isSystem,
+  MAX_SAVE,
+  patchEntry,
+  patchError,
+  patchFormat,
+  plainSave,
+  romCrc,
+  romEntry,
+  romHeader,
+  romSystem,
+  SAVE_FILE,
+  SAVE_TYPES,
+  titleFromName,
+  writeNdsIcon,
+} from './handheld';
 import { collect, isSaveName, Saves, sha256 } from './saves';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
 
@@ -48,6 +65,10 @@ export type Paths = {
   data: string;
   /** mkxp-z.exe, its DLLs and stdlib; on a Mac a program of its own, Retrodex.app. */
   engine: string;
+  /** The program for GBA and DS games (engine/handheld); on a Mac inside its own Retrodex.app. */
+  handheld: string;
+  /** Another program in its place, with its first arguments (tests). */
+  player?: string[];
   sevenZip: string;
   /** Folders where Game.exe keeps saves: "Saved Games" and %APPDATA%. */
   outside: string[];
@@ -87,7 +108,7 @@ export class Engine {
   private prepared = new Map<string, Prepared>();
   private prints = new Map<string, [string, string]>();
   private preload = '';
-  private running: { path: string; process: Worker } | null = null;
+  private running: { path: string } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
   private readonly sound: typeof SPARE_SOUND;
@@ -112,8 +133,22 @@ export class Engine {
   /** Refuses anything that is not one of the installed games. */
   private game(path: string): string {
     const full = resolve(path);
-    if (dirname(full) !== resolve(this.gamesDir) || !existsSync(join(full, 'Game.ini'))) throw new Error('Not a game: ' + path);
+    if (dirname(full) !== resolve(this.gamesDir) || !this.isGame(full)) throw new Error('Not a game: ' + path);
     return full;
+  }
+
+  private isGame = (path: string) => existsSync(join(path, 'Game.ini')) || !!this.system(path);
+
+  /** "gba", "gb", "gbc" or "nds"; null for an RPG Maker game. */
+  private system(path: string): string | null {
+    const { system } = this.meta(path);
+    return isSystem(system) ? system : null;
+  }
+
+  private rom(game: string): string {
+    const file = join(game, basename(String(this.meta(game).rom ?? '')));
+    if (!existsSync(file) || !statSync(file).isFile()) throw new CodedError('ERR_NO_GAME', 'ROM missing in ' + game);
+    return file;
   }
 
   // ---------- library ----------
@@ -130,6 +165,15 @@ export class Engine {
 
   isEngineInstalled = () => existsSync(this.program().exe);
 
+  /** The program for GBA and DS games, to be started with these arguments. */
+  private emulator(...args: string[]): Program {
+    const own = join(this.paths.handheld, ...(MAC ? ['Retrodex.app', 'Contents', 'MacOS', 'Retrodex'] : ['handheld.exe']));
+    const [exe, ...first] = this.paths.player ?? [own];
+    return { exe, args: [...first, ...args], cwd: dirname(exe), env: process.env };
+  }
+
+  emulatorsInstalled = () => existsSync(this.emulator().exe);
+
   engineTag(): string | null {
     try {
       return `engine-${MAC ? 'mac' : 'windows'}-` + readFileSync(join(this.paths.engine, 'engine-commit.txt'), 'utf8').slice(0, 7);
@@ -140,15 +184,17 @@ export class Engine {
 
   listGames() {
     return readdirSync(this.gamesDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && existsSync(join(this.gamesDir, d.name, 'Game.ini')))
+      .filter((d) => d.isDirectory() && this.isGame(join(this.gamesDir, d.name)))
       .map((d) => d.name)
       .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
       .map((folder) => {
         const path = join(this.gamesDir, folder);
         const meta = this.meta(path);
         const art = this.artInfo(path);
+        const system = this.system(path);
+        const icon = join(path, 'cover.png');
         const optional: Record<string, string | undefined> = {
-          cover: this.findCover(path),
+          cover: !system ? this.findCover(path) : existsSync(icon) ? icon : undefined,
           customArt: this.artFile(path, 'custom'),
           heroArt: this.artFile(path, 'hero'),
           gridArt: this.artFile(path, 'grid'),
@@ -160,8 +206,8 @@ export class Engine {
         return {
           folder,
           path,
-          title: (meta.title as string) || this.iniTitle(path) || folder,
-          system: 'rgss',
+          title: (meta.title as string) || (!system && this.iniTitle(path)) || folder,
+          system: system ?? 'rgss',
           ...Object.fromEntries(Object.entries(optional).filter(([, v]) => v)),
         };
       });
@@ -279,10 +325,22 @@ export class Engine {
     const inner = this.prepared.get(uri)?.inner ?? null;
     if (!archiveType(path)) {
       const shown = inner ?? name;
-      const kind = romSystem(shown) ? 'rom' : isRomPatch(shown) ? 'rompatch' : 'files';
-      return { kind, system: romSystem(shown) ?? undefined, files: 1, bytes: 0, inner };
+      const system = romSystem(shown) ?? undefined;
+      const kind = system ? 'rom' : isRomPatch(shown) || patchFormat(path) ? 'rompatch' : 'files';
+      return { kind, system, files: 1, bytes: 0, inner, ...(kind !== 'files' && { title: titleFromName(shown) }) };
     }
     const entries = await this.zip().list(path);
+    const rom = romEntry(entries);
+    const found = rom ?? patchEntry(entries);
+    if (found)
+      return {
+        kind: rom ? 'rom' : 'rompatch',
+        system: romSystem(found.name) ?? undefined,
+        files: entries.length,
+        bytes: found.size,
+        inner,
+        title: titleFromName(found.name),
+      };
     const names = entries.map((e) => e.name);
     return {
       kind: classify(names),
@@ -297,7 +355,10 @@ export class Engine {
   async importZip(uri: string, pickedName: string): Promise<string> {
     const path = this.source(uri);
     const name = this.prepared.get(uri)?.inner ?? pickedName;
-    if (!archiveType(path)) throw new CodedError('ERR_NOT_A_GAME', 'Not an archive: ' + name);
+    const packed = !!archiveType(path);
+    const entry = packed ? romEntry(await this.zip().list(path)) : null;
+    if (entry || (!packed && romSystem(name))) return this.importRom(uri, path, entry?.name ?? null, name);
+    if (!packed) throw new CodedError('ERR_NOT_A_GAME', 'Not an archive: ' + name);
     // Same disk as the games: at the end one rename, never half a game in the Library.
     const work = this.temp(randomUUID());
     try {
@@ -310,6 +371,111 @@ export class Engine {
       await move(found, dest);
       this.writeMeta(dest, { source: name, importedAt: Date.now() });
       return dest;
+    } finally {
+      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    }
+  }
+
+  /** One file, from an archive or as it is, copied to `dest`. */
+  private async takeFile(uri: string, path: string, entry: string | null, dest: string): Promise<void> {
+    const report = this.progress(uri);
+    if (entry === null) {
+      const total = statSync(path).size;
+      let done = 0;
+      await pipeline(
+        createReadStream(path, { highWaterMark: 1024 * 1024 }),
+        async function* (chunks: AsyncIterable<Buffer>) {
+          for await (const c of chunks) {
+            report((done += c.length) / total);
+            yield c;
+          }
+        },
+        createWriteStream(dest)
+      );
+      return;
+    }
+    const out = dest + '.files';
+    await this.zip().extract(path, out, report, [entry]);
+    // Only this file is there: its name may have changed, Windows does not allow them all.
+    const file = readdirSync(out, { recursive: true, withFileTypes: true }).find((f) => f.isFile());
+    if (!file) throw new CodedError('ERR_ZIP_INCOMPLETE', 'Not extracted: ' + entry);
+    await move(join(file.parentPath, file.name), dest);
+    rmSync(out, { recursive: true, force: true });
+  }
+
+  /** A ROM becomes a game folder of its own. */
+  private async importRom(uri: string, path: string, entry: string | null, name: string): Promise<string> {
+    const source = basename(entry ?? name);
+    const system = romSystem(source)!;
+    const title = titleFromName(source);
+    const work = this.temp(randomUUID());
+    try {
+      mkdirSync(work, { recursive: true });
+      const rom = join(work, 'game.' + system);
+      await this.takeFile(uri, path, entry, rom);
+      const header = romHeader(rom, system);
+      if (!header) throw new CodedError('ERR_NOT_A_ROM', `${source} is not a valid ${system} ROM`);
+      if (system === 'nds') writeNdsIcon(rom, join(work, 'cover.png'));
+      this.writeMeta(work, {
+        system,
+        rom: basename(rom),
+        title,
+        romTitle: header.title,
+        romCode: header.code,
+        romCrc: await romCrc(rom),
+        source,
+        importedAt: Date.now(),
+      });
+      const dest = this.freeFolder(title.replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game');
+      await move(work, dest);
+      return dest;
+    } finally {
+      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    }
+  }
+
+  /** A ROM hack's patch. One made for another ROM is refused and the game stays as it was. */
+  private async applyRomPatch(uri: string, path: string, name: string, pickedName: string, game: string): Promise<number> {
+    const system = this.system(game)!;
+    const rom = this.rom(game);
+    const entry = archiveType(path) ? patchEntry(await this.zip().list(path)) : null;
+    if (archiveType(path) && !entry) throw new CodedError('ERR_NOT_A_PATCH', 'No ROM patch in ' + name);
+    const work = this.temp(randomUUID());
+    try {
+      mkdirSync(work, { recursive: true });
+      const patch = join(work, 'patch');
+      await this.takeFile(uri, path, entry?.name ?? null, patch);
+      const format = patchFormat(patch);
+      if (!format) throw new CodedError('ERR_NOT_A_PATCH', 'Unknown patch format: ' + name);
+      const out = join(work, basename(rom));
+      let said = '';
+      const code = await new Promise<number | null>((done, fail) =>
+        start(
+          this.emulator('--patch', rom, patch, out),
+          (text) => (said += text),
+          (c, e) => (e ? fail(new CodedError('ERR_PATCH_IO', e.message)) : done(c))
+        )
+      );
+      if (code !== 0) {
+        const e = patchError(said);
+        throw new CodedError(e.code, e.message);
+      }
+      if (!existsSync(out) || !romHeader(out, system))
+        throw new CodedError('ERR_PATCH_DAMAGED', `The patched file is not a ${system} ROM`);
+      const crc = await romCrc(out);
+      const patchName = basename(entry?.name ?? name);
+      await move(out, rom);
+      if (system === 'nds') writeNdsIcon(rom, join(game, 'cover.png'));
+      this.writeMeta(game, {
+        // The hack's name, unless the player already renamed the game.
+        ...(!this.meta(game).renamed && { title: titleFromName(patchName) }),
+        patchName,
+        patchSource: pickedName,
+        patchFormat: format,
+        romCrc: crc,
+        patchedAt: Date.now(),
+      });
+      return 1;
     } finally {
       rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     }
@@ -328,6 +494,7 @@ export class Engine {
     const game = this.game(gamePath);
     const path = this.source(uri);
     const name = this.prepared.get(uri)?.inner ?? pickedName;
+    if (this.system(game)) return this.applyRomPatch(uri, path, name, pickedName, game);
     if (!archiveType(path)) throw new CodedError('ERR_PATCH_DATA', 'Not an archive: ' + name);
     const names = (await this.zip().list(path)).map((e) => e.name);
     const adaptive = dataPrefix(names);
@@ -390,12 +557,24 @@ export class Engine {
     const game = this.game(path);
     const meta = this.meta(game);
     const at = Math.max(Number(meta.importedAt) || 0, Number(meta.patchedAt) || 0);
-    return new Saves(game, this.saveDir(game), this.backupsDir(game), at);
+    return new Saves(game, this.saveDir(game), this.backupsDir(game), at, !!this.system(game));
   }
 
   async gameInfo(path: string) {
     const game = this.game(path);
     const meta = this.meta(game);
+    const system = this.system(game);
+    if (system)
+      return {
+        fp: meta.romCrc || (await romCrc(this.rom(game))),
+        system,
+        iniTitle: null,
+        source: meta.source || null,
+        patchName: meta.patchName || null,
+        patchLanguage: meta.patchLanguage || null,
+        romCode: meta.romCode || null,
+        romTitle: meta.romTitle || null,
+      };
     const stamp = fingerprintStamp(game);
     if (this.prints.get(game)?.[0] !== stamp) this.prints.set(game, [stamp, fingerprint(game)]);
     return {
@@ -457,17 +636,33 @@ export class Engine {
   }
 
   async exportSaves(path: string) {
-    const saves = this.saves(path).list();
+    const game = this.game(path);
+    const saves = this.saves(game).list();
     const [folder] = await this.host.pickFiles({ folder: true });
     if (!folder) return null;
+    const cartridge = this.system(game) && saves.get(SAVE_FILE);
+    if (cartridge) {
+      // The name other emulators look for next to the ROM.
+      const title = String(this.meta(game).title || basename(game));
+      const name = (title.replace(/[\\/:*?"<>|]/g, '').trim() || 'game') + '.sav';
+      copyFileSync(cartridge, join(folder, name));
+      return { exported: [name] };
+    }
     for (const [name, file] of saves) copyFileSync(file, join(folder, name));
     return { exported: [...saves.keys()] };
   }
 
   async importSaves(path: string) {
     const game = this.game(path);
-    const files = await this.host.pickFiles({ many: true, extensions: ['rxdata', 'rvdata', 'rvdata2'] });
+    const handheld = !!this.system(game);
+    const files = await this.host.pickFiles({ many: true, extensions: handheld ? SAVE_TYPES : ['rxdata', 'rvdata', 'rvdata2'] });
     if (!files.length) return null;
+    if (handheld) {
+      // One game has one save: the first good file. The old one is kept among the copies.
+      const file = files.find((f) => isCartridgeSave(f) && statSync(f).size > 0 && statSync(f).size <= MAX_SAVE);
+      if (file) this.saves(game).replace(new Map([[SAVE_FILE, plainSave(readFileSync(file))]]));
+      return { imported: file ? [basename(file)] : [], skipped: files.filter((f) => f !== file).map((f) => basename(f)) };
+    }
     const good = files.filter((f) => isSaveName(f) && statSync(f).size > 0);
     this.copyInto(game, good);
     return { imported: good.map((f) => basename(f)), skipped: files.filter((f) => !good.includes(f)).map((f) => basename(f)) };
@@ -500,7 +695,7 @@ export class Engine {
 
   async outsideSaves(path: string): Promise<{ savedAt: number } | null> {
     const game = this.game(path);
-    if (this.meta(game).outside || this.saves(game).list().size) return null;
+    if (this.system(game) || this.meta(game).outside || this.saves(game).list().size) return null;
     const files = this.findOutside(game);
     return files.length ? { savedAt: Math.max(...files.map((f) => Math.floor(statSync(f).mtimeMs))) } : null;
   }
@@ -609,7 +804,8 @@ export class Engine {
   }
 
   needsSpareSound(path: string): boolean {
-    return needsSpare(disk, this.game(path));
+    const game = this.game(path);
+    return !this.system(game) && needsSpare(disk, game);
   }
 
   /** Written under another name until it is complete and checked. */
@@ -651,13 +847,30 @@ export class Engine {
     this.preload = source;
   }
 
+  /** The app's language: it comes with the preload before every game. */
+  private language = () => /^\$RETRODEX_LANG = '(\w+)'/.exec(this.preload)?.[1] ?? 'en';
+
   isRunning = () => !!this.running;
 
   launchGame(path: string): void {
     const game = this.game(path);
-    if (this.running) throw new Error(ALREADY_OPEN[/^\$RETRODEX_LANG = '(\w+)'/.exec(this.preload)?.[1] ?? ''] ?? ALREADY_OPEN.en);
+    if (this.running) throw new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en);
     const saves = this.saveDir(game);
     mkdirSync(saves, { recursive: true });
+    const system = this.system(game);
+    if (system) {
+      const own = join(this.paths.data, 'handheld');
+      mkdirSync(own, { recursive: true });
+      const title = String(this.meta(game).title || basename(game));
+      const args = { system, rom: this.rom(game), saves, data: own, title, lang: this.language() };
+      this.run(
+        game,
+        this.emulator(...Object.entries(args).flatMap(([name, value]) => ['--' + name, value])),
+        // Its last words when it does not open.
+        { open: '[Retrodex] window open', failed: (log, code) => (code ? log.trim().split(/\r?\n/).pop() || undefined : undefined) }
+      );
+      return;
+    }
     const { exe, ruby } = this.program();
     const { width, height } = this.host.screen();
     const preload = join(this.paths.data, 'retrodex-preload.rb');
@@ -671,12 +884,11 @@ export class Engine {
       // Silent music, as without the bank.
     }
 
-    // In a thread of its own: an antivirus that checks a new program holds
-    // whoever starts it, even for half a minute, and the app would freeze.
-    const p = new Worker(STARTER, {
-      eval: true,
-      workerData: {
+    this.run(
+      game,
+      {
         exe,
+        args: [],
         cwd: this.paths.engine,
         env: {
           ...process.env,
@@ -688,8 +900,20 @@ export class Engine {
           RETRODEX_RUBYLIB: ruby,
         },
       },
-    });
-    this.running = { path: game, process: p };
+      {
+        open: '[Retrodex] preload active',
+        // The engine's own words (engine/windows/patches/0203).
+        failed: (log) => /\[Retrodex\] cannot start: ([^\r\n]*)/.exec(log)?.[1].trim(),
+      }
+    );
+  }
+
+  /** Starts a game's program: the app steps aside when its window opens and is back at the end. */
+  private run(
+    game: string,
+    program: Program,
+    words: { open: string; failed: (log: string, code: number | null) => string | undefined }
+  ): void {
     let log = '';
     let open = false;
     // The last game's log, to look at when something goes wrong.
@@ -699,27 +923,23 @@ export class Engine {
       file.write(d);
       // Only now the game has its window: earlier, Windows would bring another
       // program to the front and could open the game behind it.
-      if (!open && log.includes('[Retrodex] preload active')) {
+      if (!open && log.includes(words.open)) {
         open = true;
         this.host.gameStarted();
         this.host.emit('onGameOpened', { path: game });
       }
     };
     const end = (code: number | null, error?: Error) => {
-      if (this.running?.process !== p) return;
+      if (!this.running) return;
       this.running = null;
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
-      // The engine's own words (engine/windows/patches/0203).
-      const reason = error?.message ?? (open ? undefined : /\[Retrodex\] cannot start: ([^\r\n]*)/.exec(log)?.[1].trim());
+      const reason = error?.message ?? (open ? undefined : words.failed(log, code));
       if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
       this.host.gameEnded();
       this.host.emit('onGameEnded', reason ? { path: game, reason } : { path: game });
     };
-    p.on('message', (m: { text?: string; error?: string; code?: number | null }) => {
-      if (m.text !== undefined) keep(m.text);
-      else end(m.code ?? null, m.error ? new Error(m.error) : undefined);
-    });
-    p.on('error', (e) => end(null, e as Error));
+    this.running = { path: game };
+    start(program, keep, end);
   }
 
   /** "Players online": here the app's page stays open during a game and does the counting. */
@@ -772,11 +992,31 @@ const disk: Disk = {
   write: (file, text) => writeFileSync(file, text),
 };
 
-/** Starts the game and passes on what it writes and how it ends. */
+type Program = { exe: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
+
+/**
+ * Starts a program and passes on what it writes and how it ends, once. In a
+ * thread of its own: an antivirus that checks a new program holds whoever
+ * starts it, even for half a minute, and the app would freeze.
+ */
+function start(program: Program, onText: (text: string) => void, onEnd: (code: number | null, error?: Error) => void): void {
+  let ended = false;
+  const end = (code: number | null, error?: Error) => {
+    if (!ended) onEnd(code, error);
+    ended = true;
+  };
+  const p = new Worker(STARTER, { eval: true, workerData: { ...program, env: { ...program.env } } });
+  p.on('message', (m: { text?: string; error?: string; code?: number | null }) => {
+    if (m.text !== undefined) onText(m.text);
+    else end(m.code ?? null, m.error ? new Error(m.error) : undefined);
+  });
+  p.on('error', (e) => end(null, e as Error));
+}
+
 const STARTER = `
 const { parentPort, workerData: d } = require('node:worker_threads');
 const send = (m) => parentPort.postMessage(m);
-const p = require('node:child_process').spawn(d.exe, [], { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+const p = require('node:child_process').spawn(d.exe, d.args, { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
 for (const s of [p.stdout, p.stderr]) s?.setEncoding('utf8').on('data', (text) => send({ text }));
 p.on('error', (e) => send({ error: e.message })).on('close', (code) => send({ code }));
 `;
