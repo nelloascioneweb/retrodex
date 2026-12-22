@@ -7,13 +7,13 @@
  * works as if this file did not exist.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { t } from 'i18next';
+import i18n, { t } from 'i18next';
 import { useSyncExternalStore } from 'react';
 import { AppState, Platform, ToastAndroid } from 'react-native';
 
 import { cloudNative, desktopBridge, listGames, type InstalledGame } from '../../modules/retrodex-engine';
 import { reportError } from '@/lib/error-report';
-import { loadPlayHistory } from '@/lib/play-history';
+import { loadPlayHistory, markPlayed } from '@/lib/play-history';
 
 import { CLOUD_URL } from './config';
 import { CloudApi, type Account, type Provider } from './core/api';
@@ -145,7 +145,7 @@ const installed = () => listGames().map(toSync);
 
 // ---------- words ----------
 
-/** "today at 18:30" */
+/** "today at 18:30", "on 3 November at 21:15" */
 export function when(time: number): string {
   const day = (x: number) => {
     const d = new Date(x);
@@ -156,7 +156,11 @@ export function when(time: number): string {
   const days = Math.round((day(Date.now()) - day(time)) / 86_400_000);
   if (days <= 0) return t('cloud.today', { time: clock });
   if (days === 1) return t('cloud.yesterday', { time: clock });
-  return t('cloud.daysAgo', { count: days, time: clock });
+  if (days < 7) return t('cloud.daysAgo', { count: days, time: clock });
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  const date = d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', year });
+  // Italian: "l'8 novembre", "l'11 novembre".
+  return t([8, 11].includes(d.getDate()) ? 'cloud.onDateVowel' : 'cloud.onDate', { date, time: clock });
 }
 
 export function deviceLabel(s: { device: string; platform: string }): string {
@@ -638,10 +642,13 @@ export async function searchOutside(g: InstalledGame): Promise<void> {
 
 export async function answerOutside(game: SyncGame, take: boolean, play: boolean): Promise<void> {
   const desktop = desktopBridge();
+  const savedAt = state.dialog?.kind === 'outside' ? state.dialog.savedAt : 0;
   set({ dialog: null });
   try {
-    if (take) await desktop?.takeOutsideSaves(game.path);
-    else await desktop?.ignoreOutsideSaves(game.path);
+    if (take) {
+      await desktop?.takeOutsideSaves(game.path);
+      if (savedAt) await markPlayed(game.path, savedAt);
+    } else await desktop?.ignoreOutsideSaves(game.path);
   } catch (e) {
     reportError('cloud.outside', e);
     set({ dialog: { kind: 'info', title: t('cloud.choiceFailed'), text: t('cloud.outsideFailed') } });

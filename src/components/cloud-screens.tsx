@@ -482,6 +482,7 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
           <Fact
             title={t('cloud.inCloud')}
             lines={[
+              d.cloud.title,
               d.cloud.label ? t('cloud.version', { label: d.cloud.label }) : t('cloud.versionUnknown'),
               t('cloud.savedOn', {
                 when: when(d.cloud.savedAt),
@@ -492,6 +493,7 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
           <Fact
             title={t('cloud.onDevice')}
             lines={[
+              d.game.title,
               d.label ? t('cloud.version', { label: d.label }) : t('cloud.versionHere'),
               d.local ? t('cloud.savedAt', { when: when(d.local.savedAt) }) : t('cloud.noSave'),
             ]}

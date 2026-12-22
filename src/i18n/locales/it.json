@@ -319,6 +319,8 @@
     "yesterday": "ieri alle {{time}}",
     "daysAgo_one": "{{count}} giorno fa alle {{time}}",
     "daysAgo_other": "{{count}} giorni fa alle {{time}}",
+    "onDate": "il {{date}} alle {{time}}",
+    "onDateVowel": "l’{{date}} alle {{time}}",
     "deviceAndroid": "Telefono Android",
     "deviceBrand": "Telefono {{brand}}",
     "deviceWindows": "PC Windows",

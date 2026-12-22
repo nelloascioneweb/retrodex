@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { after, test } from 'node:test';
 import { Miniflare } from 'miniflare';
 import { CloudApi } from '../../../src/cloud/core/api.ts';
-import { gameKey, versionLabel } from '../../../src/cloud/core/identity.ts';
+import { gameKey, related, versionLabel } from '../../../src/cloud/core/identity.ts';
 import { isBlank, matchOf } from '../../../src/cloud/core/match.ts';
 import { Sync } from '../../../src/cloud/core/sync.ts';
 
@@ -503,6 +503,20 @@ test('two sends at once from the same device', async () => {
   assert.equal((await phone.sync.known())[0].files.length, 2);
 });
 
+test('two hacks of the same ROM are two games, two versions of one hack are not', async () => {
+  const phone = await device('hacks', 'Phone');
+  const rom = { system: 'gba', iniTitle: null, romCode: 'BPRE', romTitle: 'POKEMON FIRE', source: 'Pokemon Fire Red (U).gba' };
+  const unbound = phone.install('Unbound 2.1', '2.1', { ...rom, patchName: 'Pokemon Unbound 2.1.ups' });
+  phone.write(unbound, 'unbound', 'game.sav');
+  await phone.sync.send(unbound);
+  const plain = phone.install('Fire Red', '1.0', rom);
+  assert.deepEqual(await phone.sync.beforePlay(plain), { kind: 'go' });
+  assert.deepEqual(await phone.sync.places([plain]), {});
+  const newer = phone.install('Pokemon Unbound 2.2', '2.2', { ...rom, patchName: 'Unbound v2.2.bps' });
+  assert.equal((await phone.sync.beforePlay(newer)).kind, 'version');
+  assert.equal(related({ fp: 'x', system: 'nds', romCode: 'IPKE' }, 'originhg', 'Pokémon Origin HeartGold'), true);
+  assert.equal(related({ fp: 'x', system: 'gba', romCode: 'BPRE' }, 'ポケモン', 'Unbound'), true);
+});
 test('names and versions', () => {
   const key = (t) => gameKey({ fp: 'x', system: 'rgss', iniTitle: t }, t);
   assert.equal(key('Pokémon Opalo V2.11'), 'opalo');

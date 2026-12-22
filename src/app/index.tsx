@@ -76,6 +76,7 @@ import {
   addPlayTime,
   daysAgo,
   loadPlayHistory,
+  markAdded,
   markPlayed,
   playTime,
   type PlayHistory,
@@ -85,7 +86,8 @@ import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } 
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
-  const [games, setGames] = useState<InstalledGame[]>([]);
+  const engine = isEngineAvailable();
+  const [games, setGames] = useState<InstalledGame[]>(() => (engine ? listGames() : []));
   const [archives, setArchives] = useState<GameArchive[]>([]);
   const [extracting, setExtracting] = useState<{
     path: string;
@@ -93,8 +95,9 @@ export default function LibraryScreen() {
     done: number;
     total: number;
   } | null>(null);
-  const [history, setHistory] = useState<PlayHistory>({});
-  const engine = isEngineAvailable();
+  // Null until it is read: the games show up already in their order.
+  const [played, setHistory] = useState<PlayHistory | null>(null);
+  const history = played ?? {};
   const cloud = useCloud();
   const wide = useWideWindow();
 
@@ -125,7 +128,6 @@ export default function LibraryScreen() {
   }, [opened, t]);
 
   useEffect(() => {
-    loadPlayHistory().then(setHistory);
     const finish = () => {
       const current = session.current;
       if (!current) return;
@@ -176,6 +178,12 @@ export default function LibraryScreen() {
 
   useFocusEffect(refresh);
 
+  // Also after a save was brought here: its game was played elsewhere.
+  const dialog = cloud.dialog?.kind;
+  useEffect(() => {
+    if (!dialog || dialog === 'broughtIn') loadPlayHistory().then(setHistory);
+  }, [dialog]);
+
   const start = (game: InstalledGame): boolean => {
     prepareSpareSound(game);
     try {
@@ -206,6 +214,7 @@ export default function LibraryScreen() {
   useEffect(() => {
     if (!added) return;
     router.setParams({ added: undefined });
+    markAdded(added).then(setHistory);
     void gameAdded(added, (g) => startRef.current(g));
   }, [added]);
 
@@ -407,8 +416,9 @@ export default function LibraryScreen() {
     ]);
   };
 
-  // Most recently played first; games never played keep alphabetical order.
-  const sorted = [...games].sort((a, b) => (history[b.path]?.last ?? 0) - (history[a.path]?.last ?? 0));
+  // Most recently played or added first; the others keep alphabetical order.
+  const recent = (g: InstalledGame) => Math.max(history[g.path]?.last ?? 0, history[g.path]?.added ?? 0);
+  const sorted = played ? [...games].sort((a, b) => recent(b) - recent(a)) : [];
   const [featured, ...others] = sorted;
   const soundComing = useSoundComing(featured?.path);
   // A new device: which games (and which version and patch) have a save in the

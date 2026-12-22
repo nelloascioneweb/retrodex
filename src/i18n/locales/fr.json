@@ -322,6 +322,8 @@
     "yesterday": "hier à {{time}}",
     "daysAgo_one": "il y a {{count}} jour à {{time}}",
     "daysAgo_other": "il y a {{count}} jours à {{time}}",
+    "onDate": "le {{date}} à {{time}}",
+    "onDateVowel": "le {{date}} à {{time}}",
     "deviceAndroid": "Téléphone Android",
     "deviceBrand": "Téléphone {{brand}}",
     "deviceWindows": "PC Windows",

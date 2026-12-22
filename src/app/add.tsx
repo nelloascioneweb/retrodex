@@ -164,6 +164,14 @@ export default function AddGameScreen() {
             percent: total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0,
           })
         );
+        // A ROM in the patch's box, or a ROM patch in the game's: it goes in the other one.
+        const other = which === 'game' ? 'patch' : 'game';
+        const moves = which === 'game' ? info.kind === 'rompatch' && !patch : info.kind === 'rom' && !game && !forGame;
+        if (moves) {
+          if (which === 'game') setGame(null);
+          else setPatch(null);
+          return await read(other, zip);
+        }
         // The size of the zip really read (the one inside, or the copy), for the bar.
         const ready: Picked = { zip: { ...zip, size }, info };
         if (which === 'game') setGame(ready);
@@ -305,7 +313,7 @@ export default function AddGameScreen() {
           problem={gameProblem}
           checking={checking === 'game'}
           prepare={checking === 'game' ? prepare : null}
-          main={!patch}
+          main={!patch || !installed.length}
           onChoose={engine && !busy && !checking ? () => pick('game') : undefined}
           onClear={game && !busy && !checking ? () => clear('game') : undefined}
         />

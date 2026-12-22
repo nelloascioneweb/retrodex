@@ -1,4 +1,4 @@
-import { gameKey, slotId, versionLabel, type GameInfo } from './identity.ts';
+import { gameKey, related, slotId, versionLabel, type GameInfo } from './identity.ts';
 import { isBlank, matchOf } from './match.ts';
 import {
   CloudError,
@@ -41,6 +41,7 @@ export type Place = 'here' | 'match' | 'other';
 
 type Look = {
   info: GameInfo;
+  title: string;
   key: string;
   slot: string;
   files: LocalFile[];
@@ -180,7 +181,7 @@ export class Sync {
     }
     const matches = matchesOf(files);
     const place = this.place(memory, matches, files.length > 0, key, info);
-    return { info, key, files, hash: setHash(files), matches, ...place };
+    return { info, title: game.title, key, files, hash: setHash(files), matches, ...place };
   }
 
   private async matchOf(path: string, f: LocalFile): Promise<string> {
@@ -286,6 +287,7 @@ export class Sync {
           c.system === l.info.system &&
           c.savedAt > mine &&
           !l.memory.ignore.includes(c.slot) &&
+          related(l.info, l.title, c.title) &&
           setHash(c.files) !== l.hash
       )
       .sort((a, b) => b.savedAt - a.savedAt)[0];
@@ -623,7 +625,7 @@ export class Sync {
     for (const c of this.memory.cloud) {
       if (looks.some((l) => l.slot === c.slot)) out[c.slot] = 'here';
       else if (looks.some((l) => l.info.fp === c.fp && l.info.system === c.system)) out[c.slot] = 'match';
-      else if (looks.some((l) => l.key === c.game)) out[c.slot] = 'other';
+      else if (looks.some((l) => l.key === c.game && related(l.info, l.title, c.title))) out[c.slot] = 'other';
     }
     return out;
   }

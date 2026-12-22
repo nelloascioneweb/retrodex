@@ -319,6 +319,8 @@
     "yesterday": "yesterday at {{time}}",
     "daysAgo_one": "{{count}} day ago at {{time}}",
     "daysAgo_other": "{{count}} days ago at {{time}}",
+    "onDate": "on {{date}} at {{time}}",
+    "onDateVowel": "on {{date}} at {{time}}",
     "deviceAndroid": "Android phone",
     "deviceBrand": "{{brand}} phone",
     "deviceWindows": "Windows PC",
