@@ -83,7 +83,9 @@
   },
   "add": {
     "title": "Aggiungi gioco",
-    "intro": "Servono solo due file, scaricati dai siti ufficiali dei creatori.",
+    "intro": "Serve il file del gioco. Se c'è una patch di traduzione, scegli anche quella. Scaricali dai siti ufficiali dei creatori.",
+    "introPatch": "Scegli la patch per {{title}}: Retrodex la applica al gioco che hai già in Libreria.",
+    "newInstead": "Aggiungi invece un gioco nuovo",
     "dropHere": "Lascia qui il gioco o la patch",
     "gameLabel": "File del gioco",
     "gameHint": "Archivio .zip, .rar o .7z",
@@ -94,7 +96,8 @@
     "notice": "Retrodex non contiene giochi né patch: usa solo i file che scegli tu.",
     "gameZipHint": "Archivio .zip, .rar o .7z del gioco, anche con la patch già dentro",
     "patchSoon": "La patch separata richiede una versione più recente dell'app.",
-    "patchZipHint": "Facoltativa · archivio .zip, .rar o .7z della traduzione",
+    "optional": "Facoltativa",
+    "patchZipHint": "Archivio .zip, .rar o .7z della traduzione",
     "change": "Cambia file",
     "remove": "Togli",
     "language": "Lingua: {{language}}",
@@ -130,7 +133,7 @@
     "errorPatchData": "I dati della patch sono danneggiati o in un formato sconosciuto. Il gioco non è stato modificato.",
     "errorPatchWrite": "Non è stato possibile scrivere i file della traduzione (memoria piena?). Il gioco è stato rimesso com'era.",
     "gameZipHintRom": "Archivio .zip, .rar o .7z del gioco (anche con la patch già dentro), oppure una ROM .gba, .gb o .nds",
-    "patchZipHintRom": "Facoltativa · .zip, .rar o .7z della traduzione, oppure patch .ups, .bps o .ips per la ROM",
+    "patchZipHintRom": ".zip, .rar o .7z della traduzione, oppure patch .ups, .bps o .ips per la ROM",
     "errorNotGameRom": "Questo file non contiene un gioco completo (RPG Maker, GBA o DS). Se è una patch, mettila nel riquadro 2.",
     "errorRomPatchInGame": "Questo file è una patch per una ROM: mettilo nel riquadro 2 e scegli la ROM nel riquadro 1.",
     "errorRomInPatch": "Questo file è una ROM, non una patch: mettilo nel riquadro 1.",
@@ -460,7 +463,7 @@
       "coverPick": "Scegli copertina dal PC"
     },
     "add": {
-      "intro": "Servono solo due file, scaricati dai siti ufficiali dei creatori. Puoi anche trascinarli dentro questa finestra. Hai già il gioco in una cartella? Scegli il suo Game.exe.",
+      "intro": "Serve il file del gioco. Se c'è una patch di traduzione, scegli anche quella. Scaricali dai siti ufficiali dei creatori. Puoi anche trascinarli dentro questa finestra. Hai già il gioco in una cartella? Scegli il suo Game.exe.",
       "errorInstaller": "Questa patch è un programma di installazione che Retrodex non conosce ancora (file .bat, .ps1 o .exe): non posso applicarla al posto tuo.",
       "checkingDownload": "Leggo il file… {{percent}}%"
     },

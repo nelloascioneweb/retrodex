@@ -83,7 +83,9 @@
   },
   "add": {
     "title": "Add game",
-    "intro": "You only need two files, downloaded from the creators' official pages.",
+    "intro": "You need the game file. If there is a translation patch, pick that too. Download them from the creators' official pages.",
+    "introPatch": "Pick the patch for {{title}}: Retrodex applies it to the game already in your Library.",
+    "newInstead": "Add a new game instead",
     "dropHere": "Drop the game or the patch here",
     "gameLabel": "Game file",
     "gameHint": ".zip, .rar or .7z archive",
@@ -94,7 +96,8 @@
     "notice": "Retrodex ships no games or patches: it only uses the files you pick.",
     "gameZipHint": "The game's .zip, .rar or .7z archive, also with the patch already inside",
     "patchSoon": "A separate patch needs a newer version of the app.",
-    "patchZipHint": "Optional · the translation's .zip, .rar or .7z archive",
+    "optional": "Optional",
+    "patchZipHint": "The translation's .zip, .rar or .7z archive",
     "change": "Change file",
     "remove": "Remove",
     "language": "Language: {{language}}",
@@ -130,7 +133,7 @@
     "errorPatchData": "The patch data is damaged or in an unknown format. The game was not changed.",
     "errorPatchWrite": "The translation files could not be written (storage full?). The game was put back as it was.",
     "gameZipHintRom": "The game's .zip, .rar or .7z archive (also with the patch already inside), or a .gba, .gb or .nds ROM",
-    "patchZipHintRom": "Optional · the translation .zip, .rar or .7z, or a .ups, .bps or .ips patch for the ROM",
+    "patchZipHintRom": "The translation .zip, .rar or .7z, or a .ups, .bps or .ips patch for the ROM",
     "errorNotGameRom": "This file does not contain a complete game (RPG Maker, GBA or DS). If it is a patch, put it in box 2.",
     "errorRomPatchInGame": "This file is a patch for a ROM: put it in box 2 and choose the ROM in box 1.",
     "errorRomInPatch": "This file is a ROM, not a patch: put it in box 1.",
@@ -460,7 +463,7 @@
       "coverPick": "Choose cover from PC"
     },
     "add": {
-      "intro": "You only need two files, downloaded from the creators' official pages. You can also drag them into this window. Already have the game in a folder? Pick its Game.exe.",
+      "intro": "You need the game file. If there is a translation patch, pick that too. Download them from the creators' official pages. You can also drag them into this window. Already have the game in a folder? Pick its Game.exe.",
       "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
       "checkingDownload": "Reading the file… {{percent}}%"
     },

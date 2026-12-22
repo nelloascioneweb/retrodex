@@ -37,7 +37,10 @@ const MEMORY_KEY = 'retrodex.cloud.memory';
 /** How long the "checking" window stays away: with a good connection it never shows. */
 const CHECK_AFTER = 350;
 const RETRY_EVERY = 60_000;
+/** With the app in sight. */
 const REFRESH_EVERY = 5 * 60_000;
+/** Coming back to the app: the player may just have played on another device. */
+const REFRESH_BACK = 30_000;
 
 type SavedAccount = Account & { expired?: boolean };
 
@@ -214,9 +217,9 @@ async function redraw(): Promise<void> {
 }
 
 /** Asks the cloud for news and sends what waits. Never shows anything by itself. */
-export function refreshCloud(force = false): Promise<void> {
+export function refreshCloud(force = false, every = REFRESH_EVERY): Promise<void> {
   if (!active() || playing) return Promise.resolve();
-  if (!force && Date.now() - lastRefresh < REFRESH_EVERY) return redraw();
+  if (!force && Date.now() - lastRefresh < every) return redraw();
   return (refreshing ??= (async () => {
     try {
       await sync.refresh();
@@ -749,18 +752,22 @@ export function startCloud(): () => void {
   })();
   load.catch((e) => reportError('cloud.start', e));
 
+  const back = () => void refreshCloud(false, REFRESH_BACK);
   const app = AppState.addEventListener('change', (s) => {
-    if (s === 'active') void refreshCloud();
+    if (s === 'active') back();
   });
+  // On a computer the window often stays in sight behind the others.
+  if (desktopBridge()) globalThis.addEventListener('focus', back);
   // While a game runs: each save goes to the cloud as soon as it is written.
   const saves = native!.addListener?.('onSavesChanged', () => {
     if (playing && active()) void sync.send(playing).then((r) => results([r]));
   });
   const retry = setInterval(() => {
-    if (Object.values(state.games).includes('wait')) void refreshCloud(true);
+    if (AppState.currentState === 'active') void refreshCloud(Object.values(state.games).includes('wait'));
   }, RETRY_EVERY);
   return () => {
     app.remove();
+    if (desktopBridge()) globalThis.removeEventListener('focus', back);
     saves?.remove();
     clearInterval(retry);
   };

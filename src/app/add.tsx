@@ -49,7 +49,8 @@ export default function AddGameScreen() {
   const [game, setGame] = useState<Picked | null>(null);
   const [patch, setPatch] = useState<Picked | null>(null);
   const [target, setTarget] = useState<string | null>(null);
-  // Opened from the Library's "Apply patch": that game is preselected.
+  // Opened from the Library's "Apply patch": the page is only about that game.
+  const [forGame, setForGame] = useState(false);
   const params = useLocalSearchParams<{ target?: string; dropped?: string; at?: string }>();
   const [installed, setInstalled] = useState<InstalledGame[]>([]);
   const [busy, setBusy] = useState<{ label: string; percent: number } | null>(null);
@@ -89,9 +90,13 @@ export default function AddGameScreen() {
       if (params.target) {
         setGame(null);
         setTarget(params.target);
+        setForGame(true);
+        router.setParams({ target: undefined });
       }
     }, [params.target])
   );
+  // Back here from the tabs: the page for a new game.
+  useFocusEffect(useCallback(() => () => setForGame(false), []));
 
   /** Short title + a message in plain words; the full error goes to the log. */
   const showError = (title: string, e: unknown, picked?: PickedZip | null) => {
@@ -270,25 +275,45 @@ export default function AddGameScreen() {
     }
   };
 
+  const only = forGame && !game ? targetGame : undefined;
+  const footer = busy ? (
+    <View style={styles.progress}>
+      <Text style={styles.progressText} numberOfLines={1}>
+        {busy.label} · {busy.percent}%
+      </Text>
+      <ProgressBar percent={busy.percent} />
+      <Text style={styles.slotHint}>{t('add.keepOpen')}</Text>
+    </View>
+  ) : game || patch ? (
+    <Button
+      label={checking ? t('add.checkingButton') : patchOnly ? t('add.applyPatch') : t('add.import')}
+      disabled={!canStart}
+      onPress={start}
+    />
+  ) : null;
+
   return (
-    <Screen title={t('add.title')}>
-      <Text style={styles.intro}>{t('add.intro')}</Text>
+    <Screen title={t(only ? 'add.applyPatch' : 'add.title')} footer={footer}>
+      <Text style={styles.intro}>{only ? t('add.introPatch', { title: only.title }) : t('add.intro')}</Text>
+
+      {!only && (
+        <FileSlot
+          step={1}
+          label={t('add.gameLabel')}
+          hint={roms ? t('add.gameZipHintRom') : t('add.gameZipHint')}
+          picked={game}
+          problem={gameProblem}
+          checking={checking === 'game'}
+          prepare={checking === 'game' ? prepare : null}
+          main={!patch}
+          onChoose={engine && !busy && !checking ? () => pick('game') : undefined}
+          onClear={game && !busy && !checking ? () => clear('game') : undefined}
+        />
+      )}
 
       <FileSlot
-        step={1}
-        label={t('add.gameLabel')}
-        hint={roms ? t('add.gameZipHintRom') : t('add.gameZipHint')}
-        picked={game}
-        problem={gameProblem}
-        checking={checking === 'game'}
-        prepare={checking === 'game' ? prepare : null}
-        onChoose={engine && !busy && !checking ? () => pick('game') : undefined}
-        onClear={game && !busy && !checking ? () => clear('game') : undefined}
-      />
-
-      <FileSlot
-        step={2}
-        label={t('add.patchLabel')}
+        step={only ? undefined : 2}
+        label={only ? t('add.patchLabel') : `${t('add.patchLabel')} · ${t('add.optional').toLowerCase()}`}
         hint={
           !patches ? t('add.patchSoon') : roms ? t('add.patchZipHintRom') : t('add.patchZipHint')
         }
@@ -296,11 +321,12 @@ export default function AddGameScreen() {
         problem={patchProblem}
         checking={checking === 'patch'}
         prepare={checking === 'patch' ? prepare : null}
+        main={!!only}
         onChoose={patches && !busy && !checking ? () => pick('patch') : undefined}
         onClear={patch && !busy && !checking ? () => clear('patch') : undefined}
       />
 
-      {patchOnly && (
+      {patchOnly && !only && (
         <Card>
           <Text style={styles.slotLabel}>{t('add.applyToTitle')}</Text>
           {installed.length === 0 ? (
@@ -322,24 +348,10 @@ export default function AddGameScreen() {
         </Card>
       )}
 
-      {busy ? (
-        <View style={styles.progress}>
-          <Text style={styles.progressText} numberOfLines={1}>
-            {busy.label} · {busy.percent}%
-          </Text>
-          <ProgressBar percent={busy.percent} />
-          <Text style={styles.slotHint}>{t('add.keepOpen')}</Text>
-        </View>
-      ) : (
-        (game || patch) && (
-          <Button
-            label={
-              checking ? t('add.checkingButton') : patchOnly ? t('add.applyPatch') : t('add.import')
-            }
-            disabled={!canStart}
-            onPress={start}
-          />
-        )
+      {only && !busy && (
+        <Pressable accessibilityRole="button" onPress={() => setForGame(false)} style={styles.link}>
+          <Text style={styles.linkText}>{t('add.newInstead')}</Text>
+        </Pressable>
       )}
 
       <Text style={styles.notice}>{t('add.notice')}</Text>
@@ -361,16 +373,20 @@ function FileSlot({
   problem,
   checking,
   prepare,
+  main,
   onChoose,
   onClear,
 }: {
-  step: number;
+  /** Its number, when there are two. */
+  step?: number;
   label: string;
   hint: string;
   picked: Picked | null;
   problem: string | null;
   checking: boolean;
   prepare: { phase: 'download' | 'unpack'; percent: number } | null;
+  /** The first thing to do on the page. */
+  main: boolean;
   onChoose?: () => void;
   onClear?: () => void;
 }) {
@@ -384,9 +400,11 @@ function FileSlot({
   return (
     <Card>
       <View style={styles.slotHeader}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{step}</Text>
-        </View>
+        {step && (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{step}</Text>
+          </View>
+        )}
         <View style={{ flex: 1 }}>
           <Text style={styles.slotLabel}>{label}</Text>
           <Text style={styles.slotHint}>{hint}</Text>
@@ -422,7 +440,7 @@ function FileSlot({
         <View style={{ flex: 1 }}>
           <Button
             label={picked ? t('add.change') : t('add.choose')}
-            variant={step === 1 ? 'primary' : 'secondary'}
+            variant={main && !picked ? 'primary' : 'secondary'}
             disabled={!onChoose}
             onPress={onChoose}
           />
@@ -473,5 +491,7 @@ const styles = StyleSheet.create({
   choiceText: { color: Colors.text, fontSize: 15 },
   progress: { gap: Spacing.sm },
   progressText: { color: Colors.textSecondary, fontSize: 14 },
+  link: { alignItems: 'center', padding: Spacing.sm },
+  linkText: { color: Colors.accent, fontSize: 15, fontWeight: '600' },
   notice: { color: Colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
 });

@@ -86,7 +86,9 @@
   },
   "add": {
     "title": "Añadir juego",
-    "intro": "Solo necesitas dos archivos, descargados de las páginas oficiales de sus creadores.",
+    "intro": "Necesitas el archivo del juego. Si hay un parche de traducción, elígelo también. Descárgalos de las páginas oficiales de sus creadores.",
+    "introPatch": "Elige el parche para {{title}}: Retrodex lo aplica al juego que ya tienes en la Biblioteca.",
+    "newInstead": "Añadir un juego nuevo",
     "dropHere": "Suelta aquí el juego o el parche",
     "gameLabel": "Archivo del juego",
     "gameHint": "Archivo .zip, .rar o .7z",
@@ -97,7 +99,8 @@
     "notice": "Retrodex no incluye juegos ni parches: solo usa los archivos que tú eliges.",
     "gameZipHint": "El archivo .zip, .rar o .7z del juego, también con el parche ya dentro",
     "patchSoon": "Un parche separado necesita una versión más reciente de la app.",
-    "patchZipHint": "Opcional · el archivo .zip, .rar o .7z de la traducción",
+    "optional": "Opcional",
+    "patchZipHint": "El archivo .zip, .rar o .7z de la traducción",
     "change": "Cambiar archivo",
     "remove": "Quitar",
     "language": "Idioma: {{language}}",
@@ -133,7 +136,7 @@
     "errorPatchData": "Los datos del parche están dañados o tienen un formato desconocido. El juego no se ha modificado.",
     "errorPatchWrite": "No se pudieron escribir los archivos de la traducción (¿memoria llena?). El juego ha quedado como estaba.",
     "gameZipHintRom": "Archivo .zip, .rar o .7z del juego (también con el parche ya dentro), o una ROM .gba, .gb o .nds",
-    "patchZipHintRom": "Opcional · .zip, .rar o .7z de la traducción, o un parche .ups, .bps o .ips para la ROM",
+    "patchZipHintRom": ".zip, .rar o .7z de la traducción, o un parche .ups, .bps o .ips para la ROM",
     "errorNotGameRom": "Este archivo no contiene un juego completo (RPG Maker, GBA o DS). Si es un parche, ponlo en el recuadro 2.",
     "errorRomPatchInGame": "Este archivo es un parche para una ROM: ponlo en el recuadro 2 y elige la ROM en el recuadro 1.",
     "errorRomInPatch": "Este archivo es una ROM, no un parche: ponlo en el recuadro 1.",
@@ -463,7 +466,7 @@
       "coverPick": "Elegir portada del PC"
     },
     "add": {
-      "intro": "Solo necesitas dos archivos, descargados de las páginas oficiales de sus creadores. También puedes arrastrarlos a esta ventana. ¿Ya tienes el juego en una carpeta? Elige su Game.exe.",
+      "intro": "Necesitas el archivo del juego. Si hay un parche de traducción, elígelo también. Descárgalos de las páginas oficiales de sus creadores. También puedes arrastrarlos a esta ventana. ¿Ya tienes el juego en una carpeta? Elige su Game.exe.",
       "errorInstaller": "Este parche es un instalador que Retrodex todavía no conoce (archivos .bat, .ps1 o .exe): no puedo aplicarlo por ti.",
       "checkingDownload": "Leyendo el archivo… {{percent}}%"
     },
