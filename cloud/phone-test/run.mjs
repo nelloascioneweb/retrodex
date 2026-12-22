@@ -74,8 +74,8 @@ async function tap(what, seconds) {
   sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
   await wait(900);
 }
-const FILES = `/data/media/0/Android/data/${APP}`;
-const save = () => sh(`cat $(find ${FILES} -name Game.rxdata -path "*saves*" 2>/dev/null | head -1) </dev/null 2>/dev/null || true`).trim();
+const FILES = `/data/data/${APP}/files`;
+const save = () => sh(`cat "${FILES}/saves/Phone Test/Game.rxdata" 2>/dev/null || true`).trim();
 async function saved(text, seconds = 90) {
   for (const end = Date.now() + seconds * 1000; save() !== text; await wait(1000))
     if (Date.now() > end) throw new Error(`The save says "${save()}", not "${text}"`);
@@ -199,8 +199,8 @@ try {
   failed = e;
   console.log(String(e.stack ?? e));
   try { shot('failed'); } catch {}
-  console.log(sh(`find ${FILES} -type f | head -40`));
-  console.log(adb('logcat', '-d').split('\n').filter((l) => /ReactNativeJS|mkxp|Retrodex|SDL|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-150).join('\n'));
+  console.log(sh(`find ${FILES}/saves ${FILES}/games | head -40`));
+  console.log(adb('logcat', '-d').split('\n').filter((l) => /ReactNativeJS|mkxp    :|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-150).join('\n'));
 }
 await server.dispose();
 process.exit(failed ? 1 : 0);
