@@ -1,0 +1,91 @@
+# Sign-in on the iPhone simulator against the real server code running on the
+# same Mac (test login, no account and no online service): the system sheet,
+# the sign-in page and the way back into the app (ASWebAuthenticationSession).
+name: Cloud sign-in on iPhone
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "cloud/phone-test/ios-login.mjs"
+      - "src/cloud/login.ts"
+      - ".github/workflows/ios-cloud-login.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-cloud-login-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      EXPO_PUBLIC_CLOUD_URL: http://127.0.0.1:8799
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Pick the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - run: npm ci
+      - run: npx expo prebuild -p ios --no-install
+      # Only for this test: the server is a plain http address, and the app must
+      # stay the one just built instead of taking the published update.
+      - name: Settings for the test
+        run: |
+          plutil -replace NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true,"NSAllowsLocalNetworking":true}' ios/Retrodex/Info.plist
+          plutil -replace EXUpdatesEnabled -bool NO ios/Retrodex/Supporting/Expo.plist
+          plutil -p ios/Retrodex/Supporting/Expo.plist | grep -i enabled
+      - working-directory: ios
+        run: pod install
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Retrodex.xcworkspace -scheme Retrodex -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee ../xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" ../xcodebuild.log || { grep -B5 -A20 "error:" ../xcodebuild.log | head -150; exit 1; }
+      - name: Server
+        working-directory: cloud/server
+        run: |
+          npm ci
+          npx esbuild src/index.ts --bundle --format=esm '--external:cloudflare:*' --outfile=dist/index.js --log-level=error --tsconfig=tsconfig.json
+      - name: idb (taps and screen tree on the simulator)
+        run: |
+          brew tap facebook/fb
+          brew install idb-companion
+          python3 -m pip install --quiet --break-system-packages fb-idb
+          idb --help >/dev/null
+      - name: Start a simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" ios/build/Build/Products/Release-iphonesimulator/Retrodex.app
+      - name: Sign in
+        run: |
+          xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > app.log 2>&1 &
+          node cloud/phone-test/ios-login.mjs "$DEVICE"
+      - name: App log
+        if: always()
+        run: grep -i "cloud\|login\|error\|auth" app.log | tail -80 || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ios-login-pictures
+          path: |
+            cloud/phone-test/pictures-ios
+            app.log
+          if-no-files-found: ignore
