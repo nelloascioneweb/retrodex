@@ -29,11 +29,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: apk
         with:
           path: phone-test.apk
-          key: phone-test-apk-${{ hashFiles('src/**', 'modules/**', 'plugins/**', 'assets/**', 'app.json', 'app.config.js', 'package-lock.json', '.github/workflows/cloud-android.yml') }}
+          key: phone-test-apk-${{ hashFiles('src/**', 'modules/**', 'plugins/**', 'assets/**', 'app.json', 'app.config.js', 'package-lock.json', 'cloud/phone-test/APK') }}
       - uses: actions/setup-java@v4
         with:
           distribution: zulu
@@ -64,6 +64,12 @@ jobs:
           # The plugin sites sometimes do not answer.
           for i in 1 2 3; do ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon && break; [ $i = 3 ] && exit 1; sleep 60; done
           cp app/build/outputs/apk/release/app-release.apk ../phone-test.apk
+      # Kept also when the trial fails: the next one starts in a minute.
+      - uses: actions/cache/save@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          path: phone-test.apk
+          key: ${{ steps.apk.outputs.cache-primary-key }}
       - name: Server
         working-directory: cloud/server
         run: |
@@ -85,7 +91,7 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           disk-size: 8G
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -dns-server 127.0.0.1
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back none -dns-server 127.0.0.1
           script: node cloud/phone-test/run.mjs phone-test.apk
       - uses: actions/upload-artifact@v4
         if: always()
