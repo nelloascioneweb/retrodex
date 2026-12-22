@@ -74,6 +74,9 @@ jobs:
         run: npm ci
       - name: Prebuild (iOS)
         run: npx expo prebuild -p ios --no-install
+      # Without its channel an app never receives a correction (EAS Update).
+      - name: Check the update channel
+        run: test "$(/usr/libexec/PlistBuddy -c 'Print :EXUpdatesRequestHeaders:expo-channel-name' ios/Retrodex/Supporting/Expo.plist)" = preview
       - name: Build number
         run: |
           # Each upload needs a new build number: version code + run number.

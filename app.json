@@ -76,7 +76,10 @@
     "updates": {
       "url": "https://u.expo.dev/ad2a05fe-3fed-484a-9acf-79261a9897f8",
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      }
     }
   }
 }
