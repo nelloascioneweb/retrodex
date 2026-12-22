@@ -10,7 +10,6 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -60,44 +59,6 @@ public final class SaveTransfer
                 return true;
         }
         return false;
-    }
-
-    /**
-     * Collects save files from every candidate root, deduplicated by file name.
-     */
-    public static List<File> findSaveFiles(File[] roots)
-    {
-        Map<String, File> unique = new LinkedHashMap<>();
-
-        if (roots != null) {
-            for (File root : roots) {
-                if (root != null && root.isDirectory()) {
-                    Log.i(TAG, "Scanning for save files in " + root.getAbsolutePath());
-                    collectSaveFiles(root, unique);
-                }
-            }
-        }
-
-        return new ArrayList<>(unique.values());
-    }
-
-    private static void collectSaveFiles(File dir, Map<String, File> out)
-    {
-        File[] children = dir.listFiles();
-        if (children == null)
-            return;
-
-        for (File child : children) {
-            if (child.isDirectory()) {
-                // The game's own database lives in Data/ and is not save data.
-                if (child.getName().equalsIgnoreCase("Data"))
-                    continue;
-                collectSaveFiles(child, out);
-            } else if (child.isFile() && isSaveFileName(child.getName())) {
-                if (!out.containsKey(child.getName()))
-                    out.put(child.getName(), child);
-            }
-        }
     }
 
     /**
@@ -199,76 +160,6 @@ public final class SaveTransfer
         return result;
     }
 
-    /**
-     * Copies every found save file into the document tree selected by the user.
-     *
-     * @return the number of save files that were exported.
-     */
-    public static int exportSaves(Context context, Uri treeUri, File[] roots)
-    {
-        ContentResolver resolver = context.getContentResolver();
-        List<File> saves = findSaveFiles(roots);
-
-        int exported = 0;
-        for (File save : saves) {
-            try {
-                if (copyToTree(resolver, treeUri, save)) {
-                    exported++;
-                    Log.i(TAG, "Exported " + save.getAbsolutePath());
-                }
-            } catch (IOException e) {
-                Log.w(TAG, "Failed to export " + save.getAbsolutePath(), e);
-            }
-        }
-
-        return exported;
-    }
-
-    /**
-     * Copies each selected document into every candidate root, overwriting any
-     * existing file with the same name. Non-save files are skipped.
-     *
-     * @return the number of save files that were imported.
-     */
-    public static int importSaves(Context context, List<Uri> uris, File[] roots)
-    {
-        ContentResolver resolver = context.getContentResolver();
-
-        int imported = 0;
-        for (Uri uri : uris) {
-            try {
-                String name = queryDisplayName(resolver, uri);
-                if (name == null || name.isEmpty())
-                    name = new File(uri.getLastPathSegment()).getName();
-
-                if (!isSaveFileName(name)) {
-                    Log.w(TAG, "Skipping non-save file: " + name);
-                    continue;
-                }
-
-                boolean copied = false;
-                if (roots != null) {
-                    for (File root : roots) {
-                        if (root == null || !root.isDirectory())
-                            continue;
-
-                        File dest = new File(root, name);
-                        copyFromUri(resolver, uri, dest);
-                        Log.i(TAG, "Imported " + name + " -> " + dest.getAbsolutePath());
-                        copied = true;
-                    }
-                }
-
-                if (copied)
-                    imported++;
-            } catch (IOException e) {
-                Log.w(TAG, "Failed to import save file from " + uri, e);
-            }
-        }
-
-        return imported;
-    }
-
     private static boolean copyToTree(ContentResolver resolver, Uri treeUri, File source)
         throws IOException
     {
@@ -284,21 +175,6 @@ public final class SaveTransfer
         }
 
         return true;
-    }
-
-    private static void copyFromUri(ContentResolver resolver, Uri uri, File dest)
-        throws IOException
-    {
-        java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
-        try (InputStream in = resolver.openInputStream(uri)) {
-            if (in == null)
-                throw new IOException("Could not open " + uri);
-            copy(in, data);
-        }
-        if (data.size() == 0)
-            throw new IOException("Empty file " + uri);
-        // All of it or nothing: a file cut short never replaces a save.
-        CloudSaves.write(dest, data.toByteArray());
     }
 
     /**
