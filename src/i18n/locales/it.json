@@ -6,6 +6,7 @@
   },
   "library": {
     "title": "Libreria",
+    "soundComing": "Arrivano i suoni della musica di questo gioco (32 MB, una volta sola). Intanto puoi giocare.",
     "emptyTitle": "Nessun gioco, per ora",
     "emptyBody": "Aggiungi un gioco: scegli il file del gioco e, se vuoi, la patch. Al resto pensa Retrodex.",
     "addFirst": "Aggiungi il primo gioco",

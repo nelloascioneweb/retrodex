@@ -48,6 +48,7 @@ function start(): void {
       engine: join(resources, 'engine'),
       sevenZip: join(resources, '7zip', process.platform === 'win32' ? '7z.exe' : '7z'),
       outside: [join(app.getPath('home'), 'Saved Games'), app.getPath('appData')],
+      sound: process.env.RETRODEX_DATA && process.env.RETRODEX_SOUND_URL ? { url: process.env.RETRODEX_SOUND_URL } : undefined,
     },
     {
       emit: (event, value) => win?.webContents.send('event', event, value),
@@ -84,7 +85,7 @@ function start(): void {
     setSecret: (key: string, value: string | null) => secrets.set(key, value),
   };
   const allowed = new Set(
-    'isEngineInstalled listGames launchGame setPreload setOnlineSession engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame pickZip importZip inspectZip prepareZip applyPatch exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves outsideSaves takeOutsideSaves ignoreOutsideSaves'.split(
+    'isEngineInstalled listGames launchGame setPreload setOnlineSession engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame pickZip importZip inspectZip prepareZip applyPatch exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound'.split(
       ' '
     )
   );

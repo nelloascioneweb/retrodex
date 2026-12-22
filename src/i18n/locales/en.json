@@ -6,6 +6,7 @@
   },
   "library": {
     "title": "Library",
+    "soundComing": "Getting the sounds for this game's music (32 MB, only once). You can play meanwhile.",
     "emptyTitle": "No games yet",
     "emptyBody": "Add a game: pick the game file and, if you like, a patch. Retrodex takes care of the rest.",
     "addFirst": "Add your first game",

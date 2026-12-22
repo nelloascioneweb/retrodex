@@ -64,7 +64,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
   canManageSaves: () => true,
   canManageArt: () => true,
   apkUpdatesAllowed: () => true,
-  desktop: { ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves', later), onFiles },
+  desktop: { ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound', later), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event)!.add(listener);

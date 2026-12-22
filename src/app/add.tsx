@@ -24,6 +24,7 @@ import { Card } from '@/components/card';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { forgetSpareSound } from '@/lib/spare-sound';
 import { Alert } from '@/lib/alert';
 import { reportError } from '@/lib/error-report';
 
@@ -241,6 +242,7 @@ export default function AddGameScreen() {
         await applyPatch(patch.zip, gamePath, (done) =>
           setBusy({ label: t('add.stepPatch'), percent: percent(offset + done) })
         );
+        forgetSpareSound(gamePath);
       }
       setBusy({ label: t('add.done'), percent: 100 });
       releaseZip(game?.zip);
