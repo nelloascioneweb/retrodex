@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright-core';
@@ -17,7 +17,9 @@ const desktop = fileURLToPath(new URL('..', import.meta.url));
 const packed = process.argv[2];
 const pictures = join(desktop, 'test', 'pictures');
 mkdirSync(pictures, { recursive: true });
-const data = mkdtempSync(join(tmpdir(), 'retrodex-window-'));
+// In the home folder on a Mac, where the players' games are: the temporary one
+// has two names there (/var and /private/var) and the engine mixes them up.
+const data = mkdtempSync(join(process.platform === 'darwin' ? homedir() : tmpdir(), 'retrodex-window-'));
 
 const game = zip(join(data, 'Test game.zip'), [
   ['Test game/Game.ini', '[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Test game\r\n'],
