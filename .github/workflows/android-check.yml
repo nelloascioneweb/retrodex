@@ -11,6 +11,11 @@ on:
       - "package.json"
       - ".github/workflows/android-check.yml"
 
+defaults:
+  run:
+    # With this, a failure before a pipe counts too.
+    shell: bash
+
 concurrency:
   group: android-check-${{ github.ref }}
   cancel-in-progress: true
@@ -41,7 +46,13 @@ jobs:
       # the engine looks up Java methods by name from native code (JNI).
       - name: Assemble release (arm64 only)
         working-directory: android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+        run: |
+          # The plugin sites sometimes do not answer: only then, try again.
+          for i in 1 2 3; do
+            ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.txt && break
+            [ $i != 3 ] && grep -q "was not found in any of the following sources\|Could not resolve" /tmp/gradle.txt || exit 1
+            sleep 60
+          done
       - name: Check engine libraries and JNI classes in the APK
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
@@ -92,7 +103,13 @@ jobs:
           RETRODEX_STORE: play
       - name: Merge the release manifest
         working-directory: android
-        run: ./gradlew :app:processReleaseMainManifest -PreactNativeArchitectures=arm64-v8a --no-daemon
+        run: |
+          # The plugin sites sometimes do not answer: only then, try again.
+          for i in 1 2 3; do
+            ./gradlew :app:processReleaseMainManifest -PreactNativeArchitectures=arm64-v8a --no-daemon 2>&1 | tee /tmp/gradle.txt && break
+            [ $i != 3 ] && grep -q "was not found in any of the following sources\|Could not resolve" /tmp/gradle.txt || exit 1
+            sleep 60
+          done
       - name: Check the merged manifest
         run: |
           M=$(find android/app/build/intermediates -path '*release*' -name AndroidManifest.xml | grep -i merged | head -1)
