@@ -1340,7 +1340,7 @@ static int applyPatch(const char *rom, const char *patch, const char *out) {
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
-  _set_fmode(_O_BINARY);
+  _fmode = _O_BINARY;
 #endif
   if (argc == 5 && !strcmp(argv[1], "--patch")) return applyPatch(argv[2], argv[3], argv[4]);
   string rom;
