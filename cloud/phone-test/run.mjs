@@ -212,6 +212,9 @@ try {
   failed = e;
   console.log(String(e.stack ?? e));
   try { shot('failed'); } catch {}
+  // Where an app that does not answer is waiting.
+  const pid = sh(`pidof ${APP} || true`).trim().split(' ')[0];
+  if (pid) console.log(sh(`debuggerd -b ${pid} | grep -A12 -E 'sysTid=${pid}$|mqt|main' | head -120; logcat -d --pid=${pid} | tail -80`));
   console.log(sh(`find ${FILES}/saves ${FILES}/games | head -40`));
   console.log(adb('logcat', '-d').split('\n').filter((l) => /ReactNativeJS|mkxp    :|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-150).join('\n'));
 }
