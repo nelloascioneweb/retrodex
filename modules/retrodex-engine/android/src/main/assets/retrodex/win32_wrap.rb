@@ -4109,6 +4109,8 @@ module RetrodexGSVitro
 	CONTROLS_PAGE = [
 		['  PAGES = 2', '  PAGES = 1'],
 		["  def drawPage(id=0)\n    @overlay.clear", "  def drawPage(id=0)\n    @overlay.clear\n    return RetrodexGSVitro.draw_controls(@overlay)"],
+		# The page says A closes it too; the game only knows B.
+		["      if Input.trigger?(Input::B)\n        break\n", "      if Input.trigger?(Input::B) || Input.trigger?(Input::C)\n        break\n"],
 	]
 	BAG = [
 		['_INTL("Escoge una tecla.",itemname)', 'RetrodexGSVitro.say(:choose)'],
