@@ -44,5 +44,6 @@ Docs: https://docs.expo.dev/eas/index.md
 
 - UI text must come from `src/i18n/locales/*.json` (Italian is the main language, English the fallback). Never hard-code user-facing strings.
 - Never use the word "Pokémon" in the app name, UI, icons or package identifiers. Never bundle or link games or patches.
+- New game or game fix: follow `docs/nuovo-gioco.md` (the single checklist of every check learned so far) and add to it any new check.
 - Android package: `io.github.nelloascioneweb.retrodex`. Single dark theme, colours in `src/constants/theme.ts`.
 - The SDK registry hosts (api.expo.dev, docs.expo.dev) may be blocked in sandboxes: pick versions from `node_modules/expo/bundledNativeModules.json`.
