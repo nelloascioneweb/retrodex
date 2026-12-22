@@ -18,6 +18,9 @@ if (!process.env.RETRODEX_7Z && process.platform !== 'win32') chmodSync(seven, 0
 
 export const put = (path, data = 'x') => (mkdirSync(dirname(path), { recursive: true }), writeFileSync(path, data), path);
 
+/** Where the app looks for the program that plays the games. */
+export const ENGINE_EXE = process.platform === 'darwin' ? 'Retrodex.app/Contents/MacOS/Retrodex' : 'mkxp-z.exe';
+
 let count = 0;
 export function make(options = {}) {
   const dir = join(root, `app${++count}`);

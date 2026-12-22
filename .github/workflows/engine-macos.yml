@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   mac:
+    # An Apple Mac: it also builds the Intel half.
     runs-on: macos-15
     timeout-minutes: 180
     steps:

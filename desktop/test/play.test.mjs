@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { Login } from './dist/login.mjs';
-import { GAME, install, make, put, root } from './helpers.mjs';
+import { ENGINE_EXE, GAME, install, make, put, root } from './helpers.mjs';
 
 after(() => rmSync(root, { recursive: true, force: true }));
 const item = (name, text) => ({
@@ -60,11 +60,11 @@ test('saves of Game.exe are offered once, and only to a game without saves', asy
 test('a game starts with its own folders and says when it ends', { skip: process.platform === 'win32' }, async () => {
   const engine = join(root, 'engine');
   put(
-    join(engine, 'mkxp-z.exe'),
+    join(engine, ENGINE_EXE),
     // The app makes room (started) only when the game's window is open.
     '#!/bin/sh\necho "$RETRODEX_GAME_DIR" > "$RETRODEX_SAVE_DIR/seen"\necho "[Retrodex] preload active: x"\necho boom >&2\nexit $(cat "$RETRODEX_GAME_DIR/code")\n'
   );
-  chmodSync(join(engine, 'mkxp-z.exe'), 0o755);
+  chmodSync(join(engine, ENGINE_EXE), 0o755);
   const app = make({ engine });
   assert.ok(app.engine.isEngineInstalled());
   const game = await install(app, [...GAME(), ['code', '0']]);
@@ -91,7 +91,7 @@ test('a game starts with its own folders and says when it ends', { skip: process
   app.engine.deleteErrorReport(r.id);
   assert.deepEqual(app.engine.listErrorReports(), []);
   // A PC without a graphics card: the engine's words reach the page.
-  put(join(engine, 'mkxp-z.exe'), '#!/bin/sh\necho "[Retrodex] cannot start: OpenGL 2.0 is required" >&2\n');
+  put(join(engine, ENGINE_EXE), '#!/bin/sh\necho "[Retrodex] cannot start: OpenGL 2.0 is required" >&2\n');
   await run();
   assert.deepEqual(app.host.events, [['ended'], ['onGameEnded', { path: game, reason: 'OpenGL 2.0 is required' }]]);
 });
