@@ -56,7 +56,7 @@ class PcTest < Minitest::Test
 
   # Old Essentials (Opalo): the preload changes the game screen by itself, with
   # the engine's method taken before this section.
-  def test_c2_the_preloads_own_change_grows_the_window_too
+  def test_f_the_preloads_own_change_grows_the_window_too
     section = SOURCE[/^module RetrodexScreen\n.*?^end\n/m] or raise 'section not found'
     Graphics.resize_screen(640, 480)
     eval(section, TOPLEVEL_BINDING) # rubocop:disable all
