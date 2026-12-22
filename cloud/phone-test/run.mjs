@@ -74,6 +74,17 @@ async function tap(what, seconds) {
   sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
   await wait(900);
 }
+/** Taps until the next screen comes: right after a rotation a tap can get lost. */
+async function go(what, next) {
+  for (let i = 0; ; i++) {
+    await tap(what);
+    try {
+      return await find(next, 12);
+    } catch (e) {
+      if (i === 3) throw e;
+    }
+  }
+}
 const FILES = `/data/data/${APP}/files`;
 const save = () => sh(`cat "${FILES}/saves/Phone Test/Game.rxdata" 2>/dev/null || true`).trim();
 async function saved(text, seconds = 90) {
@@ -119,8 +130,9 @@ async function addGame() {
   shot('library');
 }
 async function signIn() {
-  await tap(en.tabs.settings);
-  await tap(en.cloud.notConnected);
+  await wait(2000);
+  await go(en.tabs.settings, en.cloud.notConnected);
+  await go(en.cloud.notConnected, /^Test$/);
   shot('sign-in');
   await tap(/^Test$/);
   // The browser's page (a real one would be Google's or Apple's) goes back to
@@ -137,7 +149,7 @@ async function signIn() {
   throw new Error('The browser did not come back to the app');
 }
 async function play() {
-  await tap(en.tabs.library);
+  await go(en.tabs.library, PLAY);
   await tap(PLAY);
 }
 
