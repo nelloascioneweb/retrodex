@@ -1,0 +1,110 @@
+# Builds the mkxp-z engine for Mac (Apple chip and Intel in one program) with
+# the same Retrodex patches as Android, iOS and Windows. The result is a
+# workflow artifact, picked up by desktop-mac.yml; nothing is published.
+name: Build mkxp-z engine (Mac)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/engine-macos.yml"
+      - "engine/patches/**"
+      - "engine/windows/patches/**"
+      - "engine/macos/**"
+
+permissions:
+  contents: read
+
+env:
+  ENGINE_REPO: https://codeberg.org/warmwinter/mkxp-z.git
+  ENGINE_REF: main
+
+concurrency:
+  group: engine-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone engine
+        run: |
+          for i in 1 2 3 4; do
+            git clone --filter=blob:none "$ENGINE_REPO" mkxp-z && break
+            rm -rf mkxp-z; sleep 20
+          done
+          cd mkxp-z && git checkout "$ENGINE_REF"
+          git log -1 --format='%H %ci %s' | tee ../engine-commit.txt
+      - name: Apply Retrodex patches
+        run: |
+          for p in engine/patches/*.patch engine/windows/patches/*.patch engine/macos/patches/*.patch; do
+            echo "Applying $p"; git -C mkxp-z apply --verbose "$PWD/$p"
+          done
+          mkdir icon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s engine/macos/icon.png --out icon.iconset/icon_${s}x${s}.png
+            sips -z $((s*2)) $((s*2)) engine/macos/icon.png --out icon.iconset/icon_${s}x${s}@2x.png
+          done >/dev/null
+          iconutil -c icns icon.iconset -o mkxp-z/macos/icon.icns
+      - name: Restore dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: mkxp-z/macos/Dependencies/build-macosx-*
+          key: engine-mac-${{ hashFiles('mkxp-z/macos/Dependencies/*.make', 'mkxp-z/macos/Dependencies/*.sh') }}-${{ github.run_id }}
+          restore-keys: engine-mac-${{ hashFiles('mkxp-z/macos/Dependencies/*.make', 'mkxp-z/macos/Dependencies/*.sh') }}-
+      - name: Build all dependencies
+        run: |
+          cd mkxp-z/macos/Dependencies
+          if [ -f build-macosx-universal/lib/libruby.3.1.dylib ]; then echo "Already built"; exit 0; fi
+          # The libraries of Homebrew would be found before the ones built here.
+          brew remove --force --ignore-dependencies $(brew list --formula) >/dev/null 2>&1 || true
+          brew bundle
+          export PATH="/usr/bin:$PATH"
+          ./setup.sh > deps.log 2>&1 || { tail -150 deps.log; exit 1; }
+          tail -5 deps.log
+          ls -la build-macosx-universal/lib
+          test -f build-macosx-universal/lib/libruby.3.1.dylib
+      - name: Save dependency cache
+        uses: actions/cache/save@v4
+        with:
+          path: mkxp-z/macos/Dependencies/build-macosx-*
+          key: engine-mac-${{ hashFiles('mkxp-z/macos/Dependencies/*.make', 'mkxp-z/macos/Dependencies/*.sh') }}-${{ github.run_id }}
+      - name: Build the engine
+        run: |
+          cd mkxp-z/macos
+          xcodebuild -project mkxp-z.xcodeproj -configuration Release -scheme Universal -derivedDataPath "$GITHUB_WORKSPACE/build" > xcode.log 2>&1 \
+            || { grep -n "error:" xcode.log | head -40; tail -60 xcode.log; exit 1; }
+      - name: Collect files
+        run: |
+          mkdir out
+          cp -R build/Build/Products/Release/Z-universal.app out/Retrodex.app
+          cp mkxp-z/assets/LICENSE.mkxp-z-with-https.txt engine-commit.txt out/
+          P=out/Retrodex.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.nelloascioneweb.retrodex.player" "$P"
+          # The program's name is the one shown in the Dock.
+          mv out/Retrodex.app/Contents/MacOS/Z-universal out/Retrodex.app/Contents/MacOS/Retrodex
+          /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable Retrodex" "$P"
+          find out -name '.DS_Store' -delete
+          codesign --force --deep --sign - out/Retrodex.app
+          codesign --verify --deep --strict out/Retrodex.app
+          plutil -p "$P"
+          find out -maxdepth 6 | head -80
+          find out -name rbconfig.rb
+          lipo -info out/Retrodex.app/Contents/MacOS/Retrodex out/Retrodex.app/Contents/Frameworks/*.dylib
+          otool -L out/Retrodex.app/Contents/MacOS/Retrodex
+          ! otool -L out/Retrodex.app/Contents/MacOS/Retrodex | grep -E "/opt/homebrew|/usr/local"
+          du -sh out
+          # A tar keeps links and permissions, which artifacts lose.
+          tar -czf engine-macos.tar.gz -C out .
+      - name: Pack sources (GPL)
+        run: tar --exclude=.git --exclude='macos/Dependencies/build-*' --exclude='macos/Dependencies/downloads' -czf engine-macos-src.tar.gz mkxp-z
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-macos
+          path: engine-macos.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-macos-src
+          path: engine-macos-src.tar.gz
