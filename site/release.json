@@ -1,0 +1,10 @@
+{
+  "version": "0.2.16",
+  "next": "0.2.17",
+  "files": {
+    "apk": { "url": "https://github.com/nelloascioneweb/retrodex/releases/download/v0.2.16/retrodex-0.2.16.apk", "size": 30527731 },
+    "win": null,
+    "mac": null
+  },
+  "discord": null
+}
