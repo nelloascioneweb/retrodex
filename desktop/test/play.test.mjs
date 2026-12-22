@@ -76,7 +76,7 @@ test('a game starts with its own folders and says when it ends', { skip: process
     while (!app.host.events.some(([e]) => e === 'onGameEnded')) await new Promise((r) => setTimeout(r, 20));
   };
   await run();
-  assert.deepEqual(app.host.events, [['started'], ['ended'], ['onGameEnded', { path: game }]]);
+  assert.deepEqual(app.host.events, [['started'], ['onGameOpened', { path: game }], ['ended'], ['onGameEnded', { path: game }]]);
   assert.equal(readFileSync(join(app.dir, 'data/saves/Prova/seen'), 'utf8').trim(), game);
   assert.match(
     readFileSync(join(app.dir, 'data/retrodex-preload.rb'), 'utf8'),
@@ -90,6 +90,10 @@ test('a game starts with its own folders and says when it ends', { skip: process
   assert.match(JSON.parse(r.json).log_tail, /boom/);
   app.engine.deleteErrorReport(r.id);
   assert.deepEqual(app.engine.listErrorReports(), []);
+  // A PC without a graphics card: the engine's words reach the page.
+  put(join(engine, 'mkxp-z.exe'), '#!/bin/sh\necho "[Retrodex] cannot start: OpenGL 2.0 is required" >&2\n');
+  await run();
+  assert.deepEqual(app.host.events, [['ended'], ['onGameEnded', { path: game, reason: 'OpenGL 2.0 is required' }]]);
 });
 
 test('the sign-in comes back to this PC', async () => {

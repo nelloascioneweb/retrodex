@@ -192,7 +192,8 @@ export type NativeEngine = {
   addListener(event: 'onPlayUpdate', listener: (e: PlayUpdateState) => void): EventSubscription;
   addListener(event: 'onSavesChanged', listener: (e: { path: string }) => void): EventSubscription;
   addListener(event: 'onLoginReturn', listener: () => void): EventSubscription;
-  addListener(event: 'onGameEnded', listener: (e: { path: string }) => void): EventSubscription;
+  addListener(event: 'onGameEnded', listener: (e: { path: string; reason?: string }) => void): EventSubscription;
+  addListener(event: 'onGameOpened', listener: (e: { path: string }) => void): EventSubscription;
 };
 
 // Optional: the module is missing on web and in builds made before phase 2.
@@ -443,15 +444,21 @@ export function launchGame(path: string, language?: string): void {
 /**
  * Calls [listener] when a game ends and the Library is back. Only iOS sends
  * it: there the app stays in the foreground during a game (on Android the
- * app is paused and resumes instead).
+ * app is paused and resumes instead). The Windows app sends it too, with the
+ * engine's own words in `reason` when the game could not start.
  */
-export function addGameEndedListener(listener: (path: string) => void): { remove(): void } {
+export function addGameEndedListener(listener: (path: string, reason?: string) => void): { remove(): void } {
   try {
-    if (native?.addListener) return native.addListener('onGameEnded', (e) => listener(e?.path ?? ''));
+    if (native?.addListener) return native.addListener('onGameEnded', (e) => listener(e?.path ?? '', e?.reason));
   } catch {
     // older builds without the event
   }
   return { remove() {} };
+}
+
+/** Windows app only: calls [listener] when the game's window is open. Null elsewhere. */
+export function addGameOpenedListener(listener: () => void): { remove(): void } | null {
+  return native?.desktop ? native.addListener('onGameOpened', listener) : null;
 }
 
 /**

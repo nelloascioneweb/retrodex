@@ -7,6 +7,7 @@ import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   addGameEndedListener,
+  addGameOpenedListener,
   canApplyPatches,
   canDeleteGames,
   canSetPatchInfo,
@@ -14,6 +15,7 @@ import {
   canManageSaves,
   canRenameGames,
   clearArt,
+  desktopBridge,
   deleteGame,
   exportSaves,
   extractArchive,
@@ -49,6 +51,7 @@ import { Badge } from '@/components/badge';
 import { Cartridge } from '@/components/cartridge';
 import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
+import { GameStarting } from '@/components/game-starting';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { TextPrompt } from '@/components/text-prompt';
@@ -94,6 +97,27 @@ export default function LibraryScreen() {
   // Retrodex goes to the background while it runs and comes back when the
   // player exits, which is when the session time is added.
   const session = useRef<{ path: string; start: number; left: boolean } | null>(null);
+
+  // Windows app: said only when a game takes longer than usual to open.
+  const [slowStart, setSlowStart] = useState(false);
+  const slowTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const opened = useCallback(() => {
+    clearTimeout(slowTimer.current);
+    setSlowStart(false);
+  }, []);
+  useEffect(() => {
+    const open = addGameOpenedListener(opened);
+    const ended = addGameEndedListener((_path, reason) => {
+      opened();
+      if (!reason) return;
+      if (reason.includes('OpenGL')) Alert.alert(t('library.noGraphics'), t('library.noGraphicsHint'));
+      else Alert.alert(t('library.launchError', { message: reason }));
+    });
+    return () => {
+      open?.remove();
+      ended.remove();
+    };
+  }, [opened, t]);
 
   useEffect(() => {
     loadPlayHistory().then(setHistory);
@@ -149,6 +173,7 @@ export default function LibraryScreen() {
   const start = (game: InstalledGame): boolean => {
     try {
       launchGame(game.path, i18n.language);
+      if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);
       markPlayed(game.path, session.current.start).then(setHistory);
@@ -528,6 +553,7 @@ export default function LibraryScreen() {
         </View>
       )}
 
+      <GameStarting visible={slowStart} />
       <TextPrompt
         key={searchFor?.path ?? 'none'}
         title={searchFor ? t('library.coverSearch') : null}
