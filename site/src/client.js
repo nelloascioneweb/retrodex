@@ -1,7 +1,7 @@
 // What moves and answers on a page that is already complete without it.
-import { icon, PLAY } from './pages-shared.js';
+import { COUNTER, icon, PLAY } from './pages-shared.js';
 import { CREATURES, sprite } from './sprites.js';
-import { calm, mountScene, World } from './world.js';
+import { calm, mountScene } from './world.js';
 
 const $ = (q, root = document) => root.querySelector(q);
 const $$ = (q, root = document) => [...root.querySelectorAll(q)];
@@ -37,7 +37,7 @@ function open(html, cls = '') {
 }
 const shut = () => { if (box.open) box.close(); };
 const steps = (p) => `<ol class="steps">${text['install' + cap(p)].map((s) => `<li>${s}</li>`).join('')}</ol>`;
-const discordLink = () => `<a class="btn" data-discord href="${options.discord ?? '#'}" ${options.discord ? outside : ''}>${t('discordBtn')}</a>`;
+const discordLink = () => (options.discord ? `<a class="btn" href="${options.discord}" ${outside}>${t('discordBtn')}</a>` : `<span class="btn off">${t('discordSoon')}</span>`);
 
 /** The file of the newest release, asked to GitHub; the address in the page if there is no answer. */
 async function newest(p, known) {
@@ -78,6 +78,28 @@ function meet(name) {
   if (calm.matches) show(); else { wipe.className = 'go'; setTimeout(show, 760); }
 }
 
+/* ---------- players online ---------- */
+
+/** Writes how many people are using Retrodex now. With nobody there, or no answer, it shows nothing. */
+async function countPlayers() {
+  if (document.hidden) return;
+  let online = 0;
+  try {
+    if (options.preview) online = 3;
+    else {
+      const r = await fetch(COUNTER.url, { method: 'POST', headers: { apikey: COUNTER.key, 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(8000) });
+      if (r.ok) online = Number((await r.json()).online) || 0;
+    }
+  } catch { /* the counter stays hidden */ }
+  const [text, now] = t(online === 1 ? 'onlineOne' : 'onlineMany', { x: online }).split('*');
+  $$('.online').forEach((p) => {
+    const mark = document.createElement('mark');
+    mark.textContent = now;
+    p.replaceChildren(text, mark);
+    p.hidden = !online;
+  });
+}
+
 /* ---------- the page ---------- */
 
 function paintSprites(root) {
@@ -109,7 +131,15 @@ export function mount(words, opts) {
   undo.forEach((f) => f()); undo = [];
   shut(); showCount(); paintSprites(document); suit(opts.device ?? guessDevice());
   $$('canvas[data-scene]').forEach((c) => undo.push(mountScene(c)));
-  if ($('#world')) { const w = new World($('#world'), { onMeet: meet, onPlay: () => { $('.hint').hidden = true; } }); undo.push(() => w.destroy()); }
+  countPlayers();
+  const every = setInterval(countPlayers, 60000);
+  undo.push(() => clearInterval(every));
+  const hero = $('.hero');
+  if (hero) {
+    let game, gone = false;
+    undo.push(() => { gone = true; game?.destroy(); });
+    import('./game.js').then(({ Game }) => { if (!gone) game = new Game(hero, { text: text.story, store, onMeet: meet, download: t('getApp') }); });
+  }
 }
 
 box.addEventListener('click', (e) => { if (e.target === box) shut(); });
@@ -120,8 +150,6 @@ document.addEventListener('click', (e) => {
     e.preventDefault();
     if (el.dataset.get === 'ios') open(`<h2>${icon('ios')}${t('dlTester')}</h2>${steps('ios')}${discordLink()}`);
     else download(el.dataset.get, el.href);
-  } else if (on('[data-discord]')) {
-    if (!options.discord) { e.preventDefault(); open(`<h2>${t('discordTitle')}</h2><p>${t('discordText')}</p><p class="warn">${t('discordSoon')}</p>`); }
   } else if ((el = on('[data-meet]'))) meet(el.dataset.meet);
   else if ((el = on('[data-pad]'))) { $$('[data-pad]').forEach((b) => b.classList.toggle('on', b === el)); $('.say').textContent = t('pad' + el.dataset.pad); }
   else if (on('[data-shut]')) shut();

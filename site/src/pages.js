@@ -1,5 +1,6 @@
 // Every page as text. The build uses it to write the site, the preview to draw it in the browser.
 import { icon, PLAY, POLICY, REPO } from './pages-shared.js';
+import { COMPONENTS, CREDITS } from './credits.js';
 import { CREATURES } from './sprites.js';
 import { FAQ, LANGS, LANG_NAMES, NEWS, SLUGS, textIn } from './strings.js';
 
@@ -32,7 +33,11 @@ export function site({ lang, release, link, asset }) {
   const faq = (list) => list.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('');
   const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const crumbs = (name) => `<nav class="crumbs" aria-label="${t('crumbs')}"><a href="${to('home')}">Retrodex</a> <span aria-hidden="true">›</span> <span aria-current="page">${name}</span></nav>`;
-  const discord = (cls = 'btn') => `<a class="${cls}" href="${release.discord ?? to('aiuto')}" data-discord ${release.discord ? outside : ''}>${cls === 'btn' || cls.includes('quiet') ? t('discordBtn') : 'Discord'}</a>`;
+  // Until there is an invite, a plain label instead of a link that leads nowhere.
+  const discord = (cls) => {
+    if (!release.discord) return `<span class="${cls ? 'btn off' : 'soon'}">${t('discordSoon')}</span>`;
+    return `<a class="${cls}" href="${release.discord}" ${outside}>${cls ? t('discordBtn') : 'Discord'}</a>`;
+  };
 
   function button(p) {
     const label = t('btn' + cap(p));
@@ -59,6 +64,7 @@ export function site({ lang, release, link, asset }) {
           <p>${t('heroText')}</p>
           <div class="row"><a class="btn big" id="cta" href="${to('scarica')}">${t('getApp')}</a><a class="btn quiet big" href="${to('guida')}">${t('howLink')}</a></div>
           <small>${t('heroNote')}</small>
+          <p class="online" hidden></p>
         </div></div>
         <p class="hint"><span class="keys-hint">${t('worldHintKeys')}</span><span class="touch-hint">${t('worldHint')}</span></p>
       </section>
@@ -119,22 +125,26 @@ export function site({ lang, release, link, asset }) {
         <div id="faq">${faq(questions)}</div><p id="none" hidden>${t('searchNone')}</p>
       </div></section>
       <section class="band violet"><div class="wrap duo top">
-        <div><h2>${t('reportTitle')}</h2><p class="lead">${t('reportText')}</p></div>
-        <div><h2>${t('discordTitle')}</h2><p class="lead">${t('discordText')}</p>${discord()}</div>
+        <div>${soonTag}<h2>${t('reportTitle')}</h2><p class="lead">${t('reportText')}</p></div>
+        <div><h2>${t('discordTitle')}</h2><p class="lead">${t('discordText')}</p>${discord('btn')}</div>
       </div></section>`,
 
     privacy: () => `
       <section class="band pale first"><div class="wrap narrow">${crumbs(t('footPrivacy'))}
         <h1>${t('privTitle')}</h1><p class="lead">${t('privText')}</p>
-        <div class="facts">${[1, 2, 3, 4].map((n) => `<div><h2>${t('priv' + n)}</h2><p>${t(`priv${n}t`)}</p></div>`).join('')}</div>
+        <div class="facts">${[1, 2, 3, 4].map((n) => `<div>${n === 3 ? soonTag : ''}<h2>${t('priv' + n)}</h2><p>${t(`priv${n}t`)}</p></div>`).join('')}</div>
         <p>${t('privSite')}</p><a class="more" href="${POLICY}" ${outside}>${t('privFull')}</a>
       </div></section>`,
 
     crediti: () => `
       <section class="band night first"><div class="wrap narrow credits">
         <h1>${t('credTitle')}</h1>
-        <dl>${[['cred1', 'niohammer'], ['cred2', 'itsDEEZ'], ['cred3', 'mkxp-z', 'Ancurio, Struma, warmwinter'], ['cred4', 'mGBA', 'melonDS DS'], ['cred5', 'FluidSynth', 'GeneralUser GS, S. Christian Collins'], ['cred6', 'SteamGridDB'], ['cred7', 'Claude']].map(([k, a, b]) => `<div><dt>${t(k)}</dt><dd>${a}${b ? `<small>${b}</small>` : ''}</dd></div>`).join('')}</dl>
+        <dl>${CREDITS.map(([role, ...who]) => `<div><dt>${t(role)}</dt>${who.map(([name, by]) => `<dd>${name}${by ? `<small>${by}</small>` : ''}</dd>`).join('')}</div>`).join('')}</dl>
         <p class="lead">${t('credEnd')}</p><a class="more" href="${REPO}" ${outside}>${t('credOpen')}</a>
+      </div></section>
+      <section class="band pale"><div class="wrap">
+        <h2>${t('credParts')}</h2><p class="lead">${t('credPartsText')}</p>
+        <div class="parts">${COMPONENTS.map((g) => `<div><h3>${t(g.group)}</h3><ul>${g.items.map((c) => `<li><a href="${c.url}" ${outside}>${c.name}</a><span>${c.by}</span><span>${c.license}</span></li>`).join('')}</ul></div>`).join('')}</div>
       </div></section>`,
 
     persi: () => `
@@ -160,7 +170,7 @@ export function site({ lang, release, link, asset }) {
   const footer = (page) => `${scene('camp', 400, 90)}
     <div class="ground"><div class="wrap">
       <div class="cols">
-        <div>${brand(48)}<p>${t('footText')}</p>
+        <div>${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>
           <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button></div>
         <div><h2>${t('footSite')}</h2>${[['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
         <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>

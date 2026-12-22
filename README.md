@@ -5,54 +5,59 @@
 <h1 align="center">Retrodex</h1>
 
 <p align="center">
-  Open-source mobile player for RPG Maker XP / Essentials fan games (mkxp-z).<br/>
-  Import a game and its translation patch in one tap and play it in your language.<br/>
-  <b>Android first, iOS planned.</b>
+  Free, open-source player for RPG Maker XP fan games, GBA and DS.<br/>
+  Import a game and its translation patch in one tap and play it in your language.
+</p>
+
+<p align="center">
+  <b><a href="https://retrodex.it/en">retrodex.it</a></b> ·
+  <a href="https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex">Google Play</a> ·
+  <a href="https://github.com/nelloascioneweb/retrodex/releases/latest">Latest APK</a> ·
+  <a href="https://retrodex.it/en/guide">Guide</a>
+</p>
+
+<p align="center">
+  <img src="site/static/img/library-en.webp" width="260" alt="The Retrodex Library, with the last played game on top and the others as pixel-art cartridges" />
 </p>
 
 ---
 
-> **Status: early testing (v0.2.3, Android).** The mkxp-z engine runs on Android and large
-> Essentials fan games are playable end to end with their translation patch. Not released yet.
+| Platform | State |
+| --- | --- |
+| Android (64-bit) | On [Google Play](https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex) and as an [APK](https://github.com/nelloascioneweb/retrodex/releases/latest) |
+| iPhone and iPad | Closed test on TestFlight |
+| Windows and Mac | Coming with version 0.2.17 |
 
 ## What it does
 
 1. You download a fan game and, optionally, a fan-made translation patch from their creators' official pages.
-2. In Retrodex you pick the two archives (`.zip` today; `.rar` and `.7z` planned).
-3. Retrodex extracts them, applies the patch (plain file patches, and Windows-installer patches that
+2. In Retrodex you pick the files as they are: `.zip`, `.rar`, `.7z`, or a GBA or DS ROM.
+3. Retrodex extracts them, applies the patch (plain file patches, ROM patches, and Windows-installer patches that
    adapt the game's files), fixes the known Windows-only bits at run time and adds the game to your library.
 4. You tap the game and play, with on-screen controls or a gamepad.
 
-What works today:
-
-- **Engine:** [mkxp-z](https://github.com/mkxp-z/mkxp-z) as a native module, fullscreen, saves kept per game.
-- **Compatibility fixes at run time**, without editing the game: Win32API emulation, file names that
-  differ only in letter case (as on Windows), Ruby 1.8 syntax used by old Essentials versions.
+- **RPG Maker XP games**, Essentials included, run on [mkxp-z](https://github.com/mkxp-z/mkxp-z). Games keep their files:
+  Win32API calls, letter case in file names and old Ruby syntax are handled at run time.
+- **GBA and DS games** run on [mGBA](https://mgba.io) and [melonDS DS](https://github.com/JesseTG/melonds-ds), in the same Library and with the same buttons.
 - **Library:** last played game first with *Continue*, the others as pixel-art cartridges, play time,
   patch language and author, covers (from the game, from [SteamGridDB](https://www.steamgriddb.com) or picked from the phone).
 - **Saves:** export and import from the Library (e.g. to move a save from a PC).
+- **Languages:** Italian, English, Spanish and French.
 
 Retrodex is a generic player, like a video player for movies:
-**it does not include, host or link to any game or patch.** You only use files you already have.
+**it does not include or link to any game or patch.** You only use files you already have.
 
-## Roadmap
+## Next
 
-| Phase | Goal | State |
-| --- | --- | --- |
-| 1 · Foundations | Expo app shell, icon, translations, EAS development build | ✅ |
-| 2 · Engine | [mkxp-z](https://github.com/mkxp-z/mkxp-z) running on Android as a native module | ✅ |
-| 3 · Real-game test | A large Essentials fan game with a translation patch, playable end to end | ✅ |
-| 4 · Automatic import | Pick archives, extract, patch, auto-fix, library card with language badge | 🚧 zip done, rar/7z to do |
-| 5 · Controls | On-screen touch controls, Bluetooth/USB gamepads, key mapping | ⏳ |
-| 6 · First public release | Signed APK on GitHub Releases | ⏳ |
-| 7 · Website | Landing page and step-by-step guide | ⏳ |
-| 8 · Accounts & cloud saves | Optional, via Supabase | ⏳ |
+- Optional sign-in with cloud saves, to start on the phone and continue on the computer
+- Retrodex for Windows and Mac
 
 ## Tech stack
 
 - [Expo](https://expo.dev) (SDK 58) + React Native + TypeScript, [Expo Router](https://docs.expo.dev/router/introduction/) for navigation
-- [i18next](https://www.i18next.com/) for translations (Italian and English today)
+- [i18next](https://www.i18next.com/) for translations (Italian, English, Spanish and French)
 - [mkxp-z](https://github.com/mkxp-z/mkxp-z) as the RPG Maker XP engine, starting from the Android work in [warmwinter/mkxp-z](https://codeberg.org/warmwinter/mkxp-z); built on GitHub Actions (`.github/workflows/engine.yml`, patches in `engine/patches/`) and shipped as a local Expo module (`modules/retrodex-engine`)
+- [mGBA](https://mgba.io) and [melonDS DS](https://github.com/JesseTG/melonds-ds) for GBA and DS games, built by `.github/workflows/emulators.yml` with the patches in `emulators/`
 - [EAS Build](https://docs.expo.dev/build/introduction/) for Android builds (profile `preview` makes a standalone APK)
 
 ## Development
@@ -82,8 +87,7 @@ npm run web         # quick UI preview in the browser (no engine)
 ruby modules/retrodex-engine/test/retrodex_path_test.rb   # tests of the engine run-time fixes
 ```
 
-Optional: set the EAS environment variable `EXPO_PUBLIC_STEAMGRIDDB_KEY` (a free
-[SteamGridDB API key](https://www.steamgriddb.com/profile/preferences/api)) to download covers automatically.
+Covers come from SteamGridDB through a small Supabase function (`supabase/functions/`), which keeps the API key out of the app.
 
 Project layout:
 
@@ -91,18 +95,20 @@ Project layout:
 src/app/          screens (Expo Router: one file = one screen)
 src/components/   shared UI
 src/constants/    colours and spacing
-src/i18n/         translations: locales/it.json, locales/en.json
-src/lib/          play time, language badge, cover art
+src/i18n/         translations: one file per language in locales/
+src/lib/          play time, language badge, cover art, updates, error reports
 modules/retrodex-engine/  native module: engine activity, import, patches, saves,
                           run-time fixes (android/src/main/assets/retrodex/win32_wrap.rb)
 engine/patches/   changes to mkxp-z applied by the engine build
+emulators/        GBA and DS emulators: versions, patches, build
+site/             the website, retrodex.it (see site/README.md)
 assets/images/    app icon, adaptive icon layers, splash
 ```
 
 ## Translating the app
 
 All UI text lives in `src/i18n/locales/`. To add a language, copy `en.json` to `<code>.json`
-(for example `es.json`), translate the values, then register it in `src/i18n/index.ts`.
+(for example `de.json`), translate the values, then register it in `src/i18n/index.ts`.
 The app follows the phone language and falls back to English.
 
 ## Legal
