@@ -60,7 +60,7 @@ async function find(what, seconds = 40) {
     const seen = screen();
     const hit = seen.findLast(([t]) => has(t, what));
     if (hit) return hit;
-    if (seen.some(([t]) => /isn't responding/.test(t))) {
+    if (seen.some(([t]) => /isn.t responding/.test(t))) {
       const w = seen.find(([t]) => t === 'Wait');
       if (w) sh(`input tap ${w[1]} ${w[2]}`);
     }
@@ -148,6 +148,9 @@ try {
   try { adb('root'); } catch {}
   adb('wait-for-device');
   sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0');
+  // A machine this slow makes Android complain about its own programs.
+  sh('settings put global hide_error_dialogs 1');
+  await wait(20_000);
   // Chrome without its welcome pages.
   sh(`echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome`);
   adb('push', zipFile, '/sdcard/Download/Phone Test.zip');
