@@ -4,7 +4,7 @@ import * as Linking from 'expo-linking';
 import * as Updates from 'expo-updates';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable } from '../../modules/retrodex-engine';
 
@@ -217,6 +217,34 @@ function KeysCard() {
   );
 }
 
+const ONLINE_BLINK = [
+  { toValue: 0.25, duration: 700 },
+  { toValue: 1, duration: 700 },
+];
+const CURSOR_BLINK = [
+  { toValue: 0, duration: 0, delay: 600 },
+  { toValue: 1, duration: 0, delay: 400 },
+];
+
+/** An opacity that goes on and off, still for who turned the animations off. */
+function useBlink(steps: { toValue: number; duration: number; delay?: number }[]) {
+  const [blink] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence(steps.map((s) => Animated.timing(blink, { ...s, useNativeDriver: true }))),
+    );
+    let gone = false;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then((still) => !still && !gone && loop.start());
+    return () => {
+      gone = true;
+      loop.stop();
+    };
+  }, [blink, steps]);
+  return blink;
+}
+
 /** "Players online now": live counter for everyone + "count me too" switch. */
 function OnlineCard() {
   const { t } = useTranslation();
@@ -224,19 +252,11 @@ function OnlineCard() {
   const offline = state === 'offline';
   const count = offline ? null : state;
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [blink] = useState(() => new Animated.Value(1));
+  const blink = useBlink(ONLINE_BLINK);
 
   useEffect(() => {
     isOnlineEnabled().then(setEnabled);
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(blink, { toValue: 0.25, duration: 700, useNativeDriver: true }),
-        Animated.timing(blink, { toValue: 1, duration: 700, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [blink]);
+  }, []);
 
   const toggle = (value: boolean) => {
     setEnabled(value);
@@ -289,18 +309,7 @@ const CREDITS: { role: string; names: string[] }[] = [
 
 function Credits() {
   const { t } = useTranslation();
-  const [blink] = useState(() => new Animated.Value(1));
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(blink, { toValue: 0, duration: 0, delay: 600, useNativeDriver: true }),
-        Animated.timing(blink, { toValue: 1, duration: 0, delay: 400, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [blink]);
+  const blink = useBlink(CURSOR_BLINK);
 
   return (
     <View style={styles.creditsFrame}>
