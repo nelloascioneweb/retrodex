@@ -13,6 +13,7 @@ import { AppState, Platform, ToastAndroid } from 'react-native';
 
 import { cloudNative, desktopBridge, listGames, type InstalledGame } from '../../modules/retrodex-engine';
 import { reportError } from '@/lib/error-report';
+import { loadPlayHistory } from '@/lib/play-history';
 
 import { CLOUD_URL } from './config';
 import { CloudApi, type Account, type Provider } from './core/api';
@@ -251,6 +252,8 @@ async function entered(a: Account) {
       await refreshCloud(true);
       return;
     }
+    const history = await loadPlayHistory();
+    await sync.counted(Object.fromEntries(installed().map((g) => [g.path, history[g.path]?.totalMs ?? 0])));
     const games = await sync.toCopy(installed());
     lastRefresh = Date.now();
     set({ offline: false });

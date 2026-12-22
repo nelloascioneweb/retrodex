@@ -3,7 +3,6 @@
  * archives and patches, saves, covers and the start of the game. No Electron
  * here, so that the tests can run it anywhere.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   copyFileSync,
@@ -21,6 +20,7 @@ import {
 } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 import { AdaptivePatch, dataPrefix, PatchStop } from './adaptive-patch';
 import {
@@ -54,6 +54,7 @@ export type Host = {
   pickFiles(options: { title?: string; folder?: boolean; many?: boolean; extensions?: string[] }): Promise<string[]>;
   /** Free space for the game's window, in pixels. */
   screen(): { width: number; height: number };
+  /** The game's window is open. */
   gameStarted(): void;
   gameEnded(): void;
 };
@@ -78,7 +79,7 @@ export class Engine {
   private prepared = new Map<string, Prepared>();
   private prints = new Map<string, [string, string]>();
   private preload = '';
-  private running: { path: string; process: ChildProcess } | null = null;
+  private running: { path: string; process: Worker } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
 
@@ -598,38 +599,53 @@ export class Engine {
     const conf = join(saves, 'mkxp.json');
     if (!existsSync(conf)) writeFileSync(conf, JSON.stringify(SCREEN, null, 2));
 
-    const p = spawn(join(this.paths.engine, 'mkxp-z.exe'), [], {
-      cwd: this.paths.engine,
-      env: {
-        ...process.env,
-        RETRODEX_GAME_DIR: game,
-        RETRODEX_SAVE_DIR: saves,
-        RETRODEX_PRELOAD: preload,
-        RETRODEX_RUBYLIB: join(this.paths.engine, 'stdlib'),
+    // In a thread of its own: an antivirus that checks a new program holds
+    // whoever starts it, even for half a minute, and the app would freeze.
+    const p = new Worker(STARTER, {
+      eval: true,
+      workerData: {
+        exe: join(this.paths.engine, 'mkxp-z.exe'),
+        cwd: this.paths.engine,
+        env: {
+          ...process.env,
+          RETRODEX_GAME_DIR: game,
+          RETRODEX_SAVE_DIR: saves,
+          RETRODEX_PRELOAD: preload,
+          RETRODEX_RUBYLIB: join(this.paths.engine, 'stdlib'),
+        },
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.running = { path: game, process: p };
     let log = '';
+    let open = false;
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
     const keep = (d: string) => {
       log = (log + d).slice(-60_000);
       file.write(d);
+      // Only now the game has its window: earlier, Windows would bring another
+      // program to the front and could open the game behind it.
+      if (!open && log.includes('[Retrodex] preload active')) {
+        open = true;
+        this.host.gameStarted();
+        this.host.emit('onGameOpened', { path: game });
+      }
     };
-    p.stdout!.setEncoding('utf8').on('data', keep);
-    p.stderr!.setEncoding('utf8').on('data', keep);
     const end = (code: number | null, error?: Error) => {
       if (this.running?.process !== p) return;
       this.running = null;
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
-      if (error || code) this.reportCrash(game, code, error, log);
+      // The engine's own words (engine/windows/patches/0203).
+      const reason = error?.message ?? (open ? undefined : /\[Retrodex\] cannot start: ([^\r\n]*)/.exec(log)?.[1].trim());
+      if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
       this.host.gameEnded();
-      this.host.emit('onGameEnded', { path: game });
+      this.host.emit('onGameEnded', reason ? { path: game, reason } : { path: game });
     };
-    p.on('error', (e) => end(null, e));
-    p.on('close', (code) => end(code));
-    this.host.gameStarted();
+    p.on('message', (m: { text?: string; error?: string; code?: number | null }) => {
+      if (m.text !== undefined) keep(m.text);
+      else end(m.code ?? null, m.error ? new Error(m.error) : undefined);
+    });
+    p.on('error', (e) => end(null, e as Error));
   }
 
   /** "Players online": here the app's page stays open during a game and does the counting. */
@@ -674,6 +690,15 @@ export class Engine {
     if (/^[\w-]+$/.test(id)) rmSync(join(this.reportsDir(), id + '.json'), { force: true });
   }
 }
+
+/** Starts the game and passes on what it writes and how it ends. */
+const STARTER = `
+const { parentPort, workerData: d } = require('node:worker_threads');
+const send = (m) => parentPort.postMessage(m);
+const p = require('node:child_process').spawn(d.exe, [], { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+for (const s of [p.stdout, p.stderr]) s?.setEncoding('utf8').on('data', (text) => send({ text }));
+p.on('error', (e) => send({ error: e.message })).on('close', (code) => send({ code }));
+`;
 
 const ALREADY_OPEN: Record<string, string> = {
   it: 'Un gioco è già aperto. Chiudilo per aprirne un altro.',

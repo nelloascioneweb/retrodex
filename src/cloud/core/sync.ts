@@ -112,6 +112,16 @@ export class Sync {
     await this.save();
   }
 
+  /** Time played on this device before the account (by path): the first copy carries it. */
+  async counted(totals: Record<string, number>): Promise<void> {
+    await this.ready();
+    for (const [path, ms] of Object.entries(totals)) {
+      const m = (this.memory.games[path] ??= { playMs: 0, ignore: [] });
+      m.playMs = Math.max(m.playMs, ms);
+    }
+    await this.save();
+  }
+
   /** Reads what is in the cloud. */
   async refresh(): Promise<CloudSave[]> {
     await this.ready();
