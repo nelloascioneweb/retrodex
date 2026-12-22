@@ -114,7 +114,7 @@ try {
     await press(/^(Aggiungi|Add)$/);
     await press(/^(Scegli file|Choose file)$/);
     await press(/^(Importa|Import)$/);
-    const play = page.getByText(/^\W*(Gioca|Play)\W*$/i).first();
+    const play = page.getByLabel(/^(Gioca|Play|Continua|Continue) Free game$/i).first();
     await play.waitFor();
     await page.waitForTimeout(500);
     await picture('5-library');
