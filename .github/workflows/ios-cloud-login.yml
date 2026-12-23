@@ -61,9 +61,12 @@ jobs:
           set -o pipefail
           xcodebuild -workspace Retrodex.xcworkspace -scheme Retrodex -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
             COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee ../xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" ../xcodebuild.log || { grep -B5 -A20 "error:" ../xcodebuild.log | head -150; exit 1; }
+          # Signed locally, so the simulator gives the app its keychain.
+          codesign -d --entitlements - build/Build/Products/Release-iphonesimulator/Retrodex.app 2>&1 | head -30
       - name: Server
         working-directory: cloud/server
         run: |
