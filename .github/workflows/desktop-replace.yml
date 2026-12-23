@@ -1,0 +1,62 @@
+# Puts the newest Windows and Mac apps of main in the place of those of a
+# release that is already out, with the same version number: only when the ones
+# out there have a serious fault. Started by hand. The APK, the notes and the
+# release's tag stay; "desktop-<version>" marks the code of the new files.
+name: Replace the computer apps of a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version, the same as in app.json"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  replace:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Files of this version
+        run: |
+          [ "$VERSION" = "$(jq -r .expo.version app.json)" ] || { echo "::error::app.json has another version"; exit 1; }
+          [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = false ]
+          mkdir out old
+          app() {
+            gh api "repos/$GH_REPO/actions/workflows/$1/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0]|"\(.id) \(.head_sha)"' > /tmp/run
+            read -r run sha < /tmp/run
+            git diff --quiet "$sha" HEAD -- desktop src modules app.json package.json || { echo "::error::$1 has not finished on this code yet"; exit 1; }
+            gh run download "$run" -n "$2" -D out
+          }
+          app desktop.yml retrodex-windows
+          app desktop-mac.yml retrodex-mac
+          .github/scripts/last-build.sh engine-windows.yml engine-windows-src out
+          .github/scripts/last-build.sh engine-macos.yml engine-macos-src out
+          .github/scripts/last-build.sh handheld.yml handheld-src out
+          for f in latest.yml latest-mac.yml; do grep -qx "version: $VERSION" "out/$f"; done
+          [ -f "out/Retrodex-Setup-$VERSION.exe" ] && [ -f "out/Retrodex-$VERSION.dmg" ] && [ -f "out/Retrodex-$VERSION-mac.zip" ]
+          gh release download "v$VERSION" -D old -p "*.exe" -p "*.dmg"
+          sha256sum out/* old/*
+      - name: Keep the old ones for a while
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: replaced
+          path: old
+          retention-days: 30
+      - name: Replace
+        run: |
+          gh release upload "v$VERSION" --clobber out/*
+          gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/desktop-$VERSION" -f sha="$GITHUB_SHA" ||
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/desktop-$VERSION" -f sha="$GITHUB_SHA" -F force=true
+          gh release view "v$VERSION" --json assets --jq '.assets[]|"\(.name) \(.size)"'
