@@ -4,6 +4,8 @@ name: Engine preload tests
 on:
   workflow_dispatch:
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - "modules/retrodex-engine/android/src/main/assets/retrodex/**"
       - "modules/retrodex-engine/test/**"

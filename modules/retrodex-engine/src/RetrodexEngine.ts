@@ -125,6 +125,9 @@ export type InstalledGameInfo = {
   romTitle?: string | null;
 };
 
+/** Newer pages of the computer app, downloaded without a new installer (desktop/src/page-updates.ts). */
+export type PagePack = { build: number; commit: string; created: string };
+
 /** What the Windows app adds to the phone's functions. */
 export type DesktopBridge = {
   os: 'windows' | 'mac';
@@ -145,6 +148,19 @@ export type DesktopBridge = {
   hasSpareSound?(): Promise<boolean>;
   needsSpareSound?(gamePath: string): Promise<boolean>;
   getSpareSound?(): Promise<void>;
+  /** The pages in use, when they are newer than the installer's. */
+  pageRunning?(): PagePack | null;
+  /** Downloaded, waiting for a restart. */
+  pageWaiting?(): Promise<PagePack | null>;
+  /** The app has opened: these pages are good. */
+  pageWorks?(): Promise<void>;
+  /** Looks for newer pages now and downloads them; true when some wait for a restart. */
+  checkPage?(): Promise<boolean>;
+  restartPage?(): Promise<void>;
+  /** Downloads a new version of the program; the percent comes with 'onAppUpdate'. */
+  downloadApp?(version: string): Promise<void>;
+  /** Closes the app, installs the downloaded version and opens it. */
+  installApp?(): Promise<void>;
   /** Files dragged over the window, then dropped (at most two). */
   onFiles?(listener: (over: boolean, files?: PickedZip[]) => void): () => void;
 };
@@ -204,6 +220,8 @@ export type NativeEngine = {
   addListener(event: 'onLoginReturn', listener: () => void): EventSubscription;
   addListener(event: 'onGameEnded', listener: (e: { path: string; reason?: string }) => void): EventSubscription;
   addListener(event: 'onGameOpened', listener: (e: { path: string }) => void): EventSubscription;
+  addListener(event: 'onPageUpdate', listener: (e: PagePack | null) => void): EventSubscription;
+  addListener(event: 'onAppUpdate', listener: (e: { percent: number }) => void): EventSubscription;
 };
 
 // Optional: the module is missing on web and in builds made before phase 2.
@@ -505,6 +523,22 @@ export function addGameOpenedListener(listener: () => void): { remove(): void } 
   return native?.desktop ? native.addListener('onGameOpened', listener) : null;
 }
 
+/** Computer app only: newer pages were downloaded and wait for a restart. */
+export function addPageUpdateListener(listener: (pack: PagePack | null) => void): { remove(): void } | null {
+  return native?.desktop?.pageWaiting ? native.addListener('onPageUpdate', listener) : null;
+}
+
+/** Computer app only: downloads a new version of the program (the installer, checked). */
+export async function downloadDesktopApp(version: string, onProgress: (percent: number) => void): Promise<void> {
+  if (!native?.desktop?.downloadApp) throw new Error('Updates not available in this build');
+  const sub = native.addListener('onAppUpdate', (e) => onProgress(e.percent));
+  try {
+    await native.desktop.downloadApp(version);
+  } finally {
+    sub.remove();
+  }
+}
+
 /**
  * Gives the engine the "players online" session (JSON with id, url, key), or
  * '' to stop. Returns false on APKs older than 0.2.15, whose engine sends no
@@ -611,9 +645,9 @@ export function apkUpdatesAllowed(): boolean {
   }
 }
 
-/** True when this build can download and install a new APK by itself (0.2.8 and later). */
+/** True when this build can download and install a new version by itself (Android 0.2.8, computers 0.2.18 and later). */
 export function canInstallApkUpdates(): boolean {
-  return !!native?.downloadApk && !!native?.installApk;
+  return (!!native?.downloadApk && !!native?.installApk) || !!native?.desktop?.downloadApp;
 }
 
 /** True when the user allowed Retrodex to install apps (Android "unknown apps" setting). */

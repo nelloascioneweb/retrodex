@@ -5,6 +5,8 @@ name: Cloud save tests
 on:
   workflow_dispatch:
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - "cloud/server/**"
       - "src/cloud/core/**"

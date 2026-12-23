@@ -9,8 +9,12 @@
  * - New APK (native changes): published as a GitHub Release with a tag like
  *   "v0.2.9" and the .apk attached. The app downloads it and opens Android's
  *   installer, which always asks the user to confirm. Builds without the
- *   native download (0.2.7) open the download in the browser instead, and so
- *   does the Windows app, which looks for an .exe in the same releases.
+ *   native download (0.2.7) open the download in the browser instead.
+ * - Windows and Mac: both ways too, without Expo. The program looks for newer
+ *   pages by itself (desktop/src/page-updates.ts) and says when they are ready:
+ *   same popup, "Restart now". A new .exe or .dmg in the releases is downloaded
+ *   in the background, then "Restart and install" (desktop/src/app-updates.ts);
+ *   if that fails, or before 0.2.18, the browser downloads it.
  *
  * The Google Play build never looks for APKs (apkUpdatesAllowed): it asks
  * Google Play instead (in-app updates). Usually a "flexible" update: Play
@@ -32,6 +36,7 @@ import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import {
+  addPageUpdateListener,
   apkUpdatesAllowed,
   canInstallApkUpdates,
   canInstallApks,
@@ -40,10 +45,12 @@ import {
   desktopBridge,
   isMac,
   downloadApk,
+  downloadDesktopApp,
   installApk,
   openInstallPermission,
   playUpdateCheck,
   startPlayUpdate,
+  type PagePack,
   type PlayUpdateState,
 } from '../../modules/retrodex-engine';
 import { reportError } from '@/lib/error-report';
@@ -97,6 +104,8 @@ export type ApkDownload =
   | { phase: 'permission'; path: string }
   /** Android's installer was opened. */
   | { phase: 'installing'; path: string }
+  /** On a computer: "Restart and install". */
+  | { phase: 'downloaded' }
   | { phase: 'error' };
 
 export type UpdatesState = {
@@ -108,6 +117,8 @@ export type UpdatesState = {
   /** Play build that Play does not own: a newer version exists, only announced. */
   elsewhere: ApkRelease | null;
   playDownload: PlayDownload;
+  /** On a computer: newer pages, downloaded and waiting for a restart. */
+  pages: PagePack | null;
   /** A manual check from Settings is running. */
   checking: boolean;
   /** Result of the last manual check, for Settings ("You're up to date"). */
@@ -123,6 +134,7 @@ let state: UpdatesState = {
   play: null,
   elsewhere: null,
   playDownload: { phase: 'idle' },
+  pages: null,
   checking: false,
   checkResult: null,
   dismissed: {},
@@ -140,9 +152,17 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** App-side update state (new APK, download). OTA state comes from Updates.useUpdates(). */
+/** App-side update state (new APK, download). For the small updates see useSmallUpdate(). */
 export function useAppUpdates(): UpdatesState {
   return useSyncExternalStore(subscribe, () => state);
+}
+
+/** A correction that only needs a restart: an EAS Update, on a computer newer pages. */
+export function useSmallUpdate(): { pending: boolean; id: string; busy: boolean } {
+  const { isUpdatePending, downloadedUpdate, isChecking, isDownloading } = Updates.useUpdates();
+  const { pages } = useAppUpdates();
+  if (desktopBridge()) return { pending: !!pages, id: pages ? String(pages.build) : 'pending', busy: false };
+  return { pending: isUpdatePending, id: downloadedUpdate?.updateId ?? 'pending', busy: isChecking || isDownloading };
 }
 
 /** Version of the installed APK (runtimeVersion follows the app version). */
@@ -370,6 +390,8 @@ let lastOtaCheck = 0;
 
 /** Checks EAS Update and downloads a new update; Updates.useUpdates() then says it is pending. */
 async function checkOta(): Promise<boolean> {
+  const desktop = desktopBridge();
+  if (desktop) return (await desktop.checkPage?.()) ?? false;
   if (__DEV__ || !Updates.isEnabled) return false;
   lastOtaCheck = Date.now();
   const result = await Updates.checkForUpdateAsync();
@@ -403,12 +425,34 @@ export async function checkNow(): Promise<void> {
 
 /** Reloads the app on the downloaded EAS Update. */
 export function restartOnUpdate(): void {
-  Updates.reloadAsync().catch((e) => reportError('updates.reload', e));
+  const desktop = desktopBridge();
+  (desktop?.restartPage ? desktop.restartPage() : Updates.reloadAsync()).catch((e) => reportError('updates.reload', e));
+}
+
+/** On a computer: downloads the new version while the player goes on, then installs it with a restart. */
+async function installDesktopUpdate(apk: ApkRelease): Promise<void> {
+  const { phase } = state.apkDownload;
+  if (phase === 'downloading') return;
+  try {
+    if (phase === 'downloaded') {
+      await desktopBridge()?.installApp?.();
+      return;
+    }
+    setState({ apkDownload: { phase: 'downloading', percent: 0 } });
+    await downloadDesktopApp(apk.version, (percent) => setState({ apkDownload: { phase: 'downloading', percent } }));
+    setState({ apkDownload: { phase: 'downloaded' } });
+  } catch (e) {
+    reportError('updates.desktop', e, { version: apk.version });
+    setState({ apkDownload: { phase: 'error' } });
+  }
 }
 
 /** Downloads the new APK and opens Android's installer (the user confirms there). */
 export async function installApkUpdate(apk: ApkRelease): Promise<void> {
-  if (!canInstallApkUpdates()) {
+  const desktop = !!desktopBridge();
+  // On a computer that could not do it alone, the browser: nobody stays behind.
+  if (desktop && canInstallApkUpdates() && state.apkDownload.phase !== 'error') return installDesktopUpdate(apk);
+  if (desktop || !canInstallApkUpdates()) {
     // Older APK: let the browser download it; the user opens it from the notification.
     await Linking.openURL(apk.url);
     return;
@@ -477,6 +521,12 @@ export function startUpdateChecks(): () => void {
     .catch(() => setState({ loaded: true }));
   lastOtaCheck = Date.now();
   checkNative(false).catch(() => {});
+  // The program looks for newer pages by itself, also while this window stays open for days.
+  const pages = addPageUpdateListener((pack) => setState({ pages: pack }));
+  if (pages) {
+    desktopBridge()?.pageWaiting?.().then((pack) => pack && setState({ pages: pack })).catch(() => {});
+  }
+  const often = desktopBridge() ? setInterval(() => checkNative(false).catch(() => {}), OTA_CHECK_EVERY) : undefined;
 
   const sub = AppState.addEventListener('change', (s) => {
     if (s !== 'active') return;
@@ -484,7 +534,16 @@ export function startUpdateChecks(): () => void {
     const d = state.apkDownload;
     if (d.phase === 'permission' && canInstallApks() && state.apk) void installApkUpdate(state.apk);
     checkNative(false).catch(() => {});
-    if (Date.now() - lastOtaCheck > OTA_CHECK_EVERY) checkOta().catch(() => {});
+    if (!desktopBridge() && Date.now() - lastOtaCheck > OTA_CHECK_EVERY) checkOta().catch(() => {});
   });
-  return () => sub.remove();
+  return () => {
+    sub.remove();
+    pages?.remove();
+    clearInterval(often);
+  };
+}
+
+/** The first screen is on: the program keeps these pages (see PageUpdates.works). */
+export function pagesWork(): void {
+  void desktopBridge()?.pageWorks?.().catch(() => {});
 }

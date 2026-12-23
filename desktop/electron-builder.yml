@@ -16,7 +16,11 @@ extraResources:
   - from: resources
     to: .
 electronLanguages: [it, en-US, es, fr]
-publish: null
+# Writes latest.yml and latest-mac.yml: with them, attached to the release, the
+# app updates itself (src/app-updates.ts chooses the version). Nothing is sent from here.
+publish:
+  provider: generic
+  url: https://github.com/nelloascioneweb/retrodex/releases/latest/download
 win:
   icon: build/icon.png
   target:
@@ -35,6 +39,9 @@ mac:
   target:
     - target: dmg
       arch: universal
+    # The system updates an app only from a .zip.
+    - target: zip
+      arch: universal
   # Without a certificate the workflow signs with "-" (no name): Macs refuse
   # programs with no signature at all.
   hardenedRuntime: true
@@ -43,6 +50,7 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   # The engine, the GBA and DS player and 7-Zip are already made for both chips.
   x64ArchFiles: "**/{engine,handheld,7zip}/**"
+  artifactName: Retrodex-${version}-mac.${ext}
   extendInfo:
     NSHumanReadableCopyright: GPL-3.0-or-later, niohammer
 dmg:

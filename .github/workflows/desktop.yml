@@ -10,6 +10,8 @@ on:
         description: "Address of the cloud saves server (empty: the one in src/cloud/config.ts)"
         required: false
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - "desktop/**"
       - "src/**"
@@ -79,11 +81,32 @@ jobs:
           npm ci --ignore-scripts
           npx expo export -p web --output-dir desktop/resources/web
       - name: Installer
-        run: npm run build && npx electron-builder --win
+        run: npm run build && npx electron-builder --win --publish never
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: retrodex-windows
-          path: desktop/out/Retrodex-Setup-*.exe
+          path: |
+            desktop/out/Retrodex-Setup-*.exe
+            desktop/out/Retrodex-Setup-*.exe.blockmap
+            desktop/out/latest.yml
+      # A real update: the installer just made, then a newer one from a small server.
+      - name: A newer version
+        run: npx electron-builder --win --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=newer
+      - name: The app updates itself
+        timeout-minutes: 10
+        env:
+          NEWER: newer
+          NEWER_VERSION: 99.0.0
+        run: |
+          npm install --no-save playwright-core@1
+          ./out/Retrodex-Setup-*.exe /S
+          APP="$LOCALAPPDATA/Programs/retrodex-desktop/Retrodex.exe"
+          for i in $(seq 60); do [ -f "$APP" ] && break; sleep 2; done
+          ls "$LOCALAPPDATA/Programs"/*
+          sleep 5
+          node test/updates.mjs "$(cygpath -w "$APP")"
+          taskkill //F //IM Retrodex.exe || true
+          rm -rf newer
       # This machine has no graphics card: a software OpenGL, only for the trial.
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         id: msys2

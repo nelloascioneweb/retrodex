@@ -37,6 +37,8 @@ const app = await _electron.launch({
   env: {
     ...process.env,
     RETRODEX_DATA: join(data, 'Retrodex'),
+    // No corrections from GitHub: this is a test of the installer's own pages.
+    RETRODEX_UPDATES_URL: 'http://127.0.0.1:9/',
     // On GitHub's machine no window is sure to have the focus, and SDL reads controllers only for the one that does.
     ...(controller && { RETRODEX_TEST_CONTROLLER: '1', SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: '1' }),
     RETRODEX_HANDHELD_SCRIPT: 'wait 400;key Return;wait 200;key Escape;key Down;key Return;wait 5;key Return;wait 60;quit',

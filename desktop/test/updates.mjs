@@ -1,0 +1,136 @@
+/**
+ * The two kinds of updates, as a player sees them, from a small server on this computer:
+ * a correction without an installer, one that does not open, and a new version.
+ *   node test/updates.mjs [the app's program]   (without: Electron with dist/ and resources/)
+ * PAGES=<folder of expo export>: these pages instead of the app's own (desktop-update.yml).
+ * NEWER=<folder with latest.yml or latest-mac.yml and its file>, NEWER_VERSION: also installs
+ *   that version over the program, which must be an installed one.
+ * Needs playwright-core. Pictures go to test/pictures.
+ */
+import { execFileSync } from 'node:child_process';
+import { createReadStream, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron } from 'playwright-core';
+
+const desktop = fileURLToPath(new URL('..', import.meta.url));
+const packed = process.argv[2];
+const { NEWER, NEWER_VERSION } = process.env;
+const { version } = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
+const pictures = join(desktop, 'test', 'pictures');
+mkdirSync(pictures, { recursive: true });
+const temp = mkdtempSync(join(tmpdir(), 'retrodex-updates-'));
+const data = join(temp, 'Retrodex');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const asked = [];
+const files = join(temp, 'server');
+const server = createServer((req, res) => {
+  const [folder, name] = decodeURIComponent(new URL(req.url, 'http://x').pathname).slice(1).split('/');
+  asked.push(folder + '/' + name);
+  const file = NEWER && folder === 'v' + NEWER_VERSION ? join(NEWER, basename(name)) : join(files, folder, basename(name ?? ''));
+  if (!existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Length': statSync(file).size });
+  createReadStream(file).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+
+const publish = (web, build) =>
+  execFileSync(process.execPath, [join(desktop, '..', 'scripts', 'pack-pages.mjs'), web, join(files, 'desktop-pages-' + version), String(build), 'c0ffee' + build]);
+const web = process.env.PAGES || join(desktop, 'resources', 'web');
+publish(web, 1);
+
+const app = await _electron.launch({
+  ...(packed ? { executablePath: packed, args: [] } : { args: ['--no-sandbox', desktop] }),
+  env: { ...process.env, RETRODEX_DATA: data, RETRODEX_UPDATES_URL: `http://127.0.0.1:${server.address().port}/` },
+});
+const page = await app.firstWindow();
+page.setDefaultTimeout(30_000);
+const state = () => JSON.parse(readFileSync(join(data, 'pages', 'state.json'), 'utf8'));
+const until = async (what, done, seconds = 30) => {
+  for (let i = 0; i < seconds * 2; i++) {
+    if (await done()) return;
+    await wait(500);
+  }
+  throw new Error('Not in time: ' + what);
+};
+const good = (build) => () => existsSync(join(data, 'pages', 'state.json')) && state().good?.build === build;
+const press = (text) => page.getByText(text).first().click();
+const picture = (name) => page.screenshot({ path: join(pictures, name + '.png') });
+const call = (name, ...args) => page.evaluate(([n, a]) => window.__retrodexHost.call(n, a), [name, args]);
+let failed = null;
+try {
+  // Nothing of this test may reach the players' counter or the error reports.
+  await page.route(/supabase\.co/, (r) => r.abort());
+  let releases = [];
+  await page.route(/api\.github\.com/, (r) => r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await press(/^(Salta|Skip)$/);
+
+  await page.getByText(/^(Riavvia ora|Restart now)$/).first().waitFor();
+  await picture('update-1-correction');
+  await press(/^(Riavvia ora|Restart now)$/);
+  await until('the correction in use', good(1));
+  await page.getByText(/^(Impostazioni|Settings)$/).first().click();
+  await page.getByText(/c0ffee1/).first().waitFor();
+  await picture('update-2-settings');
+  console.log('A correction arrives and stays.');
+
+  const broken = join(temp, 'broken');
+  cpSync(web, broken, { recursive: true });
+  writeFileSync(join(broken, 'index.html'), '<!doctype html><html><head></head><body>broken</body></html>');
+  publish(broken, 2);
+  await call('checkPage');
+  await call('restartPage');
+  await page.getByText('broken').waitFor();
+  await until('the good pages back', () => state().bad.includes(2) && state().next === null, 90);
+  await page.getByText(/^(Impostazioni|Settings)$/).first().waitFor();
+  if (!good(1)()) throw new Error('The good correction is gone');
+  console.log('A correction that does not open goes away by itself.');
+
+  if (NEWER) {
+    const mac = process.platform === 'darwin';
+    const name = mac ? `Retrodex-${NEWER_VERSION}.dmg` : `Retrodex-Setup-${NEWER_VERSION}.exe`;
+    releases = [
+      {
+        tag_name: 'v' + NEWER_VERSION,
+        html_url: 'https://example.org',
+        body: '- A test',
+        draft: false,
+        assets: [{ name, size: 200e6, browser_download_url: 'https://example.org/' + name }],
+      },
+    ];
+    // The app's own folder, not the test's: the system opens the new version without the test's settings.
+    const own = mac ? join(homedir(), 'Library', 'Application Support', 'Retrodex') : join(process.env.LOCALAPPDATA, 'Retrodex');
+    if (existsSync(own) && !process.env.CI) throw new Error('Only on a computer without Retrodex: ' + own);
+    rmSync(join(own, 'updates.log'), { force: true });
+    await press(/^(Impostazioni|Settings)$/);
+    await press(/^(Cerca aggiornamenti|Check for updates)$/);
+    await page.getByText(/^(Scarica e installa|Download and install)$/).first().waitFor();
+    await picture('update-3-new-version');
+    await page.getByText(/^(Scarica e installa|Download and install)$/).last().click();
+    await page.getByText(/^(Riavvia e installa|Restart and install)$/).last().waitFor({ timeout: 240_000 });
+    await picture('update-4-ready');
+    const closed = new Promise((r) => app.process().once('exit', r));
+    await page.getByText(/^(Riavvia e installa|Restart and install)$/).last().click().catch(() => {});
+    await Promise.race([closed, wait(120_000).then(() => Promise.reject(new Error('The app did not close')))]);
+    await until('the new version open', () => existsSync(join(own, 'updates.log')) && readFileSync(join(own, 'updates.log'), 'utf8').includes('Retrodex ' + NEWER_VERSION), 240);
+    console.log('The new version is installed and open.');
+  }
+} catch (e) {
+  failed = e;
+  await page.screenshot({ path: join(pictures, 'update-failed.png'), timeout: 5000 }).catch(() => {});
+}
+if (failed || !NEWER) {
+  console.log(asked.join('\n'));
+  if (existsSync(data)) console.log(readdirSync(data).join(' '));
+  for (const f of ['updates.log']) if (existsSync(join(data, f))) console.log(readFileSync(join(data, f), 'utf8'));
+}
+await Promise.race([app.close().catch(() => {}), wait(10_000)]);
+if (failed) {
+  console.error(failed);
+  process.exit(1);
+}
+console.log('The updates work.');
+process.exit(0);

@@ -1,8 +1,7 @@
-import * as Updates from 'expo-updates';
 import { useTranslation } from 'react-i18next';
 import { Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { canInstallApkUpdates } from '../../modules/retrodex-engine';
+import { canInstallApkUpdates, desktopBridge } from '../../modules/retrodex-engine';
 
 import { Button } from '@/components/button';
 import { ProgressBar } from '@/components/progress-bar';
@@ -16,6 +15,7 @@ import {
   restartOnUpdate,
   updateKey,
   useAppUpdates,
+  useSmallUpdate,
   type ApkDownload,
   type ApkRelease,
   type PlayDownload,
@@ -29,14 +29,17 @@ import { markProblemsSeen, noteFor, useFixedProblems, type FixedProblem } from '
  */
 export function UpdatePrompt() {
   const { apk, apkDownload, play, playDownload, elsewhere, loaded } = useAppUpdates();
-  const { isUpdatePending, downloadedUpdate, isChecking, isDownloading } = Updates.useUpdates();
+  const small = useSmallUpdate();
   const fixed = useFixedProblems();
   if (!loaded) return null;
 
   // A new APK wins: OTA updates for the old version stop there.
   if (apk) {
-    const key = updateKey('apk', apk.version);
-    const busy = apkDownload.phase !== 'idle' && apkDownload.phase !== 'error';
+    // On a computer the download goes on while the player plays: the popup
+    // can be closed, and comes back when only the restart is missing.
+    const ready = apkDownload.phase === 'downloaded';
+    const key = updateKey('apk', ready ? `${apk.version}:ready` : apk.version);
+    const busy = !desktopBridge() && apkDownload.phase !== 'idle' && apkDownload.phase !== 'error';
     if (isDismissed(key) && !busy) return null;
     return (
       <PromptFrame onClose={() => !busy && dismiss(key)}>
@@ -75,18 +78,18 @@ export function UpdatePrompt() {
   // A report sent by this phone was fixed. If the fix is an update still
   // being downloaded, wait for it: then the notice offers "Restart now" in
   // place of the usual "Update ready" popup.
-  if (fixed.length > 0 && !isChecking && !isDownloading) {
-    const otaKey = updateKey('ota', downloadedUpdate?.updateId ?? 'pending');
+  if (fixed.length > 0 && !small.busy) {
+    const otaKey = updateKey('ota', small.id);
     const close = () => {
       // "Later" also covers the update popup, which would say the same thing.
-      if (isUpdatePending) dismiss(otaKey);
+      if (small.pending) dismiss(otaKey);
       void markProblemsSeen();
     };
     return (
       <PromptFrame onClose={close}>
         <FixedBody
           problems={fixed}
-          pending={isUpdatePending}
+          pending={small.pending}
           onRestart={() => {
             void markProblemsSeen().finally(restartOnUpdate);
           }}
@@ -96,8 +99,8 @@ export function UpdatePrompt() {
     );
   }
 
-  if (isUpdatePending) {
-    const key = updateKey('ota', downloadedUpdate?.updateId ?? 'pending');
+  if (small.pending) {
+    const key = updateKey('ota', small.id);
     if (isDismissed(key)) return null;
     return (
       <PromptFrame onClose={() => dismiss(key)}>
@@ -260,6 +263,19 @@ export function ApkBody(props: {
     </View>
   ));
   const mb = Math.max(1, Math.round(apk.size / (1024 * 1024)));
+  const desktop = !!desktopBridge();
+  if (download.phase === 'downloaded') {
+    return (
+      <>
+        <Text style={styles.title}>{t('updates.playDownloadedTitle')}</Text>
+        <Text style={styles.body}>{t('updates.playDownloadedBody')}</Text>
+        <View style={styles.buttons}>
+          <Button label={t('updates.restartInstall')} onPress={() => void installApkUpdate(apk)} />
+          {onLater && <Button label={t('updates.later')} variant="secondary" onPress={onLater} />}
+        </View>
+      </>
+    );
+  }
   return (
     <>
       <Text style={styles.title}>{t('updates.apkTitle', { version: apk.version })}</Text>
@@ -282,6 +298,7 @@ export function ApkBody(props: {
         <View style={styles.progress}>
           <ProgressBar percent={download.percent} />
           <Text style={styles.hint}>{t('updates.downloading', { percent: download.percent })}</Text>
+          {desktop && onLater && <Button label={t('updates.keepPlaying')} variant="secondary" onPress={onLater} />}
         </View>
       ) : download.phase === 'permission' ? (
         <>
@@ -303,7 +320,13 @@ export function ApkBody(props: {
           </Text>
           <View style={styles.buttons}>
             <Button
-              label={download.phase === 'installing' ? t('updates.installAgain') : t('updates.install')}
+              label={t(
+                download.phase === 'installing'
+                  ? 'updates.installAgain'
+                  : desktop && download.phase === 'error'
+                    ? 'updates.fromBrowser'
+                    : 'updates.install'
+              )}
               onPress={() => void installApkUpdate(apk)}
             />
             {onLater && download.phase !== 'installing' && (

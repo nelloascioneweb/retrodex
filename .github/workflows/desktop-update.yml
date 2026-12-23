@@ -1,0 +1,66 @@
+# A correction for the computers that have the released app, without a new
+# installer: the same code that `eas update` sends to the phones. Started by
+# scripts/ota.sh, which does both, or by pushing a commit to ota/<version>.
+# The app looks for it every half hour (desktop/src/page-updates.ts).
+name: Correction for Windows and Mac
+
+on:
+  push:
+    branches: ["ota/**"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-update
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Only for a version that is out, and that can run this code
+        run: |
+          VERSION=$(jq -r .expo.version app.json)
+          [ "$GITHUB_REF_NAME" = "ota/$VERSION" ] || { echo "::error::$GITHUB_REF_NAME, but app.json says $VERSION"; exit 1; }
+          [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = false ] || { echo "::error::v$VERSION is not out yet"; exit 1; }
+          # The program itself stays the installed one: new pages cannot ask it for new functions.
+          git diff --exit-code "v$VERSION" HEAD -- desktop/src/bridge.ts desktop/src/preload.ts || {
+            echo "::error::The program's functions changed after v$VERSION: this needs a new version, or a branch from v$VERSION with only the corrections"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: The app's pages
+        run: |
+          npm ci --ignore-scripts
+          npx expo export -p web --output-dir "$RUNNER_TEMP/pages"
+      # Tried in the program of the released version, not in the one of this commit.
+      - name: The released app opens with them
+        run: |
+          git worktree add "$RUNNER_TEMP/released" "v$VERSION"
+          cp desktop/test/updates.mjs "$RUNNER_TEMP/released/desktop/test/"
+          cp scripts/pack-pages.mjs "$RUNNER_TEMP/released/scripts/"
+          cd "$RUNNER_TEMP/released/desktop"
+          npm ci
+          npm install --no-save --ignore-scripts playwright-core@1
+          npm run build
+          mkdir -p resources && cp -r "$RUNNER_TEMP/pages" resources/web && cp build/icon.png resources/
+          xvfb-run -a node test/updates.mjs
+      - name: Publish
+        run: |
+          TAG="desktop-pages-$VERSION"
+          node scripts/pack-pages.mjs "$RUNNER_TEMP/pages" out "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
+            --title "Corrections for Retrodex $VERSION on Windows and Mac" \
+            --notes "Downloaded by Retrodex by itself. To install Retrodex, take the newest version from the releases page."
+          gh release upload "$TAG" --clobber out/pages-*
+          # Last: from now on the computers take it.
+          gh release upload "$TAG" --clobber out/update.json

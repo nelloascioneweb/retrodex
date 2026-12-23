@@ -224,7 +224,9 @@
     "playDownloadedBody": "Reinicia Retrodex para instalarla: tarda unos segundos y tus juegos y partidas se conservan.",
     "restartInstall": "Reiniciar e instalar",
     "playError": "La actualización no se ha completado. Inténtalo más tarde o actualiza desde Play Store.",
-    "elsewhereBody": "Ya salió Retrodex {{version}}. Si la descargaste de Google Play, actualízala allí. Si no, búscala donde descargaste esta."
+    "elsewhereBody": "Ya salió Retrodex {{version}}. Si la descargaste de Google Play, actualízala allí. Si no, búscala donde descargaste esta.",
+    "keepPlaying": "Seguir jugando",
+    "fromBrowser": "Descargar en el navegador"
   },
   "online": {
     "section": "Jugadores en línea",
@@ -508,7 +510,9 @@
       "reportsBody": "Cuando un juego o la app falla, Retrodex envía a los desarrolladores el mensaje de error, el registro, los nombres del juego y del parche, las versiones y un código aleatorio. Nunca partidas guardadas, archivos de juegos ni datos personales."
     },
     "updates": {
-      "apkHintBrowser": "Se descarga en el navegador ({{mb}} MB). Después abre el archivo descargado para instalarlo: los juegos y las partidas se mantienen."
+      "apkHintBrowser": "Se descarga en el navegador ({{mb}} MB). Después abre el archivo descargado para instalarlo: los juegos y las partidas se mantienen.",
+      "apkHint": "Se descarga dentro de Retrodex ({{mb}} MB) mientras juegas y luego solo hay que reiniciarlo: los juegos y las partidas se conservan.",
+      "downloadError": "Retrodex no ha podido actualizarse solo. Descarga la nueva versión con el navegador y abre el archivo: los juegos y las partidas se conservan."
     },
     "resolved": {
       "bodyOneAfter": "? Lo hemos corregido, gracias al informe que envió tu PC.",
@@ -541,7 +545,8 @@
       "gamesFolderBody": "Para usuarios avanzados: también puedes copiar aquí la carpeta de un juego (con Game.ini) o su .zip. La Biblioteca lo encuentra sola."
     },
     "updates": {
-      "apkHintBrowser": "Se descarga con el navegador ({{mb}} MB). Después abre el archivo descargado, cierra Retrodex y arrastra la nueva versión a Aplicaciones: los juegos y las partidas se conservan."
+      "apkHintBrowser": "Se descarga con el navegador ({{mb}} MB). Después abre el archivo descargado, cierra Retrodex y arrastra la nueva versión a Aplicaciones: los juegos y las partidas se conservan.",
+      "downloadError": "Retrodex no ha podido actualizarse solo. Descarga la nueva versión con el navegador, abre el archivo, cierra Retrodex y arrastra la nueva versión a Aplicaciones: los juegos y las partidas se conservan."
     },
     "resolved": {
       "bodyOneAfter": "? Lo hemos corregido, gracias al informe que envió tu Mac.",

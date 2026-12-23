@@ -60,6 +60,7 @@ export const COMPONENTS = [
       { name: 'React Native', by: 'Meta', license: 'MIT', url: 'https://reactnative.dev' },
       { name: 'Expo', by: '650 Industries', license: 'MIT', url: 'https://expo.dev' },
       { name: 'Electron', by: 'OpenJS Foundation', license: 'MIT', url: 'https://www.electronjs.org' },
+      { name: 'electron-updater', by: 'Vladimir Krivosheev', license: 'MIT', url: 'https://www.electron.build' },
       { name: 'i18next', by: 'i18next', license: 'MIT', url: 'https://www.i18next.com' },
       { name: 'Press Start 2P', by: 'CodeMan38', license: 'OFL-1.1', url: 'https://fonts.google.com/specimen/Press+Start+2P' },
       { name: 'Silkscreen', by: 'Jason Kottke', license: 'OFL-1.1', url: 'https://fonts.google.com/specimen/Silkscreen' },
