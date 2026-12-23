@@ -87,7 +87,7 @@ if (!rbconfigFile.exists()) {
 // downloading executable code later.
 // ---------------------------------------------------------------------------
 def emuTag = 'emu-0.1.6'
-def emuSha256 = '849930986d0ad9f5294dc13fdecfdf0edc07ca8ba55e83b19c84e03ce8684160'
+def emuSha256 = 'e5d00d6051c06325e8e8d0c326d83d64f22f3b5895c4e34d331b74e5cf1d380d'
 def emuAsset = 'emu-jnilibs-arm64-v8a.tar.gz'
 def emuUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${emuTag}/${emuAsset}"
 def emuLibsDir = new File(buildDir, "emu/${emuTag}")
