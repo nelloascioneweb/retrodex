@@ -81,6 +81,11 @@ jobs:
           name: phone-test-apk
           path: phone-test.apk
           retention-days: 3
+      - name: What is in the app
+        run: |
+          mkdir /tmp/apk && cd /tmp/apk && unzip -q "$GITHUB_WORKSPACE/phone-test.apk"
+          ls -la assets | head -20
+          strings -n 8 assets/index.android.bundle | grep -o "http://10.0.2.2[^ ]\{0,40\}\|releases/download/soundfont[^ ]\{0,40\}" | sort | uniq -c
       - name: Server
         working-directory: cloud/server
         run: |
