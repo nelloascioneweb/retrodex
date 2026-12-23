@@ -187,7 +187,7 @@
     "playDownloadedBody": "Reinicia Retrodex para instalarla: tarda unos segundos y tus juegos y partidas se conservan.",
     "restartInstall": "Reiniciar e instalar",
     "playError": "La actualización no se ha completado. Inténtalo más tarde o actualiza desde Play Store.",
-    "elsewhereBody": "Ya salió Retrodex {{version}}. Si la descargaste de Google Play, actualízala allí. Si no, búscala donde descargaste esta."
+    "elsewhereBody": "Ya salió Retrodex {{version}}. Si la descargaste de Google Play, actualízala allí: a veces llega unas horas después. Si no, búscala donde descargaste esta."
   },
   "online": {
     "section": "Jugadores en línea",
