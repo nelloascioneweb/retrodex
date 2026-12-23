@@ -107,7 +107,8 @@ function start(): void {
   const updates = new AppUpdates(
     (version) => `${from}v${version}`,
     (percent) => win?.webContents.send('event', 'onAppUpdate', { percent }),
-    log
+    log,
+    join(data, 'app', 'installing.txt')
   );
   const pages = new PageUpdates({
     dir: join(data, 'pages'),
@@ -166,7 +167,7 @@ function start(): void {
     downloadApp: (version: string) => updates.download(version),
     installApp: () => {
       notPlaying();
-      updates.install();
+      return updates.install();
     },
   };
   const allowed = new Set(
