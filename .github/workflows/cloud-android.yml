@@ -6,6 +6,8 @@ name: Cloud saves on Android
 on:
   workflow_dispatch:
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - "cloud/phone-test/**"
       - "src/cloud/**"

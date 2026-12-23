@@ -221,7 +221,9 @@
     "playDownloadedBody": "Riavvia Retrodex per installarlo: ci vogliono pochi secondi e giochi e salvataggi restano.",
     "restartInstall": "Riavvia e installa",
     "playError": "Aggiornamento non riuscito. Riprova più tardi o aggiorna dal Play Store.",
-    "elsewhereBody": "Retrodex {{version}} è uscita. Se l'hai presa da Google Play, aggiornala lì. Altrimenti la trovi dove hai scaricato questa."
+    "elsewhereBody": "Retrodex {{version}} è uscita. Se l'hai presa da Google Play, aggiornala lì. Altrimenti la trovi dove hai scaricato questa.",
+    "keepPlaying": "Continua a giocare",
+    "fromBrowser": "Scarica dal browser"
   },
   "online": {
     "section": "Giocatori online",
@@ -513,7 +515,9 @@
       "reportsBody": "Se un gioco o l'app va in errore, Retrodex invia agli sviluppatori il messaggio d'errore, il registro, i nomi del gioco e della patch, le versioni e un codice casuale. Mai salvataggi, file dei giochi o dati personali."
     },
     "updates": {
-      "apkHintBrowser": "Si scarica dal browser ({{mb}} MB). Poi apri il file scaricato per installarlo: giochi e salvataggi restano."
+      "apkHintBrowser": "Si scarica dal browser ({{mb}} MB). Poi apri il file scaricato per installarlo: giochi e salvataggi restano.",
+      "apkHint": "Si scarica dentro Retrodex ({{mb}} MB) mentre giochi, poi basta riavviarlo: giochi e salvataggi restano.",
+      "downloadError": "Retrodex non è riuscito ad aggiornarsi da solo. Scarica la nuova versione dal browser, poi apri il file: giochi e salvataggi restano."
     },
     "resolved": {
       "bodyOneAfter": "? L'abbiamo corretto, grazie al rapporto inviato dal tuo PC.",
@@ -546,7 +550,8 @@
       "gamesFolderBody": "Per esperti: puoi anche copiare qui la cartella di un gioco (con Game.ini) o il suo .zip. La Libreria la trova da sola."
     },
     "updates": {
-      "apkHintBrowser": "Si scarica dal browser ({{mb}} MB). Poi apri il file scaricato, chiudi Retrodex e trascina la nuova versione in Applicazioni: giochi e salvataggi restano."
+      "apkHintBrowser": "Si scarica dal browser ({{mb}} MB). Poi apri il file scaricato, chiudi Retrodex e trascina la nuova versione in Applicazioni: giochi e salvataggi restano.",
+      "downloadError": "Retrodex non è riuscito ad aggiornarsi da solo. Scarica la nuova versione dal browser, apri il file, chiudi Retrodex e trascina la nuova versione in Applicazioni: giochi e salvataggi restano."
     },
     "resolved": {
       "bodyOneAfter": "? L'abbiamo corretto, grazie al rapporto inviato dal tuo Mac.",

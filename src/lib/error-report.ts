@@ -11,10 +11,10 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import * as Updates from 'expo-updates';
 import { AppState, Platform } from 'react-native';
 
 import { isUuid, randomUuid } from './random-id';
+import { runningUpdate } from './running-update';
 
 import {
   canReportErrors,
@@ -167,7 +167,7 @@ export async function flushErrorReports(): Promise<void> {
         backtrace: report.backtrace,
         log_tail: report.log_tail,
         app_version: Constants.expoConfig?.version,
-        update_id: Updates.isEmbeddedLaunch ? 'embedded' : Updates.updateId,
+        update_id: runningUpdate()?.id ?? 'embedded',
         engine_tag: engineTag(),
         device_model: pc
           ? isMac()

@@ -221,7 +221,9 @@
     "playDownloadedBody": "Restart Retrodex to install it: it takes a few seconds and your games and saves stay.",
     "restartInstall": "Restart and install",
     "playError": "The update didn't work. Try again later or update from the Play Store.",
-    "elsewhereBody": "Retrodex {{version}} is out. If you got it from Google Play, update it there. Otherwise, get it where you downloaded this one."
+    "elsewhereBody": "Retrodex {{version}} is out. If you got it from Google Play, update it there. Otherwise, get it where you downloaded this one.",
+    "keepPlaying": "Keep playing",
+    "fromBrowser": "Download in the browser"
   },
   "online": {
     "section": "Players online",
@@ -513,7 +515,9 @@
       "reportsBody": "When a game or the app fails, Retrodex sends the developers the error message, the log, the game and patch names, the versions and a random code. Never saves, game files or personal data."
     },
     "updates": {
-      "apkHintBrowser": "Downloads in your browser ({{mb}} MB). Then open the downloaded file to install it: games and saves stay."
+      "apkHintBrowser": "Downloads in your browser ({{mb}} MB). Then open the downloaded file to install it: games and saves stay.",
+      "apkHint": "It downloads inside Retrodex ({{mb}} MB) while you play, then it only needs a restart: games and saves stay.",
+      "downloadError": "Retrodex could not update by itself. Download the new version in your browser, then open the file: games and saves stay."
     },
     "resolved": {
       "bodyOneAfter": "? We fixed it, thanks to the report your PC sent.",
@@ -546,7 +550,8 @@
       "gamesFolderBody": "For advanced users: you can also copy a game folder (with Game.ini) or its .zip here. The Library finds it by itself."
     },
     "updates": {
-      "apkHintBrowser": "It downloads in your browser ({{mb}} MB). Then open the downloaded file, close Retrodex and drag the new version to Applications: games and saves stay."
+      "apkHintBrowser": "It downloads in your browser ({{mb}} MB). Then open the downloaded file, close Retrodex and drag the new version to Applications: games and saves stay.",
+      "downloadError": "Retrodex could not update by itself. Download the new version in your browser, open the file, close Retrodex and drag the new version to Applications: games and saves stay."
     },
     "resolved": {
       "bodyOneAfter": "? We fixed it, thanks to the report your Mac sent.",

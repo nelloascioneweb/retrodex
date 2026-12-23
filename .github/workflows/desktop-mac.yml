@@ -17,6 +17,8 @@ on:
         description: "Address of the cloud saves server (empty: the one in src/cloud/config.ts)"
         required: false
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - "desktop/**"
       - "src/**"
@@ -36,7 +38,7 @@ jobs:
   # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
   mac:
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: desktop
@@ -45,6 +47,8 @@ jobs:
       EXPO_PUBLIC_CLOUD_URL: ${{ inputs.cloud_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -104,11 +108,11 @@ jobs:
             printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
             export CSC_LINK="$MAC_CERT_P12" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
             export APPLE_API_KEY="$RUNNER_TEMP/asc.p8" APPLE_API_KEY_ID="$ASC_KEY_ID" APPLE_API_ISSUER="$ASC_ISSUER_ID"
-            npx electron-builder --mac -c.mac.notarize=true
+            npx electron-builder --mac --publish never -c.mac.notarize=true
             rm -f "$RUNNER_TEMP/asc.p8"
           else
             echo "::warning::No certificate: the app is not signed by a known developer"
-            npx electron-builder --mac -c.mac.identity=- -c.mac.notarize=false
+            npx electron-builder --mac --publish never -c.mac.identity=- -c.mac.notarize=false
           fi
           ls -la out
           codesign --verify --deep --strict --verbose=1 out/mac-universal/Retrodex.app
@@ -116,7 +120,42 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: retrodex-mac
-          path: desktop/out/Retrodex-*.dmg
+          path: |
+            desktop/out/Retrodex-*.dmg
+            desktop/out/Retrodex-*.zip
+            desktop/out/Retrodex-*.zip.blockmap
+            desktop/out/latest-mac.yml
+      # A real update, only when the program changed (it takes ten minutes) and
+      # with the certificate: a Mac refuses an update that is not signed.
+      - name: Has the program changed?
+        id: changed
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then BASE=HEAD^1; else git fetch --depth=1 origin main; BASE=FETCH_HEAD; fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && git diff --quiet "$BASE" HEAD -- . ../.github/workflows/desktop-mac.yml; then echo "yes=" >> "$GITHUB_OUTPUT"; else echo "yes=1" >> "$GITHUB_OUTPUT"; fi
+      - name: A newer version
+        if: steps.changed.outputs.yes
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERT_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          [ -n "$CSC_LINK" ] || { echo "No certificate"; exit 0; }
+          npx electron-builder --mac zip --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=newer -c.mac.notarize=false
+      - name: The app updates itself
+        if: steps.changed.outputs.yes
+        timeout-minutes: 12
+        env:
+          NEWER: newer
+          NEWER_VERSION: 99.0.0
+        run: |
+          [ -f newer/latest-mac.yml ] || { echo "::warning::Not tried: no certificate"; exit 0; }
+          npm install --no-save playwright-core@1
+          mkdir -p "$HOME/Applications"
+          cp -R out/mac-universal/Retrodex.app "$HOME/Applications/"
+          node test/updates.mjs "$HOME/Applications/Retrodex.app/Contents/MacOS/Retrodex"
+          codesign --verify --deep --strict "$HOME/Applications/Retrodex.app"
+          defaults read "$HOME/Applications/Retrodex.app/Contents/Info" CFBundleShortVersionString | grep -x 99.0.0
+          pkill -x Retrodex || true
+          rm -rf newer "$HOME/Applications/Retrodex.app"
       - name: Play a game with the finished app
         timeout-minutes: 8
         run: |

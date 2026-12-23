@@ -47,6 +47,9 @@ Docs: https://docs.expo.dev/eas/index.md
 - Android package: `io.github.nelloascioneweb.retrodex`. Single dark theme, colours in `src/constants/theme.ts`.
 - The SDK registry hosts (api.expo.dev, docs.expo.dev) may be blocked in sandboxes: pick versions from `node_modules/expo/bundledNativeModules.json`.
 
+- Corrections without a new version go out with `scripts/ota.sh "what it corrects"`, never with `eas update` alone: it also reaches Windows and Mac (branch `ota/<version>`, desktop-update.yml). New versions: the computer app installs them from the GitHub release, which needs `latest.yml`, `latest-mac.yml` and the Mac `.zip`.
+- A page may run in an older computer app of the same version: check that a function of `DesktopBridge` exists before calling it.
+
 ### Before calling a feature done
 
 Go through these without waiting to be asked, fix what is missing, and say what was not tried:

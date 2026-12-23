@@ -65,7 +65,9 @@ jobs:
           .github/scripts/last-build.sh engine-macos.yml engine-macos-src out
           .github/scripts/last-build.sh handheld.yml handheld-src out
           cd out; ls -l
-          for f in *.exe *.dmg; do case "$f" in *"$VERSION"*) ;; *) echo "::error::$f is not $VERSION"; exit 1;; esac; done
+          for f in *.exe *.dmg *.zip; do case "$f" in *"$VERSION"*) ;; *) echo "::error::$f is not $VERSION"; exit 1;; esac; done
+          # With these the computers that have an older version update themselves.
+          for f in latest.yml latest-mac.yml; do grep -qx "version: $VERSION" "$f" || { echo "::error::$f is not $VERSION"; exit 1; }; done
           sha256sum *
       - name: Draft
         run: |

@@ -5,6 +5,8 @@ name: ROM patch tests
 on:
   workflow_dispatch:
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - "modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine/RomPatch.java"
       - "modules/retrodex-engine/test/rompatch/**"

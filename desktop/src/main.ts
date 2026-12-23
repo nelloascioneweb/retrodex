@@ -1,17 +1,23 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFile, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { AppUpdates } from './app-updates';
 import { Engine } from './engine';
 import { Login } from './login';
 import { macMenu } from './mac-menu';
 import { emulatorRoots } from './outside';
+import { PageUpdates } from './page-updates';
 
 const MAC = process.platform === 'darwin';
 const ORIGIN = 'app://retrodex';
 const resources = app.isPackaged ? process.resourcesPath : join(__dirname, '..', 'resources');
-const web = join(resources, 'web');
+/** New versions are attached to releases "v0.2.18", their corrections to "desktop-pages-0.2.18". */
+const DOWNLOADS = 'https://github.com/nelloascioneweb/retrodex/releases/download/';
+/** New pages that have not opened the app by then are not good (a slow computer takes a few seconds). */
+const MUST_OPEN_IN = 60_000;
+const LOOK_EVERY = 30 * 60_000;
 
 // A normal, secure page address: the app's settings stay between two runs.
 protocol.registerSchemesAsPrivileged([
@@ -93,6 +99,47 @@ function start(): void {
   );
   const login = new Login((url) => shell.openExternal(url), show);
   const secrets = new Secrets(join(data, 'app', 'secrets.json'));
+  // Another address only in the tests.
+  const from = (process.env.RETRODEX_DATA && process.env.RETRODEX_UPDATES_URL) || DOWNLOADS;
+  const log = (text: unknown) => appendFile(join(data, 'updates.log'), `${new Date().toISOString()} ${String(text)}\n`, () => {});
+  rmSync(join(data, 'updates.log'), { force: true });
+  log('Retrodex ' + app.getVersion());
+  const updates = new AppUpdates(
+    (version) => `${from}v${version}`,
+    (percent) => win?.webContents.send('event', 'onAppUpdate', { percent }),
+    log
+  );
+  const pages = new PageUpdates({
+    dir: join(data, 'pages'),
+    version: app.getVersion(),
+    builtIn: join(resources, 'web'),
+    url: `${from}desktop-pages-${app.getVersion()}/`,
+    fetch: (url, init) => net.fetch(url as string, init),
+  });
+  let opening: ReturnType<typeof setTimeout> | undefined;
+  const openPages = () => {
+    clearTimeout(opening);
+    if (pages.open()) opening = setTimeout(goBack, MUST_OPEN_IN);
+    log(`pages: ${pages.running ? `${pages.running.build} ${pages.running.commit}` : 'of the installer'}`);
+    void win?.loadURL(ORIGIN + '/');
+  };
+  /** The new pages do not work: the ones before come back by themselves. */
+  const goBack = () => {
+    clearTimeout(opening);
+    if (!pages.failed()) return;
+    log('the new pages did not open');
+    openPages();
+  };
+  const lookForPages = async () => {
+    const found = await pages.check();
+    if (found) win?.webContents.send('event', 'onPageUpdate', pages.waiting());
+    return found;
+  };
+  const look = () => void lookForPages().catch(log);
+  /** A restart during a game would lose what it has not saved. */
+  const notPlaying = () => {
+    if (engine.isRunning()) throw new Error('A game is open');
+  };
 
   const own: Record<string, (...args: never[]) => unknown> = {
     dropped: (paths: string[]) => paths.slice(0, 2).map(engine.picked),
@@ -104,6 +151,23 @@ function start(): void {
     cancelLogin: () => login.cancel(),
     getSecret: (key: string) => secrets.get(key),
     setSecret: (key: string, value: string | null) => secrets.set(key, value),
+    pageRunning: () => pages.running,
+    pageWaiting: () => pages.waiting(),
+    pageWorks: () => {
+      clearTimeout(opening);
+      pages.works();
+    },
+    checkPage: lookForPages,
+    restartPage: () => {
+      notPlaying();
+      // After the answer has reached the page.
+      setImmediate(openPages);
+    },
+    downloadApp: (version: string) => updates.download(version),
+    installApp: () => {
+      notPlaying();
+      updates.install();
+    },
   };
   const allowed = new Set(
     'isEngineInstalled emulatorsInstalled listGames launchGame setPreload setOnlineSession engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame pickZip importZip inspectZip prepareZip applyPatch exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound'.split(
@@ -133,7 +197,7 @@ function start(): void {
     }
   });
 
-  protocol.handle('app', (req) => page(req, engine));
+  protocol.handle('app', (req) => page(req, engine, pages.root()));
 
   win = new BrowserWindow({
     width: 1100,
@@ -172,7 +236,18 @@ function start(): void {
     if (!url.startsWith(ORIGIN + '/')) e.preventDefault();
   });
   win.webContents.session.setPermissionRequestHandler((_w, _p, answer) => answer(false));
-  void win.loadURL(ORIGIN + '/');
+  win.webContents.on('render-process-gone', (_e, { reason }) => {
+    if (reason !== 'clean-exit') goBack();
+  });
+  // The new version is installed when the app closes: not under a game that is still open.
+  app.on('before-quit', (e) => {
+    if (!updates.ready || !engine.isRunning()) return;
+    e.preventDefault();
+    quitting = false;
+  });
+  openPages();
+  setTimeout(look, 5000);
+  setInterval(look, LOOK_EVERY);
 }
 
 const TYPES: Record<string, string> = {
@@ -188,7 +263,7 @@ const TYPES: Record<string, string> = {
   woff2: 'font/woff2',
 };
 
-async function page(req: Request, engine: Engine): Promise<Response> {
+async function page(req: Request, engine: Engine, web: string): Promise<Response> {
   const url = new URL(req.url);
   if (url.host !== 'retrodex') return new Response(null, { status: 404 });
   const path = decodeURIComponent(url.pathname);

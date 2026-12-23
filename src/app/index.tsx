@@ -63,6 +63,7 @@ import { GameStarting } from '@/components/game-starting';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { TextPrompt } from '@/components/text-prompt';
+import { pagesWork } from '@/lib/app-updates';
 import { reportProblem } from '@/lib/error-report';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import {
@@ -119,6 +120,7 @@ export default function LibraryScreen() {
     clearTimeout(slowTimer.current);
     setSlowStart(false);
   }, []);
+  useEffect(pagesWork, []);
   useEffect(() => {
     const open = addGameOpenedListener(opened);
     const ended = addGameEndedListener((_path, reason) => {

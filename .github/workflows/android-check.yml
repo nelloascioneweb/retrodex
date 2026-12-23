@@ -5,6 +5,8 @@ name: Android build check
 on:
   workflow_dispatch:
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - "modules/**"
       - "app.json"
