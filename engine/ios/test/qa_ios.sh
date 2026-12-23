@@ -24,16 +24,18 @@ mkdir -p "$SUP/qa_pre" "$QDIR" "$OUT"
 
 # Names the Android tools use for game-specific code.
 case $SLUG in
-  unbreakableties) NAME=ut;; xenoverse) NAME=xeno;; *) NAME=$SLUG;;
+  unbreakableties) NAME=ut;; solarlight) NAME=solar;; xenoverse) NAME=xeno;; *) NAME=$SLUG;;
 esac
 # Outdoor map for the play part (as on Android; the others start from the
 # game's start map).
 case $NAME in
-  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; *) BMAP=nil;;
+  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; *) BMAP=nil;;
 esac
-# Wild species for the battles of the play part, where the usual ones are missing.
+# Extra settings of the play part: wild species where the usual ones are
+# missing, the menu (direction and number of entries).
 case $NAME in
-  uranium) WILD="wild: %i[CHYINMUNK GYARADOS ARCHILLES],";; *) WILD=;;
+  uranium) WILD="wild: %i[CHYINMUNK GYARADOS ARCHILLES],";;
+  solar) WILD="mdir: 'D', mn: 7,";; *) WILD=;;
 esac
 
 build_preload() { # $1 = parts
@@ -47,6 +49,7 @@ build_preload() { # $1 = parts
     case " $1 " in *" audio "*|*" images "*) cat "$QA/y_media.rb";; esac
     case " $1 " in *" strip "*) cat "$QA/y_strip.rb";; esac
     [ $NAME = uranium ] && cat "$QA/uranium.rb"
+    [ $NAME = solar ] && cat "$QA/solar.rb"
     true
   } > "$PRE"
 }
