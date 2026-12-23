@@ -66,11 +66,12 @@ SHOTS=$OUT/shots
 xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/app.log" 2>&1 &
 LOGPID=$!
 # GBA/DS games (the RPG engine ignores these): START/A pressed for 40 s,
-# save state 3 at 70 s and load it back, back to the Library at 100 s, then
-# the game starts a second time.
+# the DS touch screen tapped from 40 to 100 s, save state 3 at 70 s and load
+# it back, back to the Library at 100 s, then the game starts a second time.
 SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$ITEM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
 SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 \
-SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
+SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_TEST_EMU_TOUCH=100 \
+SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
   xcrun simctl launch --stdout="$SHOTS/stdout.txt" --stderr="$SHOTS/stderr.txt" "$DEVICE" $APP
 # Wait for the import (big games take minutes), then watch the game.
 for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 5; done
@@ -81,6 +82,9 @@ fi
 kill $LOGPID 2>/dev/null || true
 GAMES="$DATA/Library/Application Support/retrodex/games"
 echo "--- imported"; ls "$GAMES"; find "$GAMES" -maxdepth 3 -name retrodex.json -exec cat {} \; ; echo
+# GBA/DS: what the emulator left on disk (cartridge save, states, resume).
+echo "--- saves"; find "$DATA/Library/Application Support/retrodex/saves" -type f -exec ls -l {} \; 2>/dev/null | sed 's|.*/saves/||' | head -20
+echo "--- sound and speed"; grep -E "ready:|fps=|test touch|resume:" "$SHOTS/stdout.txt" | head -20 || true
 echo "--- stdout"; tail -150 "$SHOTS/stdout.txt" || true
 echo "--- stderr"; tail -100 "$SHOTS/stderr.txt" || true
 echo "--- app log (Retrodex lines)"; grep -i "retrodex\|ruby\|error" "$OUT/app.log" | tail -150 || true

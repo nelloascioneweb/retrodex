@@ -1956,14 +1956,31 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_PRESS = seconds during which START and A are pressed in
 //     turn every 2 s (gets past the title screens);
 //   RETRODEX_TEST_EMU_STATES = seconds after the start: save state 3, load it;
-//   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library.
+//   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
+//   RETRODEX_TEST_EMU_TOUCH = seconds during which the middle of the lower
+//     half of the picture (the DS touch screen) is tapped every 3 s.
 - (void)startTestScript
 {
   NSDictionary *env = NSProcessInfo.processInfo.environment;
   double press = [env[@"RETRODEX_TEST_EMU_PRESS"] doubleValue];
   double states = [env[@"RETRODEX_TEST_EMU_STATES"] doubleValue];
   double exitAfter = [env[@"RETRODEX_TEST_EMU_EXIT"] doubleValue];
+  double touch = [env[@"RETRODEX_TEST_EMU_TOUCH"] doubleValue];
   __weak RetrodexEmuViewController *weak = self;
+  if (touch > 0) {
+    __block int n = 0;
+    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+      if (!weak || ++n > touch * 2) { [t invalidate]; gPointerDown.store(false); return; }
+      // Down for half a second every 3 s, then up.
+      bool down = n % 6 == 0;
+      if (down) {
+        gPointerX.store(0);
+        gPointerY.store(0x7fff / 2);
+        EmuLog(@"test touch");
+      }
+      gPointerDown.store(down);
+    }];
+  }
   if (press > 0) {
     __block int n = 0;
     [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *t) {
