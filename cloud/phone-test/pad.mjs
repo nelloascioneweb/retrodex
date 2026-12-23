@@ -287,6 +287,7 @@ try {
     console.log('On the screen:', screen().map(([t]) => t).join(' | '));
   } catch {}
   console.log(sh('dumpsys activity top | grep -iE "gamepad|PadEditor|ACTIVITY" | head -40'));
+  console.log(adb('logcat', '-b', 'crash', '-d').split('\n').slice(-120).join('\n'));
   console.log(adb('logcat', '-d').split('\n').filter((l) => /mkxp    :|Handheld|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-80).join('\n'));
 }
 process.exit(failed ? 1 : 0);

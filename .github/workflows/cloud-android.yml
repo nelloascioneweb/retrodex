@@ -23,9 +23,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  phone:
+  app:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     env:
       EXPO_PUBLIC_CLOUD_URL: http://10.0.2.2:8799
       EXPO_PUBLIC_SOUND_URL: http://10.0.2.2:8798/bank.sf2
@@ -82,6 +82,19 @@ jobs:
           name: phone-test-apk
           path: phone-test.apk
           retention-days: 3
+
+  phone:
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: phone-test-apk
       - name: Server
         working-directory: cloud/server
         run: |
@@ -129,8 +142,7 @@ jobs:
           path: engine/ios/test/handheld/ds/RetrodexDS.nds
 
   buttons:
-    needs: [phone, ds-rom]
-    if: ${{ !cancelled() && needs.ds-rom.result == 'success' }}
+    needs: [app, ds-rom]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
