@@ -143,6 +143,7 @@
     "errorPassword": "El archivo está protegido con contraseña y Retrodex no puede abrirlo. Extráelo en un PC y vuelve a comprimirlo como .zip sin contraseña.",
     "errorUnsupported": "Este archivo usa un tipo de compresión que Retrodex no conoce. Extráelo en un PC y vuelve a comprimirlo como un .zip normal.",
     "errorFileAccess": "Retrodex ya no tiene permiso para leer este archivo. Elígelo de nuevo y vuelve a intentarlo.",
+    "errorGameInstaller": "Este es el programa que instala el juego en Windows, no el juego: el teléfono no puede abrirlo. Vuelve a la página de donde lo descargaste y elige la versión sin instalador, que suele llamarse \"Zip Version\". Si no existe, instala el juego en un PC con Windows, comprime en un .zip la carpeta instalada y elige ese archivo.",
     "errorInstaller": "Este parche es un instalador para Windows (archivos .bat, .ps1 o .exe), no un conjunto de archivos para copiar: por ahora no se puede aplicar desde el teléfono.",
     "errorPatchAlready": "Este juego ya está traducido con este parche: no hace falta aplicarlo otra vez.",
     "errorPatchWrongGame": "Este parche no reconoce el juego elegido: comprueba que lo has emparejado con el juego correcto. El juego no se ha modificado.",
@@ -519,6 +520,7 @@
     },
     "add": {
       "intro": "Necesitas el archivo del juego. Si hay un parche (una traducción o un juego modificado), elígelo también. Descárgalos de las páginas oficiales de sus creadores. También puedes arrastrarlos a esta ventana. ¿Ya tienes el juego en una carpeta? Elige su Game.exe.",
+      "errorGameInstaller": "Este es el programa que instala el juego, no el juego. Ábrelo en un PC con Windows y, al terminar, elige aquí el archivo .exe que inicia el juego, en la carpeta instalada. O descarga la versión sin instalador, que suele llamarse \"Zip Version\".",
       "errorInstaller": "Este parche es un instalador que Retrodex todavía no conoce (archivos .bat, .ps1 o .exe): no puedo aplicarlo por ti.",
       "checkingDownload": "Leyendo el archivo… {{percent}}%"
     },

@@ -143,6 +143,7 @@
     "errorPassword": "L'archive est protégée par un mot de passe et Retrodex ne peut pas l'ouvrir. Extrais-la sur un PC et compresse-la à nouveau en .zip sans mot de passe.",
     "errorUnsupported": "Cette archive utilise un type de compression que Retrodex ne connaît pas. Extrais-la sur un PC et compresse-la à nouveau en .zip normal.",
     "errorFileAccess": "Retrodex n'a plus le droit de lire ce fichier. Choisis-le à nouveau et réessaie.",
+    "errorGameInstaller": "C'est le programme qui installe le jeu sur Windows, pas le jeu : un téléphone ne peut pas l'ouvrir. Retourne sur la page où tu l'as téléchargé et prends la version sans installateur, souvent appelée « Zip Version ». S'il n'y en a pas, installe le jeu sur un PC Windows, compresse le dossier installé en .zip et choisis ce fichier.",
     "errorInstaller": "Ce patch est un programme d'installation pour Windows (fichiers .bat, .ps1 ou .exe), pas un ensemble de fichiers à copier : pour l'instant, il ne peut pas être appliqué depuis le téléphone.",
     "errorPatchAlready": "Ce jeu est déjà traduit avec ce patch : inutile de l'appliquer à nouveau.",
     "errorPatchWrongGame": "Ce patch ne reconnaît pas le jeu choisi : vérifie que tu l'as associé au bon jeu. Le jeu n'a pas été modifié.",
@@ -519,6 +520,7 @@
     },
     "add": {
       "intro": "Il te faut le fichier du jeu. S'il y a un patch (une traduction ou un jeu modifié), choisis-le aussi. Télécharge-les depuis les pages officielles des créateurs. Tu peux aussi les faire glisser dans cette fenêtre. Tu as déjà le jeu dans un dossier ? Choisis son Game.exe.",
+      "errorGameInstaller": "C'est le programme qui installe le jeu, pas le jeu. Lance-le sur un PC Windows puis, à la fin, choisis ici le fichier .exe qui lance le jeu, dans le dossier installé. Ou télécharge la version sans installateur, souvent appelée « Zip Version ».",
       "errorInstaller": "Ce patch est un programme d'installation que Retrodex ne connaît pas encore (fichiers .bat, .ps1 ou .exe) : je ne peux pas l'appliquer à ta place.",
       "checkingDownload": "Lecture du fichier… {{percent}} %"
     },

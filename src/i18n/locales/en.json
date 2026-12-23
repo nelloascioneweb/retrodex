@@ -140,6 +140,7 @@
     "errorPassword": "The archive is password-protected and Retrodex can't open it. Extract it on a PC and compress it again as a .zip without a password.",
     "errorUnsupported": "This archive uses a compression type Retrodex doesn't know. Extract it on a PC and compress it again as a regular .zip.",
     "errorFileAccess": "Retrodex can no longer read this file. Choose it again and retry.",
+    "errorGameInstaller": "This is the program that installs the game on Windows, not the game itself: a phone can't open it. Go back to the page you downloaded it from and get the version without an installer, often called \"Zip Version\". If there isn't one, install the game on a Windows PC, compress the installed folder into a .zip and pick that.",
     "errorInstaller": "This patch is a Windows installer (.bat, .ps1 or .exe files), not a set of files to copy: it can't be applied from the phone yet.",
     "errorPatchAlready": "This game is already translated with this patch: there's no need to apply it again.",
     "errorPatchWrongGame": "This patch doesn't recognise the chosen game: check that you matched it with the right game. The game was not changed.",
@@ -516,6 +517,7 @@
     },
     "add": {
       "intro": "You need the game file. If there is a patch (a translation or a modified game), pick that too. Download them from the creators' official pages. You can also drag them into this window. Already have the game in a folder? Pick its Game.exe.",
+      "errorGameInstaller": "This is the program that installs the game, not the game itself. Run it on a Windows PC and, when it's done, pick the .exe that starts the game here, in the installed folder. Or download the version without an installer, often called \"Zip Version\".",
       "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
       "checkingDownload": "Reading the file… {{percent}}%"
     },
