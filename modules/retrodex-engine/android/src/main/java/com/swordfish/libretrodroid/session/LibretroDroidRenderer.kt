@@ -5,6 +5,7 @@ import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
+import android.util.Log
 import android.view.Surface
 import android.view.SurfaceView
 import androidx.annotation.MainThread
@@ -32,6 +33,8 @@ internal class LibretroDroidRenderer(
 
     private var running = false
     private var framePending = false
+    private var surfaceWidth = 0
+    private var surfaceHeight = 0
 
     /** Times the core was run: each one is a frame of the game, or two when it is late. */
     @Volatile var steps = 0
@@ -93,8 +96,15 @@ internal class LibretroDroidRenderer(
         renderTarget = renderer.attach(view, object : GLRenderer.RenderCallback {
             override fun onSurfaceCreated(spec: EGLSpec, config: EGLConfig, surface: Surface, width: Int, height: Int): EGLSurface? {
                 return try {
+                    surfaceWidth = width
+                    surfaceHeight = height
                     LibretroDroid.onSurfaceChanged(width, height)
-                    super.onSurfaceCreated(spec, config, surface, width, height)
+                    val created = super.onSurfaceCreated(spec, config, surface, width, height)
+                    // None instead of an empty one: the next frame tries again.
+                    if (created == EGL14.EGL_NO_SURFACE) {
+                        Log.w(TAG, "No drawing surface: error ${EGL14.eglGetError()}")
+                        null
+                    } else created
                 } catch (error: Throwable) {
                     onError(error)
                     null
@@ -106,6 +116,11 @@ internal class LibretroDroidRenderer(
                 try {
                     egl.swapRequested = LibretroDroid.step(callbacks)
                     steps++
+                    if (egl.surfaceLost && steps % RETRY_STEPS == 0) {
+                        // The screen would stay on the last picture while the game goes on.
+                        egl.surfaceLost = false
+                        renderTarget?.resize(surfaceWidth, surfaceHeight)
+                    }
                     requestFrame()
                 } catch (error: Throwable) {
                     onError(error)
@@ -151,13 +166,34 @@ internal class LibretroDroidRenderer(
     internal class EglSession(private val glesVersion: SessionConfig.GlesVersion) : EGLSpec by EGLSpec.V14 {
 
         var swapRequested = false
+        /** The last picture could not reach the screen. */
+        var surfaceLost = false
+        private var manager: EGLManager? = null
 
         override fun eglSwapBuffers(surface: EGLSurface): Boolean {
             if (!swapRequested) {
                 return false
             }
             swapRequested = false
-            return EGLSpec.V14.eglSwapBuffers(surface)
+            if (EGLSpec.V14.eglSwapBuffers(surface)) return true
+            if (!surfaceLost) Log.w(TAG, "Picture not shown: error ${EGL14.eglGetError()}")
+            surfaceLost = true
+            return false
+        }
+
+        /**
+         * When the view changes size (the phone is turned) GLRenderer destroys
+         * the surface while it is still in use, and at once asks for another
+         * one on the same window. Many drivers refuse it, because a surface in
+         * use goes away only later: the game went on, but the screen stayed on
+         * the last picture. So it is put down first.
+         */
+        override fun eglDestroySurface(surface: EGLSurface): Boolean {
+            val m = manager
+            if (m != null && surface != m.defaultSurface && EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW) == surface) {
+                m.makeCurrent(m.defaultSurface)
+            }
+            return EGLSpec.V14.eglDestroySurface(surface)
         }
 
         override fun eglCreateContext(config: EGLConfig): EGLContext {
@@ -171,6 +207,7 @@ internal class LibretroDroidRenderer(
         }
 
         fun chooseConfig(eglManager: EGLManager): EGLConfig {
+            manager = eglManager
             val type = if (glesVersion == SessionConfig.GlesVersion.GLES_3) {
                 EGLExt.EGL_OPENGL_ES3_BIT_KHR
             } else {
@@ -187,5 +224,11 @@ internal class LibretroDroidRenderer(
                 }
             ) ?: error("No compatible EGL config")
         }
+    }
+
+    private companion object {
+        const val TAG = "Retrodex[Renderer]"
+        /** Frames between two attempts to get the screen back. */
+        const val RETRY_STEPS = 15
     }
 }

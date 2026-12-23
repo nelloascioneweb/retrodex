@@ -135,6 +135,7 @@ export default function AddGameScreen() {
       ERR_NOT_A_ROM: t('add.errorNotRom'),
       ERR_NOT_A_PATCH: t('add.errorNotRomPatch'),
       ERR_ROM_WRONG: t('add.errorRomWrong'),
+      ERR_ROM_ENCRYPTED: t('add.errorRomEncrypted'),
       ERR_ROM_ALREADY_PATCHED: t('add.errorRomAlreadyPatched'),
       ERR_PATCH_DAMAGED: t('add.errorPatchDamaged'),
       ERR_PATCH_XDELTA: t('add.errorPatchXdelta'),

@@ -180,7 +180,8 @@ public final class ErrorReports {
                     "--pid=" + Process.myPid(),
                     "mkxp:V", "SDL:V", "SDL/APP:V", "SDL/AUDIO:V", "openal:V",
                     "RetrodexReports:V", "mkxp-z[Activity]:V", "ReactNativeJS:V",
-                    "AndroidRuntime:V", "libc:V", "DEBUG:V", "*:W")
+                    "AndroidRuntime:V", "libc:V", "DEBUG:V",
+                    "libretrodroid:V", "Retrodex[Handheld]:V", "*:W")
                     .redirectErrorStream(true).start();
             try (BufferedReader r = new BufferedReader(
                     new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
@@ -258,13 +259,22 @@ public final class ErrorReports {
      * game, sent like the other reports.
      */
     public static void saveUserReport(Context ctx, String gamePath) {
+        saveUserReport(ctx, gamePath, null);
+    }
+
+    /**
+     * The same report with what only the caller knows: for a GBA/DS game the
+     * console, ROM name and size, screen layout and orientation. Never the
+     * ROM or the saves.
+     */
+    public static void saveUserReport(Context ctx, String gamePath, JSONObject more) {
         try {
             JSONObject r = new JSONObject();
             r.put("kind", "user_report");
             r.put("message", "Problem reported by the player");
             r.put("game_path", gamePath);
             r.put("log_tail", logTail());
-            JSONObject extra = new JSONObject();
+            JSONObject extra = more != null ? more : new JSONObject();
             String gl = glInfo();
             if (gl != null)
                 extra.put("gl", gl);
