@@ -31,6 +31,10 @@ esac
 case $NAME in
   reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; *) BMAP=nil;;
 esac
+# Wild species for the battles of the play part, where the usual ones are missing.
+case $NAME in
+  uranium) WILD="wild: %i[CHYINMUNK GYARADOS ARCHILLES],";; *) WILD=;;
+esac
 
 build_preload() { # $1 = parts
   {
@@ -42,6 +46,7 @@ build_preload() { # $1 = parts
     case " $1 " in *" play "*|*" data "*|*" strip "*) cat "$QA/y_play.rb";; esac
     case " $1 " in *" audio "*|*" images "*) cat "$QA/y_media.rb";; esac
     case " $1 " in *" strip "*) cat "$QA/y_strip.rb";; esac
+    [ $NAME = uranium ] && cat "$QA/uranium.rb"
     true
   } > "$PRE"
 }
@@ -101,5 +106,7 @@ run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
 }
 
 run maps "names events maps" "" 150
-run play "play" "bmap: $BMAP," 40
+run play "play" "bmap: $BMAP, $WILD" 40
 run media "data audio images" "" 60
+# A part that crashed, hung or ran out of time fails the game.
+[ ! -s "$OUT/problems.txt" ]

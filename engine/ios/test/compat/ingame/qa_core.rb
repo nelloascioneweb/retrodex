@@ -40,6 +40,22 @@ module QA
 			QA.hook
 			r
 		end
+		# Some games (Uranium's Sprite_Resizer) define Graphics.update again
+		# while their scripts load, which dropped the hook above: each new
+		# definition is wrapped too, under its own name (a game that aliased
+		# the previous one still reaches it).
+		def singleton_method_added(m)
+			return unless m == :update && !$qa_rewrap
+			$qa_rewrap = true
+			n = ($qa_wraps = ($qa_wraps || 0) + 1)
+			singleton_class.send(:alias_method, :"qa_game_update_#{n}", :update)
+			define_singleton_method(:update) do |*a|
+				r = send(:"qa_game_update_#{n}", *a)
+				QA.hook
+				r
+			end
+			$qa_rewrap = false
+		end
 	end
 
 	# ---- static check of names, with everything loaded ----
