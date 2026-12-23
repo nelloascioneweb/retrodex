@@ -58,7 +58,7 @@
     "copiesNoneText": "The first one is made when you open the game again after saving.",
     "copyTitle": "Go back to this save?",
     "copyText": "Last played: {{when}}. It takes the place of the current one, which stays among the safety copies.",
-    "copyGo": "Go back",
+    "copyGo": "Use this save",
     "copyDone": "✓ Done. You will find it when you open the game.",
     "keptTitle": "You played this before",
     "keptText": "I kept your save. Last played: {{when}}. Do you want to go on from there?",
