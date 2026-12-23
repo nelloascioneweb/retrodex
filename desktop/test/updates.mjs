@@ -125,16 +125,15 @@ try {
       await wait(3000);
       if (app.process().exitCode !== null) throw new Error('The app closed without an installer');
       console.log('With the installer refused the app stays open and offers the browser.');
-      await page.reload();
     }
-    releases = [release(NEWER_VERSION)];
     // The app's own folder, not the test's: the system opens the new version without the test's settings.
     const own = mac ? join(homedir(), 'Library', 'Application Support', 'Retrodex') : join(process.env.LOCALAPPDATA, 'Retrodex');
     if (existsSync(own) && !process.env.CI) throw new Error('Only on a computer without Retrodex: ' + own);
     rmSync(join(own, 'updates.log'), { force: true });
-    await press(/^(Impostazioni|Settings)$/);
-    await press(/^(Cerca aggiornamenti|Check for updates)$/);
-    // Until then Settings still offers the one before.
+    // As when the app is opened after the new version has come out.
+    releases = [release(NEWER_VERSION)];
+    await page.evaluate(() => localStorage.removeItem('retrodex.updates.apkCheck'));
+    await page.reload();
     await page.getByText(NEWER_VERSION).first().waitFor();
     await page.getByText(/^(Scarica e installa|Download and install)$/).first().waitFor();
     await picture('update-3-new-version');
