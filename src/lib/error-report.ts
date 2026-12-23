@@ -85,6 +85,62 @@ export function reportProblem(game: InstalledGame, text: string): void {
   void flushErrorReports();
 }
 
+/** The fewest letters a report must have: "non va" says nothing. */
+export const REPORT_MIN_LETTERS = 10;
+
+/**
+ * Text of a report made with "Report a problem" in a game's own menu (RPG and
+ * GBA/DS, every system): the game only saves it, with the log of that moment.
+ * It is sent once the player has said what happened (asked by the app when the
+ * game is over), so that no report arrives empty.
+ */
+const FROM_GAME = 'Problem reported by the player';
+
+function fromGame(json: string): Record<string, unknown> | null {
+  try {
+    const r = JSON.parse(json) as Record<string, unknown>;
+    return r.kind === 'user_report' && r.message === FROM_GAME ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reports from a game's menu still waiting for the player's words, oldest first. */
+export function waitingGameReports(): { id: string; gamePath: string }[] {
+  if (!canReportErrors()) return [];
+  try {
+    return listErrorReports().flatMap((item) => {
+      const r = fromGame(item.json);
+      return r ? [{ id: item.id, gamePath: typeof r.game_path === 'string' ? r.game_path : '' }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Adds what the player wrote to a report from a game's menu, and sends it. */
+export function completeGameReport(id: string, text: string): void {
+  try {
+    const item = listErrorReports().find((r) => r.id === id);
+    const r = item && fromGame(item.json);
+    if (!r) return;
+    saveErrorReport({ ...r, message: text.trim().slice(0, 1000) });
+    deleteErrorReport(id);
+    void flushErrorReports();
+  } catch {
+    // Reporting must never break the app.
+  }
+}
+
+/** The player chose not to send it. */
+export function dropGameReport(id: string): void {
+  try {
+    deleteErrorReport(id);
+  } catch {
+    // ignore
+  }
+}
+
 /** Saves JS crashes before React Native shows the red screen / closes. */
 export function installJsErrorHandler(): void {
   const g = globalThis as unknown as {
@@ -149,6 +205,8 @@ export async function flushErrorReports(): Promise<void> {
         deleteErrorReport(item.id);
         continue;
       }
+      // Waits for the player's words (waitingGameReports).
+      if (report.kind === 'user_report' && report.message === FROM_GAME) continue;
       const game = gameFor(report.game_path, games);
       const folder =
         game?.folder ??
