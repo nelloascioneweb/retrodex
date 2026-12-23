@@ -1525,6 +1525,33 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil RetrodexInsurgence.text(nil)
   end
 
+  # The DexNav by buttons: left and right choose, a mouse that moves takes it back.
+  def test_insurgence_dexnav
+    src = "    mousepos=Mouse::getMousePos\n    prefix=1\n" + "        if Input.releaseex?(Input::LeftMouseKey)\n" * 4
+    refute_match(/releaseex/, RetrodexSource.apply(src, RetrodexInsurgence::DEXNAV, "test"))
+    pressed = nil
+    fake = Module.new do
+      const_set(:RIGHT, 6); const_set(:LEFT, 4); const_set(:C, 13); const_set(:LeftMouseKey, 1)
+      define_singleton_method(:trigger?) { |k| k == pressed }
+      define_singleton_method(:pressex?) { |_| false }
+      define_singleton_method(:releaseex?) { |_| false }
+    end
+    code = SRC[/^\tDEXNAV_PLACES = .*?(?=^\tdef self\.back)/m]
+    nav = Module.new
+    nav.const_set(:Input, fake)
+    nav.module_eval(code)
+    places = nav::DEXNAV_PLACES
+    assert_equal places[0], nav.dexnav(nil, [5, 5])
+    pressed = 6
+    assert_equal places[1], nav.dexnav(nil, [5, 5])
+    pressed = 13
+    assert_equal places[1], nav.dexnav(nil, [5, 5])
+    assert nav.dexnav_press?
+    pressed = nil
+    assert_equal [6, 5], nav.dexnav(nil, [6, 5])
+    refute nav.dexnav_press?
+  end
+
   def test_insurgence_mistakes_of_the_game
     out = RetrodexSource.apply("      if opponent.canConfuse?(false)\n", [RetrodexInsurgence::MOVES[0]], "test")
     assert_includes out, "opponent.pbCanConfuse?(attacker,false)"

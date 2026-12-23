@@ -6097,6 +6097,7 @@ module RetrodexInsurgence
 		[/\(Note: Use Shift or Z to rotate tiles by default\)/, '(Note: use {X} to rotate the tiles.)', nil],
 		[/You can press Q and W to turn the view, and T and Y to zoom in and out!/,
 		 'You can press {L} and {R} to zoom out and in!', 'You can press Q and W to zoom out and in!'],
+		[/\(Q and W to skip through list\)/, '({L} and {R} to skip through the list)', nil],
 		[/Press C on a square/, 'Press {A} on a square', nil],
 		[/\(Press C\)/, '(Press {A})', nil],
 		[/ Don't forget, you can press V to Quicksave!/, '', nil],
@@ -6177,6 +6178,32 @@ module RetrodexInsurgence
 		 "      if Input.press?(Input::L) || Input.press?(Input::T)\n        increase_zoom(-5) if $game_temp.zoom_sprites > 0.7\n      elsif Input.press?(Input::R) || Input.press?(Input::U)\n"],
 	]
 
+	# The DexNav listened to the mouse only. Left and right choose one of its
+	# four buttons, A presses it; a mouse or a finger that moves takes it back.
+	DEXNAV = [
+		["    mousepos=Mouse::getMousePos\n    prefix=", "    mousepos=RetrodexInsurgence.dexnav(@sprites[\"button0\"], Mouse::getMousePos)\n    prefix="],
+	] + [["        if Input.releaseex?(Input::LeftMouseKey)\n", "        if RetrodexInsurgence.dexnav_press?\n"]] * 4
+	DEXNAV_PLACES = [[231, 290], [378, 290], [430, 290], [482, 290]]
+
+	def self.dexnav(scan, mouse)
+		first = @dexnav_mouse.nil?
+		moved = mouse && @dexnav_mouse && mouse != @dexnav_mouse
+		@dexnav_mouse = mouse
+		@dexnav = nil if moved || Input.pressex?(Input::LeftMouseKey)
+		step = Input.trigger?(Input::RIGHT) ? 1 : Input.trigger?(Input::LEFT) ? -1 : 0
+		if step != 0
+			@dexnav = ((@dexnav || 0) + step) % DEXNAV_PLACES.length
+		elsif !moved && (mouse.nil? || first || Input.trigger?(Input::C))
+			@dexnav ||= 0
+		end
+		scan.tone = Tone.new(*(@dexnav == 0 ? [50, 50, 50] : [0, 0, 0])) if scan
+		@dexnav ? DEXNAV_PLACES[@dexnav] : mouse
+	end
+
+	def self.dexnav_press?
+		Input.releaseex?(Input::LeftMouseKey) || (@dexnav && Input.trigger?(Input::C))
+	end
+
 	def self.back(b)
 		RetrodexControls.symbol(b, 430, 2, 28, 28, 'B') if b.width == 512
 	end
@@ -6194,6 +6221,7 @@ module RetrodexInsurgence
 			back(b)
 			RetrodexControls.symbol(b, 440, 316, 28, 28, 'A')
 		end,
+		'dexnav_map' => ->(b) { RetrodexControls.symbol(b, 184, 12, 28, 28, 'A') },
 		'namingControls' => ->(b) { RetrodexGSVitro.draw_naming(b) },
 		'Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
 	}
@@ -6283,6 +6311,7 @@ module RetrodexInsurgence
 		RetrodexSource.patch_script('Sprite_Character', 'Insurgence: hold B to run (picture)', RUN_PICTURE)
 		RetrodexSource.patch_script('PokemonPauseMenu', 'Insurgence: X/START close the menu', PAUSE_MENU)
 		RetrodexSource.patch_script('DEMO : TEST CAMERA MOVES', 'Insurgence: L and R in the flight', CAMERA)
+		RetrodexSource.patch_script('DexNav', 'Insurgence: DexNav without a mouse', DEXNAV)
 		RetrodexSource.patch_script('PokeBattle_MoveEffects', 'Insurgence: moves that stopped with an error', MOVES)
 		RetrodexSource.patch_script('PokeBattle_Battle', 'Insurgence: calling the Pokemon', CALL)
 		RetrodexSource.patch_script('PokeBattle_AI', 'Insurgence: Ring Target', AI)
