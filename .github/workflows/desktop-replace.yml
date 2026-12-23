@@ -10,6 +10,11 @@ on:
       version:
         description: "Released version, the same as in app.json"
         required: true
+      apps:
+        description: "Which ones"
+        type: choice
+        options: [both, windows, mac]
+        default: both
 
 permissions:
   contents: write
@@ -24,6 +29,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ inputs.version }}
+      APPS: ${{ inputs.apps }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -39,19 +45,26 @@ jobs:
             git diff --quiet "$sha" HEAD -- desktop src modules app.json package.json || { echo "::error::$1 has not finished on this code yet"; exit 1; }
             gh run download "$run" -n "$2" -D out
           }
-          app desktop.yml retrodex-windows
-          app desktop-mac.yml retrodex-mac
-          .github/scripts/last-build.sh engine-windows.yml engine-windows-src out
-          .github/scripts/last-build.sh engine-macos.yml engine-macos-src out
+          if [ "$APPS" != mac ]; then
+            app desktop.yml retrodex-windows
+            .github/scripts/last-build.sh engine-windows.yml engine-windows-src out
+            grep -qx "version: $VERSION" out/latest.yml
+            [ -f "out/Retrodex-Setup-$VERSION.exe" ]
+            gh release download "v$VERSION" -D old -p "*.exe"
+          fi
+          if [ "$APPS" != windows ]; then
+            app desktop-mac.yml retrodex-mac
+            .github/scripts/last-build.sh engine-macos.yml engine-macos-src out
+            grep -qx "version: $VERSION" out/latest-mac.yml
+            [ -f "out/Retrodex-$VERSION.dmg" ] && [ -f "out/Retrodex-$VERSION-mac.zip" ]
+            gh release download "v$VERSION" -D old -p "*.dmg"
+          fi
           .github/scripts/last-build.sh handheld.yml handheld-src out
-          for f in latest.yml latest-mac.yml; do grep -qx "version: $VERSION" "out/$f"; done
-          [ -f "out/Retrodex-Setup-$VERSION.exe" ] && [ -f "out/Retrodex-$VERSION.dmg" ] && [ -f "out/Retrodex-$VERSION-mac.zip" ]
-          gh release download "v$VERSION" -D old -p "*.exe" -p "*.dmg"
           sha256sum out/* old/*
       - name: Keep the old ones for a while
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: replaced
+          name: replaced-${{ inputs.apps }}
           path: old
           retention-days: 30
       - name: Replace
