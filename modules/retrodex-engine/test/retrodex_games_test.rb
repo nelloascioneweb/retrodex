@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-africanvs retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1456,6 +1456,47 @@ class RetrodexGamesTest < Minitest::Test
     list = [cmd.(101, "a"), cmd.(231, 1), cmd.(101, "Es recomendable"), cmd.(401, "la opci\u00f3n VSYNC"), cmd.(235, 1), cmd.(101, "b"), cmd.(0)]
     RetrodexAnil.no_vsync_notice(on.(list))
     assert_equal [["a"], ["b"], []], list.map(&:parameters)
+  end
+
+  def test_africanvs_changes
+    map = "    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n      end\n    end\n" \
+          "    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1\n"
+    out = RetrodexSource.apply(map, RetrodexAfricanvs::SCENE_MAP, "test")
+    assert_match(/Input::A\)\n      unless pbMapInterpreterRunning\?/, out)
+    assert_match(/Input::B\)\n      if !pbMapInterpreterRunning\?/, out)
+    refute RetrodexAfricanvs.game?
+    assert_equal [0x74, 0x41], RetrodexAfricanvs.item_keys
+    assert_match RetrodexAfricanvs.picture("Pictures/Tecla3"), "Graphics/Pictures/Tecla3"
+    refute_match RetrodexAfricanvs.picture("Pictures/Tecla3"), "Graphics/Pictures/Tecla33"
+  end
+
+  # While arm wrestling (map 59) SELECT and Y belong to the minigame.
+  def test_africanvs_arm_wrestling
+    old = [$game_map, $game_switches]
+    $game_map = Struct.new(:map_id).new(59)
+    $game_switches = { 289 => true }
+    assert RetrodexAfricanvs.wrestling?
+    assert_equal [0x74], RetrodexAfricanvs.item_keys
+    $game_switches = {}
+    refute RetrodexAfricanvs.wrestling?
+    assert_equal [0x74, 0x41], RetrodexAfricanvs.item_keys
+    $game_map.map_id = 258
+    assert_equal [0x74], RetrodexAfricanvs.item_keys
+  ensure
+    $game_map, $game_switches = old
+  end
+
+  def test_africanvs_events
+    audio = Struct.new(:name)
+    cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
+    page = Struct.new(:list); ev = Struct.new(:pages); map = Struct.new(:events, :bgm)
+    list = [cmd.(241, audio.new("Preparaci\u00f3n".b)), cmd.(241, audio.new("espartaco")), cmd.(355, "SalonDeFama.registrar"), cmd.(355, "foo"), cmd.(0)]
+    m = map.new({ 1 => ev.new([page.new(list)]) }, audio.new("pax romana"))
+    RetrodexAfricanvs.fix_map(m)
+    assert_equal %w[Preparacion espartaco], list[0, 2].map { |c| c.parameters[0].name }
+    assert_equal [241, 241, 355, 0], list.map(&:code)
+    assert_equal "foo", list[2].parameters[0]
+    assert_equal "pax-romana", m.bgm.name
   end
 
   # The discs of the slot machine; a picture with a plain top stays as it is.
