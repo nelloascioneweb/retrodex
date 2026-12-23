@@ -290,6 +290,23 @@ function half(b, n, id, count, size = 0xf628, at = 0x74) {
 const ds = (id, count = 8, size, at) =>
   half(half(blank(0x80000), (count - 1) % 2, id, count - 1, size, at), count % 2, id, count, size, at);
 const read = (b) => matchOf('game.sav', b.toString('base64'));
+/** Black and White (0x68) or Black 2 and White 2 (0xb0). Number 0: only started, never saved. */
+const ds5 = (id, count = 8, size = 0xb0) => {
+  const b = Buffer.alloc(0x80000);
+  b.writeUInt32LE(count, 0x100);
+  const at = 0x19400;
+  b.writeUInt32LE(0x0202, at);
+  if (id) b.write('MMP\uffff', at + 4, 'utf16le');
+  b.writeUInt32LE(id, at + 0x14);
+  b.writeUInt16LE(0x1702, at + 0x1e);
+  let c = 0xffff;
+  for (const x of b.subarray(at, at + size)) {
+    c ^= x << 8;
+    for (let k = 0; k < 8; k++) c = (c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1) & 0xffff;
+  }
+  b.writeUInt16LE(c, at + size + 2);
+  return b;
+};
 
 test('the playthrough is read from the cartridges', () => {
   assert.equal(read(blank(0x20000)), null);
@@ -311,6 +328,28 @@ test('the playthrough is read from the cartridges', () => {
   }
   assert.equal(read(randomBytes(0x80000)), null);
   assert.equal(read(Buffer.alloc(0x80000)), null);
+  for (const size of [0x68, 0xb0]) {
+    assert.equal(read(ds5(0x16117c68, 8, size)), '16117c68');
+    assert.ok(!isBlank(ds5(0x16117c68, 8, size).toString('base64')));
+    assert.ok(isBlank(ds5(0, 1, size).toString('base64')));
+  }
+  for (const b of [randomBytes(0x80000), gba(0xaaaa1111, 8), ds(0x89a86a36)]) assert.ok(!isBlank(b.toString('base64')));
+});
+
+test('Black 2 only started on the PC: the save of the phone comes, without questions', async () => {
+  const phone = await device('ds5', 'Phone');
+  const pc = await device('ds5', 'PC');
+  const p = phone.install('One', '1.0');
+  const c = pc.install('One', '1.0');
+  // Started and never saved: nothing to keep in the cloud.
+  phone.write(p, ds5(0, 1), 'game.sav');
+  await phone.sync.send(p);
+  assert.equal((await phone.sync.refresh()).length, 0);
+  phone.write(p, ds5(0x1111, 2), 'game.sav');
+  assert.equal(await phone.sync.send(p), 'sent');
+  pc.write(c, ds5(0, 1), 'game.sav');
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  assert.deepEqual(pc.content(c, 'game.sav'), ds5(0x1111, 2));
 });
 
 /** A phone with a saved playthrough and a PC that got it from the cloud. */
@@ -369,7 +408,7 @@ test('a new game from the menu of the game never replaces the save of the phone'
 });
 
 test('GBA and DS: a new game on one device never replaces the one of the other', async () => {
-  const kinds = { gba, hack: (id, n) => gba(id, n, 0x01121999), ds, longer: (id, n) => ds(id, n, 0xf7cc) };
+  const kinds = { gba, hack: (id, n) => gba(id, n, 0x01121999), ds, ds5, longer: (id, n) => ds(id, n, 0xf7cc) };
   for (const [kind, make] of Object.entries(kinds)) {
     const phone = await device(`c-${kind}`, 'Phone');
     const pc = await device(`c-${kind}`, 'PC');

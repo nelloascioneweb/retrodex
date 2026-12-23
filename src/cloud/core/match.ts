@@ -15,8 +15,17 @@ export function matchOf(name: string, base64: string): string | null {
   }
 }
 
-/** Written by an emulator before the player ever saved: every byte 0, or every byte 255. */
-export const isBlank = (base64: string): boolean => /^(A+={0,2}|\/*(\/w==|\/\/8=)?)$/.test(base64);
+/**
+ * Written before the player ever saved: every byte 0 or 255 by an emulator, or
+ * the empty save that Black, White, Black 2 and White 2 make at their first start.
+ */
+export function isBlank(base64: string): boolean {
+  if (/^(A+={0,2}|\/*(\/w==|\/\/8=)?)$/.test(base64)) return true;
+  // Only the start, up to the player's block.
+  const b = decode(base64.slice(0, Math.ceil((DS5_PLAYER + 0x100) / 3) * 4));
+  // The name and, after it, the number: nobody can be called nothing.
+  return ds5Player(b) && b.subarray(DS5_PLAYER + 4, DS5_PLAYER + 0x18).every((x) => x === 0);
+}
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const VALUE = new Int8Array(128).fill(-1);
@@ -97,15 +106,13 @@ function ds4(b: Uint8Array): string | null {
 }
 
 /** DS, fifth generation: the player's block has its own checksum, at a distance that depends on the game. */
-function ds5(b: Uint8Array): string | null {
-  const at = 0x19400;
-  for (const [size, sum] of [
+const DS5_PLAYER = 0x19400;
+const ds5Player = (b: Uint8Array): boolean =>
+  [
     [0x68, 0x6a],
     [0xb0, 0xb2],
-  ])
-    if (at + sum + 2 <= b.length && crc(b, at, size) === u16(b, at + sum)) return number(u32(b, at + 0x14));
-  return null;
-}
+  ].some(([size, sum]) => DS5_PLAYER + sum + 2 <= b.length && crc(b, DS5_PLAYER, size) === u16(b, DS5_PLAYER + sum));
+const ds5 = (b: Uint8Array): string | null => (ds5Player(b) ? number(u32(b, DS5_PLAYER + 0x14)) : null);
 
 /** CRC-16/CCITT. */
 function crc(b: Uint8Array, at: number, size: number): number {
