@@ -32,6 +32,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.mkxpz.ErrorReports
 import com.mkxpz.MainActivity
 import com.mkxpz.R
 import com.mkxpz.gamepad.GamepadButton
@@ -50,6 +51,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -493,6 +495,7 @@ class HandheldActivity : Activity() {
     )
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     items.add(getString(R.string.emu_restart) to { confirmRestart() })
+    items.add(getString(R.string.report_problem) to { reportProblem() })
     items.add(getString(R.string.back_to_library) to { exitGame() })
     show(
       AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -667,6 +670,33 @@ class HandheldActivity : Activity() {
         false
       }
       toast(if (ok) getString(R.string.emu_state_loaded, slot) else getString(R.string.emu_state_error))
+    }
+  }
+
+  /**
+   * "Report a problem", as in the RPG menu: a report sent when back in the
+   * Library, with what helps for a GBA/DS game. Never the ROM or the saves.
+   */
+  private fun reportProblem() {
+    val gamePath = intent.getStringExtra(EXTRA_GAME_PATH) ?: return
+    val rom = intent.getStringExtra(EXTRA_ROM)?.let { File(it) }
+    val more = JSONObject().apply {
+      put("console", system)
+      put("core", if (system == "nds") "melonDS DS" else "mGBA")
+      put("title", intent.getStringExtra(EXTRA_TITLE) ?: "")
+      if (rom != null) {
+        put("rom_name", rom.name)
+        put("rom_size", rom.length())
+      }
+      put("layout", mode.name)
+      put("screens_swapped", swapped)
+      put("orientation", if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape")
+      put("screen", "${root.width}x${root.height}")
+      put("played_ms", ran())
+    }
+    scope.launch(Dispatchers.IO) {
+      ErrorReports.saveUserReport(this@HandheldActivity, gamePath, more)
+      launch(Dispatchers.Main) { Toast.makeText(this@HandheldActivity, R.string.report_saved, Toast.LENGTH_LONG).show() }
     }
   }
 

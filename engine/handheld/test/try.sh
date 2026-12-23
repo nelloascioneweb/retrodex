@@ -92,9 +92,13 @@ cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the
 cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the controls"
 play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
 
+# "Report a problem" in the menu: one line for the app, with the console and the ROM's name.
+play report gba hello.gba "wait 60;key Escape;wait 5;key Up;key Up;key Return;wait 10;shot $work/report.png;quit"
+grep -q '^\[Retrodex\] report {"console":"gba","title":"[^"]*","rom_name":"hello.gba"' "$work/report.log" || fail "Report a problem does not tell the app"
+
 # A controller connected while playing: its buttons, its menu, its page of the
 # controls (and the keyboard's again once it is gone).
-play pad nds RetrodexDS.nds "wait 60;pad on;wait 20;pad down a;pad down dpup;wait 20;shot $work/pad-play.png;pad up a;pad up dpup;wait 10;pad down rightstick;wait 5;pad up rightstick;wait 5;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down a;wait 3;pad up a;wait 5;shot $work/pad-keys.png;pad off;wait 20;shot $work/pad-gone.png;quit"
+play pad nds RetrodexDS.nds "wait 60;pad on;wait 20;pad down a;pad down dpup;wait 20;shot $work/pad-play.png;pad up a;pad up dpup;wait 10;pad down rightstick;wait 5;pad up rightstick;wait 5;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down a;wait 3;pad up a;wait 5;shot $work/pad-keys.png;pad off;wait 20;shot $work/pad-gone.png;quit"
 grep -q "controller ok" "$work/pad.log" || fail "no controller"
 ! cmp -s "$work/pad-keys.png" "$work/pad-gone.png" || fail "the controls page does not follow the controller"
 

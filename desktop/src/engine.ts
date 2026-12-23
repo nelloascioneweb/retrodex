@@ -1028,11 +1028,25 @@ export class Engine {
   ): void {
     let log = '';
     let open = false;
+    // "Report a problem" in the GBA/DS menu: saved with this game's log when it closes.
+    let line = '';
+    const asked: Record<string, unknown>[] = [];
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
     const keep = (d: string) => {
       log = (log + d).slice(-60_000);
       this.lastLog = { game, text: log };
+      const lines = (line + d).split(/\r?\n/);
+      line = lines.pop() ?? '';
+      for (const l of lines) {
+        const said = /^\[Retrodex\] report (\{.*\})$/.exec(l)?.[1];
+        if (!said) continue;
+        try {
+          asked.push(JSON.parse(said) as Record<string, unknown>);
+        } catch {
+          asked.push({});
+        }
+      }
       file.write(d);
       // Only now the game has its window: earlier, Windows would bring another
       // program to the front and could open the game behind it.
@@ -1048,6 +1062,11 @@ export class Engine {
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
       if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
+      for (const extra of asked) {
+        this.saveErrorReport(
+          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log), extra })
+        );
+      }
       this.host.gameEnded();
       this.host.emit('onGameEnded', reason ? { path: game, reason } : { path: game });
     };

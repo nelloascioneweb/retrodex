@@ -122,6 +122,9 @@ static struct {
 } core;
 
 static string gSystem, gSaves, gCopies, gData, gTitle, gLang = "en";
+// Name and size of the ROM, for "Report a problem" (never its content).
+static string gRomName;
+static long long gRomSize = -1;
 static retro_pixel_format gPixels = RETRO_PIXEL_FORMAT_0RGB1555;
 /** Core options: written on the core thread, or before it starts. */
 static std::map<string, string> gVars;
@@ -785,6 +788,9 @@ static const char *t(const char *key) {
       {"fullAgain", {"Riprova", "Try again", "Reintentar", "Réessayer"}},
       {"fullLeave", {"Esci senza salvare", "Leave without saving", "Salir sin guardar", "Quitter sans sauvegarder"}},
       {"back", {"Indietro", "Back", "Atrás", "Retour"}},
+      // The same words as the RPG menu and the Library (report_problem, report_saved).
+      {"report", {"Segnala un problema", "Report a problem", "Informar de un problema", "Signaler un problème"}},
+      {"reported", {"Segnalazione salvata: verrà inviata quando torni alla Libreria.", "Report saved: it will be sent when you go back to the Library.", "Informe guardado: se enviará cuando vuelvas a la Biblioteca.", "Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque."}},
       {"hint", {"Esc: menu e comandi", "Esc: menu and controls", "Esc: menú y controles", "Échap : menu et commandes"}},
       {"hintPad", {"Levetta destra premuta: menu e comandi", "Click the right stick: menu and controls", "Pulsa el stick derecho: menú y controles", "Clic du stick droit : menu et commandes"}},
       {"stick", {"Croce o levetta sinistra", "D-pad or left stick", "Cruceta o stick izquierdo", "Croix ou stick gauche"}},
@@ -879,6 +885,7 @@ class Window {
   void pointer(int x, int y, bool down);
   void setLayout();
   void fullscreen();
+  void report();
   void say(const string &text, Uint32 ms = 2500) {
     toast = text;
     toastUntil = SDL_GetTicks() + ms;
@@ -1105,6 +1112,11 @@ void Window::show(Page p) {
       }});
       items.push_back({t("keys"), [this] { show(Page::Keys); }});
       items.push_back({t("restart"), [this] { show(Page::Restart); }});
+      items.push_back({t("report"), [this] {
+        report();
+        show(Page::None);
+        say(t("reported"), 4000);
+      }});
       items.push_back({t("library"), [this] { quit = true; }});
       break;
     case Page::Keys:
@@ -1146,6 +1158,38 @@ void Window::show(Page p) {
       items.push_back({t("cancel"), [this] { show(Page::Save); }});
       break;
   }
+}
+
+// "Report a problem": one line for the app, which saves it as a report of
+// the player with the log of this game when the window closes
+// (desktop/src/engine.ts). What helps for a GBA/DS game, never the ROM or saves.
+static string jsonText(const string &in) {
+  string out = "\"";
+  for (unsigned char c : in) {
+    if (c == '"' || c == '\\') out += '\\', out += (char)c;
+    else if (c < 0x20) {
+      char b[8];
+      snprintf(b, sizeof b, "\\u%04x", c);
+      out += b;
+    } else out += (char)c;
+  }
+  return out + "\"";
+}
+
+void Window::report() {
+  SDL_RendererInfo info = {};
+  SDL_GetRendererInfo(renderer, &info);
+  int ww = 0, wh = 0;
+  SDL_GetWindowSize(window, &ww, &wh);
+  const bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+  string line = "[Retrodex] report {\"console\":" + jsonText(gSystem) + ",\"title\":" + jsonText(gTitle) +
+                ",\"rom_name\":" + jsonText(gRomName) + ",\"rom_size\":" + std::to_string(gRomSize) +
+                ",\"layout\":" + jsonText(ds() ? layout : "single") + ",\"screens_swapped\":" + (swapped ? "true" : "false") +
+                ",\"fullscreen\":" + (full ? "true" : "false") + ",\"window\":" + jsonText(std::to_string(ww) + "x" + std::to_string(wh)) +
+                ",\"renderer\":" + jsonText(info.name ? info.name : "") + ",\"video_driver\":" + jsonText(SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "") +
+                ",\"fps\":" + std::to_string((double)gFps) + "}";
+  puts(line.c_str());
+  fflush(stdout);
 }
 
 void Window::menuMove(int by) {
@@ -1651,6 +1695,9 @@ int main(int argc, char **argv) {
     fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--copies DIR] [--title TEXT] [--lang it] [--keys first]\n", stderr);
     return 2;
   }
+  gRomName = rom.substr(rom.find_last_of("/\\") + 1);
+  struct stat romInfo;
+  if (stat(rom.c_str(), &romInfo) == 0) gRomSize = (long long)romInfo.st_size;
   string error;
   if (!startGame(rom, error)) {
     say("cannot start: %s", error.c_str());
