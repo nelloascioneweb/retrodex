@@ -1,0 +1,12 @@
+name: Trial, how long a free Mac takes
+on:
+  push:
+    branches: [claude/try-phone-sound]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 2
+    steps:
+      - run: sw_vers; uname -m

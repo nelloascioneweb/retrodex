@@ -217,8 +217,6 @@ try {
   adb('push', zipFile, '/sdcard/Download/Phone Test.zip');
   adb('install', '-r', '--abi', 'arm64-v8a', process.argv[2]);
 
-  console.log('--- network', sh('ip addr; ip route show table all | head -20; curl -sv -m 5 http://10.0.2.2:8798/bank.sf2 -o /dev/null 2>&1 | tail -15; dumpsys connectivity | grep -i "NetworkAgentInfo" | head -5'));
-  asked = 0;
   console.log('--- first phone, before the account');
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await tap(en.guide.skip, 90);
