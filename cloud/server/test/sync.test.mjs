@@ -346,6 +346,9 @@ test('the playthrough is read from the cartridges', () => {
   assert.ok(isBlank('game.sav', long.toString('base64')));
   real.copy(long, 0xde400, 0x19400, 0x194b4);
   assert.ok(!isBlank('game.sav', long.toString('base64')));
+  // The same copy left half written: its checksum is wrong.
+  long[0xde400 + 0x30] ^= 1;
+  assert.ok(!isBlank('game.sav', long.toString('base64')));
   assert.ok(!isBlank('Game.rxdata', empty.toString('base64')));
   assert.ok(!isBlank('game.sav', empty.subarray(0, 0x20000).toString('base64')));
   const four = ds(0x89a86a36);

@@ -112,22 +112,24 @@ const DS5_KINDS = [
   [0x68, 0x24000],
   [0xb0, 0x26000],
 ];
+/** Boundless Black 2 has a save of 1 MB: its second copy of the player's block is here. */
+const DS5_LONG_SECOND = 0xde400;
 const ds5Kind = (b: Uint8Array) =>
   DS5_KINDS.find(([size]) => DS5_PLAYER + size + 4 <= b.length && crc(b, DS5_PLAYER, size) === u16(b, DS5_PLAYER + size + 2));
 const ds5 = (b: Uint8Array): string | null => (ds5Kind(b) ? number(u32(b, DS5_PLAYER + 0x14)) : null);
 
-/** No name and no number in the first copy, and nobody in the second one either. */
+/** No name and no number in the first copy, and nobody anywhere else. */
 function ds5Empty(b: Uint8Array): boolean {
   const kind = ds5Kind(b);
   if (!kind) return false;
   const [size, away] = kind;
   const nobody = (at: number) => b.subarray(at + 4, at + 0x18).every((x) => x === 0);
-  const second = DS5_PLAYER + away;
-  if (!nobody(DS5_PLAYER) || !(nobody(second) || b.subarray(second, second + size).every((x) => x === 0xff))) return false;
-  // Hacks with a longer save (Boundless Black 2) keep the second copy elsewhere: any other player's block counts.
-  const start = u32(b, DS5_PLAYER);
+  const seconds = [DS5_PLAYER + away, ...(b.length > 0x80000 ? [DS5_LONG_SECOND] : [])];
+  // Also a copy left half written counts as somebody: here the checksum is not asked for.
+  if (![DS5_PLAYER, ...seconds].every((at, i) => nobody(at) || (i > 0 && b.subarray(at, at + size).every((x) => x === 0xff)))) return false;
+  // Other hacks may keep the second copy anywhere: any whole player's block counts.
   for (let at = 0; at + size + 4 <= b.length; at += 0x100)
-    if (u32(b, at) === start && !nobody(at) && crc(b, at, size) === u16(b, at + size + 2)) return false;
+    if (!nobody(at) && crc(b, at, size) === u16(b, at + size + 2)) return false;
   return true;
 }
 
