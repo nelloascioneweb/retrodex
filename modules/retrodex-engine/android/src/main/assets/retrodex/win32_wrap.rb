@@ -5230,6 +5230,27 @@ module RetrodexUranium
 		end
 	end
 
+	# In battle every picture made again, row by row (over 600 copies), the
+	# leaning shadows of both Pokemon: on many phones the battle crawled (the
+	# game itself has an option to turn them off for this). Now a shadow is made
+	# only when the Pokemon's picture or the angle changes, by strips.
+	SHADOWS = [
+		["    @bitmap.update\n    @sprite.bitmap=@bitmap.bitmap.clone\n    @shadow.bitmap=@bitmap.bitmap.clone\n    @shadow.skew(angle)\n",
+		 "    @bitmap.update\n" \
+		 "    index=(@bitmap.currentIndex rescue nil)\n" \
+		 "    now=[@bitmap.bitmap.object_id,index,angle.round]\n" \
+		 "    @retrodex_n=@retrodex_n.to_i+1\n" \
+		 "    if index.nil? || now!=@retrodex_now || @retrodex_n>=12\n" \
+		 "      @retrodex_now=now\n      @retrodex_n=0\n" \
+		 "      @sprite.bitmap=@bitmap.bitmap.clone\n      @shadow.bitmap=@bitmap.bitmap.clone\n      @shadow.skew(now[2])\n    end\n"],
+		["    @sprite.bitmap.clear\n    @sprite.bitmap.blt(0,0,@bitmap,Rect.new(@index*@width",
+		 "    return if @retrodex_index==@index\n    @retrodex_index=@index\n    @sprite.bitmap.clear\n    @sprite.bitmap.blt(0,0,@bitmap,Rect.new(@index*@width"],
+		["    for i in 0...rect.height\n      y=rect.height-i\n      x=i/Math.tan(angle)\n      self.bitmap.blt(x+rect.x,y+rect.y,bitmap,Rect.new(0,y,rect.width,1))\n    end\n",
+		 "    lean=1/Math.tan(angle)\n    0.step(rect.height-1,4) do |y|\n      self.bitmap.blt((rect.height-y-2)*lean,y,bitmap,Rect.new(0,y,rect.width,4))\n    end\n"],
+		["    for i in 0...rect.height\n      y=rect.height-i\n      x=i/Math.tan(angle)\n      self.bitmap.blt(-x+rect.x,y+rect.y,bitmap,Rect.new(-120,y,rect.width+120,1))\n    end\n",
+		 "    lean=1/Math.tan(angle)\n    0.step(rect.height-1,4) do |y|\n      self.bitmap.blt(120-(rect.height-y-2)*lean,y,bitmap,Rect.new(0,y,rect.width,4))\n    end\n"],
+	]
+
 	# A letter of a picture: the column at the left of it is drawn over it, then
 	# the button's name.
 	def self.letter(b, x, y, w, h, button, size, ink, edge = nil)
@@ -5338,6 +5359,7 @@ module RetrodexUranium
 		patch.call('Online Main', 'Uranium: closed online service', ONLINE)
 		patch.call('* PScreen_Load', 'Uranium: no search for updates', LOAD_MENU)
 		BUGS.each { |name, changes| patch.call(name, "Uranium: errors of #{name}", changes) }
+		patch.call('EliteBattle_Sprites', 'Uranium: lighter shadows in battle', SHADOWS)
 		patch.call('PField_BerryPlants', 'Uranium: test line', BERRIES)
 		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| RetrodexSource.each_list(map) { |list| fix_list(list) } }
 		RetrodexSource.on_load_data(/Map051\.rxdata\z/i) { |map| RetrodexSource.each_list(map) { |list| fix_intro(list) } }
@@ -5557,6 +5579,32 @@ module RetrodexAnil
 	end
 end
 # <<< retrodex-anil
+
+# >>> retrodex-slot-keys (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# The slot machine of nearly every Essentials game says "C STOP" and "X EXIT"
+# at the top of its picture (Reborn: Z), the PC's keys. On the phone the discs
+# say A and B. Games whose picture has a plain top are left alone.
+module RetrodexSlotKeys
+	PICTURE = %r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]Slot Machine[/\\]bg(\.png)?\z}i
+	DISCS = [[294, 'A'], [414, 'B']]
+
+	def self.draw(b)
+		return if b.width != 512 || RetrodexControls.keyboard?
+		back = b.get_pixel(290, 1)
+		DISCS.each do |x, button|
+			ink = b.get_pixel(x, 16)
+			next if ink == back
+			b.fill_rect(x + 3, 9, 18, 14, ink)
+			b.fill_rect(x + 5, 7, 14, 18, ink)
+			RetrodexControls.fit_text(b, x, 5, 24, 22, RetrodexControls.label(button), back, 22, 1)
+		end
+	end
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURE) { |b| draw(b) }
+	end
+end
+# <<< retrodex-slot-keys
 
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Bugs of Pokemon Essentials itself, in every game built on it, fixed in the
@@ -6349,6 +6397,7 @@ RetrodexGSVitro.run
 RetrodexTGOM.run
 RetrodexTGOMRankUp.run
 RetrodexReunion.run
+RetrodexSlotKeys.run
 RetrodexUranium.run
 RetrodexAnil.run
 # After the games' own changes, which look for the original code.
