@@ -60,17 +60,21 @@ enum RetrodexHandheld {
 
   // MARK: - Names and headers
 
+  /// "v1.0.9", "4.0.3b", "patch 2". A number on its own stays: it can be the game's ("Black 2").
+  private static let versions =
+    "(?<![a-z0-9])((v\\d+([._]\\d+)*|\\d+(\\.\\d+)+)[a-z]?|(patch|rev|beta|alpha|rc)[\\s_-]+\\d+)(?![a-z0-9])"
   private static let noise = try! NSRegularExpression(
-    pattern: "^(v?\\d+([._]\\d+)*[a-z]?|rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
+    pattern: "^(rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
       "en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$",
     options: [.caseInsensitive])
 
-  /// A readable title from a file name: "Pokemon Unbound Official.ups" ->
-  /// "Pokemon Unbound"; tags in brackets and version numbers are dropped.
+  /// A readable title from a file name: "boundless-black-2-v1.0.9.xdelta" ->
+  /// "Boundless black 2"; tags in brackets and version numbers are dropped.
   static func titleFromName(_ fileName: String) -> String {
     var base = ((fileName.split(separator: "/").last.map(String.init) ?? fileName) as NSString).deletingPathExtension
     base = base.replacingOccurrences(of: "[\\[(][^\\])]*[\\])]", with: " ", options: .regularExpression)
     base = base.replacingOccurrences(of: "^\\d{3,5}\\s*-\\s*", with: "", options: .regularExpression)
+    base = base.replacingOccurrences(of: versions, with: " ", options: [.regularExpression, .caseInsensitive])
     let words = base.components(separatedBy: CharacterSet(charactersIn: " \t_-.")).filter { !$0.isEmpty }
     var kept = words.filter { w in noise.firstMatch(in: w, range: NSRange(w.startIndex..., in: w)) == nil }
     if kept.isEmpty { kept = words }
@@ -84,6 +88,100 @@ enum RetrodexHandheld {
   private static func ascii(_ h: [UInt8], _ at: Int, _ n: Int) -> String {
     String(h[at..<min(at + n, h.count)].filter { $0 >= 32 && $0 <= 126 }.map { Character(UnicodeScalar($0)) })
       .trimmingCharacters(in: .whitespaces)
+  }
+
+  /// The title of a ROM: its file's name, with the short names some hacks are given written in full.
+  static func romTitle(_ fileName: String, _ code: String) -> String {
+    let title = titleFromName(fileName)
+    guard code == "IMWE" else { return title }
+    return title.replacingOccurrences(of: "\\bBB2\\b", with: "Boundless Black 2", options: [.regularExpression, .caseInsensitive])
+  }
+
+  /// Words of the game's own text that tell the language.
+  private static let common: [(String, Set<String>)] = [
+    ("ITA", ["che", "non", "sono", "della", "anche"]),
+    ("ESP", ["que", "los", "pero", "para", "muy"]),
+    ("FRA", ["les", "est", "vous", "dans", "pour"]),
+    ("DEU", ["und", "der", "ist", "nicht", "das"]),
+  ]
+
+  /// Language of a DS Black, White, Black 2 or White 2, translations by fans
+  /// too, from the words of the game: the file's name often does not say it.
+  /// Nil when it is English or cannot be read.
+  static func romLanguage(_ rom: URL, _ system: String) -> String? {
+    guard system == "nds", let f = try? FileHandle(forReadingFrom: rom) else { return nil }
+    defer { try? f.close() }
+    struct Unreadable: Error {}
+    func read(_ at: Int, _ n: Int) throws -> [UInt8] {
+      guard at >= 0, n >= 0, n <= 8 << 20 else { throw Unreadable() }
+      try f.seek(toOffset: UInt64(at))
+      let b = [UInt8](try f.read(upToCount: n) ?? Data())
+      guard b.count == n else { throw Unreadable() }
+      return b
+    }
+    func u16(_ b: [UInt8], _ at: Int) throws -> Int {
+      guard at >= 0, at + 2 <= b.count else { throw Unreadable() }
+      return Int(b[at]) | Int(b[at + 1]) << 8
+    }
+    func u32(_ b: [UInt8], _ at: Int) throws -> Int { try u16(b, at) | (try u16(b, at + 2)) << 16 }
+    do {
+      let head = try read(0, 0x50)
+      let code = ascii(head, 0x0C, 4)
+      guard code.hasPrefix("IR") || code == "IMWE" else { return nil }
+      // The names of files and folders, down to a/0/0/2.
+      let names = try read(try u32(head, 0x40), try u32(head, 0x44))
+      var id = 0xF000
+      for want in ["a", "0", "0", "2"] {
+        let dir = (id & 0xfff) * 8
+        var at = try u32(names, dir)
+        var file = try u16(names, dir + 4)
+        id = -1
+        while id < 0 {
+          guard at < names.count else { throw Unreadable() }
+          let n = Int(names[at] & 0x7f), folder = names[at] > 0x7f
+          guard n > 0, at + 1 + n <= names.count else { return nil }
+          let found = Array(names[(at + 1)..<(at + 1 + n)]) == Array(want.utf8)
+          at += 1 + n
+          if found { id = folder ? try u16(names, at) : file }
+          if folder { at += 2 } else { file += 1 }
+        }
+      }
+      let place = try read(try u32(head, 0x48) + id * 8, 8)
+      let from = try u32(place, 0)
+      let pack = try read(from, try u32(place, 4) - from)
+      let second = 16 + (try u32(pack, 20))
+      let data = second + (try u32(pack, second + 4)) + 8
+      var all: [UInt16] = []
+      for t in 0..<min(try u16(pack, 24), 40) {
+        let start = data + (try u32(pack, 28 + t * 8))
+        let lines = start + (try u32(pack, start + 12))
+        for i in 0..<(try u16(pack, start + 2)) {
+          var at = lines + (try u32(pack, lines + 4 + i * 8))
+          var key = (0x7C89 + i * 0x2983) & 0xffff
+          for _ in 0..<(try u16(pack, lines + 8 + i * 8)) {
+            all.append(UInt16((try u16(pack, at)) ^ key))
+            key = ((key << 3) | (key >> 13)) & 0xffff
+            at += 2
+          }
+          all.append(32)
+        }
+      }
+      let words = String(decoding: all, as: UTF16.self).lowercased().split { !$0.isLetter }.map(String.init)
+      let count = common.map { l in (l.0, words.filter { l.1.contains($0) }.count) }.sorted { $0.1 > $1.1 }
+      return count[0].1 >= 50 && count[0].1 > 2 * count[1].1 ? count[0].0 : nil
+    } catch {
+      return nil // a ROM made another way
+    }
+  }
+
+  /// A DS ROM as it is on the cartridge, with its first 2 KB (secure area)
+  /// encrypted: it plays, but patches are made for the usual decrypted copies.
+  static func isEncrypted(_ rom: URL, _ system: String) -> Bool {
+    let h = [UInt8](head(rom, 0x4008))
+    // Only programs that start at 0x4000 have a secure area.
+    guard system == "nds", h.count == 0x4008, h[0x20..<0x24].elementsEqual([0, 0x40, 0, 0]) else { return false }
+    let start = h[0x4000...]
+    return !start.elementsEqual([0xFF, 0xDE, 0xFF, 0xE7, 0xFF, 0xDE, 0xFF, 0xE7]) && start.contains { $0 != 0 }
   }
 
   /// Checks the header of a ROM file; nil when it is not a ROM of [system].
@@ -232,7 +330,8 @@ enum RetrodexHandheld {
       RetrodexImport.writeMeta(dest) { m in
         m["system"] = system
         m["rom"] = rom.lastPathComponent
-        m["title"] = title
+        m["title"] = romTitle(romName, header.code)
+        m["patchLanguage"] = romLanguage(rom, system)
         m["romTitle"] = header.title
         m["romCode"] = header.code
         m["romCrc"] = String(format: "%08X", crc)
@@ -248,7 +347,7 @@ enum RetrodexHandheld {
 
   /// Applies a ROM hack patch (IPS/UPS/BPS/xdelta) to an imported ROM. A
   /// patch made for another ROM is refused (ERR_ROM_WRONG or
-  /// ERR_ROM_ALREADY_PATCHED) and the game is left as it was.
+  /// ERR_ROM_ALREADY_PATCHED, ERR_ROM_ENCRYPTED) and the game is left as it was.
   static func applyRomPatch(uri: String, pickedName: String, game: URL, progress: @escaping (Int64, Int64, Int) -> Void) throws -> Int {
     let meta = RetrodexImport.readMeta(game)
     let system = meta["system"] as? String ?? ""
@@ -290,7 +389,7 @@ enum RetrodexHandheld {
       let kind = text.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
       let code: String
       switch kind {
-      case "wrong", "source": code = "ERR_ROM_WRONG"
+      case "wrong", "source": code = isEncrypted(rom, system) ? "ERR_ROM_ENCRYPTED" : "ERR_ROM_WRONG"
       case "already": code = "ERR_ROM_ALREADY_PATCHED"
       case "patch": code = "ERR_PATCH_DAMAGED"
       default: code = "ERR_PATCH_IO"
@@ -311,6 +410,7 @@ enum RetrodexHandheld {
     RetrodexImport.writeMeta(game) { m in
       // The hack's name, unless the player already renamed the game.
       if (m["renamed"] as? Bool) != true { m["title"] = titleFromName(patchName) }
+      m["patchLanguage"] = romLanguage(rom, system)
       m["patchName"] = patchName
       m["patchSource"] = pickedName
       m["patchFormat"] = formatName
@@ -382,6 +482,8 @@ enum RetrodexHandheld {
     guard FileManager.default.fileExists(atPath: rom.path) else {
       throw Exception(name: "ERR_NO_GAME", description: "ROM missing in \(dir.path)", code: "ERR_NO_GAME")
     }
+    // "Report a problem" in the game menu saves the report for this game.
+    RetrodexInGameMenu.gamePath = dir.path
     var error: NSString?
     let started = RetrodexEmulator.launchRom(rom.path, system: system, title: meta["title"] as? String ?? dir.lastPathComponent,
                                              saveDir: RetrodexPaths.saveDir(for: dir).path, completion: ended, error: &error)

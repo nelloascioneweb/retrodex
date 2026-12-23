@@ -152,6 +152,118 @@ object Handheld {
     }
   }
 
+  /** The title of a ROM: its file's name, with the short names some hacks are given written in full. */
+  fun romTitle(fileName: String, code: String): String {
+    val title = titleFromName(fileName)
+    return if (code == "IMWE") title.replace(Regex("\\bBB2\\b", RegexOption.IGNORE_CASE), "Boundless Black 2") else title
+  }
+
+  /** Words of the game's own text that tell the language. */
+  private val common = mapOf(
+    "ITA" to setOf("che", "non", "sono", "della", "anche"),
+    "ESP" to setOf("que", "los", "pero", "para", "muy"),
+    "FRA" to setOf("les", "est", "vous", "dans", "pour"),
+    "DEU" to setOf("und", "der", "ist", "nicht", "das")
+  )
+
+  /**
+   * Language of a DS Black, White, Black 2 or White 2, translations by fans
+   * too, from the words of the game: the file's name often does not say it.
+   * Null when it is English or cannot be read.
+   */
+  fun romLanguage(rom: File, system: String): String? {
+    if (system != "nds") return null
+    return try {
+      RandomAccessFile(rom, "r").use { f -> languageOf(f) }
+    } catch (e: IndexOutOfBoundsException) {
+      null // a ROM made another way
+    } catch (e: IOException) {
+      null
+    }
+  }
+
+  private class Bytes(val b: ByteArray) {
+    fun u8(at: Int) = b[at].toInt() and 0xff
+    fun u16(at: Int) = u8(at) or (u8(at + 1) shl 8)
+    fun u32(at: Int) = u16(at) or (u16(at + 2) shl 16)
+    fun text(at: Int, n: Int): String {
+      if (at < 0 || at + n > b.size) throw IndexOutOfBoundsException()
+      return String(b, at, n, Charsets.ISO_8859_1)
+    }
+  }
+
+  private fun languageOf(f: RandomAccessFile): String? {
+    fun read(at: Int, n: Int): Bytes {
+      if (at < 0 || n < 0 || n > (8 shl 20)) throw IndexOutOfBoundsException()
+      val b = ByteArray(n)
+      f.seek(at.toLong())
+      f.readFully(b)
+      return Bytes(b)
+    }
+    val head = read(0, 0x50)
+    val code = head.text(0x0C, 4)
+    if (!code.startsWith("IR") && code != "IMWE") return null
+    // The names of files and folders, down to a/0/0/2.
+    val names = read(head.u32(0x40), head.u32(0x44))
+    var id = 0xF000
+    for (want in listOf("a", "0", "0", "2")) {
+      val dir = (id and 0xfff) * 8
+      var at = names.u32(dir)
+      var file = names.u16(dir + 4)
+      id = -1
+      while (id < 0) {
+        val n = names.u8(at) and 0x7f
+        if (n == 0) return null
+        val folder = names.u8(at) > 0x7f
+        val found = names.text(at + 1, n) == want
+        at += 1 + n
+        if (found) id = if (folder) names.u16(at) else file
+        if (folder) at += 2 else file++
+      }
+    }
+    val place = read(head.u32(0x48) + id * 8, 8)
+    val pack = read(place.u32(0), place.u32(4) - place.u32(0))
+    val second = 16 + pack.u32(20)
+    val data = second + pack.u32(second + 4) + 8
+    val all = StringBuilder()
+    for (t in 0 until minOf(pack.u16(24), 40)) {
+      val start = data + pack.u32(28 + t * 8)
+      val lines = start + pack.u32(start + 12)
+      for (i in 0 until pack.u16(start + 2)) {
+        var at = lines + pack.u32(lines + 4 + i * 8)
+        var key = (0x7C89 + i * 0x2983) and 0xffff
+        repeat(pack.u16(lines + 8 + i * 8)) {
+          all.append((pack.u16(at) xor key).toChar())
+          key = ((key shl 3) or (key shr 13)) and 0xffff
+          at += 2
+        }
+        all.append(' ')
+      }
+    }
+    val words = all.toString().lowercase().split(Regex("[^a-zà-ÿ]+"))
+    val count = common.mapValues { (_, list) -> words.count { it in list } }.entries.sortedByDescending { it.value }
+    return if (count[0].value >= 50 && count[0].value > 2 * count[1].value) count[0].key else null
+  }
+
+  /**
+   * A DS ROM as it is on the cartridge, with its first 2 KB (secure area)
+   * encrypted: it plays, but patches are made for the usual decrypted copies.
+   */
+  fun isEncrypted(rom: File, system: String): Boolean = system == "nds" && RandomAccessFile(rom, "r").use { f ->
+    if (f.length() < 0x8000) return false
+    // Only programs that start at 0x4000 have a secure area.
+    if (hex(f, 0x20, 4) != "00400000") return false
+    val start = hex(f, 0x4000, 8)
+    start != "ffdeffe7ffdeffe7" && start != "0000000000000000"
+  }
+
+  private fun hex(f: RandomAccessFile, at: Long, n: Int): String {
+    val b = ByteArray(n)
+    f.seek(at)
+    f.readFully(b)
+    return b.joinToString("") { "%02x".format(it) }
+  }
+
   data class RomHeader(val title: String, val code: String)
 
   private fun ascii(h: ByteArray, at: Int, n: Int) =
@@ -204,21 +316,28 @@ object Handheld {
     }
   }
 
+  /** "v1.0.9", "4.0.3b", "patch 2". A number on its own stays: it can be the game's ("Black 2"). */
+  private val versions = Regex(
+    "(?<![a-z0-9])((v\\d+([._]\\d+)*|\\d+(\\.\\d+)+)[a-z]?|(patch|rev|beta|alpha|rc)[\\s_-]+\\d+)(?![a-z0-9])",
+    RegexOption.IGNORE_CASE
+  )
+
   private val noise = Regex(
-    "^(v?\\d+([._]\\d+)*[a-z]?|rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
+    "^(rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
       "en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$",
     RegexOption.IGNORE_CASE
   )
 
   /**
    * A readable title from a file name: "Pokemon Unbound Official.ups" ->
-   * "Pokemon Unbound", "originhg-4.0.3-EN-1.0.0-RC8.nds" -> "Originhg".
+   * "Pokemon Unbound", "boundless-black-2-v1.0.9.xdelta" -> "Boundless black 2".
    * Tags in brackets ("(U)", "[a1]") and version numbers are dropped.
    */
   fun titleFromName(fileName: String): String {
     val base = fileName.substringAfterLast('/').substringBeforeLast('.')
       .replace(Regex("[\\[(][^\\])]*[\\])]"), " ")
       .replace(Regex("^\\d{3,5}\\s*-\\s*"), "") // "1636 - " numbering of ROM sets
+      .replace(versions, " ")
     val words = base.split(Regex("[\\s_\\-.]+")).filter { it.isNotEmpty() }
     val kept = words.filterNot { noise.matches(it) }.ifEmpty { words }
     val title = kept.joinToString(" ").trim()

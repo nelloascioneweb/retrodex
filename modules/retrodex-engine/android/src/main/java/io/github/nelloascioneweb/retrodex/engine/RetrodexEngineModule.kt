@@ -1112,7 +1112,8 @@ class RetrodexEngineModule : Module() {
         ?: throw CodedException("ERR_NOT_A_ROM", "$romName is not a valid $system ROM", null)
       if (system == "nds") Handheld.writeNdsIcon(rom, File(dest, "cover.png"))
       writeMeta(dest) {
-        it.put("system", system).put("rom", rom.name).put("title", title)
+        Handheld.romLanguage(rom, system)?.let { l -> it.put("patchLanguage", l) }
+        it.put("system", system).put("rom", rom.name).put("title", Handheld.romTitle(romName, header.code))
           .put("romTitle", header.title).put("romCode", header.code)
           .put("romCrc", String.format("%08X", crc)).put("source", romName)
           .put("importedAt", System.currentTimeMillis())
@@ -1127,7 +1128,7 @@ class RetrodexEngineModule : Module() {
   /**
    * Applies a ROM hack patch (IPS/UPS/BPS) to an imported ROM. UPS and BPS
    * patches name the ROM they need: another one is refused with
-   * ERR_ROM_WRONG (or ERR_ROM_ALREADY_PATCHED), and the game is left as it was.
+   * ERR_ROM_WRONG (or ERR_ROM_ALREADY_PATCHED, ERR_ROM_ENCRYPTED), and the game is left as it was.
    */
   private fun applyRomPatch(uri: Uri, key: String, name: String, pickedName: String, game: File): Int {
     val meta = readMeta(game)
@@ -1155,7 +1156,7 @@ class RetrodexEngineModule : Module() {
         }
         XDelta.apply(rom, patchFile, out)
       } catch (e: XDelta.WrongRomException) {
-        throw CodedException("ERR_ROM_WRONG", e.message, e)
+        throw CodedException(if (Handheld.isEncrypted(rom, system)) "ERR_ROM_ENCRYPTED" else "ERR_ROM_WRONG", e.message, e)
       } catch (e: XDelta.BadPatchException) {
         throw CodedException("ERR_PATCH_DAMAGED", e.message, e)
       } finally {
@@ -1166,7 +1167,12 @@ class RetrodexEngineModule : Module() {
       try {
         RomPatch.apply(rom, patch, out)
       } catch (e: RomPatch.WrongRomException) {
-        throw CodedException(if (e.alreadyPatched) "ERR_ROM_ALREADY_PATCHED" else "ERR_ROM_WRONG", e.message, e)
+        val code = when {
+          e.alreadyPatched -> "ERR_ROM_ALREADY_PATCHED"
+          Handheld.isEncrypted(rom, system) -> "ERR_ROM_ENCRYPTED"
+          else -> "ERR_ROM_WRONG"
+        }
+        throw CodedException(code, e.message, e)
       } catch (e: RomPatch.BadPatchException) {
         throw CodedException("ERR_PATCH_DAMAGED", e.message, e)
       }
@@ -1182,6 +1188,7 @@ class RetrodexEngineModule : Module() {
     writeMeta(game) {
       // The hack's name, unless the player already renamed the game.
       if (!it.optBoolean("renamed")) it.put("title", Handheld.titleFromName(patchFile))
+      Handheld.romLanguage(rom, system)?.let { l -> it.put("patchLanguage", l) } ?: it.remove("patchLanguage")
       it.put("patchName", patchFile).put("patchSource", pickedName).put("patchFormat", format.name)
         .put("romCrc", String.format("%08X", RomPatch.crc32(rom)))
         .put("patchedAt", System.currentTimeMillis())
