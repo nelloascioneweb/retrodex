@@ -1557,12 +1557,15 @@ class RetrodexGamesTest < Minitest::Test
     hit = ->(path) { keys.select { |re, _| path =~ re }.values }
     assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/mapbg")
     assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/Pokegear/bg_f.png")
+    assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/pokegearbgf")
     assert_equal [[[402, 18, "B"]]], hit.("Graphics/Pictures/Pokegear/badgebg")
-    assert_equal 2, hit.("Graphics/Pictures/phonebg")[0].length
+    assert_equal %w[A A B], hit.("Graphics/Pictures/phonebg")[0].map(&:last)
     assert_empty hit.("Graphics/Pictures/Bag/bg")
     pic = Class.new do
-      attr_reader :rects
-      def initialize(on) @on = on; @rects = []; end
+      attr_reader :rects, :texts
+      def initialize(on) @on = on; @rects = []; @texts = []; end
+      def font; @font ||= Struct.new(:size, :color).new; end
+      def draw_text(*a) @texts << a[4]; end
       def width; 512; end
       def height; 384; end
       def get_pixel(x, y)
@@ -1571,13 +1574,13 @@ class RetrodexGamesTest < Minitest::Test
       end
       def fill_rect(*r) @rects << r; end
     end
-    texts = []
-    RetrodexControls.stub(:fit_text, ->(*a) { texts << a[5] }) do
-      RetrodexSlotKeys.draw_top(pic.new(false), [[410, 2, "B"]])
-      assert_empty texts
+    RetrodexControls.stub(:ink_offset, 0) do
+      off = pic.new(false)
+      RetrodexSlotKeys.draw_top(off, [[410, 2, "B"]])
+      assert_empty off.texts
       on = pic.new(true)
       RetrodexSlotKeys.draw_top(on, [[410, 2, "B"], [290, 2, "A"]])
-      assert_equal ["B"], texts
+      assert_equal ["B"], on.texts
       assert_equal 3, on.rects.length
     end
   end

@@ -5900,9 +5900,10 @@ module RetrodexSlotKeys
 	# Region map, Pokegear, jukebox, phone and badge case of the older
 	# Essentials: "X BACK" (and "C CALL") in white discs at the top right.
 	# Only a picture that has a disc right there is changed.
+	# "LLAMAR" (Opalo) is longer: its disc is further left.
 	TOP_PICTURES = {
-		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\](mapbg|jukeboxbg|Pokegear[/\\]bg(_f)?)(\.png)?\z}i => [[410, 2, 'B']],
-		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]phonebg(\.png)?\z}i => [[290, 2, 'A'], [410, 2, 'B']],
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\](mapbg|jukeboxbg|pokegearbgf?|Pokegear[/\\]bg(_f)?)(\.png)?\z}i => [[410, 2, 'B']],
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]phonebg(\.png)?\z}i => [[290, 2, 'A'], [266, 2, 'A'], [410, 2, 'B']],
 		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]Pokegear[/\\]badgebg(\.png)?\z}i => [[402, 18, 'B']],
 	}
 
@@ -5925,7 +5926,9 @@ module RetrodexSlotKeys
 			b.fill_rect(x + 2, y + 6, 20, 12, white)
 			b.fill_rect(x + 4, y + 4, 16, 16, white)
 			b.fill_rect(x + 6, y + 2, 12, 20, white)
-			RetrodexControls.fit_text(b, x, y + 1, 24, 22, button, back, 22, 1)
+			b.font.size = 22
+			b.font.color = back
+			b.draw_text(x, y + 1 + RetrodexControls.ink_offset(b, 22), 24, 22, button, 1)
 		end
 	end
 
