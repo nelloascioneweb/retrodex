@@ -43,6 +43,8 @@ export function Cartridge({
   wide,
   optionsLabel,
 }: Props) {
+  // Two versions of a game can differ only in the last word: it must be seen.
+  const long = title.length > 14;
   return (
     <Pressable
       accessibilityRole="button"
@@ -64,9 +66,9 @@ export function Cartridge({
             <View style={styles.text}>
               {/* Fixed rows, so every cartridge has the same size whatever the title. */}
               <Text
-                style={styles.title}
-                numberOfLines={1}
-                adjustsFontSizeToFit
+                style={[styles.title, long && (wide ? styles.titleLongWide : styles.titleLong)]}
+                numberOfLines={!long ? 1 : wide ? 2 : 3}
+                adjustsFontSizeToFit={!long}
                 minimumFontScale={0.7}>
                 {title.toUpperCase()}
               </Text>
@@ -153,6 +155,8 @@ const styles = StyleSheet.create({
   text: { flex: 1, height: 72, justifyContent: 'space-between' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, height: 18 },
   title: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 15, lineHeight: 20 },
+  titleLong: { fontSize: 10, lineHeight: 12 },
+  titleLongWide: { fontSize: 12, lineHeight: 15 },
   subtitle: { color: Colors.textSecondary, fontSize: 12 },
   play: {
     width: 36,
