@@ -1,0 +1,2 @@
+# SHA-256 of the ROM after import and patch, as on Windows and Android (slug sha256)
+boundlessblack2 842e8504399baa7b73114fe6d5653d5235f4564ff76d8c04ce0439b61767cc6b

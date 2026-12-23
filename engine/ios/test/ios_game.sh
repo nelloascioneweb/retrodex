@@ -92,6 +92,14 @@ rm -rf "$DATA/tmp"/*.zip
 GAME_PATH=$(sed -n 's/^\[retrodex\] import ok: //p' "$SHOTS/stdout.txt" | tail -1)
 endstep
 grep -q "import ok" "$SHOTS/stdout.txt" || { echo "$GAME: import failed"; RESULT=1; }
+# GBA/DS: the patched ROM must be the same as on the other systems.
+WANT=$(awk -v g="$GAME" '$1 == g { print $2 }' engine/ios/test/rom-sha256.txt 2>/dev/null)
+if [ -n "$WANT" ]; then
+  ROM=$(find "$GAME_PATH" -maxdepth 2 -type f \( -iname '*.nds' -o -iname '*.gba' \) 2>/dev/null | head -1)
+  GOT=$([ -n "$ROM" ] && shasum -a 256 "$ROM" | cut -d' ' -f1)
+  if [ "$GOT" = "$WANT" ]; then echo "$GAME: patched ROM ok ($WANT)"
+  else echo "$GAME: patched ROM is ${GOT:-missing}, expected $WANT"; RESULT=1; fi
+fi
 
 RESULT=${RESULT:-0}
 if [ $RESULT = 0 ]; then
