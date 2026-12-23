@@ -56,6 +56,8 @@ import {
   romSystem,
   SAVE_FILE,
   SAVE_TYPES,
+  romLanguage,
+  romTitle,
   titleFromName,
   writeNdsIcon,
 } from './handheld';
@@ -472,7 +474,8 @@ export class Engine {
       this.writeMeta(work, {
         system,
         rom: basename(rom),
-        title,
+        title: romTitle(source, header.code),
+        patchLanguage: romLanguage(rom, system) ?? undefined,
         romTitle: header.title,
         romCode: header.code,
         romCrc: await romCrc(rom),
@@ -523,6 +526,7 @@ export class Engine {
       this.writeMeta(game, {
         // The hack's name, unless the player already renamed the game.
         ...(!this.meta(game).renamed && { title: titleFromName(patchName) }),
+        patchLanguage: romLanguage(rom, system) ?? undefined,
         patchName,
         patchSource: pickedName,
         patchFormat: format,

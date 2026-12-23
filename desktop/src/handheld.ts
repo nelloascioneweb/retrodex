@@ -158,6 +158,86 @@ export function plainSave(data: Buffer): Buffer {
   return at >= 0 && at >= data.length - 256 ? data.subarray(0, at) : data;
 }
 
+/** The title of a ROM: its file's name, with the short names some hacks are given written in full. */
+export function romTitle(fileName: string, code: string): string {
+  const title = titleFromName(fileName);
+  return code === 'IMWE' ? title.replace(/\bBB2\b/i, 'Boundless Black 2') : title;
+}
+
+/** Words of the game's own text that tell the language. */
+const COMMON: Record<string, string[]> = {
+  ITA: ['che', 'non', 'sono', 'della', 'anche'],
+  ESP: ['que', 'los', 'pero', 'para', 'muy'],
+  FRA: ['les', 'est', 'vous', 'dans', 'pour'],
+  DEU: ['und', 'der', 'ist', 'nicht', 'das'],
+};
+
+/**
+ * Language of a DS Black, White, Black 2 or White 2, translations by fans too,
+ * from the words of the game: the file's name often does not say it. Null when
+ * it is English or cannot be read.
+ */
+export function romLanguage(rom: string, system: string): string | null {
+  if (system !== 'nds') return null;
+  const fd = openSync(rom, 'r');
+  try {
+    const read = (at: number, n: number) => {
+      const b = Buffer.alloc(n);
+      if (n > 8 << 20 || readSync(fd, b, 0, n, at) !== n) throw new RangeError();
+      return b;
+    };
+    const head = read(0, 0x50);
+    if (!/^IR|^IMWE/.test(head.toString('latin1', 0x0c, 0x10))) return null;
+    // The names of files and folders, down to a/0/0/2.
+    const names = read(head.readUInt32LE(0x40), head.readUInt32LE(0x44));
+    let id = 0xf000;
+    for (const want of ['a', '0', '0', '2']) {
+      const dir = (id & 0xfff) * 8;
+      let at = names.readUInt32LE(dir);
+      let file = names.readUInt16LE(dir + 4);
+      id = -1;
+      while (id < 0) {
+        const n = names[at] & 0x7f;
+        if (!n) return null;
+        const folder = names[at] > 0x7f;
+        const found = names.toString('latin1', at + 1, at + 1 + n) === want;
+        at += 1 + n;
+        if (found) id = folder ? names.readUInt16LE(at) : file;
+        if (folder) at += 2;
+        else file++;
+      }
+    }
+    const place = read(head.readUInt32LE(0x48) + id * 8, 8);
+    const pack = read(place.readUInt32LE(0), place.readUInt32LE(4) - place.readUInt32LE(0));
+    const texts = pack.readUInt16LE(24);
+    const second = 16 + pack.readUInt32LE(20);
+    const data = second + pack.readUInt32LE(second + 4) + 8;
+    let all = '';
+    for (let t = 0; t < Math.min(texts, 40); t++) {
+      const start = data + pack.readUInt32LE(28 + t * 8);
+      const lines = start + pack.readUInt32LE(start + 12);
+      for (let i = 0; i < pack.readUInt16LE(start + 2); i++) {
+        let at = lines + pack.readUInt32LE(lines + 4 + i * 8);
+        let key = (0x7c89 + i * 0x2983) & 0xffff;
+        for (let n = pack.readUInt16LE(lines + 8 + i * 8); n > 0; n--, at += 2) {
+          all += String.fromCharCode(pack.readUInt16LE(at) ^ key);
+          key = ((key << 3) | (key >> 13)) & 0xffff;
+        }
+        all += ' ';
+      }
+    }
+    const count: Record<string, number> = {};
+    for (const w of all.toLowerCase().split(/[^a-zà-ÿ]+/)) for (const l in COMMON) if (COMMON[l].includes(w)) count[l] = (count[l] ?? 0) + 1;
+    const [first, next] = Object.entries(count).sort((a, b) => b[1] - a[1]);
+    return first && first[1] >= 50 && first[1] > 2 * (next?.[1] ?? 0) ? first[0] : null;
+  } catch (e) {
+    if (e instanceof RangeError) return null; // a ROM made another way
+    throw e;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * A DS ROM as it is on the cartridge, with its first 2 KB (secure area)
  * encrypted: it plays, but patches are made for the usual decrypted copies.

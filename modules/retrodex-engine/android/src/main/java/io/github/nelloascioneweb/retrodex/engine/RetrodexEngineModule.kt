@@ -1108,7 +1108,8 @@ class RetrodexEngineModule : Module() {
         ?: throw CodedException("ERR_NOT_A_ROM", "$romName is not a valid $system ROM", null)
       if (system == "nds") Handheld.writeNdsIcon(rom, File(dest, "cover.png"))
       writeMeta(dest) {
-        it.put("system", system).put("rom", rom.name).put("title", title)
+        Handheld.romLanguage(rom, system)?.let { l -> it.put("patchLanguage", l) }
+        it.put("system", system).put("rom", rom.name).put("title", Handheld.romTitle(romName, header.code))
           .put("romTitle", header.title).put("romCode", header.code)
           .put("romCrc", String.format("%08X", crc)).put("source", romName)
           .put("importedAt", System.currentTimeMillis())
@@ -1183,6 +1184,7 @@ class RetrodexEngineModule : Module() {
     writeMeta(game) {
       // The hack's name, unless the player already renamed the game.
       if (!it.optBoolean("renamed")) it.put("title", Handheld.titleFromName(patchFile))
+      Handheld.romLanguage(rom, system)?.let { l -> it.put("patchLanguage", l) } ?: it.remove("patchLanguage")
       it.put("patchName", patchFile).put("patchSource", pickedName).put("patchFormat", format.name)
         .put("romCrc", String.format("%08X", RomPatch.crc32(rom)))
         .put("patchedAt", System.currentTimeMillis())
