@@ -119,21 +119,27 @@ function FixedBody(props: {
   const { problems, pending, onRestart, onClose } = props;
   const one = problems.length === 1;
   const unknownGame = t('resolved.unknownGame');
+  // Who sent the reports: Retrodex by itself, the player, or both.
+  const reported = problems.filter((p) => p.reported).length;
+  // One row is always one kind, so "mixed" only happens with many.
+  const kind = reported === 0 ? 'auto' : reported === problems.length ? 'report' : 'mixed';
   return (
     <>
       <Text style={styles.title}>{t(one ? 'resolved.titleOne' : 'resolved.titleMany')}</Text>
       <Text style={styles.body}>
         {one ? (
           <>
-            {t('resolved.bodyOneBefore')}
+            {t(`resolved.${kind}OneBefore`)}
             <Text style={styles.strong}>{problems[0].game ?? unknownGame}</Text>
-            {t('resolved.bodyOneAfter')}
+            {t(`resolved.${kind}OneAfter`)}
           </>
         ) : (
           <>
-            {t('resolved.bodyManyBefore')}
-            <Text style={styles.strong}>{t('resolved.errors', { count: problems.length })}</Text>
-            {t('resolved.bodyManyAfter')}
+            {t(`resolved.${kind}ManyBefore`)}
+            <Text style={styles.strong}>
+              {t(kind === 'auto' ? 'resolved.errors' : 'resolved.problems', { count: problems.length })}
+            </Text>
+            {t(`resolved.${kind}ManyAfter`)}
           </>
         )}
       </Text>
