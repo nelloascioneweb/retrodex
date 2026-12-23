@@ -103,3 +103,5 @@ run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
 run maps "names events maps" "" 150
 run play "play" "bmap: $BMAP," 40
 run media "data audio images" "" 60
+# A part that crashed, hung or ran out of time fails the game.
+[ ! -s "$OUT/problems.txt" ]
