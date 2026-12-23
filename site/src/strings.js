@@ -209,6 +209,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
+  { v: '0.2.18', d: '2026-12-23', items: [
+    ['Tre nuovi giochi compatibili, uno è per DS', 'Su Windows e Mac l’app si aggiorna da sola', 'Nei giochi GBA e DS lo schermo non si blocca più quando ruoti il telefono', 'I giochi GBA e DS più conosciuti prendono da soli il nome corretto'],
+    ['Three more games supported, one of them for DS', 'On Windows and Mac the app updates itself', 'In GBA and DS games the screen no longer freezes when you turn your phone', 'The best-known GBA and DS games get their correct name on their own'],
+    ['Tres nuevos juegos compatibles, uno de ellos de DS', 'En Windows y Mac la app se actualiza sola', 'En los juegos de GBA y DS la pantalla ya no se congela al girar el móvil', 'Los juegos de GBA y DS más conocidos reciben solos su nombre correcto'],
+    ['Trois nouveaux jeux compatibles, dont un sur DS', 'Sur Windows et Mac, l’app se met à jour toute seule', 'Dans les jeux GBA et DS, l’écran ne se fige plus quand tu tournes le téléphone', 'Les jeux GBA et DS les plus connus prennent tout seuls leur bon nom']] },
   { v: '0.2.17', d: '2026-12-23', items: [
     ['Retrodex arriva su Windows e Mac', 'Salvataggi nel cloud, facoltativi, con Google o Apple', 'Copie di sicurezza delle partite, anche senza account', 'Ogni gioco ti mostra i suoi comandi'],
     ['Retrodex comes to Windows and Mac', 'Optional cloud saves, with Google or Apple', 'Safety copies of your saves, even without an account', 'Every game shows you its controls'],
