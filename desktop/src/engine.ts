@@ -42,6 +42,7 @@ import {
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
 import {
   isCartridgeSave,
+  isEncrypted,
   isRomPatch,
   isSystem,
   MAX_SAVE,
@@ -55,9 +56,12 @@ import {
   romSystem,
   SAVE_FILE,
   SAVE_TYPES,
+  romLanguage,
+  romTitle,
   titleFromName,
   writeNdsIcon,
 } from './handheld';
+import { adoptNames, gameIni } from './names';
 import { findCartridge, findRpg, placeOf, type Root } from './outside';
 import { isSaveName, Saves, sha256 } from './saves';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
@@ -228,6 +232,7 @@ export class Engine {
           gridCredit: art.gridCredit,
           patchLanguage: meta.patchLanguage as string | undefined,
           patchAuthor: meta.patchAuthor as string | undefined,
+          ...(system && this.romFacts(path, system, meta)),
         };
         return {
           folder,
@@ -239,9 +244,42 @@ export class Engine {
       });
   }
 
+  /** What titles.ts names the game from. */
+  private romFacts(path: string, system: string, meta: Meta): Record<string, string | undefined> {
+    const text = (key: string) => (meta[key] ? String(meta[key]) : undefined);
+    let headerCode: string | undefined;
+    try {
+      headerCode = romHeader(this.rom(path), system)?.code;
+    } catch {
+      // The ROM is missing or being replaced.
+    }
+    return {
+      headerCode,
+      romCrc: text('romCrc'),
+      romTitle: text('romTitle'),
+      source: text('source'),
+      patchName: text('patchName'),
+      patchSource: text('patchSource'),
+      renamed: meta.renamed ? '1' : undefined,
+      described: meta.described ? '1' : undefined,
+    };
+  }
+
+  /** Keeps the name found by titles.ts, never over the player's, and the language of games added by older versions. */
+  async describeRom(path: string, crc: string, title: string): Promise<void> {
+    const game = this.game(path);
+    const system = this.system(game);
+    if (!system) return;
+    const language = this.meta(game).patchLanguage || romLanguage(this.rom(game), system) || undefined;
+    const meta = this.meta(game);
+    // A patch arrived meanwhile: it is another game now.
+    if (meta.romCrc !== crc) return;
+    this.writeMeta(game, { ...(!meta.renamed && title && { title }), patchLanguage: language, described: true });
+  }
+
   private iniTitle(game: string): string | null {
     try {
-      const raw = readFileSync(join(game, 'Game.ini'));
+      const raw = readFileSync(gameIni(game)!);
       let text = raw.toString('utf8');
       if (text.includes('\uFFFD')) text = new TextDecoder('windows-1252').decode(raw);
       return /^\uFEFF?\s*title\s*=\s*(.+?)\s*$/im.exec(text)?.[1] ?? null;
@@ -302,7 +340,7 @@ export class Engine {
 
   /** The file, or the whole folder for an extracted game: the player picks its Game.exe or drops the folder. */
   picked = (path: string): Picked => {
-    const inGame = /\.(exe|ini)$/i.test(path) && !!child(dirname(path), 'Game.ini');
+    const inGame = /\.(exe|ini)$/i.test(path) && !!gameIni(dirname(path));
     const uri = isFolder(path) ? (findGame(path) ?? path) : inGame ? dirname(path) : path;
     const size = isFolder(uri) ? filesIn(uri).reduce((n, f) => n + f.size, 0) : statSync(uri).size;
     return { uri, name: basename(uri), size };
@@ -413,6 +451,7 @@ export class Engine {
       if (!found) throw new CodedError('ERR_NOT_A_GAME', 'Game.ini not found in the archive');
       const base = (folder ? name : name.replace(/\.[^.]*$/, '')).replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game';
       const dest = this.freeFolder(base);
+      adoptNames(found);
       turnUpdaterOff(found);
       await move(found, dest);
       this.writeMeta(dest, {
@@ -471,7 +510,8 @@ export class Engine {
       this.writeMeta(work, {
         system,
         rom: basename(rom),
-        title,
+        title: romTitle(source, header.code),
+        patchLanguage: romLanguage(rom, system) ?? undefined,
         romTitle: header.title,
         romCode: header.code,
         romCrc: await romCrc(rom),
@@ -511,7 +551,7 @@ export class Engine {
       );
       if (code !== 0) {
         const e = patchError(said);
-        throw new CodedError(e.code, e.message);
+        throw new CodedError(e.code === 'ERR_ROM_WRONG' && isEncrypted(rom, system) ? 'ERR_ROM_ENCRYPTED' : e.code, e.message);
       }
       if (!existsSync(out) || !romHeader(out, system))
         throw new CodedError('ERR_PATCH_DAMAGED', `The patched file is not a ${system} ROM`);
@@ -522,6 +562,7 @@ export class Engine {
       this.writeMeta(game, {
         // The hack's name, unless the player already renamed the game.
         ...(!this.meta(game).renamed && { title: titleFromName(patchName) }),
+        patchLanguage: romLanguage(rom, system) ?? undefined,
         patchName,
         patchSource: pickedName,
         patchFormat: format,
@@ -589,6 +630,7 @@ export class Engine {
           if (++written % 50 === 0) report(0.5 + (0.5 * written) / files.length);
         }
       }
+      adoptNames(game);
       turnUpdaterOff(game);
       this.writeMeta(game, {
         patchName: name,
@@ -1023,11 +1065,25 @@ export class Engine {
   ): void {
     let log = '';
     let open = false;
+    // "Report a problem" in the GBA/DS menu: saved with this game's log when it closes.
+    let line = '';
+    const asked: Record<string, unknown>[] = [];
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
     const keep = (d: string) => {
       log = (log + d).slice(-60_000);
       this.lastLog = { game, text: log };
+      const lines = (line + d).split(/\r?\n/);
+      line = lines.pop() ?? '';
+      for (const l of lines) {
+        const said = /^\[Retrodex\] report (\{.*\})$/.exec(l)?.[1];
+        if (!said) continue;
+        try {
+          asked.push(JSON.parse(said) as Record<string, unknown>);
+        } catch {
+          asked.push({});
+        }
+      }
       file.write(d);
       // Only now the game has its window: earlier, Windows would bring another
       // program to the front and could open the game behind it.
@@ -1043,6 +1099,11 @@ export class Engine {
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
       if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
+      for (const extra of asked) {
+        this.saveErrorReport(
+          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log), extra })
+        );
+      }
       this.host.gameEnded();
       this.host.emit('onGameEnded', reason ? { path: game, reason } : { path: game });
     };
@@ -1164,8 +1225,8 @@ async function copyFolder(from: string, to: string, files: Entry[], report: (par
 
 /** The folder with Game.ini: this one or a subfolder (at most 3 levels). */
 function findGame(dir: string, depth = 0): string | null {
+  if (gameIni(dir)) return dir;
   const names = readdirSync(dir, { withFileTypes: true });
-  if (names.some((n) => n.isFile() && n.name.toLowerCase() === 'game.ini')) return dir;
   if (depth >= 3) return null;
   for (const n of names.filter((x) => x.isDirectory()).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const hit = findGame(join(dir, n.name), depth + 1);

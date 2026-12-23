@@ -48,13 +48,17 @@ static NSString *MenuText(NSString *key)
   dispatch_once(&once, ^{
     table = @{
       @"it": @{ @"title": @"Menu", @"library": @"Torna alla libreria", @"controls": @"Comandi", @"import": @"Importa salvataggi",
-                @"export": @"Esporta salvataggi", @"close": @"Chiudi" },
+                @"export": @"Esporta salvataggi", @"close": @"Chiudi",
+                @"report": @"Segnala un problema", @"reported": @"Segnalazione salvata: verrà inviata quando torni alla Libreria." },
       @"en": @{ @"title": @"Menu", @"library": @"Back to library", @"controls": @"Controls", @"import": @"Import saves",
-                @"export": @"Export saves", @"close": @"Close" },
+                @"export": @"Export saves", @"close": @"Close",
+                @"report": @"Report a problem", @"reported": @"Report saved: it will be sent when you go back to the Library." },
       @"es": @{ @"title": @"Menú", @"library": @"Volver a la biblioteca", @"controls": @"Controles", @"import": @"Importar partidas",
-                @"export": @"Exportar partidas", @"close": @"Cerrar" },
+                @"export": @"Exportar partidas", @"close": @"Cerrar",
+                @"report": @"Informar de un problema", @"reported": @"Informe guardado: se enviará cuando vuelvas a la Biblioteca." },
       @"fr": @{ @"title": @"Menu", @"library": @"Retour à la bibliothèque", @"controls": @"Commandes", @"import": @"Importer les sauvegardes",
-                @"export": @"Exporter les sauvegardes", @"close": @"Fermer" },
+                @"export": @"Exporter les sauvegardes", @"close": @"Fermer",
+                @"report": @"Signaler un problème", @"reported": @"Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque." },
     };
   });
   const char *env = getenv("RETRODEX_LANG");
@@ -330,6 +334,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     [self menuItem:MenuText(@"controls") action:@selector(showControls)],
     [self menuItem:MenuText(@"import") action:@selector(importSaves)],
     [self menuItem:MenuText(@"export") action:@selector(exportSaves)],
+    [self menuItem:MenuText(@"report") action:@selector(reportProblem)],
     [self menuItem:MenuText(@"close") action:@selector(closeMenu)],
   ]];
   stack.axis = UILayoutConstraintAxisVertical;
@@ -406,6 +411,29 @@ static CGFloat RetrodexGameScale(CGSize size)
 }
 - (void)importSaves { [self postMenuAction:@"import"]; }
 - (void)exportSaves { [self postMenuAction:@"export"]; }
+
+// "Report a problem", as in the Android side menu: saved by the module, sent
+// from the Library. A short note says so, like Android's toast.
+- (void)reportProblem
+{
+  [self postMenuAction:@"report"];
+  UILabel *note = [UILabel new];
+  note.text = MenuText(@"reported");
+  note.numberOfLines = 0;
+  note.textAlignment = NSTextAlignmentCenter;
+  note.textColor = UIColor.whiteColor;
+  note.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+  note.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.85];
+  note.layer.cornerRadius = 14;
+  note.clipsToBounds = YES;
+  CGRect b = self.window.bounds;
+  CGSize size = [note sizeThatFits:CGSizeMake(b.size.width - 64, CGFLOAT_MAX)];
+  note.frame = CGRectMake((b.size.width - size.width - 32) / 2, b.size.height - size.height - 64, size.width + 32, size.height + 20);
+  [self.window addSubview:note];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    [note removeFromSuperview];
+  });
+}
 
 // Touches outside the buttons go to the game (mkxp-z reads them as the mouse).
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event

@@ -1,0 +1,73 @@
+/**
+ * The name of a GBA, GB or DS game in the Library, from what the game is: the
+ * file can be called anything. The same on phones and computers. A name given
+ * by the player always stays, and folders and saves are never touched.
+ */
+
+/** What the app knows of an installed ROM (retrodex.json and its header now). */
+export type RomFacts = {
+  title: string;
+  /** Code in the header of the ROM as it is, patch included. */
+  headerCode?: string;
+  /** Title in the header of the imported ROM. */
+  romTitle?: string;
+  romCrc?: string;
+  /** Names of the files it came from. */
+  source?: string;
+  patchName?: string;
+  patchSource?: string;
+};
+
+/** Hacks tried in Retrodex, by checksum of the whole ROM. */
+const BY_CRC: Record<string, string> = {
+  '4B3D4957': 'Unbound',
+  BD59369C: 'Origin HeartGold',
+  '57FB78BD': 'Boundless Black 2 DEFINITIVE',
+  '4457580C': 'Boundless Black 2 STANDARD',
+};
+/** Hacks with a header code of their own: every version of them. */
+const BY_CODE: Record<string, { name: string; short: RegExp }> = {
+  IMWE: { name: 'Boundless Black 2', short: /\b(bb2|boundless black 2)\b/i },
+};
+
+// The same rules as titleFromName in Handheld.kt, RetrodexHandheld.swift and desktop/src/handheld.ts.
+const VERSIONS = /(^|[^a-z0-9])(?:(?:v\d+(?:[._]\d+)*|\d+(?:\.\d+)+)[a-z]?|(?:patch|rev|beta|alpha|rc)[\s_-]+\d+)(?![a-z0-9])/gi;
+const NOISE =
+  /^(rc\d*|beta\d*|alpha\d*|official|patch(ed)?|final|full|en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$/i;
+/** Words that say nothing about the game. */
+const EMPTY = /^(\d+|game|gioco|juego|jeu|rom|roms|gba|gbc|gb|nds|ds|file|download|downloads|xdelta|ups|bps|ips|new|nuovo|nuova|copy|copia|of|di|de|untitled|output|out|temp|tmp|test)$/i;
+
+/** A readable name from a file's, or null when it says nothing: "1.xdelta", "game (2).nds". */
+export function nameOfFile(file: string | undefined): string | null {
+  if (!file) return null;
+  const words = file
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.[a-z0-9]{2,6}$/i, '')
+    .replace(/[[(][^\])]*[\])]/g, ' ')
+    .replace(/^\d{3,5}\s*-\s*/, '')
+    .replace(VERSIONS, '$1 ')
+    .split(/[\s_\-.]+/)
+    .filter((w) => w && !NOISE.test(w));
+  if (words.every((w) => EMPTY.test(w))) return null;
+  const title = words.join(' ');
+  return title === title.toLowerCase() ? title.charAt(0).toUpperCase() + title.slice(1) : title;
+}
+
+/** "POKEMON FIRE" → "Pokemon Fire". */
+const fromHeader = (title: string | undefined) => {
+  const clean = (title ?? '').replace(/[^\x20-\x7e]/g, '').trim();
+  return clean.length > 2 ? clean.toLowerCase().replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase()) : null;
+};
+
+export function romName(rom: RomFacts): string {
+  // The patch tells which game it is now, the ROM only what is under it.
+  const file = rom.patchName
+    ? nameOfFile(rom.patchName) ?? nameOfFile(rom.patchSource)
+    : nameOfFile(rom.source);
+  const exact = BY_CRC[(rom.romCrc ?? '').toUpperCase()];
+  // "Pokemon Unbound" is already right.
+  if (exact) return file?.includes(exact) ? file : exact;
+  const hack = BY_CODE[rom.headerCode ?? ''];
+  if (hack) return file && hack.short.test(file) ? file.replace(hack.short, hack.name) : hack.name;
+  return file ?? fromHeader(rom.romTitle) ?? rom.title;
+}

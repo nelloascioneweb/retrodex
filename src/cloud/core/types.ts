@@ -104,8 +104,8 @@ export type Memory = {
   games: Record<string, GameMemory>;
   /** Last known content of the cloud, to show it without connection. */
   cloud: CloudSave[];
-  /** Playthrough of each save file seen, by content ('' = cannot tell). */
-  players?: Record<string, string>;
+  /** Playthrough of each save file seen, by content ('' = cannot tell). A new name when more saves can be told, so they are read again. */
+  numbers?: Record<string, string>;
 };
 
 export interface MemoryStore {

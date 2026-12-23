@@ -20,6 +20,24 @@ play() { # name system rom script [other options]
   grep -q "window open" "$work/$1.log" || fail "$1: no window"
   ! grep -q "shot .* failed" "$work/$1.log" || fail "$1: no picture"
 }
+# The DS clock inside a saved point: set far back, or checked against now.
+clock='
+import datetime, struct, sys
+path, what = sys.argv[1:]
+b = bytearray(open(path, "rb").read())
+at = 16
+while b[at:at + 4] != b"RTC.": at += struct.unpack_from("<I", b, at + 4)[0]
+at += 46
+if what == "old":
+    b[at:at + 7] = bytes.fromhex("20022906010203")
+    open(path, "wb").write(b)
+else:
+    y, m, d, _, h, mi, s = b[at:at + 7].hex(" ").split()
+    then = datetime.datetime(2000 + int(y), int(m), int(d), int("%02x" % (int(h, 16) & 0x3f)), int(mi), int(s))
+    away = abs((datetime.datetime.now() - then).total_seconds())
+    print("DS clock", then, "away from now by", away)
+    sys.exit(away > 60)
+'
 mkdir -p "$work/gàme"; cp "$roms"/* "$work/gàme/"
 
 play gba-1 gba sram.gba "wait 60;shot $work/gba-1.png;quit"
@@ -60,6 +78,12 @@ grep -q "fps=" "$work/nds-1.log" || fail "no speed"
 ! grep -qE "undefined ARM|abort" "$work/nds-1.log" || fail "the DS emulator runs the program wrong"
 play nds-2 nds RetrodexDS.nds "wait 120;shot $work/nds-again.png;quit"
 grep -q "resume: ok" "$work/nds-2.log" || fail "DS did not go on from where it was"
+# The console's clock is the one of now, also going on from a point left long ago.
+s="$work/sàve ñ nds-RetrodexDS"
+python3 - "$s/resume.state" old <<<"$clock" || fail "the DS clock"
+play nds-3 nds RetrodexDS.nds "wait 60;quit"
+grep -q "resume: ok" "$work/nds-3.log" || fail "DS did not go on from a point left long ago"
+python3 - "$s/resume.state" now <<<"$clock" || fail "the DS clock is still the one of then"
 
 # The first time the page of the controls is over the game: its button starts it, F1 shows it again.
 play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 20;shot $work/first-game.png;key F1;wait 5;shot $work/first-again.png;key F1;wait 20;shot $work/first-back.png;quit" --keys first
@@ -68,9 +92,13 @@ cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the
 cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the controls"
 play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
 
+# "Report a problem" in the menu: one line for the app, with the console and the ROM's name.
+play report gba hello.gba "wait 60;key Escape;wait 5;key Up;key Up;key Return;wait 10;shot $work/report.png;quit"
+grep -q '^\[Retrodex\] report {"console":"gba","title":"[^"]*","rom_name":"hello.gba"' "$work/report.log" || fail "Report a problem does not tell the app"
+
 # A controller connected while playing: its buttons, its menu, its page of the
 # controls (and the keyboard's again once it is gone).
-play pad nds RetrodexDS.nds "wait 60;pad on;wait 20;pad down a;pad down dpup;wait 20;shot $work/pad-play.png;pad up a;pad up dpup;wait 10;pad down rightstick;wait 5;pad up rightstick;wait 5;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down a;wait 3;pad up a;wait 5;shot $work/pad-keys.png;pad off;wait 20;shot $work/pad-gone.png;quit"
+play pad nds RetrodexDS.nds "wait 60;pad on;wait 20;pad down a;pad down dpup;wait 20;shot $work/pad-play.png;pad up a;pad up dpup;wait 10;pad down rightstick;wait 5;pad up rightstick;wait 5;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down a;wait 3;pad up a;wait 5;shot $work/pad-keys.png;pad off;wait 20;shot $work/pad-gone.png;quit"
 grep -q "controller ok" "$work/pad.log" || fail "no controller"
 ! cmp -s "$work/pad-keys.png" "$work/pad-gone.png" || fail "the controls page does not follow the controller"
 

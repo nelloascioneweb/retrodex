@@ -44,6 +44,42 @@ test('a game in a folder is imported whole, with accents in the names', async ()
   assert.deepEqual(readdirSync(join(app.dir, 'data/temp')), []);
 });
 
+test('a game whose program is not called Game gets the usual names', async () => {
+  const app = make();
+  const ini = '[Game]\r\nLibrary=RGSS102E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Pokemon Uranium\r\n';
+  const files = [
+    ['Uranium/Uranium.ini', ini],
+    ['Uranium/Uranium.exe', 'x'],
+    ['Uranium/Uranium.rgssad', 'archive'],
+    ['Uranium/Graphics/Titles/title.png', 'png'],
+  ];
+  const path = await install(app, files, 'Uranium.zip');
+  assert.equal(readFileSync(join(path, 'Game.ini'), 'latin1'), ini);
+  assert.equal(readFileSync(join(path, 'Uranium.ini'), 'latin1'), ini);
+  assert.equal(readFileSync(join(path, 'Game.rgssad'), 'utf8'), 'archive');
+  assert.ok(!existsSync(join(path, 'Uranium.rgssad')));
+  assert.equal(app.engine.listGames()[0].title, 'Pokemon Uranium');
+  // Its patch brings the game's own names again.
+  const patch = zip(join(app.dir, 'p.zip'), [['patch/Uranium.rgssad', 'new archive']]);
+  await app.engine.applyPatch(patch, 'p.zip', 0, path);
+  assert.equal(readFileSync(join(path, 'Game.rgssad'), 'utf8'), 'new archive');
+  assert.ok(!existsSync(join(path, 'Uranium.rgssad')));
+  // From its folder, by its program: nothing changes there.
+  const folder = join(app.dir, 'here/Uranium');
+  for (const [name, text] of files) put(join(app.dir, 'here', name), text);
+  const picked = app.engine.picked(join(folder, 'Uranium.exe'));
+  assert.equal(picked.uri, folder);
+  const second = await app.engine.importZip(picked.uri, picked.name);
+  assert.ok(existsSync(join(second, 'Game.rgssad')));
+  assert.deepEqual(readdirSync(folder).sort(), ['Graphics', 'Uranium.exe', 'Uranium.ini', 'Uranium.rgssad']);
+  // Without an archive its .exe tells; any other .ini does not make a game.
+  const plain = [['A.ini', ini], ['A.exe', 'x'], ['Data/Scripts.rxdata', 's'], ['mkxp.json', '{ "execName": "A" }']];
+  const third = await install(app, plain, 'A.zip');
+  assert.equal(readFileSync(join(third, 'mkxp.json'), 'utf8'), '{ "execName": "Game" }');
+  const other = zip(join(app.dir, 'o.zip'), [['Setup.ini', '[x]'], ['Data/Scripts.rxdata', 's']]);
+  assert.equal((await app.engine.inspectZip(other, 'o.zip')).kind, 'files');
+});
+
 test('an archive inside an archive is opened, a wrong one is refused', async () => {
   const app = make();
   const inner = readFileSync(zip(join(app.dir, 'i/Gioco.zip'), GAME()));

@@ -190,10 +190,10 @@ export class Sync {
   }
 
   private async matchOf(path: string, f: LocalFile): Promise<string> {
-    const seen = (this.memory.players ??= {});
+    const seen = (this.memory.numbers ??= {});
     if (seen[f.sha] === undefined) {
       const data = await this.device.read(path, f.name);
-      seen[f.sha] = isBlank(data) ? BLANK : (matchOf(f.name, data) ?? '');
+      seen[f.sha] = isBlank(f.name, data) ? BLANK : (matchOf(f.name, data) ?? '');
       const all = Object.keys(seen);
       for (const old of all.slice(0, Math.max(0, all.length - KEEP_MATCHES))) delete seen[old];
     }

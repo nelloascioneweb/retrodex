@@ -708,7 +708,9 @@ export default function LibraryScreen() {
 
 /** Language from the imported patch, or guessed from the file name. */
 function languageOf(game: InstalledGame): string | null {
-  return game.patchLanguage ?? guessLanguage(game.path, game.title);
+  // Of a patched ROM, the ROM's own file does not tell the language.
+  const files = game.patchName ? [game.patchName, game.patchSource] : [game.source];
+  return game.patchLanguage ?? guessLanguage(game.path, [game.title, ...files].filter(Boolean).join(' '));
 }
 
 /** True for GBA/GB/DS games, run by an emulator instead of RPG Maker. */

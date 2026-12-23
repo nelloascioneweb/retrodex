@@ -39,6 +39,44 @@ function nds(offset = 0x400) {
   }
   return b;
 }
+/** Black 2's code and folders, with one invented text in a/0/0/2. */
+function black(sentence, code = 'IREO') {
+  const names = Buffer.alloc(8 * 4 + 32);
+  const list = (dir, at, file, ...bytes) => {
+    names.writeUInt32LE(at, dir * 8);
+    names.writeUInt16LE(file, dir * 8 + 4);
+    names.set(bytes, at);
+  };
+  list(0, 32, 0, 0x81, 97, 1, 0xf0, 0); // a/
+  list(1, 40, 0, 0x81, 48, 2, 0xf0, 0); // a/0/
+  list(2, 48, 0, 0x81, 48, 3, 0xf0, 0); // a/0/0/
+  list(3, 56, 0, 1, 49, 1, 50, 0); // files 1 and 2
+  const text = Buffer.alloc(16 + 4 + 8 + sentence.length * 2);
+  text.writeUInt16LE(1, 0);
+  text.writeUInt16LE(1, 2);
+  text.writeUInt32LE(16, 12);
+  text.writeUInt32LE(12, 16 + 4);
+  text.writeUInt16LE(sentence.length, 16 + 8);
+  let key = 0x7c89;
+  [...sentence].forEach((c, i) => {
+    text.writeUInt16LE(c.charCodeAt(0) ^ key, 28 + i * 2);
+    key = ((key << 3) | (key >> 13)) & 0xffff;
+  });
+  const pack = Buffer.alloc(36 + 8 + 8);
+  pack.writeUInt32LE(20, 20);
+  pack.writeUInt16LE(1, 24);
+  pack.writeUInt32LE(text.length, 32);
+  pack.writeUInt32LE(8, 40);
+  const b = Buffer.concat([nds(), names, Buffer.alloc(16), pack, text]);
+  b.write(code, 0x0c, 'latin1');
+  const fat = 8192 + names.length;
+  b.writeUInt32LE(8192, 0x40);
+  b.writeUInt32LE(names.length, 0x44);
+  b.writeUInt32LE(fat, 0x48);
+  b.writeUInt32LE(fat + 16, fat + 8);
+  b.writeUInt32LE(b.length, fat + 12);
+  return b;
+}
 const patch = (word, format = 'UPS1') => Buffer.from(format.padEnd(8, '\0') + word, 'latin1');
 
 /** Picks a file, looks at it and imports it, as the app does. */
@@ -157,6 +195,17 @@ test('a file that only has the name of a ROM is refused and leaves nothing', asy
   assert.deepEqual(readdirSync(join(app.dir, 'data/temp')), []);
 });
 
+test('the title from a file name keeps the number of the game, not the version', async () => {
+  const app = make({ player });
+  for (const [name, title] of [
+    ['boundless-black-2-v1.0.9.xdelta', 'Boundless black 2'],
+    ['Unbound Official Patch 2.1.1.ups', 'Unbound'],
+    ['Luna 2 patch 3.ups', 'Luna 2'],
+    ['originhg-4.0.3-EN-1.0.0-RC8.ups', 'Originhg'],
+  ])
+    assert.equal((await app.engine.inspectZip(put(join(app.dir, name), patch('ok')), name)).title, title);
+});
+
 test('a DS game has its icon as cover', async () => {
   const app = make({ player });
   const [, game] = await add(app, put(join(app.dir, 'Two.nds'), nds()));
@@ -190,6 +239,16 @@ test('a patch makes the hack, a wrong one leaves the game as it was', async () =
     io: 'ERR_PATCH_IO',
     broken: 'ERR_PATCH_DAMAGED',
   };
+  // A DS ROM still encrypted as on the cartridge: the reason is that, not another version.
+  for (const [start, code] of [['0123456789abcdef', 'ERR_ROM_ENCRYPTED'], ['ffdeffe7ffdeffe7', 'ERR_ROM_WRONG']]) {
+    const ds = Buffer.concat([nds(), Buffer.alloc(0x6000)]);
+    ds.writeUInt32LE(0x4000, 0x20);
+    ds.write(start, 0x4000, 'hex');
+    const [, two] = await add(app, put(join(app.dir, start + '.nds'), ds));
+    for (const word of ['wrong', 'source']) await assert.rejects(apply(app, put(join(app.dir, 'a.xdelta'), patch(word, '\xd6\xc3\xc4\0')), two), { code });
+    await assert.rejects(apply(app, put(join(app.dir, 'a.xdelta'), patch('patch', '\xd6\xc3\xc4\0')), two), { code: 'ERR_PATCH_DAMAGED' });
+    assert.ok(readFileSync(join(two, 'game.nds')).equals(ds));
+  }
   const before = meta(game);
   for (const [word, code] of Object.entries(codes))
     await assert.rejects(apply(app, put(join(app.dir, word + '.ups'), patch(word)), game), { code }, word);
@@ -216,6 +275,40 @@ test('a patch makes the hack, a wrong one leaves the game as it was', async () =
   assert.deepEqual([meta(game).title, meta(game).patchFormat], ['Mio', 'VCDIFF']);
   assert.deepEqual(readdirSync(game).sort(), ['game.gba', 'retrodex.json']);
   assert.deepEqual(readdirSync(join(app.dir, 'dati di Niccolò/temp')), []);
+});
+
+test('language of the DS games from their own words, and the full name of BB2', async () => {
+  const app = make({ player });
+  const words = { ITA: 'Non sono della città, che anche ', ESP: 'Los que para usted, pero muy ', FRA: 'Vous dans les pour est ', DEU: 'Und der ist nicht das ' };
+  for (const [lang, text] of Object.entries({ ...words, none: 'The one who is not with you ' })) {
+    const [, game] = await add(app, put(join(app.dir, `Due ${lang === 'none' ? 0 : lang.length + lang.charCodeAt(0)}.nds`), black(text.repeat(20))));
+    assert.equal(meta(game).patchLanguage, lang === 'none' ? undefined : lang);
+  }
+  const [, bb2] = await add(app, put(join(app.dir, 'BB2 DEFINITIVE 1.1.0.nds'), black(words.ITA.repeat(20), 'IMWE')));
+  assert.deepEqual([meta(bb2).title, meta(bb2).patchLanguage], ['Boundless Black 2 DEFINITIVE', 'ITA']);
+  // Cut short, or another game with those letters: only no language.
+  const cut = black(words.ITA.repeat(20)).subarray(0, 8400);
+  const [, short] = await add(app, put(join(app.dir, 'BB2.nds'), cut));
+  assert.deepEqual([meta(short).title, meta(short).patchLanguage], ['BB2', undefined]);
+});
+
+test('the name found for a game is kept, never over the player\'s', async () => {
+  const app = make({ player });
+  const [, game] = await add(app, put(join(app.dir, 'due.nds'), black('Non sono della città, che anche '.repeat(20))));
+  // As an older version left it: no language, a name from the file.
+  const old = meta(game);
+  delete old.patchLanguage;
+  writeFileSync(join(game, 'retrodex.json'), JSON.stringify(old));
+  const listed = () => app.engine.listGames()[0];
+  assert.deepEqual([listed().headerCode, listed().romCrc, listed().source, listed().described], ['IREO', old.romCrc, 'due.nds', undefined]);
+  await app.engine.describeRom(game, 'another', 'No');
+  assert.equal(listed().title, 'Due');
+  await app.engine.describeRom(game, old.romCrc, 'Nuovo nome');
+  assert.deepEqual([listed().title, listed().patchLanguage, listed().described, listed().path], ['Nuovo nome', 'ITA', '1', game]);
+  assert.deepEqual({ ...meta(game), title: 0 }, { ...old, title: 0, patchLanguage: 'ITA', described: true });
+  await app.engine.renameGame(game, 'Il mio');
+  await app.engine.describeRom(game, old.romCrc, 'Altro');
+  assert.deepEqual([listed().title, listed().renamed], ['Il mio', '1']);
 });
 
 test('it starts with its own folders, and tells when it cannot', async () => {

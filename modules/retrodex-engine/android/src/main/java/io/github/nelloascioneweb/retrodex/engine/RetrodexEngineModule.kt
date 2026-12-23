@@ -70,7 +70,7 @@ class RetrodexEngineModule : Module() {
 
   /** Folder that contains Game.ini: [dir] itself or a subfolder (max 3 levels). */
   private fun findGameFolder(dir: File, depth: Int = 0): File? {
-    if (File(dir, "Game.ini").isFile) return dir
+    if (File(dir, "Game.ini").isFile || GameNames.adopt(dir)) return dir
     if (depth >= 3) return null
     return dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }
       ?.firstNotNullOfOrNull { findGameFolder(it, depth + 1) }
@@ -223,6 +223,7 @@ class RetrodexEngineModule : Module() {
           .minByOrNull { it.length }
           ?.substringBeforeLast('/')
           ?.plus("/")
+          ?: GameNames.find(names)?.first?.let { p -> names.first { it.startsWith(p, ignoreCase = true) }.take(p.length) }
           ?: ""
       }
       val root = dest.canonicalFile
@@ -373,7 +374,7 @@ class RetrodexEngineModule : Module() {
     val hasIni = base.any { it == "game.ini" }
     val hasScripts = lower.any { it.endsWith("data/scripts.rxdata") || it.endsWith("data/scripts.rvdata") || it.endsWith("data/scripts.rvdata2") }
     val hasArchive = base.any { it in gameMarkers }
-    if (hasIni && (hasScripts || hasArchive)) return "game"
+    if (hasIni && (hasScripts || hasArchive) || GameNames.find(names) != null) return "game"
     // An installer whose data Retrodex can apply itself (see AdaptivePatch).
     if (AdaptivePatch.dataPrefix(names) != null) return "files"
     // Any other Windows installer (e.g. a .bat + a PowerShell script)
@@ -758,7 +759,9 @@ class RetrodexEngineModule : Module() {
    * whose files best match the game's top-level entries (Data, Graphics…).
    */
   private fun patchRoot(names: List<String>, game: File): String {
-    val top = (game.list() ?: emptyArray()).map { it.lowercase() }.toSet() +
+    val here = (game.list() ?: emptyArray()).map { it.lowercase() }
+    // Uranium.ini here: Uranium.rgssad in the patch is the game's (see GameNames).
+    val top = here.toSet() + here.filter { it.endsWith(".ini") }.map { it.removeSuffix(".ini") + ".rgssad" } +
       setOf("data", "graphics", "audio", "fonts", "plugins", "game.ini")
     val prefixes = names.flatMap { n ->
       val parts = n.split('/').dropLast(1)
@@ -919,6 +922,7 @@ class RetrodexEngineModule : Module() {
    * plugin updater is turned off (it would try to download updates).
    */
   private fun prepareForAndroid(game: File) {
+    GameNames.adopt(game)
     game.walkTopDown().maxDepth(3)
       .filter { it.isFile && it.nameWithoutExtension.equals("pu_config", true) && it.length() < 256 * 1024 }
       .forEach { cfg ->
@@ -970,6 +974,19 @@ class RetrodexEngineModule : Module() {
     listOf(importedGamesDir(), gamesDir()).flatMap { it.listFiles()?.toList() ?: emptyList() }
       .filter { it.isDirectory && it.canonicalFile != top.canonicalFile }
       .any { ((if (isHandheldGame(it)) it else findGameFolder(it)) ?: it).name == game.name }
+
+  /** What titles.ts names a GBA/GB/DS game from. */
+  private fun romFacts(game: File, system: String, meta: JSONObject): Map<String, String> {
+    val code = try {
+      Handheld.checkHeader(File(game, meta.optString("rom")), system)?.code
+    } catch (e: IOException) {
+      null // the ROM is missing or being replaced
+    }
+    return listOf("romCrc", "romTitle", "source", "patchName", "patchSource")
+      .filter { meta.optString(it).isNotEmpty() }.associateWith { meta.optString(it) } +
+      listOf("renamed", "described").filter { meta.optBoolean(it) }.associateWith { "1" } +
+      (code?.let { mapOf("headerCode" to it) } ?: emptyMap())
+  }
 
   private fun gameInfo(game: File): Map<String, String?> {
     if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
@@ -1108,7 +1125,8 @@ class RetrodexEngineModule : Module() {
         ?: throw CodedException("ERR_NOT_A_ROM", "$romName is not a valid $system ROM", null)
       if (system == "nds") Handheld.writeNdsIcon(rom, File(dest, "cover.png"))
       writeMeta(dest) {
-        it.put("system", system).put("rom", rom.name).put("title", title)
+        Handheld.romLanguage(rom, system)?.let { l -> it.put("patchLanguage", l) }
+        it.put("system", system).put("rom", rom.name).put("title", Handheld.romTitle(romName, header.code))
           .put("romTitle", header.title).put("romCode", header.code)
           .put("romCrc", String.format("%08X", crc)).put("source", romName)
           .put("importedAt", System.currentTimeMillis())
@@ -1123,7 +1141,7 @@ class RetrodexEngineModule : Module() {
   /**
    * Applies a ROM hack patch (IPS/UPS/BPS) to an imported ROM. UPS and BPS
    * patches name the ROM they need: another one is refused with
-   * ERR_ROM_WRONG (or ERR_ROM_ALREADY_PATCHED), and the game is left as it was.
+   * ERR_ROM_WRONG (or ERR_ROM_ALREADY_PATCHED, ERR_ROM_ENCRYPTED), and the game is left as it was.
    */
   private fun applyRomPatch(uri: Uri, key: String, name: String, pickedName: String, game: File): Int {
     val meta = readMeta(game)
@@ -1151,7 +1169,7 @@ class RetrodexEngineModule : Module() {
         }
         XDelta.apply(rom, patchFile, out)
       } catch (e: XDelta.WrongRomException) {
-        throw CodedException("ERR_ROM_WRONG", e.message, e)
+        throw CodedException(if (Handheld.isEncrypted(rom, system)) "ERR_ROM_ENCRYPTED" else "ERR_ROM_WRONG", e.message, e)
       } catch (e: XDelta.BadPatchException) {
         throw CodedException("ERR_PATCH_DAMAGED", e.message, e)
       } finally {
@@ -1162,7 +1180,12 @@ class RetrodexEngineModule : Module() {
       try {
         RomPatch.apply(rom, patch, out)
       } catch (e: RomPatch.WrongRomException) {
-        throw CodedException(if (e.alreadyPatched) "ERR_ROM_ALREADY_PATCHED" else "ERR_ROM_WRONG", e.message, e)
+        val code = when {
+          e.alreadyPatched -> "ERR_ROM_ALREADY_PATCHED"
+          Handheld.isEncrypted(rom, system) -> "ERR_ROM_ENCRYPTED"
+          else -> "ERR_ROM_WRONG"
+        }
+        throw CodedException(code, e.message, e)
       } catch (e: RomPatch.BadPatchException) {
         throw CodedException("ERR_PATCH_DAMAGED", e.message, e)
       }
@@ -1178,6 +1201,7 @@ class RetrodexEngineModule : Module() {
     writeMeta(game) {
       // The hack's name, unless the player already renamed the game.
       if (!it.optBoolean("renamed")) it.put("title", Handheld.titleFromName(patchFile))
+      Handheld.romLanguage(rom, system)?.let { l -> it.put("patchLanguage", l) } ?: it.remove("patchLanguage")
       it.put("patchName", patchFile).put("patchSource", pickedName).put("patchFormat", format.name)
         .put("romCrc", String.format("%08X", RomPatch.crc32(rom)))
         .put("patchedAt", System.currentTimeMillis())
@@ -1615,6 +1639,24 @@ class RetrodexEngineModule : Module() {
       }
     }
 
+    // Keeps the name found by titles.ts, never over the player's, and the
+    // language of games added by older versions.
+    AsyncFunction("describeRom") { gamePath: String, crc: String, title: String ->
+      val game = File(gamePath)
+      if (!isHandheldGame(game)) throw IllegalArgumentException("Not a ROM: $gamePath")
+      val before = readMeta(game)
+      val language = before.optString("patchLanguage").ifEmpty { null }
+        ?: Handheld.romLanguage(File(game, before.optString("rom")), before.optString("system"))
+      // With another checksum a patch arrived meanwhile: it is another game now.
+      if (readMeta(game).optString("romCrc") == crc) {
+        writeMeta(game) {
+          if (!it.optBoolean("renamed") && title.isNotEmpty()) it.put("title", title)
+          if (language != null) it.put("patchLanguage", language)
+          it.put("described", true)
+        }
+      }
+    }
+
     Function("emulatorsInstalled") {
       val dir = File(context.applicationInfo.nativeLibraryDir)
       listOf("liblibretrodroid.so", "libmgba_libretro.so", "libmelondsds_libretro.so").all { File(dir, it).exists() }
@@ -1637,7 +1679,7 @@ class RetrodexEngineModule : Module() {
       extractZip(zip, dest) { done, total ->
         sendEvent("onExtractProgress", mapOf("path" to path, "done" to done, "total" to total))
       }
-      if (!File(dest, "Game.ini").isFile) {
+      if (!GameNames.adopt(dest)) {
         throw IOException("Game.ini not found in the archive")
       }
       zip.delete()
@@ -1679,7 +1721,8 @@ class RetrodexEngineModule : Module() {
             } +
             listOf("patchLanguage", "patchAuthor")
               .filter { meta.optString(it).isNotEmpty() }
-              .associateWith { meta.optString(it) }
+              .associateWith { meta.optString(it) } +
+            (if (system != null) romFacts(dir, system, meta) else emptyMap())
         }
       games
     }
