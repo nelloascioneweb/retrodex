@@ -17,6 +17,7 @@ import { isUuid, randomUuid } from './random-id';
 import { runningUpdate } from './running-update';
 
 import {
+  addGameEndedListener,
   canReportErrors,
   deleteErrorReport,
   desktopBridge,
@@ -216,12 +217,21 @@ export async function flushErrorReports(): Promise<void> {
   }
 }
 
-/** Flushes at start and every time the app comes back (e.g. from a game). */
+/**
+ * Flushes at start, every time the app comes back, and when a game ends:
+ * on iPhone and on a computer the app stays active during a game, so a
+ * report written in the game ("Report a problem") would otherwise wait for
+ * the next start.
+ */
 export function startErrorReporting(): () => void {
   installJsErrorHandler();
   void flushErrorReports();
   const sub = AppState.addEventListener('change', (state) => {
     if (state === 'active') void flushErrorReports();
   });
-  return () => sub.remove();
+  const ended = addGameEndedListener(() => void flushErrorReports());
+  return () => {
+    sub.remove();
+    ended.remove();
+  };
 }
