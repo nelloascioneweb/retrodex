@@ -145,6 +145,18 @@ class RetrodexRuby18Test < Minitest::Test
     assert_equal 0, h.call
   end
 
+  # Solar Light's pause menu: "proc{ return true }", no arguments.
+  def test_procs_with_return_and_no_arguments
+    src = "A = proc{ return $x > 0 }\nB = proc { 5 }\nC = proc { |*a| return a }\nD = proc {\n  # return\n  6\n}\n"
+    out, n = RetrodexRuby18.fix_procs(src)
+    assert_equal 1, n
+    assert_equal src.sub("proc{ return", "lambda{ |*| return"), out
+    $x = 1
+    a = eval(out.lines.first, binding)
+    assert_equal true, a.call
+    assert_equal true, a.call(1, 2)
+  end
+
   def test_keyboard_text_entry_off
     s = [[0, "Settings", nil, "X = 1\nUSEKEYBOARDTEXTENTRY = true\n"]]
     $RGSS_SCRIPTS = s

@@ -140,6 +140,7 @@
     "errorPassword": "L'archivio è protetto da password e Retrodex non può aprirlo. Estrailo sul PC e comprimilo di nuovo come .zip senza password.",
     "errorUnsupported": "Questo archivio usa un tipo di compressione che Retrodex non conosce. Estrailo sul PC e comprimilo di nuovo come .zip normale.",
     "errorFileAccess": "Retrodex non ha più il permesso di leggere questo file. Sceglilo di nuovo e riprova.",
+    "errorGameInstaller": "Questo è il programma che installa il gioco su Windows, non il gioco: dal telefono non si può aprire. Torna alla pagina da cui l'hai scaricato e prendi la versione senza installatore, spesso chiamata \"Zip Version\". Se non c'è, installa il gioco su un PC Windows, comprimi in uno .zip la cartella installata e scegli quello.",
     "errorInstaller": "Questa patch è un programma di installazione per Windows (file .bat, .ps1 o .exe), non un insieme di file da copiare: per ora non si può applicare dal telefono.",
     "errorPatchAlready": "Questo gioco è già tradotto con questa patch: non serve applicarla di nuovo.",
     "errorPatchWrongGame": "Questa patch non riconosce il gioco scelto: controlla di averla abbinata al gioco giusto. Il gioco non è stato modificato.",
@@ -280,6 +281,11 @@
     "errors_one": "{{count}} errore",
     "errors_other": "{{count}} errori",
     "whatWeFixed": "Cosa abbiamo sistemato",
+    "newsTitleOne": "Novità sulla tua segnalazione",
+    "newsTitleMany": "Novità sulle tue segnalazioni",
+    "newsBefore": "Abbiamo aggiornato Retrodex per ",
+    "newsAfter": ". Qui sotto trovi cosa abbiamo cambiato e cosa resta da verificare.",
+    "whatChanged": "Cosa abbiamo cambiato",
     "unknownGame": "Retrodex",
     "genericNote": "Un errore che ti era capitato",
     "hintRestart": "La correzione è già scaricata: riavvia Retrodex per averla, ci vuole un secondo.",
@@ -511,6 +517,7 @@
     },
     "add": {
       "intro": "Serve il file del gioco. Se c'è una patch (una traduzione o un gioco modificato), scegli anche quella. Scaricali dai siti ufficiali dei creatori. Puoi anche trascinarli dentro questa finestra. Hai già il gioco in una cartella? Scegli il suo Game.exe.",
+      "errorGameInstaller": "Questo è il programma che installa il gioco, non il gioco. Aprilo su un PC Windows e, alla fine, scegli qui il file .exe che avvia il gioco, nella cartella installata. Oppure scarica la versione senza installatore, spesso chiamata \"Zip Version\".",
       "errorInstaller": "Questa patch è un programma di installazione che Retrodex non conosce ancora (file .bat, .ps1 o .exe): non posso applicarla al posto tuo.",
       "checkingDownload": "Leggo il file… {{percent}}%"
     },

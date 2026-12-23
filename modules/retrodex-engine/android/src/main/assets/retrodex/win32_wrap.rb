@@ -1136,6 +1136,16 @@ module RetrodexScriptNames
 		end
 	end
 
+	# Game.ini as readable text. RPG Maker XP saves it in Windows-1252: the title
+	# "Pokemon Solar Light & Lunar Dark" has an accented e that is not valid UTF-8,
+	# and looking anything up in it ended the game before it started.
+	def self.game_ini
+		text = File.binread('Game.ini')
+		fix_encoding(text) || text
+	rescue SystemCallError
+		''
+	end
+
 	# A game whose program is not called Game (Uranium.exe, with Uranium.ini and
 	# Uranium.rgssad): when it is added, the app gives those files the names that
 	# every other game has, and leaves the original .ini next to Game.ini. Here
@@ -1413,7 +1423,9 @@ module RetrodexRuby18
 	# Now it raises LocalJumpError (Opalo: PField_RoamingPokemon and 73 more,
 	# e.g. Cut, Surf, Fly, items in battle). Turn the ones that use return
 	# into lambdas, still accepting any number of arguments as 1.8 did.
-	PROC_OPEN = /(?<![\w.:@$])proc(\s*\{\s*)\|\s*(\w+(?:\s*,\s*\w+)*)\s*\|/
+	# Procs without arguments too: Solar Light's pause menu asks each entry
+	# with "proc{ return $Trainer.party.length > 0 }" and closed the game.
+	PROC_OPEN = /(?<![\w.:@$])proc(\s*\{\s*+)(?:\|\s*(\w+(?:\s*,\s*\w+)*)\s*\||(?!\|))/
 
 	def self.block_end(src, i)
 		depth = 1
@@ -1444,8 +1456,8 @@ module RetrodexRuby18
 			out << src[pos...m.begin(0)]
 			stop = block_end(src, m.end(0))
 			if stop && src[m.end(0)...stop] =~ /^[^#\n]*\breturn\b/
-				args = m[2].split(',').map { |x| "#{x.strip}=nil" }.join(',')
-				out << "lambda#{m[1]}|#{args},*|"
+				args = m[2].to_s.split(',').map { |x| "#{x.strip}=nil," }.join
+				out << "lambda#{m[1]}|#{args}*|#{' ' unless m[2]}"
 				count += 1
 			else
 				out << m[0]
@@ -1615,7 +1627,7 @@ end
 
 # Xenoverse is a Ruby 1.8 game too, but its scripts are files
 # (Data/Scripts/*.rb): RetrodexXeno fixes them as the game reads them.
-$RETRODEX_RUBY18_FILES = ((File.read('Game.ini') rescue '') =~ /^\s*Title\s*=\s*Xenoverse/i) ? true : false
+$RETRODEX_RUBY18_FILES = (RetrodexScriptNames.game_ini =~ /^\s*Title\s*=\s*Xenoverse/i) ? true : false
 
 # Methods that Ruby 1.8 had and current Ruby removed. Added only for games that
 # needed the 1.8 syntax fix above, so newer games see standard Ruby.
@@ -2285,7 +2297,7 @@ module RetrodexControls
 	end
 
 	def self.game_title
-		@game_title ||= (File.read('Game.ini') rescue '')[/^\s*Title\s*=(.*)$/i, 1].to_s.strip
+		@game_title ||= RetrodexScriptNames.game_ini[/^\s*Title\s*=(.*)$/i, 1].to_s.strip
 	end
 end
 
@@ -2649,6 +2661,74 @@ module RetrodexSource
 		false
 	end
 end
+# Names of the files inside the game's archive (Game.rgssad, .rgss2a, .rgss3a).
+# Windows' RGSS finds them ignoring case; load_data here does not. Essentials'
+# pbResolveBitmap checks archived pictures with load_data, so Solar Light's
+# "Graphics/windowskins/frlgtextskin" (folder: Windowskins) was "missing" and
+# its speech bubbles had no window. Read once, and only when a name is missing.
+module RetrodexArchive
+	MASK = 0xFFFFFFFF
+
+	def self.find(path)
+		return nil unless path.is_a?(String)
+		key = path.tr("\\", "/").sub(/\A(\.\/)+/, "")
+		names[key.downcase]
+	end
+
+	def self.names
+		@names ||= begin
+			file = Dir.children(".").find { |n| n =~ /\.(rgssad|rgss2a|rgss3a)\z/i }
+			list = file ? read(file) : []
+			RetrodexSource.log("archive #{file}: #{list.length} names") if file
+			list.each_with_object({}) { |n, h| h[n.downcase] ||= n }
+		rescue Exception => e
+			RetrodexSource.log("archive names not read: #{e.class}: #{e.message}")
+			{}
+		end
+	end
+
+	def self.read(file)
+		File.open(file, "rb") do |f|
+			head = f.read(8).to_s
+			next [] unless head.start_with?("RGSSAD\0".b)
+			(head.getbyte(7) == 3 ? read_v3(f) : read_v1(f)).map { |n| n.force_encoding(Encoding::UTF_8).tr("\\", "/") }
+		end
+	end
+
+	def self.read_v1(f)
+		key = 0xDEADCAFE
+		size = f.size
+		out = []
+		while f.pos + 4 <= size
+			len = f.read(4).unpack1("V") ^ key
+			key = (key * 7 + 3) & MASK
+			break if len <= 0 || len > 4096
+			name = f.read(len).bytes.map do |b|
+				c = b ^ (key & 255)
+				key = (key * 7 + 3) & MASK
+				c
+			end
+			out << name.pack("C*")
+			bytes = f.read(4).unpack1("V") ^ key
+			key = (key * 7 + 3) & MASK
+			f.seek(bytes, IO::SEEK_CUR)
+		end
+		out
+	end
+
+	def self.read_v3(f)
+		key = (f.read(4).unpack1("V") * 9 + 3) & MASK
+		pad = [key].pack("V").bytes
+		out = []
+		while (entry = f.read(16)) && entry.length == 16
+			offset, _size, _key, len = entry.unpack("V4").map { |n| n ^ key }
+			break if offset == 0 || len > 4096
+			out << f.read(len).bytes.each_with_index.map { |b, i| b ^ pad[i % 4] }.pack("C*")
+		end
+		out
+	end
+end
+
 # mkxp-z's load_data opens files without its path cache: names that differ
 # only in case (Desolation: "Data/tilesets.rxdata" for Tilesets.rxdata) are
 # missing here and found on Windows. Retry with the real name.
@@ -2657,6 +2737,7 @@ def load_data(file, *rest)
 		super
 	rescue Errno::ENOENT
 		real = file.is_a?(String) ? RetrodexPath.real(file) : file
+		real = RetrodexArchive.find(file) || file if real == file
 		raise if real == file
 		super(real, *rest)
 	end
@@ -6349,6 +6430,160 @@ module RetrodexInsurgence
 end
 # <<< retrodex-insurgence
 
+# >>> retrodex-solar (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Solar Light & Lunar Dark 1.0.1 (Essentials 17.2, scripts in
+# Game.rgssad). Its Input reads the keyboard itself, and three of the phone's
+# buttons sent keys it does not know or uses for something else (R was the menu
+# key again, Y did nothing, so registered items could not be used). Phone
+# buttons like the other games: X/START open the menu, B runs when held, Y and
+# SELECT use the registered items, L and R turn pages. The controls page, the
+# title, the letter grid, the pictures and the texts that name PC keys show the
+# phone buttons. Then the errors of the game itself. Game files untouched.
+module RetrodexSolar
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: Megaevoluzione'],
+			['Y', 'Usa gli oggetti registrati'],
+			['L', 'Pagina su negli elenchi. PC: Box precedente'],
+			['R', "Pagina gi\u00f9 negli elenchi. PC: Box successivo"],
+			['SELECT', 'Usa gli oggetti registrati'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). In battle: Mega Evolution'],
+			['Y', 'Use the registered items'],
+			['L', 'Page up in lists. PC: previous Box'],
+			['R', 'Page down in lists. PC: next Box'],
+			['SELECT', 'Use the registered items'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). En combate: Megaevoluci\u00f3n"],
+			['Y', 'Usa los objetos registrados'],
+			['L', "P\u00e1gina arriba en las listas. PC: Caja anterior"],
+			['R', "P\u00e1gina abajo en las listas. PC: Caja siguiente"],
+			['SELECT', 'Usa los objetos registrados'],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). En combat : M\u00e9ga-\u00e9volution"],
+			['Y', "Utilise les objets enregistr\u00e9s"],
+			['L', "Page pr\u00e9c\u00e9dente. PC : Bo\u00eete pr\u00e9c\u00e9dente"],
+			['R', "Page suivante. PC : Bo\u00eete suivante"],
+			['SELECT', "Utilise les objets enregistr\u00e9s"],
+		],
+	}
+	TITLE_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]pokestart(\.png)?\z}i
+	NAMING_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]Naming[/\\]overlay_controls(\.png)?\z}i
+	FLIP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]Voltorb Flip[/\\]boardbg(\.png)?\z}i
+	# Letter grid: "F KEY" over the tabs, "X KEY" and "Z KEY" over BACK and OK.
+	NAMING_LABELS = [[28, 4, 196, 14, 'Y'], [294, 4, 80, 14, 'B'], [376, 4, 80, 14, 'X']]
+
+	# The keys the phone's buttons send: X is Z, Y is D, L is Q, R is W, SELECT is A.
+	KEYS = [
+		['when Input::A;     return [0x5A,0x57,0x59,0x10]', 'when Input::A;     return [0x5A,0x59,0x10]'],
+		['when Input::L;     return [0x41,0x51,0x21]', 'when Input::L;     return [0x51,0x21]'],
+		['when Input::R;     return [0x53,0x22]', 'when Input::R;     return [0x57,0x53,0x22]'],
+		['when Input::F5;    return [0x46,0x74,0x09]', 'when Input::F5;    return [0x46,0x74,0x09,0x44,0x41]'],
+	]
+	SCENE_MAP = [
+		["    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true",
+		 "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true"],
+		["    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1",
+		 "    if false\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1"],
+	]
+	RUN = [
+		['input = ($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::A)',
+		 'input = Input.press?(Input::B)'],
+	]
+	HELP = <<~'RUBY'
+		class ButtonEventScene < EventScene
+		  def initialize(viewport=nil)
+		    super
+		    Graphics.freeze
+		    addImage(0,0,"Graphics/Pictures/helpbg")
+		    pictureWait
+		    Graphics.transition(20)
+		    onCTrigger.set(method(:pbOnScreen1))
+		    onBTrigger.set(method(:pbOnScreen1))
+		  end
+
+		  def pbOnScreen1(scene,args)
+		    Graphics.freeze
+		    scene.dispose
+		    Graphics.transition(20)
+		  end
+		end
+	RUBY
+
+	# Errors of the game itself, on the PC too: each of these stopped the game
+	# or the battle's turn with an error message.
+	BUGS = [
+		# Guard Spec. used in battle.
+		['PItem_ItemEffects', [['if !scene.pbIsOpposing?(attacker.index)', 'if !battler.battle.pbIsOpposing?(battler.index)']]],
+		# Its own error window expects RPG Maker's names in the trace and failed
+		# here, hiding what went wrong: the engine's window shows it.
+		['Marin Scripting Utilities', [["  trace = ex.backtrace || caller\n  script_id =", "  raise ex\n  trace = ex.backtrace || caller\n  script_id ="]]],
+		# Deleting a Pokemon from the storage by box and place.
+		['Pokemon_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
+		# Summary of a Pokemon met in a place without a name.
+		['PScreen_Summary', [['mapname = INTL(', 'mapname = _INTL('], ['mapname = INTL(', 'mapname = _INTL(']]],
+	]
+	BERRY = [/\bWACCANBERRY\b/, 'WACANBERRY']
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Solar Light & Lunar Dark\b/i ? true : false
+	end
+
+	# The berry written with one C too many: picking it up stopped the event.
+	def self.fix_list(list)
+		list.each do |c|
+			c.parameters.each_with_index do |v, i|
+				c.parameters[i] = v.gsub(*BERRY) if v.is_a?(String) && v.b.include?('WACCANBERRY')
+			end
+		end
+	end
+
+	def self.draw_naming(b)
+		return unless b.width == 480 && b.height == 206
+		NAMING_LABELS.each do |x, y, w, h, label|
+			b.fill_rect(x, y, w, h, b.get_pixel(x + 1, y + 1))
+			b.font.bold = true rescue nil
+			b.font.size = 14
+			b.font.color = Color.new(248, 248, 240)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(label), 1)
+		end
+	end
+
+	def self.run
+		return unless game?
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('PSystem_Controls', 'Solar Light: phone buttons', KEYS)
+		patch.call('Scene_Map', 'Solar Light: X/START menu', SCENE_MAP)
+		patch.call('Game_Player_Visuals', 'Solar Light: hold B to run', RUN)
+		patch.call('Scene_Controls', 'Solar Light: phone controls page', replace: HELP)
+		BUGS.each { |name, changes| patch.call(name, "Solar Light: errors of #{name}", changes) }
+		RetrodexSource.on_load_data(/Map239\.rxdata\z/i) { |map| RetrodexSource.each_list(map) { |list| fix_list(list) } }
+		RetrodexControls.replace_picture(RetrodexPokeZ::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		RetrodexControls.replace_picture(TITLE_PICTURE, 178, 18) { |b| RetrodexGSVitro.draw_title(b) }
+		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
+		RetrodexControls.modify_picture(FLIP_PICTURE) { |b| RetrodexUranium::PICTURES['Voltorb Flip/boardbg'].call(b) }
+		RetrodexSource.log('Solar Light: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Solar Light changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-solar
+
 # >>> retrodex-slot-keys (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # The slot machine of nearly every Essentials game says "C STOP" and "X EXIT"
 # at the top of its picture (Reborn: Z), the PC's keys. On the phone the discs
@@ -6369,8 +6604,44 @@ module RetrodexSlotKeys
 		end
 	end
 
+	# Region map, Pokegear, jukebox, phone and badge case of the older
+	# Essentials: "X BACK" (and "C CALL") in white discs at the top right.
+	# Only a picture that has a disc right there is changed.
+	# "LLAMAR" (Opalo) is longer: its disc is further left.
+	TOP_PICTURES = {
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\](mapbg|jukeboxbg|pokegearbgf?|Pokegear[/\\]bg(_f)?)(\.png)?\z}i => [[410, 2, 'B']],
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]phonebg(\.png)?\z}i => [[290, 2, 'A'], [266, 2, 'A'], [410, 2, 'B']],
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]Pokegear[/\\]badgebg(\.png)?\z}i => [[402, 18, 'B']],
+	}
+
+	def self.white?(c)
+		c.red > 230 && c.green > 230 && c.blue > 230
+	end
+
+	# Left, right, top and bottom of the disc are white, the corners are not.
+	def self.disc?(b, x, y)
+		[[1, 12], [22, 12], [12, 1], [12, 22]].all? { |dx, dy| white?(b.get_pixel(x + dx, y + dy)) } &&
+			[[0, 0], [23, 0], [0, 23], [23, 23]].none? { |dx, dy| white?(b.get_pixel(x + dx, y + dy)) }
+	end
+
+	def self.draw_top(b, discs)
+		return if b.width != 512 || b.height != 384 || RetrodexControls.keyboard?
+		discs.each do |x, y, button|
+			next unless disc?(b, x, y)
+			white = b.get_pixel(x + 1, y + 12)
+			back = b.get_pixel(x - 2, y + 20)
+			b.fill_rect(x + 2, y + 6, 20, 12, white)
+			b.fill_rect(x + 4, y + 4, 16, 16, white)
+			b.fill_rect(x + 6, y + 2, 12, 20, white)
+			b.font.size = 22
+			b.font.color = back
+			b.draw_text(x, y + 1 + RetrodexControls.ink_offset(b, 22), 24, 22, button, 1)
+		end
+	end
+
 	def self.run
 		RetrodexControls.modify_picture(PICTURE) { |b| draw(b) }
+		TOP_PICTURES.each { |re, discs| RetrodexControls.modify_picture(re) { |b| draw_top(b, discs) } }
 	end
 end
 # <<< retrodex-slot-keys
@@ -6722,6 +6993,11 @@ module RetrodexKeyTexts
 			[/\AEn la carpeta del juego tienes un acceso directo.*\z/m, "Tu partida guardada est\u00e1 en los ajustes del juego, en Retrodex, por si quieres llevarla a otro dispositivo."],
 			[/\AIn the game folder you have a shortcut.*\z/m, "Your saved game is in the game's settings, in Retrodex, in case you want to take it to another device."],
 		],
+		'RetrodexSolar' => [
+			[/register a rod to the F5 key/, 'register a rod to the Y button'],
+			[/turn down and press enter!/, 'turn down and press A!'],
+			[/\bPress ESC to\b/, 'Press B to'],
+		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
 		],
@@ -6996,7 +7272,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar]
 	end
 
 	def self.rows
@@ -7179,6 +7455,7 @@ RetrodexInsurgence.run
 RetrodexSlotKeys.run
 RetrodexUranium.run
 RetrodexAnil.run
+RetrodexSolar.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run
