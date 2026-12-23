@@ -60,7 +60,28 @@ jobs:
             gh run download "$run" -n "$2" -D out
           }
           app desktop.yml retrodex-windows
-          app desktop-mac.yml retrodex-mac
+          # The Mac app: also when only its trial on the Apple chip found no free
+          # Mac, if mac-apple-chip.yml tried that very .dmg on one.
+          gh api "repos/$GH_REPO/actions/workflows/desktop-mac.yml/runs?branch=main&event=push&per_page=1" --jq '.workflow_runs[0]|"\(.id) \(.head_sha) \(.conclusion)"' > /tmp/run
+          read -r run sha result < /tmp/run
+          if [ "$result" = success ]; then
+            app desktop-mac.yml retrodex-mac
+          else
+            git diff --quiet "$sha" HEAD -- desktop src modules app.json package.json || { echo "::error::The Mac app has not finished on this code yet"; exit 1; }
+            gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs[]|"\(.name) \(.conclusion)"' > /tmp/jobs
+            grep -qx "mac success" /tmp/jobs || { echo "::error::The Mac app is not good on Intel"; exit 1; }
+            ! grep -qx "apple-chip failure" /tmp/jobs || { echo "::error::The Mac app is not good on the Apple chip"; exit 1; }
+            gh run download "$run" -n retrodex-mac -D out
+            (cd out; sha256sum Retrodex-*.dmg) > /tmp/dmg.txt
+            tried=
+            for id in $(gh api "repos/$GH_REPO/actions/workflows/mac-apple-chip.yml/runs?per_page=20" --jq '.workflow_runs[]|select(.head_repository.id == .repository.id and (.event == "push" or .event == "workflow_dispatch"))|.id'); do
+              rm -rf /tmp/tried
+              gh run download "$id" -p 'mac-tried-*' -D /tmp/tried 2>/dev/null || continue
+              if cat /tmp/tried/*/tried.txt | grep -qxFf /tmp/dmg.txt; then tried=$id; break; fi
+            done
+            [ -n "$tried" ] || { echo "::error::This Mac app was never tried on the Apple chip"; exit 1; }
+            echo "Tried on the Apple chip in run $tried"
+          fi
           .github/scripts/last-build.sh engine-windows.yml engine-windows-src out
           .github/scripts/last-build.sh engine-macos.yml engine-macos-src out
           .github/scripts/last-build.sh handheld.yml handheld-src out
