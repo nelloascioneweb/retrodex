@@ -2005,7 +2005,10 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_STATES = seconds after the start: save state 3, load it;
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
 //   RETRODEX_TEST_EMU_TOUCH = seconds during which the middle of the lower
-//     half of the picture (the DS touch screen) is tapped every 3 s.
+//     half of the picture (the DS touch screen) is tapped every 3 s;
+//   RETRODEX_TEST_EMU_ROTATE = seconds after the start: turn to landscape,
+//     then back to portrait 10 s later (the layout is logged each time);
+//   RETRODEX_TEST_EMU_REPORT = seconds after the start: "Report a problem".
 - (void)startTestScript
 {
   NSDictionary *env = NSProcessInfo.processInfo.environment;
@@ -2013,7 +2016,40 @@ static void WarnNotSaved(void)
   double states = [env[@"RETRODEX_TEST_EMU_STATES"] doubleValue];
   double exitAfter = [env[@"RETRODEX_TEST_EMU_EXIT"] doubleValue];
   double touch = [env[@"RETRODEX_TEST_EMU_TOUCH"] doubleValue];
+  double rotate = [env[@"RETRODEX_TEST_EMU_ROTATE"] doubleValue];
+  double report = [env[@"RETRODEX_TEST_EMU_REPORT"] doubleValue];
   __weak RetrodexEmuViewController *weak = self;
+  if (rotate > 0) {
+    void (^turn)(UIInterfaceOrientationMask, NSString *) = ^(UIInterfaceOrientationMask mask, NSString *name) {
+      RetrodexEmuViewController *vc = weak;
+      if (!vc || !vc.view.window.windowScene) return;
+      if (@available(iOS 16.0, *)) {
+        UIWindowSceneGeometryPreferencesIOS *prefs = [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+        [vc.view.window.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *e) {
+          EmuLog(@"test rotate %@ failed: %@", name, e);
+        }];
+      }
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        RetrodexEmuViewController *v = weak;
+        if (!v) return;
+        CGSize b = v.view.bounds.size;
+        EmuLog(@"test rotate %@: %.0fx%.0f layout %@", name, b.width, b.height,
+               v->_mode == RetrodexEmuModeGBA ? @"GBA" : v->_mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE");
+      });
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(rotate * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      turn(UIInterfaceOrientationMaskLandscapeRight, @"landscape");
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((rotate + 10) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      turn(UIInterfaceOrientationMaskPortrait, @"portrait");
+    });
+  }
+  if (report > 0) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(report * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      EmuLog(@"test report");
+      [weak reportProblem];
+    });
+  }
   if (touch > 0) {
     __block int n = 0;
     [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
@@ -2188,6 +2224,7 @@ static void CoreOptions(NSString *system)
   ApplyGeometry(av.geometry);
   LoadSramOnCore();
   EmuLog(@"ready: %ux%u %.2f fps, sound %.0f Hz", av.geometry.base_width, av.geometry.base_height, gFps, gSampleRate);
+  if (gVars.count("melonds_start_time_mode")) EmuLog(@"clock: %s, phone time %@", gVars["melonds_start_time_mode"].c_str(), NSDate.date);
 
   gTasks = [NSMutableArray new];
   gPaused.store(false);

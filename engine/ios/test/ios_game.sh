@@ -71,6 +71,7 @@ LOGPID=$!
 SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$ITEM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
 SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 \
 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_TEST_EMU_TOUCH=100 \
+SIMCTL_CHILD_RETRODEX_TEST_EMU_ROTATE=45 SIMCTL_CHILD_RETRODEX_TEST_EMU_REPORT=85 \
 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
   xcrun simctl launch --stdout="$SHOTS/stdout.txt" --stderr="$SHOTS/stderr.txt" "$DEVICE" $APP
 # Wait for the import (big games take minutes), then watch the game.
@@ -84,7 +85,18 @@ GAMES="$DATA/Library/Application Support/retrodex/games"
 echo "--- imported"; ls "$GAMES"; find "$GAMES" -maxdepth 3 -name retrodex.json -exec cat {} \; ; echo
 # GBA/DS: what the emulator left on disk (cartridge save, states, resume).
 echo "--- saves"; find "$DATA/Library/Application Support/retrodex/saves" -type f -exec ls -l {} \; 2>/dev/null | sed 's|.*/saves/||' | head -20
-echo "--- sound and speed"; grep -E "ready:|fps=|test touch|resume:" "$SHOTS/stdout.txt" | head -20 || true
+echo "--- sound and speed"; grep -E "ready:|fps=|test touch|test rotate|test report|clock:|resume:" "$SHOTS/stdout.txt" | head -30 || true
+# "Report a problem" from the game menu: saved, or already sent from the Library.
+echo "--- reports"; ls "$DATA/Library/Application Support/retrodex/reports" 2>/dev/null; grep -ho '"kind":"[a-z_]*"' "$DATA/Library/Application Support/retrodex/reports"/*.json 2>/dev/null || true
+grep -iE "report" "$OUT/app.log" | grep -v "test report" | tail -10 || true
+# GBA/DS: a few pictures of the game in the job log (title screen, language, turning).
+if grep -q "test touch" "$SHOTS/stdout.txt"; then
+  for n in 05 12 14 16 25 29; do
+    [ -f "$SHOTS/play-$n.png" ] || continue
+    sips -s format jpeg -s formatOptions 45 -Z 420 "$SHOTS/play-$n.png" --out /tmp/play-shot.jpg >/dev/null 2>&1 && \
+      echo "picture $GAME-play-$n: $(base64 < /tmp/play-shot.jpg | tr -d '\n')"
+  done
+fi
 echo "--- stdout"; tail -150 "$SHOTS/stdout.txt" || true
 echo "--- stderr"; tail -100 "$SHOTS/stderr.txt" || true
 echo "--- app log (Retrodex lines)"; grep -i "retrodex\|ruby\|error" "$OUT/app.log" | tail -150 || true
