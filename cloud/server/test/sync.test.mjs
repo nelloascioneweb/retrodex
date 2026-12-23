@@ -105,8 +105,8 @@ async function device(who, name) {
 
 test('a cartridge that was never saved is not a save', async () => {
   for (const n of [512, 8192, 131072])
-    for (const b of [0, 0xff]) assert.ok(isBlank(Buffer.alloc(n, b).toString('base64')));
-  assert.ok(!isBlank(Buffer.concat([Buffer.alloc(8191, 0xff), Buffer.from([1])]).toString('base64')));
+    for (const b of [0, 0xff]) assert.ok(isBlank('game.sav', Buffer.alloc(n, b).toString('base64')));
+  assert.ok(!isBlank('game.sav', Buffer.concat([Buffer.alloc(8191, 0xff), Buffer.from([1])]).toString('base64')));
   const phone = await device('blank', 'Phone');
   const pc = await device('blank', 'PC');
   const rom = { system: 'gba', romCode: 'BPRE', romTitle: 'FIRE' };
@@ -330,10 +330,28 @@ test('the playthrough is read from the cartridges', () => {
   assert.equal(read(Buffer.alloc(0x80000)), null);
   for (const size of [0x68, 0xb0]) {
     assert.equal(read(ds5(0x16117c68, 8, size)), '16117c68');
-    assert.ok(!isBlank(ds5(0x16117c68, 8, size).toString('base64')));
-    assert.ok(isBlank(ds5(0, 1, size).toString('base64')));
+    assert.ok(!isBlank('game.sav', ds5(0x16117c68, 8, size).toString('base64')));
+    assert.ok(isBlank('game.sav', ds5(0, 1, size).toString('base64')));
   }
-  for (const b of [randomBytes(0x80000), gba(0xaaaa1111, 8), ds(0x89a86a36)]) assert.ok(!isBlank(b.toString('base64')));
+  // Anything that may be a real save is not blank.
+  const real = ds5(0x1111, 5);
+  for (const [size, second] of [[0x68, 0x24000], [0xb0, 0x26000]]) {
+    const b = ds5(0, 1, size);
+    real.copy(b, second, 0, 0x24000);
+    assert.ok(!isBlank('game.sav', b.toString('base64')));
+  }
+  const empty = ds5(0, 1);
+  // Boundless Black 2: a save of 1 MB, with the second copy much further on.
+  const long = Buffer.concat([empty, Buffer.alloc(0x80000)]);
+  assert.ok(isBlank('game.sav', long.toString('base64')));
+  real.copy(long, 0xde400, 0x19400, 0x194b4);
+  assert.ok(!isBlank('game.sav', long.toString('base64')));
+  assert.ok(!isBlank('Game.rxdata', empty.toString('base64')));
+  assert.ok(!isBlank('game.sav', empty.subarray(0, 0x20000).toString('base64')));
+  const four = ds(0x89a86a36);
+  empty.copy(four, 0x19400, 0x19400, 0x194b4);
+  assert.ok(!isBlank('game.sav', four.toString('base64')));
+  for (const b of [randomBytes(0x80000), gba(0xaaaa1111, 8), ds(0x89a86a36)]) assert.ok(!isBlank('game.sav', b.toString('base64')));
 });
 
 test('Black 2 only started on the PC: the save of the phone comes, without questions', async () => {
@@ -348,6 +366,9 @@ test('Black 2 only started on the PC: the save of the phone comes, without quest
   phone.write(p, ds5(0x1111, 2), 'game.sav');
   assert.equal(await phone.sync.send(p), 'sent');
   pc.write(c, ds5(0, 1), 'game.sav');
+  // An older app had already read that file, and could not tell.
+  pc.memory.text = JSON.stringify({ games: {}, cloud: [], players: { [sha(ds5(0, 1))]: '' } });
+  pc.restart();
   assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
   assert.deepEqual(pc.content(c, 'game.sav'), ds5(0x1111, 2));
 });
@@ -443,7 +464,7 @@ test('a save copied by an app that could not read the player yet', async () => {
   phone.api.list = async (...a) => strip(await list(...a));
   const m = JSON.parse(phone.memory.text);
   m.games[p.path].base.matches = [];
-  delete m.players;
+  delete m.numbers;
   phone.memory.text = JSON.stringify({ ...m, cloud: strip(m.cloud), matches: { [sha(gba(0xaaaa1111, 8))]: '' } });
   phone.restart();
   assert.deepEqual(await phone.sync.beforePlay(p), { kind: 'go' });

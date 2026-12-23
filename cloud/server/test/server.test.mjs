@@ -95,9 +95,9 @@ test('an id nobody has is only signed out', async () => {
 test('a body bigger than allowed is refused, declared or not', async () => {
   const a = await device('otto', 'A');
   const headers = { Authorization: `Bearer ${a.session.token}`, 'Content-Type': 'application/octet-stream' };
-  const piece = new Uint8Array(1024 * 1024);
-  let left = 26;
-  const stream = new ReadableStream({ pull: (c) => (left-- > 0 ? c.enqueue(piece) : c.close()) });
+  // One byte too many, the last: a server that refuses earlier may cut the connection while the rest is still leaving.
+  const pieces = [...Array(24).fill(new Uint8Array(1024 * 1024)), new Uint8Array(1)];
+  const stream = new ReadableStream({ pull: (c) => (pieces.length ? c.enqueue(pieces.shift()) : c.close()) });
   const r = await go('/v1/blobs/' + sha('x'), { method: 'PUT', headers, body: stream, duplex: 'half' });
   assert.equal(r.status, 413);
   assert.equal((await a.call('POST', 'saves/x~1', 'x'.repeat(1024 * 1024 + 1))).status, 413);

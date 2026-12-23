@@ -17,14 +17,14 @@ export function matchOf(name: string, base64: string): string | null {
 
 /**
  * Written before the player ever saved: every byte 0 or 255 by an emulator, or
- * the empty save that Black, White, Black 2 and White 2 make at their first start.
+ * the empty save that Black, White, Black 2 and White 2 make at their first
+ * start. When in doubt it is not blank: then the player is asked.
  */
-export function isBlank(base64: string): boolean {
+export function isBlank(name: string, base64: string): boolean {
   if (/^(A+={0,2}|\/*(\/w==|\/\/8=)?)$/.test(base64)) return true;
-  // Only the start, up to the player's block.
-  const b = decode(base64.slice(0, Math.ceil((DS5_PLAYER + 0x100) / 3) * 4));
-  // The name and, after it, the number: nobody can be called nothing.
-  return ds5Player(b) && b.subarray(DS5_PLAYER + 4, DS5_PLAYER + 0x18).every((x) => x === 0);
+  if (!/\.sav$/i.test(name)) return false;
+  const b = decode(base64);
+  return b.length >= 0x80000 && gba(b) === null && ds4(b) === null && ds5Empty(b);
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -107,12 +107,29 @@ function ds4(b: Uint8Array): string | null {
 
 /** DS, fifth generation: the player's block has its own checksum, at a distance that depends on the game. */
 const DS5_PLAYER = 0x19400;
-const ds5Player = (b: Uint8Array): boolean =>
-  [
-    [0x68, 0x6a],
-    [0xb0, 0xb2],
-  ].some(([size, sum]) => DS5_PLAYER + sum + 2 <= b.length && crc(b, DS5_PLAYER, size) === u16(b, DS5_PLAYER + sum));
-const ds5 = (b: Uint8Array): string | null => (ds5Player(b) ? number(u32(b, DS5_PLAYER + 0x14)) : null);
+/** Size of the player's block, and how far the second copy of the save is. */
+const DS5_KINDS = [
+  [0x68, 0x24000],
+  [0xb0, 0x26000],
+];
+const ds5Kind = (b: Uint8Array) =>
+  DS5_KINDS.find(([size]) => DS5_PLAYER + size + 4 <= b.length && crc(b, DS5_PLAYER, size) === u16(b, DS5_PLAYER + size + 2));
+const ds5 = (b: Uint8Array): string | null => (ds5Kind(b) ? number(u32(b, DS5_PLAYER + 0x14)) : null);
+
+/** No name and no number in the first copy, and nobody in the second one either. */
+function ds5Empty(b: Uint8Array): boolean {
+  const kind = ds5Kind(b);
+  if (!kind) return false;
+  const [size, away] = kind;
+  const nobody = (at: number) => b.subarray(at + 4, at + 0x18).every((x) => x === 0);
+  const second = DS5_PLAYER + away;
+  if (!nobody(DS5_PLAYER) || !(nobody(second) || b.subarray(second, second + size).every((x) => x === 0xff))) return false;
+  // Hacks with a longer save (Boundless Black 2) keep the second copy elsewhere: any other player's block counts.
+  const start = u32(b, DS5_PLAYER);
+  for (let at = 0; at + size + 4 <= b.length; at += 0x100)
+    if (u32(b, at) === start && !nobody(at) && crc(b, at, size) === u16(b, at + size + 2)) return false;
+  return true;
+}
 
 /** CRC-16/CCITT. */
 function crc(b: Uint8Array, at: number, size: number): number {
