@@ -292,6 +292,25 @@ test('language of the DS games from their own words, and the full name of BB2', 
   assert.deepEqual([meta(short).title, meta(short).patchLanguage], ['BB2', undefined]);
 });
 
+test('the name found for a game is kept, never over the player\'s', async () => {
+  const app = make({ player });
+  const [, game] = await add(app, put(join(app.dir, 'due.nds'), black('Non sono della città, che anche '.repeat(20))));
+  // As an older version left it: no language, a name from the file.
+  const old = meta(game);
+  delete old.patchLanguage;
+  writeFileSync(join(game, 'retrodex.json'), JSON.stringify(old));
+  const listed = () => app.engine.listGames()[0];
+  assert.deepEqual([listed().headerCode, listed().romCrc, listed().source, listed().described], ['IREO', old.romCrc, 'due.nds', undefined]);
+  await app.engine.describeRom(game, 'another', 'No');
+  assert.equal(listed().title, 'Due');
+  await app.engine.describeRom(game, old.romCrc, 'Nuovo nome');
+  assert.deepEqual([listed().title, listed().patchLanguage, listed().described, listed().path], ['Nuovo nome', 'ITA', '1', game]);
+  assert.deepEqual({ ...meta(game), title: 0 }, { ...old, title: 0, patchLanguage: 'ITA', described: true });
+  await app.engine.renameGame(game, 'Il mio');
+  await app.engine.describeRom(game, old.romCrc, 'Altro');
+  assert.deepEqual([listed().title, listed().renamed], ['Il mio', '1']);
+});
+
 test('it starts with its own folders, and tells when it cannot', async () => {
   const app = make({ player, data: 'dati di Niccolò' });
   const [, game] = await add(app, put(join(app.dir, 'Città.gba'), gba()));

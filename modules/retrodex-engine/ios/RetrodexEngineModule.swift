@@ -99,6 +99,17 @@ public class RetrodexEngineModule: Module {
           for key in ["patchLanguage", "patchAuthor"] {
             if let v = meta[key] as? String, !v.isEmpty { game[key] = v }
           }
+          if let system {
+            // What titles.ts names a GBA/GB/DS game from.
+            for key in ["romCrc", "romTitle", "source", "patchName", "patchSource"] {
+              if let v = meta[key] as? String, !v.isEmpty { game[key] = v }
+            }
+            for key in ["renamed", "described"] where (meta[key] as? Bool) == true { game[key] = "1" }
+            if let rom = meta["rom"] as? String,
+               let header = RetrodexHandheld.checkHeader(dir.appendingPathComponent(rom), system) {
+              game["headerCode"] = header.code
+            }
+          }
           return game
         }
     }
@@ -191,6 +202,25 @@ public class RetrodexEngineModule: Module {
           meta["title"] = clean
           meta["renamed"] = true
         }
+      }
+    }
+
+    // Keeps the name found by titles.ts, never over the player's, and the
+    // language of games added by older versions.
+    AsyncFunction("describeRom") { (gamePath: String, crc: String, title: String) in
+      let game = URL(fileURLWithPath: gamePath)
+      let before = RetrodexImport.readMeta(game)
+      guard RetrodexHandheld.isHandheldGame(game), let rom = before["rom"] as? String, let system = before["system"] as? String else {
+        throw Exception(name: "ERR_NO_GAME", description: "Not a ROM: \(gamePath)", code: "ERR_NO_GAME")
+      }
+      let known = (before["patchLanguage"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      let language = known ?? RetrodexHandheld.romLanguage(game.appendingPathComponent(rom), system)
+      // With another checksum a patch arrived meanwhile: it is another game now.
+      guard (RetrodexImport.readMeta(game)["romCrc"] as? String) == crc else { return }
+      RetrodexImport.writeMeta(game) { meta in
+        if (meta["renamed"] as? Bool) != true, !title.isEmpty { meta["title"] = title }
+        if let language { meta["patchLanguage"] = language }
+        meta["described"] = true
       }
     }
 

@@ -58,7 +58,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
     now
   ),
   ...all(
-    'deleteGame renameGame pickZip importZip inspectZip prepareZip applyPatch exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy',
+    'deleteGame renameGame describeRom pickZip importZip inspectZip prepareZip applyPatch exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy',
     later
   ),
   canSyncSaves: () => true,

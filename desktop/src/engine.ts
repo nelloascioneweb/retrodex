@@ -232,6 +232,7 @@ export class Engine {
           gridCredit: art.gridCredit,
           patchLanguage: meta.patchLanguage as string | undefined,
           patchAuthor: meta.patchAuthor as string | undefined,
+          ...(system && this.romFacts(path, system, meta)),
         };
         return {
           folder,
@@ -241,6 +242,39 @@ export class Engine {
           ...Object.fromEntries(Object.entries(optional).filter(([, v]) => v)),
         };
       });
+  }
+
+  /** What titles.ts names the game from. */
+  private romFacts(path: string, system: string, meta: Meta): Record<string, string | undefined> {
+    const text = (key: string) => (meta[key] ? String(meta[key]) : undefined);
+    let headerCode: string | undefined;
+    try {
+      headerCode = romHeader(this.rom(path), system)?.code;
+    } catch {
+      // The ROM is missing or being replaced.
+    }
+    return {
+      headerCode,
+      romCrc: text('romCrc'),
+      romTitle: text('romTitle'),
+      source: text('source'),
+      patchName: text('patchName'),
+      patchSource: text('patchSource'),
+      renamed: meta.renamed ? '1' : undefined,
+      described: meta.described ? '1' : undefined,
+    };
+  }
+
+  /** Keeps the name found by titles.ts, never over the player's, and the language of games added by older versions. */
+  async describeRom(path: string, crc: string, title: string): Promise<void> {
+    const game = this.game(path);
+    const system = this.system(game);
+    if (!system) return;
+    const language = this.meta(game).patchLanguage || romLanguage(this.rom(game), system) || undefined;
+    const meta = this.meta(game);
+    // A patch arrived meanwhile: it is another game now.
+    if (meta.romCrc !== crc) return;
+    this.writeMeta(game, { ...(!meta.renamed && title && { title }), patchLanguage: language, described: true });
   }
 
   private iniTitle(game: string): string | null {

@@ -1,0 +1,29 @@
+// The names GBA, GB and DS games get by themselves (modules/retrodex-engine/src/titles.ts).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { nameOfFile, romName } from '../../modules/retrodex-engine/src/titles.ts';
+
+test('a tried hack has its name whatever its file is called', () => {
+  const rom = (facts) => romName({ title: 'Old', ...facts });
+  assert.equal(rom({ romCrc: '57FB78BD', headerCode: 'IMWE', source: 'mio.nds' }), 'Boundless Black 2 DEFINITIVE');
+  assert.equal(rom({ romCrc: '4457580c', headerCode: 'IMWE', source: 'BB2.nds' }), 'Boundless Black 2 STANDARD');
+  // A version never seen: its header tells the hack, the file the rest.
+  assert.equal(rom({ romCrc: '1', headerCode: 'IMWE', source: 'BB2 DEFINITIVE 1.2.0.nds' }), 'Boundless Black 2 DEFINITIVE');
+  assert.equal(rom({ romCrc: '1', headerCode: 'IMWE', source: 'Pokemon - Black Version 2 (USA).nds', patchName: 'boundless-black-2-v1.0.9.xdelta' }), 'Boundless Black 2');
+  assert.equal(rom({ romCrc: '1', headerCode: 'IMWE', source: 'Black 2.nds', patchName: 'la patch.xdelta' }), 'Boundless Black 2');
+  assert.equal(rom({ romCrc: '4B3D4957', headerCode: 'BPRE', source: 'Fire Red.gba', patchName: 'a.ups' }), 'Unbound');
+  assert.equal(rom({ romCrc: '4B3D4957', headerCode: 'BPRE', source: 'Fire Red.gba', patchName: 'Pokemon Unbound Official.ups' }), 'Pokemon Unbound');
+  assert.equal(rom({ romCrc: 'BD59369C', headerCode: 'IPKJ', source: 'originhg-4.0.3-EN-1.0.0-RC8.nds' }), 'Origin HeartGold');
+});
+
+test('other games: from the patch or the file, from the header when those say nothing', () => {
+  const rom = (facts) => romName({ title: 'Old', romCrc: '1', romTitle: 'TINY HERO', headerCode: 'ZZZE', ...facts });
+  assert.equal(rom({ source: '1636 - Tiny Hero (U)(Someone).gba' }), 'Tiny Hero');
+  assert.equal(rom({ source: 'tiny_hero_2 v1.4.gba' }), 'Tiny hero 2');
+  assert.equal(rom({ source: '1.gba' }), 'Tiny Hero');
+  assert.equal(rom({ source: 'Tiny Hero.gba', patchName: 'big-adventure-3-v2.0b.ups' }), 'Big adventure 3');
+  assert.equal(rom({ source: 'Tiny Hero.gba', patchName: 'patch.ups', patchSource: 'Big Adventure (ITA).zip' }), 'Big Adventure');
+  assert.equal(rom({ source: 'game.gb', romTitle: '' }), 'Old');
+  assert.equal(nameOfFile('Città 2.nds'), 'Città 2');
+});

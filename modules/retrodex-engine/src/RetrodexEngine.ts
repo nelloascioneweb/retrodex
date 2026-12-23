@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core';
 import { PRELOAD_SOURCE } from './preload.generated';
+import { romName } from './titles';
 
 /** Which engine runs a game: RPG Maker (mkxp-z) or a handheld emulator. */
 export type GameSystem = 'rgss' | 'gba' | 'gb' | 'gbc' | 'nds';
@@ -29,6 +30,17 @@ export type InstalledGame = {
   /** Who made the downloaded covers. */
   heroCredit?: string;
   gridCredit?: string;
+  /** GBA/GB/DS games, 0.2.18 and later: what they are, for their name (titles.ts). */
+  romCrc?: string;
+  romTitle?: string;
+  headerCode?: string;
+  source?: string;
+  patchName?: string;
+  patchSource?: string;
+  /** "1" when the player chose the name. */
+  renamed?: string;
+  /** "1" when its name and language were already looked for. */
+  described?: string;
 };
 
 export type GameArchive = {
@@ -191,6 +203,7 @@ export type NativeEngine = {
   saveErrorReport?(json: string): void;
   deleteGame?(path: string): Promise<void>;
   renameGame?(path: string, title: string): Promise<void>;
+  describeRom?(path: string, crc: string, title: string): Promise<void>;
   emulatorsInstalled?(): boolean;
   pickZip?(): Promise<PickedZip | null>;
   importZip?(uri: string, name: string, size: number): Promise<string>;
@@ -245,9 +258,25 @@ export function getGamesDirectory(): string | null {
   return native ? native.getGamesDirectory() : null;
 }
 
+/** Names on their way to the games, or that could not be written: once is enough. */
+const describing = new Set<string>();
+
 /** Games found in the games folder (subfolders that contain Game.ini). */
 export function listGames(): InstalledGame[] {
-  return native ? native.listGames() : [];
+  if (!native) return [];
+  const games = native.listGames();
+  if (!native.describeRom) return games;
+  return games.map((game) => {
+    if (!game.romCrc) return game;
+    const title = game.renamed ? game.title : romName(game);
+    const task = `${game.path}\n${game.romCrc}\n${title}`;
+    if ((title !== game.title || !game.described) && !describing.has(task)) {
+      // Kept in the game too, for the menu inside it and the exported saves.
+      describing.add(task);
+      native.describeRom!(game.path, game.romCrc, title).catch((e) => console.warn('[Retrodex] name', e));
+    }
+    return { ...game, title };
+  });
 }
 
 /** .zip files waiting in the games folder. */

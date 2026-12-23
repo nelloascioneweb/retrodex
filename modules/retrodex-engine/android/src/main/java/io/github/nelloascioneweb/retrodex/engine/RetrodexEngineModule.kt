@@ -975,6 +975,19 @@ class RetrodexEngineModule : Module() {
       .filter { it.isDirectory && it.canonicalFile != top.canonicalFile }
       .any { ((if (isHandheldGame(it)) it else findGameFolder(it)) ?: it).name == game.name }
 
+  /** What titles.ts names a GBA/GB/DS game from. */
+  private fun romFacts(game: File, system: String, meta: JSONObject): Map<String, String> {
+    val code = try {
+      Handheld.checkHeader(File(game, meta.optString("rom")), system)?.code
+    } catch (e: IOException) {
+      null // the ROM is missing or being replaced
+    }
+    return listOf("romCrc", "romTitle", "source", "patchName", "patchSource")
+      .filter { meta.optString(it).isNotEmpty() }.associateWith { meta.optString(it) } +
+      listOf("renamed", "described").filter { meta.optBoolean(it) }.associateWith { "1" } +
+      (code?.let { mapOf("headerCode" to it) } ?: emptyMap())
+  }
+
   private fun gameInfo(game: File): Map<String, String?> {
     if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
     val meta = readMeta(game)
@@ -1626,6 +1639,24 @@ class RetrodexEngineModule : Module() {
       }
     }
 
+    // Keeps the name found by titles.ts, never over the player's, and the
+    // language of games added by older versions.
+    AsyncFunction("describeRom") { gamePath: String, crc: String, title: String ->
+      val game = File(gamePath)
+      if (!isHandheldGame(game)) throw IllegalArgumentException("Not a ROM: $gamePath")
+      val before = readMeta(game)
+      val language = before.optString("patchLanguage").ifEmpty { null }
+        ?: Handheld.romLanguage(File(game, before.optString("rom")), before.optString("system"))
+      // With another checksum a patch arrived meanwhile: it is another game now.
+      if (readMeta(game).optString("romCrc") == crc) {
+        writeMeta(game) {
+          if (!it.optBoolean("renamed") && title.isNotEmpty()) it.put("title", title)
+          if (language != null) it.put("patchLanguage", language)
+          it.put("described", true)
+        }
+      }
+    }
+
     Function("emulatorsInstalled") {
       val dir = File(context.applicationInfo.nativeLibraryDir)
       listOf("liblibretrodroid.so", "libmgba_libretro.so", "libmelondsds_libretro.so").all { File(dir, it).exists() }
@@ -1690,7 +1721,8 @@ class RetrodexEngineModule : Module() {
             } +
             listOf("patchLanguage", "patchAuthor")
               .filter { meta.optString(it).isNotEmpty() }
-              .associateWith { meta.optString(it) }
+              .associateWith { meta.optString(it) } +
+            (if (system != null) romFacts(dir, system, meta) else emptyMap())
         }
       games
     }
