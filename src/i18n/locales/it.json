@@ -221,7 +221,7 @@
     "playDownloadedBody": "Riavvia Retrodex per installarlo: ci vogliono pochi secondi e giochi e salvataggi restano.",
     "restartInstall": "Riavvia e installa",
     "playError": "Aggiornamento non riuscito. Riprova più tardi o aggiorna dal Play Store.",
-    "elsewhereBody": "Retrodex {{version}} è uscita. Se l'hai presa da Google Play, aggiornala lì. Altrimenti la trovi dove hai scaricato questa.",
+    "elsewhereBody": "Retrodex {{version}} è uscita. Se l'hai presa da Google Play, aggiornala lì: a volte arriva qualche ora dopo. Altrimenti la trovi dove hai scaricato questa.",
     "keepPlaying": "Continua a giocare",
     "fromBrowser": "Scarica dal browser"
   },
