@@ -90,6 +90,16 @@ enum RetrodexHandheld {
       .trimmingCharacters(in: .whitespaces)
   }
 
+  /// A DS ROM as it is on the cartridge, with its first 2 KB (secure area)
+  /// encrypted: it plays, but patches are made for the usual decrypted copies.
+  static func isEncrypted(_ rom: URL, _ system: String) -> Bool {
+    let h = [UInt8](head(rom, 0x4008))
+    // Only programs that start at 0x4000 have a secure area.
+    guard system == "nds", h.count == 0x4008, h[0x20..<0x24].elementsEqual([0, 0x40, 0, 0]) else { return false }
+    let start = h[0x4000...]
+    return !start.elementsEqual([0xFF, 0xDE, 0xFF, 0xE7, 0xFF, 0xDE, 0xFF, 0xE7]) && start.contains { $0 != 0 }
+  }
+
   /// Checks the header of a ROM file; nil when it is not a ROM of [system].
   static func checkHeader(_ rom: URL, _ system: String) -> RomHeader? {
     let h = [UInt8](head(rom, 0x200))
@@ -252,7 +262,7 @@ enum RetrodexHandheld {
 
   /// Applies a ROM hack patch (IPS/UPS/BPS/xdelta) to an imported ROM. A
   /// patch made for another ROM is refused (ERR_ROM_WRONG or
-  /// ERR_ROM_ALREADY_PATCHED) and the game is left as it was.
+  /// ERR_ROM_ALREADY_PATCHED, ERR_ROM_ENCRYPTED) and the game is left as it was.
   static func applyRomPatch(uri: String, pickedName: String, game: URL, progress: @escaping (Int64, Int64, Int) -> Void) throws -> Int {
     let meta = RetrodexImport.readMeta(game)
     let system = meta["system"] as? String ?? ""
@@ -294,7 +304,7 @@ enum RetrodexHandheld {
       let kind = text.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
       let code: String
       switch kind {
-      case "wrong", "source": code = "ERR_ROM_WRONG"
+      case "wrong", "source": code = isEncrypted(rom, system) ? "ERR_ROM_ENCRYPTED" : "ERR_ROM_WRONG"
       case "already": code = "ERR_ROM_ALREADY_PATCHED"
       case "patch": code = "ERR_PATCH_DAMAGED"
       default: code = "ERR_PATCH_IO"

@@ -42,6 +42,7 @@ import {
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
 import {
   isCartridgeSave,
+  isEncrypted,
   isRomPatch,
   isSystem,
   MAX_SAVE,
@@ -511,7 +512,7 @@ export class Engine {
       );
       if (code !== 0) {
         const e = patchError(said);
-        throw new CodedError(e.code, e.message);
+        throw new CodedError(e.code === 'ERR_ROM_WRONG' && isEncrypted(rom, system) ? 'ERR_ROM_ENCRYPTED' : e.code, e.message);
       }
       if (!existsSync(out) || !romHeader(out, system))
         throw new CodedError('ERR_PATCH_DAMAGED', `The patched file is not a ${system} ROM`);

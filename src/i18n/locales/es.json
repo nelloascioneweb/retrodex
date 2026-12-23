@@ -98,13 +98,13 @@
   },
   "add": {
     "title": "Añadir juego",
-    "intro": "Necesitas el archivo del juego. Si hay un parche de traducción, elígelo también. Descárgalos de las páginas oficiales de sus creadores.",
+    "intro": "Necesitas el archivo del juego. Si hay un parche (una traducción o un juego modificado), elígelo también. Descárgalos de las páginas oficiales de sus creadores.",
     "introPatch": "Elige el parche para {{title}}: Retrodex lo aplica al juego que ya tienes en la Biblioteca.",
     "newInstead": "Añadir un juego nuevo",
     "dropHere": "Suelta aquí el juego o el parche",
     "gameLabel": "Archivo del juego",
     "gameHint": "Archivo .zip, .rar o .7z",
-    "patchLabel": "Parche de traducción",
+    "patchLabel": "Parche",
     "patchHint": "Opcional · .zip, .rar o .7z",
     "choose": "Elegir archivo",
     "import": "Importar",
@@ -148,7 +148,7 @@
     "errorPatchData": "Los datos del parche están dañados o tienen un formato desconocido. El juego no se ha modificado.",
     "errorPatchWrite": "No se pudieron escribir los archivos de la traducción (¿memoria llena?). El juego ha quedado como estaba.",
     "gameZipHintRom": "Archivo .zip, .rar o .7z del juego (también con el parche ya dentro), o una ROM .gba, .gb o .nds",
-    "patchZipHintRom": ".zip, .rar o .7z de la traducción, o un parche .ups, .bps, .ips o .xdelta para la ROM",
+    "patchZipHintRom": "Archivo .zip, .rar o .7z con el parche, o un parche .ups, .bps, .ips o .xdelta para la ROM",
     "errorNotGameRom": "Este archivo no contiene un juego completo (RPG Maker, GBA o DS). Si es un parche, ponlo en el recuadro 2.",
     "errorRomPatchInGame": "Este archivo es un parche para una ROM: ponlo en el recuadro 2 y elige la ROM en el recuadro 1.",
     "errorRomInPatch": "Este archivo es una ROM, no un parche: ponlo en el recuadro 1.",
@@ -157,6 +157,7 @@
     "errorRomNeedsUpdate": "Los juegos de GBA y DS necesitan una versión más reciente de Retrodex.",
     "errorNotRom": "Este archivo no es una ROM válida (GBA, GB o DS) o está dañado.",
     "errorRomWrong": "Este parche se hizo para otra versión de la ROM (otra región o revisión), o esta copia de la ROM está dañada o modificada. El archivo léeme del parche indica cuál necesita. La ROM no se ha modificado.",
+    "errorRomEncrypted": "Esta copia de la ROM tiene la parte inicial cifrada, como en el cartucho. Los parches se hacen para las copias descifradas (\"decrypted\"), las más comunes: usa una de esas, de la misma región y revisión. La ROM no se ha modificado.",
     "errorRomAlreadyPatched": "Esta ROM ya tiene el parche: puedes jugarla tal cual.",
     "errorPatchDamaged": "El parche está dañado o incompleto: descárgalo de nuevo. La ROM no se ha modificado.",
     "errorPatchXdelta": "Los parches xdelta llegarán con una próxima actualización de Retrodex. La ROM no se ha modificado."
@@ -510,7 +511,7 @@
       "coverPick": "Elegir portada del PC"
     },
     "add": {
-      "intro": "Necesitas el archivo del juego. Si hay un parche de traducción, elígelo también. Descárgalos de las páginas oficiales de sus creadores. También puedes arrastrarlos a esta ventana. ¿Ya tienes el juego en una carpeta? Elige su Game.exe.",
+      "intro": "Necesitas el archivo del juego. Si hay un parche (una traducción o un juego modificado), elígelo también. Descárgalos de las páginas oficiales de sus creadores. También puedes arrastrarlos a esta ventana. ¿Ya tienes el juego en una carpeta? Elige su Game.exe.",
       "errorInstaller": "Este parche es un instalador que Retrodex todavía no conoce (archivos .bat, .ps1 o .exe): no puedo aplicarlo por ti.",
       "checkingDownload": "Leyendo el archivo… {{percent}}%"
     },

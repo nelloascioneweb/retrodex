@@ -158,6 +158,18 @@ export function plainSave(data: Buffer): Buffer {
   return at >= 0 && at >= data.length - 256 ? data.subarray(0, at) : data;
 }
 
+/**
+ * A DS ROM as it is on the cartridge, with its first 2 KB (secure area)
+ * encrypted: it plays, but patches are made for the usual decrypted copies.
+ */
+export function isEncrypted(rom: string, system: string): boolean {
+  const h = readHead(rom, 0x4008);
+  // Only programs that start at 0x4000 have a secure area.
+  if (system !== 'nds' || h.length < 0x4008 || h.readUInt32LE(0x20) !== 0x4000) return false;
+  const start = h.toString('hex', 0x4000);
+  return start !== 'ffdeffe7ffdeffe7' && start !== '0000000000000000';
+}
+
 /** What the player says when a patch fails ("kind:message"), as the app's error codes. */
 export function patchError(text: string): { code: string; message: string } {
   const line = /^(wrong|source|already|patch|io):.*$/m.exec(text);

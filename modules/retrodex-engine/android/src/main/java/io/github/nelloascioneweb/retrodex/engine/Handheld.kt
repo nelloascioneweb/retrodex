@@ -152,6 +152,25 @@ object Handheld {
     }
   }
 
+  /**
+   * A DS ROM as it is on the cartridge, with its first 2 KB (secure area)
+   * encrypted: it plays, but patches are made for the usual decrypted copies.
+   */
+  fun isEncrypted(rom: File, system: String): Boolean = system == "nds" && RandomAccessFile(rom, "r").use { f ->
+    if (f.length() < 0x8000) return false
+    // Only programs that start at 0x4000 have a secure area.
+    if (hex(f, 0x20, 4) != "00400000") return false
+    val start = hex(f, 0x4000, 8)
+    start != "ffdeffe7ffdeffe7" && start != "0000000000000000"
+  }
+
+  private fun hex(f: RandomAccessFile, at: Long, n: Int): String {
+    val b = ByteArray(n)
+    f.seek(at)
+    f.readFully(b)
+    return b.joinToString("") { "%02x".format(it) }
+  }
+
   data class RomHeader(val title: String, val code: String)
 
   private fun ascii(h: ByteArray, at: Int, n: Int) =

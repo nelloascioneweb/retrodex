@@ -201,6 +201,16 @@ test('a patch makes the hack, a wrong one leaves the game as it was', async () =
     io: 'ERR_PATCH_IO',
     broken: 'ERR_PATCH_DAMAGED',
   };
+  // A DS ROM still encrypted as on the cartridge: the reason is that, not another version.
+  for (const [start, code] of [['0123456789abcdef', 'ERR_ROM_ENCRYPTED'], ['ffdeffe7ffdeffe7', 'ERR_ROM_WRONG']]) {
+    const ds = Buffer.concat([nds(), Buffer.alloc(0x6000)]);
+    ds.writeUInt32LE(0x4000, 0x20);
+    ds.write(start, 0x4000, 'hex');
+    const [, two] = await add(app, put(join(app.dir, start + '.nds'), ds));
+    for (const word of ['wrong', 'source']) await assert.rejects(apply(app, put(join(app.dir, 'a.xdelta'), patch(word, '\xd6\xc3\xc4\0')), two), { code });
+    await assert.rejects(apply(app, put(join(app.dir, 'a.xdelta'), patch('patch', '\xd6\xc3\xc4\0')), two), { code: 'ERR_PATCH_DAMAGED' });
+    assert.ok(readFileSync(join(two, 'game.nds')).equals(ds));
+  }
   const before = meta(game);
   for (const [word, code] of Object.entries(codes))
     await assert.rejects(apply(app, put(join(app.dir, word + '.ups'), patch(word)), game), { code }, word);
