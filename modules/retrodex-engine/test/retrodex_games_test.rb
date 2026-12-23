@@ -1449,4 +1449,31 @@ class RetrodexGamesTest < Minitest::Test
     refute RetrodexAnil.game?
   end
 
+  def test_anil_events
+    cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
+    page = Struct.new(:list); ev = Struct.new(:pages); map = Struct.new(:events)
+    on = ->(list) { map.new({ 1 => ev.new([page.new(list)]) }) }
+    list = [cmd.(355, "$PokemonGlobal.diving=false"), cmd.(355, "pbPokemonFollow(20)"), cmd.(121, 1, 1, 1), cmd.(0)]
+    RetrodexAnil.back_home(on.(list))
+    assert_equal [355, 121, 0], list.map(&:code)
+    list = [cmd.(101, "a"), cmd.(231, 1), cmd.(101, "Es recomendable"), cmd.(401, "la opci\u00f3n VSYNC"), cmd.(235, 1), cmd.(101, "b"), cmd.(0)]
+    RetrodexAnil.no_vsync_notice(on.(list))
+    assert_equal [["a"], ["b"], []], list.map(&:parameters)
+  end
+
+  # The discs of the slot machine; a picture with a plain top stays as it is.
+  def test_slot_machine_buttons
+    assert_match RetrodexSlotKeys::PICTURE, "Graphics/Pictures/Slot Machine/bg"
+    assert_match RetrodexSlotKeys::PICTURE, "Graphics/UI/Slot Machine/bg.png"
+    refute_match RetrodexSlotKeys::PICTURE, "Graphics/Pictures/Slot Machine/images"
+    bmp = Struct.new(:width, :top, :rects) do
+      def get_pixel(x, _y); [294, 414].include?(x) ? top : :back; end
+      def fill_rect(*r); rects << r; end
+    end
+    [bmp.new(512, :back, []), bmp.new(640, :ink, [])].each do |b|
+      RetrodexSlotKeys.draw(b)
+      assert_empty b.rects
+    end
+  end
+
 end

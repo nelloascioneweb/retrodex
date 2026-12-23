@@ -2651,8 +2651,8 @@ def load_data(file, *rest)
 		raise if real == file
 		super(real, *rest)
 	end
-	# load_data(file, true): the file's bytes, not its data.
-	return data if rest[0]
+	# load_data(file, true), or the engine's own reading: the file's bytes, not its data.
+	return data if rest[0] || data.is_a?(String)
 	RetrodexSource.data_hooks.each do |re, blk|
 		next unless file.to_s =~ re
 		begin
@@ -5446,6 +5446,7 @@ module RetrodexAnil
 		["  \"order\"       => 120,\n  \"type\"        => EnumOption,\n  \"condition\"   => proc { next !$joiplay },\n", "  \"order\"       => 120,\n  \"type\"        => EnumOption,\n#{NO}"],
 		["  \"parameters\"  => [_INTL(\"S\u00ed\"), _INTL(\"No\")],\n  \"condition\"   => proc { next !$joiplay },\n", "  \"parameters\"  => [_INTL(\"S\u00ed\"), _INTL(\"No\")],\n#{NO}"],
 	]
+	SUMMARY = [["282, 2, \"[D]: Descripci\u00f3n\"", "282, 2, \"[\#{RetrodexAnil.key('Y', 'D')}]: Descripci\u00f3n\""]]
 	TEXT_ENTRY = [["  if ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n", "  if RetrodexControls.keyboard? && ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n"]]
 
 	PLUGINS = [
@@ -5458,10 +5459,16 @@ module RetrodexAnil
 		]],
 		['Anil: phone buttons in the pause menu', [
 			["['[S] Fly',", "[\"[\#{RetrodexAnil.key('<', 'S')}] Fly\","],
-			["[\"[A] Vial (", "[\"[\#{RetrodexControls.label('SELECT')}] Vial ("],
+			["[\"[A] Vial (", "[\"[\#{RetrodexAnil.key('SEL', 'A')}] Vial ("],
 			["['[D] Radar',", "[\"[\#{RetrodexControls.label('Y')}] Radar\","],
 			["[\"[W] Inf. Rep.\"", "[\"[\#{RetrodexControls.label('R')}] Inf. Rep.\""],
 			["[_INTL('[F1] Controls')", "[_INTL('[F1] Controls').sub('F1', RetrodexAnil.key('>', 'F1'))"],
+		]],
+		['Anil: phone buttons in the photos', [
+			["[\"C: Open photo\"", "[RetrodexAnil.key('A', 'C') + \": Open photo\""],
+			["[\"X: Exit\"", "[RetrodexAnil.key('B', 'X') + \": Exit\""],
+			["[\"C: Open photo\"", "[RetrodexAnil.key('A', 'C') + \": Open photo\""],
+			["[\"X: Exit\"", "[RetrodexAnil.key('B', 'X') + \": Exit\""],
 		]],
 		# Pictures of the party for who streams the game: a folder nobody sees.
 		['Anil: no streamer options', [
@@ -5469,6 +5476,32 @@ module RetrodexAnil
 			["  \"name\"        => _INTL(\"Graficos streamer\"),\n", "  \"name\"        => _INTL(\"Graficos streamer\"),\n#{NO}"],
 		]],
 	]
+
+	# The new game's screen that sends to the VSync option, no longer there: from
+	# its picture to when the picture goes away.
+	def self.no_vsync_notice(map)
+		map.events.each_value do |e|
+			e.pages.each do |page|
+				list = page.list
+				text = list.index { |c| c.code == 401 && c.parameters[0].to_s.b.include?('VSYNC') } or next
+				from = (0...text).select { |i| list[i].code == 231 }.last
+				to = (text...list.length).find { |i| list[i].code == 235 }
+				next unless from && to
+				list.slice!(from..to)
+				RetrodexSource.log('Anil: no notice of the VSync option')
+			end
+		end
+	end
+
+	# Back home after losing with no Pokemon Center visited yet: the event ends
+	# with a script that does not exist, so it stopped there with an error.
+	def self.back_home(map)
+		RetrodexSource.each_list(map) do |list|
+			i = list.index { |c| c.code == 355 && c.parameters[0].to_s =~ /\ApbPokemonFollow\(20\)\s*\z/ } or next
+			list.delete_at(i)
+			RetrodexSource.log('Anil: back home after a lost battle')
+		end
+	end
 
 	def self.key(phone, pc)
 		RetrodexControls.keyboard? ? pc : phone
@@ -5530,9 +5563,31 @@ module RetrodexAnil
 				RetrodexControls.symbol(b, 4, i * 28 + 3, 22, 22, name)
 			end
 		end,
+		'Titles/start' => ->(b) { draw_start(b) },
 		'UI/Naming/overlay_controls' => ->(b) { draw_naming(b) },
 		'Translations/English/overlay_controls' => ->(b) { draw_naming(b) },
 	}
+
+	# "PRESS ENTER" becomes "PRESS A", in the middle, with an A made like the
+	# other letters.
+	def self.draw_start(b)
+		word = Bitmap.new(82, 14)
+		word.blt(0, 0, b, Rect.new(17, 0, 82, 14))
+		b.fill_rect(0, 0, b.width, b.height, Color.new(0, 0, 0, 0))
+		b.blt(46, 0, word, word.rect)
+		word.dispose
+		edge = Color.new(27, 27, 27)
+		b.fill_rect(137, 0, 18, 14, edge)
+		[[2, 248], [4, 248], [6, 216], [8, 192], [10, 192]].each do |y, v|
+			ink = Color.new(v, v, v)
+			if y == 2 || y == 6
+				b.fill_rect(139, y, 14, 2, ink)
+			else
+				b.fill_rect(139, y, 4, 2, ink)
+				b.fill_rect(149, y, 4, 2, ink)
+			end
+		end
+	end
 
 	def self.draw_dex(b)
 		[[11, 'X'], [445, 'Y']].each do |x, name|
@@ -5543,9 +5598,8 @@ module RetrodexAnil
 
 	def self.draw_naming(b)
 		[[24, 254, 'Y'], [294, 80, 'B'], [376, 80, 'X']].each do |x, w, name|
-			fill = b.get_pixel(x + 4, 8)
-			b.fill_rect(x + 2, 3, w - 4, 12, fill)
-			RetrodexControls.fit_text(b, x, 1, w, 16, name, WHITE, 18, 1)
+			b.fill_rect(x + 2, 4, w - 4, 14, b.get_pixel(x + 4, 8))
+			RetrodexControls.fit_text(b, x, 2, w, 18, name, WHITE, 20, 1)
 		end
 	end
 
@@ -5566,8 +5620,11 @@ module RetrodexAnil
 		patch.call('Game_Player', 'Anil: hold B to run', RUN)
 		patch.call('Turbo', 'Anil: one picture of the turbo', TURBO)
 		patch.call('UI_Options', 'Anil: no window options', OPTIONS)
+		patch.call('UI_Summary', 'Anil: phone buttons in the summary', SUMMARY)
 		patch.call('UI_TextEntry', 'Anil: names with the letters on screen', TEXT_ENTRY)
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		RetrodexSource.on_load_data(/Map217\.rxdata\z/i) { |map| no_vsync_notice(map) }
+		RetrodexSource.on_load_data(/Map028\.rxdata\z/i) { |map| back_home(map) }
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
 		PICTURES.each do |name, draw|
 			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
@@ -5938,7 +5995,16 @@ module RetrodexKeyTexts
 			[/by pressing the ALT key/, 'by pressing L'],
 			[/\[D\]/, '[Y]'], [/\[C\]/, '[A]'],
 			[/\[Z\](?= View|\.)/, '[X]'],
-			[/\(Press X to exit now\)/, '(Press B to exit now)'],
+			[/\(Press X to exit/, '(Press B to exit'],
+			[/\(pulsa X para salir/, '(pulsa B para salir'],
+			[/\[Z\](?= Ver Datos)/, '[X]'],
+			[/\AZ: (?=Ordenar|Sort|Esconder|Hide|Detalles|Details)/, 'X: '],
+			[/\AD: (?=Buscar|Search)/, 'Y: '],
+			[/\AC: (?=Usar\z|Use\z)/, 'A: '],
+			[/\AX: (?=Salir\z|Exit\z)/, 'B: '],
+			[/pulsa Enter para ver/, 'pulsa A para ver'],
+			[/press Enter to see/, 'press A to see'],
+			[/toggled by pressing A in the overworld/, 'toggled by pressing SELECT in the overworld'],
 			[/ y las capturas de pantalla que hagas al pulsar F8 en el acceso directo.*\z/m, " en los ajustes del juego, en Retrodex."],
 			[/ and the screenshots you take by pressing F8 in the shortcut.*\z/m, " in the game's settings, in Retrodex."],
 			[/\AEn la carpeta del juego tienes un acceso directo.*\z/m, "Tu partida guardada est\u00e1 en los ajustes del juego, en Retrodex, por si quieres llevarla a otro dispositivo."],
