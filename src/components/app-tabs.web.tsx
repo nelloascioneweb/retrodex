@@ -1,17 +1,19 @@
-// Web is only used for quick previews in a browser: the real app is Android.
+// Shown by the Windows app (desktop/) and by quick previews in a browser.
 import { Tabs, TabList, TabTrigger, TabSlot, type TabTriggerSlotProps } from 'expo-router/ui';
 import { useTranslation } from 'react-i18next';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { Colors, Spacing } from '@/constants/theme';
+import { useWideWindow } from '@/hooks/use-wide-window';
 
 export default function AppTabs() {
   const { t } = useTranslation();
+  const wide = useWideWindow();
   return (
-    <Tabs style={{ flex: 1 }}>
-      <TabSlot style={{ flex: 1 }} />
-      <TabList style={styles.list}>
+    <Tabs style={{ flex: 1, flexDirection: wide ? 'row-reverse' : 'column' }}>
+      <TabSlot style={{ flex: 1, backgroundColor: Colors.background }} />
+      <TabList style={wide ? styles.side : styles.list}>
         <TabTrigger name="index" href="/" asChild>
           <TabButton>{t('tabs.library')}</TabButton>
         </TabTrigger>
@@ -44,6 +46,17 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
+  },
+  side: {
+    flexDirection: 'column',
+    justifyContent: 'flex-start',
+    gap: Spacing.sm,
+    width: 180,
+    padding: Spacing.md,
+    paddingTop: Spacing.lg,
+    backgroundColor: Colors.surface,
+    borderRightWidth: 1,
+    borderRightColor: Colors.border,
   },
   button: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.md, borderRadius: 999 },
   focused: { backgroundColor: Colors.surfaceRaised },

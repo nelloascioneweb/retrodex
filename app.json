@@ -2,7 +2,7 @@
   "expo": {
     "name": "Retrodex",
     "slug": "retrodex",
-    "version": "0.2.16",
+    "version": "0.2.17",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "retrodex",
@@ -28,7 +28,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 216
+      "versionCode": 217
     },
     "web": {
       "output": "single",
@@ -37,6 +37,12 @@
     "plugins": [
       "expo-router",
       "expo-localization",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       [
         "expo-splash-screen",
         {
@@ -70,7 +76,10 @@
     "updates": {
       "url": "https://u.expo.dev/ad2a05fe-3fed-484a-9acf-79261a9897f8",
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      }
     }
   }
 }

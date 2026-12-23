@@ -9,13 +9,18 @@
  * - New APK (native changes): published as a GitHub Release with a tag like
  *   "v0.2.9" and the .apk attached. The app downloads it and opens Android's
  *   installer, which always asks the user to confirm. Builds without the
- *   native download (0.2.7) open the download in the browser instead.
+ *   native download (0.2.7) open the download in the browser instead, and so
+ *   does the Windows app, which looks for an .exe in the same releases.
  *
  * The Google Play build never looks for APKs (apkUpdatesAllowed): it asks
  * Google Play instead (in-app updates). Usually a "flexible" update: Play
  * downloads it while the user plays, then "Restart and install". When the
  * update has been waiting for IMMEDIATE_AFTER_DAYS, Google's full-screen
  * update opens by itself. Both builds get EAS Updates.
+ * When Play says the app was not taken from Play on this phone (-10: e.g.
+ * the 0.2.16 APK on GitHub was the Play build by mistake, or another
+ * account), a newer version on GitHub is only announced ("elsewhere"):
+ * Play's rules forbid updating a Play app from another source.
  *
  * Shown as a popup when the app opens (UpdatePrompt) and in Settings.
  */
@@ -32,6 +37,8 @@ import {
   canInstallApks,
   canUsePlayUpdates,
   completePlayUpdate,
+  desktopBridge,
+  isMac,
   downloadApk,
   installApk,
   openInstallPermission,
@@ -46,6 +53,7 @@ const RELEASES_URL = 'https://api.github.com/repos/nelloascioneweb/retrodex/rele
 const APP_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
 
 const APK_CHECK_KEY = 'retrodex.updates.apkCheck';
+const ELSEWHERE_CHECK_KEY = 'retrodex.updates.elsewhereCheck';
 const DISMISSED_KEY = 'retrodex.updates.dismissed';
 /** Automatic checks: GitHub at most every 3 hours, EAS Update every 30 minutes. */
 const APK_CHECK_EVERY = 3 * 60 * 60 * 1000;
@@ -97,6 +105,8 @@ export type UpdatesState = {
   apkDownload: ApkDownload;
   /** Newer version on Google Play (Play build), if any. */
   play: PlayUpdate | null;
+  /** Play build that Play does not own: a newer version exists, only announced. */
+  elsewhere: ApkRelease | null;
   playDownload: PlayDownload;
   /** A manual check from Settings is running. */
   checking: boolean;
@@ -111,6 +121,7 @@ let state: UpdatesState = {
   apk: null,
   apkDownload: { phase: 'idle' },
   play: null,
+  elsewhere: null,
   playDownload: { phase: 'idle' },
   checking: false,
   checkResult: null,
@@ -170,15 +181,16 @@ type GitHubRelease = {
   assets: { name: string; size: number; browser_download_url: string }[];
 };
 
-/** Newest app release with an .apk, if newer than the installed one. */
+/** Newest app release with an .apk (for a computer, the .exe or .dmg), if newer than the installed one. */
 async function fetchNewerApk(): Promise<ApkRelease | null> {
   const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
+  const wanted = isMac() ? '.dmg' : desktopBridge() ? '.exe' : '.apk';
   const releases = (await res.json()) as GitHubRelease[];
   let best: ApkRelease | null = null;
   for (const r of releases) {
     if (r.draft || !parseVersion(r.tag_name)) continue;
-    const asset = r.assets.find((a) => a.name.toLowerCase().endsWith('.apk'));
+    const asset = r.assets.find((a) => a.name.toLowerCase().endsWith(wanted));
     if (!asset) continue;
     const version = r.tag_name.replace(/^v/, '');
     if (best && !isNewerVersion(version, best.version)) continue;
@@ -213,8 +225,30 @@ export function isPlayUnavailable(e: unknown): boolean {
   return PLAY_UNAVAILABLE.test(message);
 }
 
+/** Play does not count the app as taken from Play by this phone's account. */
+export function isNotFromPlay(e: unknown): boolean {
+  const message = e instanceof Error ? e.message : String(e ?? '');
+  return /Install Error\(-10\)/.test(message);
+}
+
+/** Play build not owned by Play here: is there a newer version on GitHub? (announced only) */
+async function checkElsewhere(force: boolean): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  const saved = await AsyncStorage.getItem(ELSEWHERE_CHECK_KEY);
+  let found: ApkRelease | null;
+  const cached = saved && !force ? (JSON.parse(saved) as { at: number; apk: ApkRelease | null }) : null;
+  if (cached && Date.now() - cached.at < APK_CHECK_EVERY) {
+    found = cached.apk && isNewerVersion(cached.apk.version, installedVersion()) ? cached.apk : null;
+  } else {
+    found = await fetchNewerApk();
+    await AsyncStorage.setItem(ELSEWHERE_CHECK_KEY, JSON.stringify({ at: Date.now(), apk: found }));
+  }
+  setState({ elsewhere: found });
+  return found !== null;
+}
+
 /** Play build: asks Google Play about a newer version. */
-async function checkPlay(): Promise<boolean> {
+async function checkPlay(force: boolean): Promise<boolean> {
   if (!canUsePlayUpdates()) return false;
   let info: Awaited<ReturnType<typeof playUpdateCheck>>;
   try {
@@ -222,7 +256,7 @@ async function checkPlay(): Promise<boolean> {
   } catch (e) {
     if (!isPlayUnavailable(e)) throw e;
     setState({ play: null });
-    return false;
+    return isNotFromPlay(e) ? checkElsewhere(force) : false;
   }
   if (!info) {
     setState({ play: null });
@@ -304,7 +338,7 @@ function onPlayState(e: PlayUpdateState) {
 async function checkNative(force: boolean): Promise<boolean> {
   if (!apkUpdatesAllowed()) {
     setState({ apk: null });
-    return checkPlay();
+    return checkPlay(force);
   }
   return (await checkApk(force)) !== null;
 }
@@ -313,7 +347,7 @@ async function checkNative(force: boolean): Promise<boolean> {
 async function checkApk(force: boolean): Promise<ApkRelease | null> {
   // APKs are Android only: on iPhone a new app version comes from the App
   // Store or TestFlight, which tell the user themselves.
-  if (Platform.OS !== 'android') {
+  if (Platform.OS !== 'android' && !desktopBridge()) {
     setState({ apk: null });
     return null;
   }
@@ -417,7 +451,7 @@ export function allowInstalls(): void {
 }
 
 /** Key of an update for "Later". */
-export function updateKey(kind: 'apk' | 'play' | 'ota', id: string): string {
+export function updateKey(kind: 'apk' | 'play' | 'ota' | 'elsewhere', id: string): string {
   return `${kind}:${id}`;
 }
 

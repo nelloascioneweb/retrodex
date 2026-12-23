@@ -1,0 +1,150 @@
+diff --git a/src/config.cpp b/src/config.cpp
+index 95df733..4eb046a 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "config.h"
+ #include <cstdlib>
++#include <cstring>
+ #include <SDL_filesystem.h>
+ #include <assert.h>
+ 
+@@ -29,6 +30,32 @@
+ 
+ namespace json = json5pp;
+ 
++#if defined(__ANDROID__) || defined(__WIN32__)
++#define RETRODEX_APP
++#ifdef __WIN32__
++#include <windows.h>
++#endif
++
++/* Retrodex: a value the app passes to the engine, as UTF-8 ("" if missing).
++ * On Windows getenv() would lose the accents of the user's folder. */
++static std::string retrodexEnv(const char *name) {
++#ifdef __WIN32__
++    std::wstring wide(name, name + strlen(name));
++    const wchar_t *value = _wgetenv(wide.c_str());
++    if (!value)
++        return "";
++    int size = WideCharToMultiByte(CP_UTF8, 0, value, -1, NULL, 0, NULL, NULL);
++    std::string out(size > 0 ? size - 1 : 0, 0);
++    if (size > 1)
++        WideCharToMultiByte(CP_UTF8, 0, value, -1, &out[0], size, NULL, NULL);
++    return out;
++#else
++    const char *value = getenv(name);
++    return value ? value : "";
++#endif
++}
++#endif
++
+ std::string prefPath(const char *org, const char *app) {
+     char *path = SDL_GetPrefPath(org, app);
+     if (!path)
+@@ -195,8 +222,8 @@ void Config::read(int argc, char *argv[]) {
+         {"fontScale", 0.0f},
+         {"fontKerning", true},
+         {"fontHinting", 3}, // TTF_HINTING_NONE
+-#ifdef __ANDROID__
+-        // Retrodex: on phones the RGSS-accurate defaults clip the text.
++#ifdef RETRODEX_APP
++        // Retrodex: the RGSS-accurate defaults clip the text.
+         {"fontHeightReporting", 1},
+         {"fontOutlineCrop", false},
+ #else
+@@ -336,13 +363,12 @@ try { exp } catch (...) {}
+     SET_OPT(dumpAtlas, boolean);
+     
+     fillStringVec(opts["preloadScript"], preloadScripts);
+-#ifdef __ANDROID__
++#ifdef RETRODEX_APP
+     // Retrodex: the app's own preload script (Win32API emulation) runs first,
+     // for every game, without editing the game's mkxp.json.
+-    if (const char *retrodexPreload = getenv("RETRODEX_PRELOAD")) {
+-        if (*retrodexPreload)
+-            preloadScripts.insert(preloadScripts.begin(), std::string(retrodexPreload));
+-    }
++    std::string retrodexPreload = retrodexEnv("RETRODEX_PRELOAD");
++    if (!retrodexPreload.empty())
++        preloadScripts.insert(preloadScripts.begin(), retrodexPreload);
+ #endif
+     fillStringVec(opts["postloadScript"], postloadScripts);
+     fillStringVec(opts["RTP"], rtps);
+@@ -357,6 +383,16 @@ try { exp } catch (...) {}
+     SET_OPT(fontHeightReporting, integer);
+     SET_OPT(fontOutlineCrop, boolean);
+     fillStringVec(opts["rubyLoadpath"], rubyLoadpaths);
++#ifdef __WIN32__
++    // Retrodex: Ruby's standard library is next to the engine, not in the game.
++    std::string retrodexRuby = retrodexEnv("RETRODEX_RUBYLIB");
++    if (!retrodexRuby.empty()) {
++        if (rubyLoadpaths.empty())
++            rubyLoadpaths.push_back(mkxp_fs::getCurrentDirectory());
++        rubyLoadpaths.push_back(retrodexRuby);
++        rubyLoadpaths.push_back(retrodexRuby + "/x64-mingw32");
++    }
++#endif
+     
+     auto &bnames = opts["bindingNames"].as_object();
+     
+@@ -465,14 +501,13 @@ void Config::readGameINI() {
+         dataPathApp = game.title;
+     
+     customDataPath = mkxp_fs::normalizePath(prefPath(dataPathOrg.c_str(), dataPathApp.c_str()).c_str(), 0, 1);
+-#ifdef __ANDROID__
++#ifdef RETRODEX_APP
+     // Retrodex: SDL's pref path on Android is the app's files folder for
+     // every game, so saves of different games would overwrite each other.
+     // The app passes a folder per game instead.
+-    if (const char *retrodexSaves = getenv("RETRODEX_SAVE_DIR")) {
+-        if (*retrodexSaves)
+-            customDataPath = mkxp_fs::normalizePath((std::string(retrodexSaves) + "/").c_str(), 0, 1);
+-    }
++    std::string retrodexSaves = retrodexEnv("RETRODEX_SAVE_DIR");
++    if (!retrodexSaves.empty())
++        customDataPath = mkxp_fs::normalizePath((retrodexSaves + "/").c_str(), 0, 1);
+ #endif
+     
+     if (rgssVersion == 0) {
+diff --git a/src/input/keybindings.cpp b/src/input/keybindings.cpp
+index 0000bdd..3acea39 100644
+--- a/src/input/keybindings.cpp
++++ b/src/input/keybindings.cpp
+@@ -110,7 +110,14 @@ static const CtrlBindingData defaultCtrlBindings[] =
+ 	{ SDL_CONTROLLER_BUTTON_X, Input::A  },
+ 	{ SDL_CONTROLLER_BUTTON_B, Input::B  },
+ 	{ SDL_CONTROLLER_BUTTON_A, Input::C },
++#ifdef __WIN32__
++	/* Retrodex: the same buttons as on the phone (GamepadConfig.java). */
++	{ SDL_CONTROLLER_BUTTON_Y, Input::Z  },
++	{ SDL_CONTROLLER_BUTTON_BACK, Input::X },
++	{ SDL_CONTROLLER_BUTTON_START, Input::A },
++#else
+ 	{ SDL_CONTROLLER_BUTTON_Y, Input::X  },
++#endif
+ 	{ SDL_CONTROLLER_BUTTON_LEFTSTICK, Input::Y  },
+ 	{ SDL_CONTROLLER_BUTTON_RIGHTSTICK, Input::Z },
+ 	{ SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Input::L  },
+diff --git a/src/main.cpp b/src/main.cpp
+index e310fc8..0a1e777 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -271,6 +271,16 @@ int main(int argc, char *argv[]) {
+         strncpy(dataDir, mkxp_fs::getDefaultGameRoot().c_str(), sizeof(dataDir));
+     }
+     mkxp_fs::setCurrentDirectory(dataDir);
++#ifdef __WIN32__
++    /* Retrodex: the games are not next to the engine; the app says where. */
++    if (const wchar_t *retrodexGame = _wgetenv(L"RETRODEX_GAME_DIR")) {
++        if (*retrodexGame && !SetCurrentDirectoryW(retrodexGame)) {
++            showInitError("Retrodex: cannot open the game folder");
++            SDL_Quit();
++            return 0;
++        }
++    }
++#endif
+ #endif
+ 
+ #ifdef __ANDROID__

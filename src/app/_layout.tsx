@@ -7,7 +7,11 @@ import { DarkTheme, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import { startCloud } from '@/cloud/cloud';
+import { AlertHost } from '@/components/alert-host';
 import AppTabs from '@/components/app-tabs';
+import { CloudScreens } from '@/components/cloud-screens';
+import { DropFiles } from '@/components/drop-files';
 import { UpdatePrompt } from '@/components/update-prompt';
 import { WelcomeGuide } from '@/components/welcome-guide';
 import { Colors } from '@/constants/theme';
@@ -43,6 +47,9 @@ export default function RootLayout() {
   // "Problem fixed" notice for errors this phone reported.
   useEffect(() => startFixedProblemChecks(), []);
 
+  // Cloud saves: only for players who signed in.
+  useEffect(() => startCloud(), []);
+
   const [loaded, error] = useFonts({
     PressStart2P_400Regular,
     Silkscreen_400Regular,
@@ -56,6 +63,9 @@ export default function RootLayout() {
         <StatusBar style="light" />
         <AppTabs />
         <UpdatePrompt />
+        <CloudScreens />
+        <AlertHost />
+        <DropFiles />
         <WelcomeGuide />
       </ThemeProvider>
     </LanguageProvider>

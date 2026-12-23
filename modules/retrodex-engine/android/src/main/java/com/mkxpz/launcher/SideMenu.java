@@ -44,6 +44,11 @@ public class SideMenu
         void onExportSaves();
     }
 
+    public interface OnControlsListener
+    {
+        void onControls();
+    }
+
     public interface OnReportProblemListener
     {
         void onReportProblem();
@@ -71,6 +76,7 @@ public class SideMenu
 
     private OnLoadArchiveListener mOnLoadArchiveListener = () -> {};
 
+    private OnControlsListener mOnControlsListener = () -> {};
     private OnImportSavesListener mOnImportSavesListener = () -> {};
     private OnExportSavesListener mOnExportSavesListener = () -> {};
     private OnFpsOverlayToggleListener mOnFpsOverlayToggleListener = enabled -> {};
@@ -102,6 +108,11 @@ public class SideMenu
     public void setOnLoadArchiveListener(OnLoadArchiveListener listener)
     {
         mOnLoadArchiveListener = listener;
+    }
+
+    public void setOnControlsListener(OnControlsListener listener)
+    {
+        mOnControlsListener = listener;
     }
 
     public void setOnImportSavesListener(OnImportSavesListener listener)
@@ -197,6 +208,20 @@ public class SideMenu
             mOnLoadArchiveListener.onLoadArchive();
         });
         mContent.addView(loadArchive);
+
+        // Retrodex: which button does what in this game.
+        Button controls = new Button(mContext);
+        controls.setText(R.string.controls);
+        controls.setAllCaps(true);
+        LinearLayout.LayoutParams controlsLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        controlsLp.setMargins(0, dp(12), 0, 0);
+        controls.setLayoutParams(controlsLp);
+        controls.setOnClickListener(v -> {
+            close();
+            mOnControlsListener.onControls();
+        });
+        mContent.addView(controls);
 
         Button importSaves = new Button(mContext);
         importSaves.setText(R.string.import_saves);

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+resources/
+out/
+test/dist/
+test/pictures/

@@ -1,0 +1,23 @@
+diff --git a/src/main.cpp b/src/main.cpp
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -567,6 +567,19 @@
+ 
+     Debug() << "Shutting down.";
+ 
++#ifdef __WIN32__
++    /* Retrodex: everything is saved and Ruby is closed; Windows frees the rest.
++     * Unloading some OpenGL drivers waits forever for their own threads (Mesa,
++     * also inside Microsoft's OpenGL Compatibility Pack), and the game would
++     * stay open, invisible. */
++    alcCloseDevice(alcDev);
++    SDL_HideWindow(win);
++    fflush(NULL);
++    std::cout.flush();
++    std::cerr.flush();
++    TerminateProcess(GetCurrentProcess(), 0);
++#endif
++
+     alcCloseDevice(alcDev);
+     SDL_DestroyWindow(win);
+ 

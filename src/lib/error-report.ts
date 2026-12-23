@@ -19,6 +19,8 @@ import { isUuid, randomUuid } from './random-id';
 import {
   canReportErrors,
   deleteErrorReport,
+  desktopBridge,
+  isMac,
   engineTag,
   listErrorReports,
   listGames,
@@ -77,6 +79,12 @@ export function reportError(kind: string, e: unknown, extra?: Record<string, unk
   }
 }
 
+/** What the player wrote about a game (Library → menu of the game). */
+export function reportProblem(game: InstalledGame, text: string): void {
+  saveErrorReport({ kind: 'user_report', message: text.trim().slice(0, 1000), game_path: game.path });
+  void flushErrorReports();
+}
+
 /** Saves JS crashes before React Native shows the red screen / closes. */
 export function installJsErrorHandler(): void {
   const g = globalThis as unknown as {
@@ -100,8 +108,8 @@ export function installJsErrorHandler(): void {
 
 function gameFor(path: unknown, games: InstalledGame[]): InstalledGame | undefined {
   if (typeof path !== 'string' || !path) return undefined;
-  const clean = path.replace(/\/+$/, '');
-  return games.find((g) => g.path.replace(/\/+$/, '') === clean);
+  const clean = path.replace(/[\\/]+$/, '');
+  return games.find((g) => g.path.replace(/[\\/]+$/, '') === clean);
 }
 
 /** Sends the saved reports (oldest first). Safe to call often. */
@@ -109,12 +117,13 @@ export async function flushErrorReports(): Promise<void> {
   if (flushing || !canReportErrors()) return;
   flushing = true;
   try {
-    const pending = listErrorReports();
+    let pending = listErrorReports();
     if (pending.length === 0) return;
     if (!(await isReportingEnabled())) {
-      // Turned off: drop them instead of keeping them forever.
-      pending.forEach((r) => deleteErrorReport(r.id));
-      return;
+      // Turned off: only what the player chose to send, the others are not kept forever.
+      const chosen = pending.filter((r) => r.json.includes('"user_report"'));
+      pending.filter((r) => !chosen.includes(r)).forEach((r) => deleteErrorReport(r.id));
+      pending = chosen;
     }
     const id = await installId();
     let games: InstalledGame[] = [];
@@ -131,6 +140,7 @@ export async function flushErrorReports(): Promise<void> {
       interfaceIdiom?: string;
     };
     const ios = Platform.OS === 'ios';
+    const pc = desktopBridge() !== null;
     for (const item of pending) {
       let report: Record<string, unknown>;
       try {
@@ -142,7 +152,7 @@ export async function flushErrorReports(): Promise<void> {
       const game = gameFor(report.game_path, games);
       const folder =
         game?.folder ??
-        (typeof report.game_path === 'string' ? report.game_path.split('/').pop() : undefined);
+        (typeof report.game_path === 'string' ? report.game_path.split(/[\\/]/).pop() : undefined);
       // mkxp-z shows fatal Ruby errors ("Script 'X' line N: Y occurred.")
       // in a plain dialog, so the native side cannot always tell them apart.
       const kind =
@@ -159,13 +169,19 @@ export async function flushErrorReports(): Promise<void> {
         app_version: Constants.expoConfig?.version,
         update_id: Updates.isEmbeddedLaunch ? 'embedded' : Updates.updateId,
         engine_tag: engineTag(),
-        device_model: ios
-          ? `Apple ${constants.interfaceIdiom ?? ''}`.trim()
-          : [constants.Manufacturer, constants.Model].filter(Boolean).join(' '),
-        // On iPhone/iPad the same column holds the iOS version.
-        android_version: ios
-          ? `iOS ${constants.osVersion ?? ''}`
-          : `${constants.Release ?? ''} (API ${Platform.Version})`,
+        device_model: pc
+          ? isMac()
+            ? 'Mac'
+            : 'PC'
+          : ios
+            ? `Apple ${constants.interfaceIdiom ?? ''}`.trim()
+            : [constants.Manufacturer, constants.Model].filter(Boolean).join(' '),
+        // On iPhone/iPad the same column holds the iOS version, on a computer its system.
+        android_version: pc
+          ? (/Windows NT [\d.]+|Mac OS X [\d_.]+/.exec(globalThis.navigator?.userAgent ?? '')?.[0] ?? (isMac() ? 'macOS' : 'Windows'))
+          : ios
+            ? `iOS ${constants.osVersion ?? ''}`
+            : `${constants.Release ?? ''} (API ${Platform.Version})`,
         game_title: game?.title,
         game_folder: folder,
         patch_name: game?.patchLanguage

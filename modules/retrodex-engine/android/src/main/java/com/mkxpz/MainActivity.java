@@ -31,6 +31,7 @@ import android.net.Uri;
 import android.util.Log;
 import android.util.TypedValue;
 import java.util.Locale;
+import io.github.nelloascioneweb.retrodex.engine.GameSaves;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.File;
@@ -261,6 +262,7 @@ public class MainActivity extends SDLActivity
         mSideMenu.setFpsOverlayEnabled(fpsOverlayEnabled);
         mSideMenu.setOnFpsOverlayToggleListener(this::setFpsOverlayEnabled);
         mSideMenu.setOnLoadArchiveListener(this::backToLibrary);
+        mSideMenu.setOnControlsListener(this::showControls);
         mSideMenu.setOnImportSavesListener(this::pickImportSaves);
         mSideMenu.setOnExportSavesListener(this::pickExportSaves);
         mSideMenu.setOnReportProblemListener(this::reportProblem);
@@ -276,6 +278,13 @@ public class MainActivity extends SDLActivity
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 this::toggleSideMenu);
         }
+    }
+
+    /** Retrodex: the preload opens the page of the controls with F1, as on a computer. */
+    private void showControls()
+    {
+        onNativeKeyDown(KeyEvent.KEYCODE_F1);
+        mMainHandler.postDelayed(() -> onNativeKeyUp(KeyEvent.KEYCODE_F1), 100);
     }
 
     private void toggleSideMenu()
@@ -406,6 +415,8 @@ public class MainActivity extends SDLActivity
 
         // Retrodex: "players online" counter, while the game is on screen.
         if (hasGame(new File(GAME_PATH))) OnlinePresence.start(this);
+        // Cloud saves: the app copies them while the game runs.
+        GameLink.start(this);
 
         if (!mStarted) {
             // Check for main OBB file
@@ -435,6 +446,7 @@ public class MainActivity extends SDLActivity
     protected void onStop()
     {
         OnlinePresence.stop();
+        GameLink.stop(this);
         super.onStop();
     }
 
@@ -751,11 +763,10 @@ public class MainActivity extends SDLActivity
         dialog.setCancelable(false);
         dialog.show();
 
-        final File saveDir = saveDirFor(this, GAME_PATH);
         final File gameDir = new File(GAME_PATH);
 
         new Thread(() -> {
-            final int imported = SaveTransfer.importUserSaves(MainActivity.this, uris, saveDir, gameDir).imported.size();
+            final int imported = SaveTransfer.importUserSaves(MainActivity.this, uris, gameDir).imported.size();
 
             runOnUiThread(() -> {
                 dialog.dismiss();
@@ -790,11 +801,10 @@ public class MainActivity extends SDLActivity
         dialog.setCancelable(false);
         dialog.show();
 
-        final File saveDir = saveDirFor(this, GAME_PATH);
         final File gameDir = new File(GAME_PATH);
 
         new Thread(() -> {
-            final List<File> saves = SaveTransfer.findUserSaves(saveDir, gameDir);
+            final List<File> saves = new ArrayList<>(GameSaves.of(MainActivity.this, gameDir).list().values());
             final int total = saves.size();
             final int exported = SaveTransfer.exportFiles(MainActivity.this, treeUri, saves).size();
 

@@ -9,6 +9,7 @@
     <string name="import_saves">Import saves</string>
     <string name="export_saves">Export saves</string>
     <string name="show_fps">Show FPS counter</string>
+    <string name="controls">Controls</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_saved">Report saved: it will be sent when you go back to the Library.</string>
 
@@ -34,5 +35,11 @@
     <string name="emu_restart_title">Start the game over?</string>
     <string name="emu_restart_body">The game restarts from its beginning. Your in-game saves and the slots stay as they are.</string>
     <string name="emu_resumed">Back where you left off</string>
+    <string name="emu_finishing">Finishing your save…</string>
+    <string name="emu_not_saved">Storage full: your save is not written. Free some space before you leave.</string>
+    <string name="emu_full_title">Your save is not written yet</string>
+    <string name="emu_full_body">The storage is full. Go to the Home screen without closing Retrodex, delete something, then come back here and tap Try again.</string>
+    <string name="emu_full_again">Try again</string>
+    <string name="emu_full_leave">Leave without saving</string>
     <string name="emu_error_start">This game could not be started</string>
 </resources>

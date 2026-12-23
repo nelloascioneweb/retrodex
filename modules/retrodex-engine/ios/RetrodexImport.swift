@@ -372,14 +372,19 @@ enum RetrodexImport {
     ]
   }
 
-  static func importZip(uri: String, pickedName: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
-    let ready = prepared[uri]
-    let name = ready?.inner ?? pickedName
+  /// Where the game of a picked archive goes.
+  static func folder(uri: String, pickedName: String) -> URL {
+    let name = prepared[uri]?.inner ?? pickedName
     var folder = (name as NSString).deletingPathExtension
       .replacingOccurrences(of: "[^A-Za-z0-9 ._-]", with: "_", options: .regularExpression)
       .trimmingCharacters(in: .whitespaces)
     if folder.isEmpty { folder = "game" }
-    let dest = RetrodexPaths.games.appendingPathComponent(folder, isDirectory: true)
+    return RetrodexPaths.games.appendingPathComponent(folder, isDirectory: true)
+  }
+
+  static func importZip(uri: String, pickedName: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
+    let name = prepared[uri]?.inner ?? pickedName
+    let dest = folder(uri: uri, pickedName: pickedName)
     let fm = FileManager.default
     let existed = fm.fileExists(atPath: dest.path)
     do {
@@ -414,7 +419,13 @@ enum RetrodexImport {
       throw Exception(name: "ERR_NOT_A_GAME", description: "Game.ini not found in the archive", code: "ERR_NOT_A_GAME")
     }
     prepareGame(game)
-    writeMeta(game) { $0["source"] = name; $0["importedAt"] = nowMs(); $0["namesComposed"] = true }
+    writeMeta(game) { meta in
+      // Imported again over a patched one: the patch is gone.
+      for key in meta.keys where key.hasPrefix("patch") { meta[key] = nil }
+      meta["source"] = name
+      meta["importedAt"] = nowMs()
+      meta["namesComposed"] = true
+    }
     return game.path
   }
 
@@ -525,9 +536,29 @@ enum RetrodexImport {
       top = parent
     }
     let game = findGameFolder(top) ?? top
-    try? FileManager.default.removeItem(at: RetrodexPaths.support.appendingPathComponent("saves").appendingPathComponent(game.lastPathComponent))
-    try? FileManager.default.removeItem(at: RetrodexArt.dir(game))
+    // The saves become a safety copy: adding the game again offers it.
+    if let saves = try? RetrodexEngineModule.cloudSaves(game.path) {
+      do {
+        try saves.snapshot()
+      } catch {
+        // No space left, maybe the reason for deleting: the pictures go first.
+        try? FileManager.default.removeItem(at: game.appendingPathComponent("Graphics"))
+        try saves.snapshot()
+      }
+    }
+    // The game first: if that fails its saves stay.
     try FileManager.default.removeItem(at: top)
+    if !othersWithSaves(of: game, top: top) {
+      try? FileManager.default.removeItem(at: RetrodexPaths.support.appendingPathComponent("saves").appendingPathComponent(game.lastPathComponent))
+    }
+    try? FileManager.default.removeItem(at: RetrodexArt.dir(game))
+  }
+
+  /// Two versions of a game can have the same folder name inside, and so the same save folder.
+  static func othersWithSaves(of game: URL, top: URL) -> Bool {
+    ((try? FileManager.default.contentsOfDirectory(at: RetrodexPaths.games, includingPropertiesForKeys: nil)) ?? [])
+      .filter { $0.lastPathComponent != top.lastPathComponent }
+      .contains { (findGameFolder($0) ?? $0).lastPathComponent == game.lastPathComponent }
   }
 }
 
