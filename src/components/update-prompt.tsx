@@ -28,7 +28,7 @@ import { markProblemsSeen, noteFor, useFixedProblems, type FixedProblem } from '
  * ready: a new APK to install, or an EAS Update to apply with a restart.
  */
 export function UpdatePrompt() {
-  const { apk, apkDownload, play, playDownload, elsewhere, loaded } = useAppUpdates();
+  const { apk, apkDownload, play, playDownload, elsewhere, dismissed, loaded } = useAppUpdates();
   const small = useSmallUpdate();
   const fixed = useFixedProblems();
   if (!loaded) return null;
@@ -42,7 +42,7 @@ export function UpdatePrompt() {
     const failed = !!desktopBridge() && apkDownload.phase === 'error';
     const key = updateKey('apk', ready ? `${apk.version}:ready` : failed ? `${apk.version}:failed` : apk.version);
     const busy = !desktopBridge() && apkDownload.phase !== 'idle' && apkDownload.phase !== 'error';
-    if (isDismissed(key) && !busy) return null;
+    if (isDismissed(dismissed, key) && !busy) return null;
     return (
       <PromptFrame onClose={() => !busy && dismiss(key)}>
         <ApkBody apk={apk} download={apkDownload} onLater={() => dismiss(key)} scrollNotes />
@@ -57,7 +57,7 @@ export function UpdatePrompt() {
     // "Later" on the offer does not hide "Restart and install" once it is downloaded.
     const ready = playDownload.phase === 'downloaded';
     const key = updateKey('play', ready ? `${play.version}:ready` : play.version);
-    if (isDismissed(key)) return null;
+    if (isDismissed(dismissed, key)) return null;
     return (
       <PromptFrame onClose={() => dismiss(key)}>
         <PlayBody play={play} download={playDownload} onLater={() => dismiss(key)} />
@@ -68,7 +68,7 @@ export function UpdatePrompt() {
   // Play build that Play does not own: a newer version exists elsewhere.
   if (elsewhere) {
     const key = updateKey('elsewhere', elsewhere.version);
-    if (!isDismissed(key)) {
+    if (!isDismissed(dismissed, key)) {
       return (
         <PromptFrame onClose={() => dismiss(key)}>
           <ElsewhereBody apk={elsewhere} onLater={() => dismiss(key)} />
@@ -103,7 +103,7 @@ export function UpdatePrompt() {
 
   if (small.pending) {
     const key = updateKey('ota', small.id);
-    if (isDismissed(key)) return null;
+    if (isDismissed(dismissed, key)) return null;
     return (
       <PromptFrame onClose={() => dismiss(key)}>
         <OtaBody onLater={() => dismiss(key)} />

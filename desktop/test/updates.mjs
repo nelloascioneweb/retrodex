@@ -90,16 +90,25 @@ try {
   if (!good(1)()) throw new Error('The good correction is gone');
   console.log('A correction that does not open goes away by itself.');
 
+  const mac = process.platform === 'darwin';
+  const release = (v) => {
+    const name = mac ? `Retrodex-${v}.dmg` : `Retrodex-Setup-${v}.exe`;
+    const assets = [{ name, size: 200e6, browser_download_url: 'https://example.org/' + name }];
+    return { tag_name: 'v' + v, html_url: 'https://example.org', body: '- A test', draft: false, assets };
+  };
+  // "Later" closes the popup; the offer stays in Settings.
+  const refused = '98.0.0';
+  releases = [release(refused)];
+  await press(/^(Impostazioni|Settings)$/);
+  await press(/^(Cerca aggiornamenti|Check for updates)$/);
+  const later = page.getByText(/^(Più tardi|Later)$/);
+  await later.first().click();
+  await later.first().waitFor({ state: 'detached' });
+  console.log('"Later" closes the popup.');
+
   if (NEWER) {
-    const mac = process.platform === 'darwin';
-    const release = (v) => {
-      const name = mac ? `Retrodex-${v}.dmg` : `Retrodex-Setup-${v}.exe`;
-      const assets = [{ name, size: 200e6, browser_download_url: 'https://example.org/' + name }];
-      return { tag_name: 'v' + v, html_url: 'https://example.org', body: '- A test', draft: false, assets };
-    };
     if (!mac) {
       // An installer that Windows does not start, as when an antivirus holds it.
-      const refused = '98.0.0';
       const name = `Retrodex-Setup-${refused}.exe`;
       const bytes = Buffer.from('not a program');
       const sha512 = createHash('sha512').update(bytes).digest('base64');
@@ -109,9 +118,6 @@ try {
         join(files, 'v' + refused, 'latest.yml'),
         `version: ${refused}\nfiles:\n  - url: ${name}\n    sha512: ${sha512}\n    size: ${bytes.length}\npath: ${name}\nsha512: ${sha512}\nreleaseDate: '2026-01-01T00:00:00.000Z'\n`
       );
-      releases = [release(refused)];
-      await press(/^(Impostazioni|Settings)$/);
-      await press(/^(Cerca aggiornamenti|Check for updates)$/);
       await page.getByText(/^(Scarica e installa|Download and install)$/).last().click();
       await page.getByText(/^(Riavvia e installa|Restart and install)$/).last().click();
       await page.getByText(/^(Scarica dal browser|Download in the browser)$/).first().waitFor();
@@ -120,8 +126,6 @@ try {
       if (app.process().exitCode !== null) throw new Error('The app closed without an installer');
       console.log('With the installer refused the app stays open and offers the browser.');
       await page.reload();
-      // Offered again when the app opens.
-      await press(/^(Più tardi|Later)$/);
     }
     releases = [release(NEWER_VERSION)];
     // The app's own folder, not the test's: the system opens the new version without the test's settings.
@@ -130,6 +134,8 @@ try {
     rmSync(join(own, 'updates.log'), { force: true });
     await press(/^(Impostazioni|Settings)$/);
     await press(/^(Cerca aggiornamenti|Check for updates)$/);
+    // Until then Settings still offers the one before.
+    await page.getByText(NEWER_VERSION).first().waitFor();
     await page.getByText(/^(Scarica e installa|Download and install)$/).first().waitFor();
     await picture('update-3-new-version');
     await page.getByText(/^(Scarica e installa|Download and install)$/).last().click();
