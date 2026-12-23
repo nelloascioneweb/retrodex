@@ -1453,9 +1453,6 @@ class RetrodexGamesTest < Minitest::Test
     cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
     page = Struct.new(:list); ev = Struct.new(:pages); map = Struct.new(:events)
     on = ->(list) { map.new({ 1 => ev.new([page.new(list)]) }) }
-    list = [cmd.(355, "$PokemonGlobal.diving=false"), cmd.(355, "pbPokemonFollow(20)"), cmd.(121, 1, 1, 1), cmd.(0)]
-    RetrodexAnil.back_home(on.(list))
-    assert_equal [355, 121, 0], list.map(&:code)
     list = [cmd.(101, "a"), cmd.(231, 1), cmd.(101, "Es recomendable"), cmd.(401, "la opci\u00f3n VSYNC"), cmd.(235, 1), cmd.(101, "b"), cmd.(0)]
     RetrodexAnil.no_vsync_notice(on.(list))
     assert_equal [["a"], ["b"], []], list.map(&:parameters)

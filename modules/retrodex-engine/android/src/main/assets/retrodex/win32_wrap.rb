@@ -5493,16 +5493,6 @@ module RetrodexAnil
 		end
 	end
 
-	# Back home after losing with no Pokemon Center visited yet: the event ends
-	# with a script that does not exist, so it stopped there with an error.
-	def self.back_home(map)
-		RetrodexSource.each_list(map) do |list|
-			i = list.index { |c| c.code == 355 && c.parameters[0].to_s =~ /\ApbPokemonFollow\(20\)\s*\z/ } or next
-			list.delete_at(i)
-			RetrodexSource.log('Anil: back home after a lost battle')
-		end
-	end
-
 	def self.key(phone, pc)
 		RetrodexControls.keyboard? ? pc : phone
 	end
@@ -5605,6 +5595,17 @@ module RetrodexAnil
 
 	HELP_PICTURE = %r{(\A|[/\\])Graphics[/\\]UI[/\\]Controls help[/\\]bg_controles(\.png)?\z}i
 
+	# Voltorb Flip: the notes open with X (on a PC with Z: Ctrl was wrong there
+	# too) and B leaves.
+	FLIP = 'UI/Voltorb Flip/Voltorb Flip bg'
+	def self.draw_flip(b)
+		b.fill_rect(47, 216, 34, 14, RetrodexUranium::INK)
+		RetrodexControls.fit_text(b, 47, 216, 34, 14, key('X', 'Z'), RetrodexUranium::WHITE, 20, 1)
+		return if RetrodexControls.keyboard?
+		cover(b, 26, 340, 16, 26, 20)
+		RetrodexUranium.letter(b, 26, 336, 16, 32, 'B', 24, RetrodexUranium::WHITE, RetrodexUranium::INK)
+	end
+
 	def self.game?
 		return @game unless @game.nil?
 		title = RetrodexControls.game_title.b
@@ -5624,12 +5625,12 @@ module RetrodexAnil
 		patch.call('UI_TextEntry', 'Anil: names with the letters on screen', TEXT_ENTRY)
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
 		RetrodexSource.on_load_data(/Map217\.rxdata\z/i) { |map| no_vsync_notice(map) }
-		RetrodexSource.on_load_data(/Map028\.rxdata\z/i) { |map| back_home(map) }
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
 		PICTURES.each do |name, draw|
 			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
 			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
 		end
+		RetrodexControls.modify_picture(%r{(\A|[/\\])Graphics[/\\]#{FLIP.gsub('/', '[/\\\\\\\\]')}(\.png)?\z}i) { |b| draw_flip(b) }
 		RetrodexSource.log('Anil: phone buttons ready')
 	rescue Exception => e
 		RetrodexSource.log("Anil changes not set: #{e.class}: #{e.message}")
