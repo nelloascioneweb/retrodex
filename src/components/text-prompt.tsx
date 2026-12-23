@@ -14,12 +14,14 @@ type Props = {
   busy?: boolean;
   /** A few lines of free text. */
   long?: boolean;
+  /** Confirm stays off until the text has this many letters. */
+  minLength?: number;
   onConfirm: (text: string) => void;
   onClose: () => void;
 };
 
 /** Small dialog with one text field (Android has no Alert.prompt). Give it a key to reset the text. */
-export function TextPrompt({ title, hint, initial, confirmLabel, cancelLabel, busy, long, onConfirm, onClose }: Props) {
+export function TextPrompt({ title, hint, initial, confirmLabel, cancelLabel, busy, long, minLength = 1, onConfirm, onClose }: Props) {
   const [text, setText] = useState(initial ?? '');
   return (
     <Modal visible={title !== null} transparent animationType="fade" onRequestClose={onClose}>
@@ -58,7 +60,7 @@ export function TextPrompt({ title, hint, initial, confirmLabel, cancelLabel, bu
                 <Button label={cancelLabel} variant="secondary" disabled={busy} onPress={onClose} />
               </View>
               <View style={styles.flex}>
-                <Button label={confirmLabel} disabled={busy || !text.trim()} onPress={() => onConfirm(text)} />
+                <Button label={confirmLabel} disabled={busy || text.trim().length < minLength} onPress={() => onConfirm(text)} />
               </View>
             </View>
           </View>
