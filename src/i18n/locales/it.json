@@ -443,6 +443,7 @@
     "deleteKeep": "I salvataggi sui tuoi dispositivi restano dove sono.",
     "deleted": "Account eliminato. I salvataggi di questo dispositivo sono ancora qui.",
     "resumed": "Ripreso il salvataggio di {{when}}, fatto su {{device}}.",
+    "resumedKept": "Ripreso il salvataggio di {{when}}, fatto su {{device}}. Quello che era qui è in ⋯ → «Copie di sicurezza».",
     "offlinePlay": "Il cloud non risponde: gioca pure, copio tutto quando torna la connessione.",
     "expiredPlay": "Il tuo accesso è scaduto: gioca pure. Per sincronizzare accedi di nuovo dalle Impostazioni.",
     "keptLocal": "Continui la partita di questo dispositivo. L’altra è nelle versioni precedenti.",

@@ -443,6 +443,7 @@
     "deleteKeep": "The saves on your devices stay where they are.",
     "deleted": "Account deleted. The saves on this device are still here.",
     "resumed": "Picked up the save from {{when}}, made on {{device}}.",
+    "resumedKept": "Picked up the save from {{when}}, made on {{device}}. The one that was here is in ⋯ → “Safety copies”.",
     "offlinePlay": "The cloud isn’t answering: go ahead and play, everything is copied when the connection is back.",
     "expiredPlay": "You’ve been signed out: go ahead and play. To sync, sign in again from Settings.",
     "keptLocal": "You’re continuing the save on this device. The other is in the previous versions.",

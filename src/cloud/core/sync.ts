@@ -20,7 +20,7 @@ import {
 
 /** What to do when the player presses play. */
 export type PlayAnswer =
-  | { kind: 'go'; note?: 'offline' | 'expired' | 'failed' | 'resumed'; from?: CloudSave }
+  | { kind: 'go'; note?: 'offline' | 'expired' | 'failed' | 'resumed'; from?: CloudSave; kept?: boolean }
   /** The save is only in the cloud and did not arrive: the game would start from zero. */
   | { kind: 'away'; cloud: CloudSave }
   /** The cloud has a later save, which did not arrive or could not be written here. */
@@ -190,7 +190,7 @@ export class Sync {
   }
 
   private async matchOf(path: string, f: LocalFile): Promise<string> {
-    const seen = (this.memory.matches ??= {});
+    const seen = (this.memory.players ??= {});
     if (seen[f.sha] === undefined) {
       const data = await this.device.read(path, f.name);
       seen[f.sha] = isBlank(data) ? BLANK : (matchOf(f.name, data) ?? '');
@@ -380,11 +380,14 @@ export class Sync {
     return 'pick';
   }
 
+  /** The save here is the same as [e]: what this device can read in it counts, [e] may come from an older app. */
   private adopt(path: string, l: Look, e: CloudSave): Promise<void> {
+    const from = comesFrom(e);
     return this.remember(path, {
       ...l.memory,
       playMs: Math.max(l.memory.playMs, e.playMs),
-      ...comesFrom(e),
+      slot: from.slot,
+      base: from.base && { ...from.base, matches: l.matches },
     });
   }
 
@@ -449,10 +452,15 @@ export class Sync {
         const e = this.entry(l.slot);
         const state = this.stateOf(l);
         if (!l.files.length) away = e ?? null;
-        if (state === 'pick' && e) return { kind: 'pick', local: this.local(l), cloud: e };
+        // A playthrough of this device is not in the later save: never replaced without asking.
+        const there = e ? matchesOf(e.files) : [];
+        const lost = state === 'new' && there.length > 0 && l.matches.some((x) => !there.includes(x));
+        if ((state === 'pick' || lost) && e) return { kind: 'pick', local: this.local(l), cloud: e };
         if (state === 'new' && e) {
           await this.take(game, l, e, skipped);
-          return { kind: 'go', note: 'resumed', from: e };
+          // Nobody can tell whether it is the same playthrough: the player is told where the one from here is.
+          const kept = l.files.length > 0 && !(l.matches.length && there.length);
+          return { kind: 'go', note: 'resumed', from: e, ...(kept && { kept }) };
         }
         if (state === 'ok' && e) await this.adopt(game.path, l, e);
         const rival = this.rival(l);
