@@ -165,9 +165,9 @@ export function useSmallUpdate(): { pending: boolean; id: string; busy: boolean 
   return { pending: isUpdatePending, id: downloadedUpdate?.updateId ?? 'pending', busy: isChecking || isDownloading };
 }
 
-/** Version of the installed APK (runtimeVersion follows the app version). */
+/** Version of the installed app (runtimeVersion follows it; on a computer it is empty, not null). */
 export function installedVersion(): string {
-  return Updates.runtimeVersion ?? Constants.expoConfig?.version ?? '0.0.0';
+  return Updates.runtimeVersion || (Constants.expoConfig?.version ?? '0.0.0');
 }
 
 function parseVersion(v: string): number[] | null {
