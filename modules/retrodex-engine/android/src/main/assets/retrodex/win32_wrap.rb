@@ -6268,8 +6268,28 @@ module RetrodexInsurgence
 		['PBSpecies::YVETAL', 'PBSpecies::YVELTAL'],
 	]
 
+	# Conditions written as a script ("s:tsOn?("A")"): the game read them again
+	# from the text for each of the 338 events of the flight, at every frame.
+	CONDITION = [["      return eval($~.post_match)\n", "      return RetrodexInsurgence.condition(self, $~.post_match)\n"]]
+
+	def self.condition(owner, code)
+		read = ((@conditions ||= {})[owner.class] ||= {})
+		owner.instance_exec(&(read[code] ||= eval("proc { #{code}\n}", TOPLEVEL_BINDING)))
+	end
+
+	# In the flight an event asks at every frame to look at all the others again:
+	# every 10 frames is enough, what really changes asks for it by itself.
+	FLIGHT = /move_speed=\$game_player\.move_speed\s+\$game_map\.need_refresh=true/
+
+	def self.again?
+		@again = @again.to_i + 1
+		@again % 10 == 1
+	end
+
 	def self.event(script)
-		return script unless script.is_a?(String) && script =~ /SNOREBALL:|MYSTERIOUSCROLL|YVETAL/
+		return script unless script.is_a?(String)
+		return script.sub('need_refresh=true', 'need_refresh=true if RetrodexInsurgence.again?') if script =~ FLIGHT
+		return script unless script =~ /SNOREBALL:|MYSTERIOUSCROLL|YVETAL/
 		EVENTS.inject(script) { |s, (from, to)| s.gsub(from, to) }
 	end
 
@@ -6316,6 +6336,8 @@ module RetrodexInsurgence
 		RetrodexSource.patch_script('PokeBattle_Battle', 'Insurgence: calling the Pokemon', CALL)
 		RetrodexSource.patch_script('PokeBattle_AI', 'Insurgence: Ring Target', AI)
 		RetrodexSource.patch_script('PokemonDayCare', 'Insurgence: egg', EGG)
+		RetrodexSource.patch_script('Game_Event_', 'Insurgence: conditions of the events read once', CONDITION)
+		RetrodexSource.patch_script('Game_CommonEvent', 'Insurgence: conditions of the common events read once', CONDITION)
 		PICTURES.each do |name, draw|
 			RetrodexControls.modify_picture(%r{(\A|[/\\])Graphics[/\\]Pictures[/\\]#{name.split('/').join('[/\\\\]')}(\.png)?\z}i, &draw)
 		end

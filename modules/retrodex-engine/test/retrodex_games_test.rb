@@ -1525,6 +1525,24 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil RetrodexInsurgence.text(nil)
   end
 
+  def test_insurgence_conditions_read_once
+    owner = Struct.new(:on) { def on?(c); on == c; end }
+    a, b = owner.new("A"), owner.new("B")
+    2.times do
+      assert_equal true, RetrodexInsurgence.condition(a, 'on?("A")')
+      assert_equal false, RetrodexInsurgence.condition(b, 'on?("A")')
+    end
+    a.on = "C"
+    assert_equal false, RetrodexInsurgence.condition(a, 'on?("A")')
+    assert_raises(NameError) { RetrodexInsurgence.condition(a, "notthere?") }
+    line = "      return eval($~.post_match)\n"
+    assert_includes RetrodexSource.apply(line, RetrodexInsurgence::CONDITION, "test"), "RetrodexInsurgence.condition"
+    script = "get_character(0).move_speed=$game_player.move_speed\n$game_map.need_refresh=true\n"
+    assert_includes RetrodexInsurgence.event(script), "need_refresh=true if RetrodexInsurgence.again?\n"
+    assert_equal "$game_map.need_refresh=true\n", RetrodexInsurgence.event("$game_map.need_refresh=true\n")
+    assert_equal 2, 20.times.count { RetrodexInsurgence.again? }
+  end
+
   # The DexNav by buttons: left and right choose, a mouse that moves takes it back.
   def test_insurgence_dexnav
     src = "    mousepos=Mouse::getMousePos\n    prefix=1\n" + "        if Input.releaseex?(Input::LeftMouseKey)\n" * 4
