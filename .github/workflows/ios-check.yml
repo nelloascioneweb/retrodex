@@ -219,7 +219,10 @@ jobs:
           ls -l "$GAMES/saves/"[Ss]low*
           N=$(find "$GAMES/saves" -ipath '*slow*' -name game.sav -exec cat {} + | LC_ALL=C tr -dc Z | wc -c)
           grep -q "finishing first" shots/emu-slow.txt && [ "$N" -eq 300 ] || { echo "::error::half a save: $N bytes of 300"; exit 1; }
+      - name: Moving the on-screen buttons
+        run: engine/ios/test/pad.sh "$DEVICE" iphone
       - name: iPad
+        if: ${{ !cancelled() }}
         run: |
           # The same test game on an iPad: the game is shrunk so the pad has
           # its own bands at the sides (RetrodexGameScale).
@@ -235,6 +238,7 @@ jobs:
           SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/TestGame.zip" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
             xcrun simctl launch "$IPAD" io.github.nelloascioneweb.retrodex
           for i in $(seq -w 1 10); do sleep 3; xcrun simctl io "$IPAD" screenshot "shots/ipad-$i.png" >/dev/null 2>&1 || true; done
+          engine/ios/test/pad.sh "$IPAD" ipad
       - name: Crash reports
         if: always()
         run: |

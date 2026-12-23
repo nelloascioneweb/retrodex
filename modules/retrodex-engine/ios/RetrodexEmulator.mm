@@ -12,6 +12,7 @@
 // and shown by a CADisplayLink on the main thread; sound goes through a ring
 // buffer to AVAudioEngine, whose fill level also paces the core.
 #import "RetrodexEmulator.h"
+#import "RetrodexPadEditor.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
@@ -1257,12 +1258,18 @@ static __weak RetrodexEmuViewController *gScreen;
   float _shownAspect;
   UILabel *_toast;
   NSMutableArray *_observers;
+  RetrodexPadEditor *_editor; // open while the player moves the buttons
+  retrodex::PadLayout _home;  // the buttons where the app puts them
+  CGRect _area;               // where _home is in the view
 }
 
 - (BOOL)isDS { return [_system isEqualToString:@"nds"]; }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
+#if TARGET_OS_SIMULATOR
+  if (getenv("RETRODEX_TEST_TURN")) return UIInterfaceOrientationMaskLandscape;
+#endif
   // GBA in landscape (either way); DS turns freely, like on Android.
   if (self.isDS)
     return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? UIInterfaceOrientationMaskAll
@@ -1434,17 +1441,20 @@ static __weak RetrodexEmuViewController *gScreen;
       CGFloat band = controller ? 0 : 150 * s;
       CGFloat frame = MIN(MIN(h * 16 / 9, w - band), w);
       CGFloat fh = frame * 9 / 16;
-      _gameRect = CGRectMake(ox, oy, frame, fh);
+      // On a screen less wide than usual (iPad) the picture is lower, and so
+      // is the touch screen: L, SELECT and the swap button need room above it.
+      CGFloat top = controller ? 0 : MIN(MAX(0, 112 * s - fh / 3), MAX(0, h - fh));
+      _gameRect = CGRectMake(ox, oy + top, frame, fh);
       auto right = ^CGFloat(CGFloat x, CGFloat size) { return ox + w - (x + size) * s; };
       CGFloat column = frame / 4;
       [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, oy + 12 * s, 96 * s, 30 * s) round:NO];
       [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 96), oy + 12 * s, 96 * s, 30 * s) round:NO];
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 50 * s, 90 * s, 26 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 50 * s, 90 * s, 26 * s) round:NO];
-      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:CGRectMake(ox + 5 * s, oy + fh / 3 - 36 * s, column - 10 * s, 30 * s) round:NO];
+      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:CGRectMake(ox + 5 * s, oy + top + fh / 3 - 36 * s, column - 10 * s, 30 * s) round:NO];
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
-      CGFloat padTop = MIN(fh * 2 / 3 + 11 * s, h - 110 * s);
+      CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
       [self dpad:CGRectMake(ox + 22 * s, oy + padTop, 102 * s, 102 * s)];
       CGFloat dy = oy + padTop - 20 * s;
       [self button:@"X" key:RETRO_DEVICE_ID_JOYPAD_X frame:CGRectMake(right(52, 40), dy, 40 * s, 40 * s) round:YES];
@@ -1458,6 +1468,91 @@ static __weak RetrodexEmuViewController *gScreen;
   }
   _shownW = 0; // place the picture again
   [self placeImage];
+  [self putButtonsIn:safe unit:(mode == RetrodexEmuModeDSPortrait ? w : h) / 380 controller:controller];
+}
+
+- (NSString *)padKind
+{
+  switch (_mode) {
+    case RetrodexEmuModeGBA: return RetrodexPadGBA;
+    case RetrodexEmuModeDSPortrait: return RetrodexPadDSPortrait;
+    case RetrodexEmuModeDSLandscape: return RetrodexPadDSLandscape;
+  }
+}
+
+// The buttons are where relayout put them: moves those the player moved.
+- (void)putButtonsIn:(CGRect)area unit:(CGFloat)unit controller:(BOOL)controller
+{
+  _area = area;
+  _home = retrodex::PadLayout(area.size.width, area.size.height, unit);
+  NSArray<UIView *> *views = _controls.subviews;
+  for (UIView *v in views) {
+    RetrodexEmuButton *b = [v isKindOfClass:RetrodexEmuButton.class] ? (RetrodexEmuButton *)v : nil;
+    CGRect r = CGRectOffset(v.frame, -area.origin.x, -area.origin.y);
+    _home.add(!b ? "+" : b.retroId < 0 ? "SWAP" : b.label.UTF8String, r.origin.x, r.origin.y, r.size.width, r.size.height, b.round);
+  }
+  // With a controller the menu button is elsewhere, and the buttons are not there.
+  if (!controller) {
+    CGRect m = CGRectOffset(_menuButton.frame, -area.origin.x, -area.origin.y);
+    _home.setMenu(m.origin.x, m.origin.y, m.size.width, m.size.height);
+  }
+  std::string saved = RetrodexPadSaved([self padKind]);
+  if (!saved.empty()) {
+    retrodex::PadLayout now = _home;
+    now.load(saved);
+    for (NSUInteger i = 0; i < views.count; i++) {
+      const retrodex::PadKey &k = now.keys[i];
+      views[i].frame = CGRectMake(area.origin.x + k.x - k.w / 2, area.origin.y + k.y - k.h / 2, k.w, k.h);
+    }
+  }
+  if (_editor) {
+    _controls.hidden = YES;
+    [_editor showKind:[self padKind] layout:_home area:_area touch:[self touchScreen]];
+  }
+}
+
+// Where the DS touch screen is.
+- (CGRect)touchScreen
+{
+  CGRect r = _imageRect;
+  if (_mode == RetrodexEmuModeGBA || CGRectIsEmpty(r))
+    return CGRectNull;
+  if (_mode == RetrodexEmuModeDSPortrait)
+    return CGRectMake(r.origin.x, CGRectGetMidY(r), r.size.width, r.size.height / 2);
+  CGFloat column = r.size.width / 4, third = r.size.height / 3;
+  return _swapped ? CGRectMake(r.origin.x + column, r.origin.y, r.size.width - column, r.size.height)
+                  : CGRectMake(r.origin.x, r.origin.y + third, column, third);
+}
+
+// From the menu: the game stays paused until the page closes.
+- (void)moveButtons
+{
+  if (_editor || _exiting)
+    return;
+  __weak RetrodexEmuViewController *weak = self;
+  _editor = [[RetrodexPadEditor alloc] initWithFrame:self.view.bounds onClose:^{
+    RetrodexEmuViewController *me = weak;
+    if (!me) return;
+    me->_editor = nil;
+    me->_menuButton.enabled = YES;
+    [me relayout];
+    [me closeMenu];
+  }];
+  _controls.hidden = YES;
+  _menuButton.enabled = NO;
+  [self.view addSubview:_editor];
+  [_editor showKind:[self padKind] layout:_home area:_area touch:[self touchScreen]];
+}
+
+- (void)restoreButtons
+{
+  __weak RetrodexEmuViewController *weak = self;
+  UIAlertController *ask = RetrodexPadRestoreAlert([self padKind], ^{
+    [weak relayout];
+    [weak closeMenu];
+    [weak toast:RetrodexPadText(@"restored")];
+  }, ^{ [weak closeMenu]; });
+  [self presentViewController:ask animated:YES completion:nil];
 }
 
 - (RetrodexEmuButton *)button:(NSString *)label key:(int)retroId frame:(CGRect)frame round:(BOOL)round
@@ -1682,6 +1777,14 @@ static __weak RetrodexEmuViewController *gScreen;
     [menu addAction:[UIAlertAction actionWithTitle:T(@"swap") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
       [weak swapScreens];
       [weak closeMenu];
+    }]];
+  }
+  [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(@"title") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [weak moveButtons];
+  }]];
+  if (!RetrodexPadSaved([self padKind]).empty()) {
+    [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(@"restore_menu") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+      [weak restoreButtons];
     }]];
   }
   [menu addAction:[UIAlertAction actionWithTitle:T(@"restart") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -2003,7 +2106,9 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_PRESS = seconds during which START and A are pressed in
 //     turn every 2 s (gets past the title screens);
 //   RETRODEX_TEST_EMU_STATES = seconds after the start: save state 3, load it;
-//   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library.
+//   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
+//   RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
+//   RETRODEX_TEST_TURN = 1: a DS game on its side.
 - (void)startTestScript
 {
   NSDictionary *env = NSProcessInfo.processInfo.environment;
@@ -2018,6 +2123,16 @@ static void WarnNotSaved(void)
       unsigned key = (n / 2) % 3 == 0 ? RETRO_DEVICE_ID_JOYPAD_START : RETRO_DEVICE_ID_JOYPAD_A;
       gTouchButtons.store(n % 2 ? (1u << key) : 0);
     }];
+  }
+  if (double pad = [env[@"RETRODEX_TEST_PAD"] doubleValue]) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(pad * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      RetrodexEmuViewController *me = weak;
+      if (!me) return;
+      me->_menuOpen = YES;
+      [me setGamePaused:YES];
+      [me moveButtons];
+      [me->_editor runTest];
+    });
   }
   if (states > 0) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(states * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

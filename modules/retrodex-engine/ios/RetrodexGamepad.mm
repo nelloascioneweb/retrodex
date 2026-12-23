@@ -1,4 +1,5 @@
 #import "RetrodexGamepad.h"
+#import "RetrodexPadEditor.h"
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
@@ -257,6 +258,9 @@ static CGFloat RetrodexGameScale(CGSize size)
   UIButton *_menuButton;
   UIView *_scrim;
   UIView *_panel;
+  retrodex::PadLayout _home; // the buttons where the app puts them
+  CGRect _area;              // where _home is in this view
+  RetrodexPadEditor *_editor; // open while the player moves the buttons
 }
 
 - (instancetype)init
@@ -332,11 +336,15 @@ static CGFloat RetrodexGameScale(CGSize size)
     title,
     [self menuItem:MenuText(@"library") action:@selector(backToLibrary)],
     [self menuItem:MenuText(@"controls") action:@selector(showControls)],
+    [self menuItem:RetrodexPadText(@"title") action:@selector(moveButtons)],
+    [self menuItem:RetrodexPadText(@"restore_menu") action:@selector(restoreButtons)],
     [self menuItem:MenuText(@"import") action:@selector(importSaves)],
     [self menuItem:MenuText(@"export") action:@selector(exportSaves)],
     [self menuItem:MenuText(@"report") action:@selector(reportProblem)],
     [self menuItem:MenuText(@"close") action:@selector(closeMenu)],
   ]];
+  // Only when some button was moved.
+  stack.arrangedSubviews[4].hidden = RetrodexPadSaved(RetrodexPadRPG).empty();
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -344,7 +352,12 @@ static CGFloat RetrodexGameScale(CGSize size)
   _panel = [UIView new];
   _panel.backgroundColor = [UIColor colorWithRed:22 / 255.0 green:22 / 255.0 blue:22 / 255.0 alpha:1];
   _panel.translatesAutoresizingMaskIntoConstraints = NO;
-  [_panel addSubview:stack];
+  // Taller than some phones on their side.
+  UIScrollView *scroll = [UIScrollView new];
+  scroll.translatesAutoresizingMaskIntoConstraints = NO;
+  scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  [scroll addSubview:stack];
+  [_panel addSubview:scroll];
   [self addSubview:_panel];
 
   UILayoutGuide *safe = self.safeAreaLayoutGuide;
@@ -353,10 +366,22 @@ static CGFloat RetrodexGameScale(CGSize size)
     [_panel.topAnchor constraintEqualToAnchor:self.topAnchor],
     [_panel.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
     [_panel.trailingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:300],
-    [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
-    [stack.trailingAnchor constraintEqualToAnchor:_panel.trailingAnchor constant:-20],
-    [stack.centerYAnchor constraintEqualToAnchor:_panel.centerYAnchor],
+    [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+    [scroll.trailingAnchor constraintEqualToAnchor:_panel.trailingAnchor constant:-20],
+    [scroll.topAnchor constraintEqualToAnchor:_panel.topAnchor],
+    [scroll.bottomAnchor constraintEqualToAnchor:_panel.bottomAnchor],
+    [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+    [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+    [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+    [stack.topAnchor constraintGreaterThanOrEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16],
+    [stack.bottomAnchor constraintLessThanOrEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
+    [stack.centerYAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.centerYAnchor],
+    // Centred when there is room.
+    [scroll.contentLayoutGuide.heightAnchor constraintGreaterThanOrEqualToAnchor:scroll.frameLayoutGuide.heightAnchor],
   ]];
+  NSLayoutConstraint *tight = [scroll.contentLayoutGuide.heightAnchor constraintEqualToConstant:0];
+  tight.priority = UILayoutPriorityDefaultLow;
+  tight.active = YES;
 
   // Slides in from the left, like on Android.
   [self layoutIfNeeded];
@@ -409,6 +434,46 @@ static CGFloat RetrodexGameScale(CGSize size)
     SDL_SendKeyboardKey(0, kScanF1);
   });
 }
+
+- (NSArray<UIView *> *)keys { return @[_dpad, _a, _b, _x, _y, _l, _r, _select, _start]; }
+
+- (void)moveButtons
+{
+  if (_scrim)
+    [self closeMenu];
+  if (_editor)
+    return;
+  for (UIView *v in self.keys) v.hidden = YES;
+  _menuButton.enabled = NO;
+  __weak RetrodexGamepadView *weak = self;
+  _editor = [[RetrodexPadEditor alloc] initWithFrame:self.bounds onClose:^{
+    RetrodexGamepadView *me = weak;
+    if (!me) return;
+    me->_editor = nil;
+    me->_menuButton.enabled = YES;
+    for (UIView *v in me.keys) v.hidden = NO;
+    [me setNeedsLayout];
+  }];
+  [self addSubview:_editor];
+  [_editor showKind:RetrodexPadRPG layout:_home area:_area touch:CGRectNull];
+}
+
+- (void)restoreButtons
+{
+  [self closeMenu];
+  __weak RetrodexGamepadView *weak = self;
+  UIAlertController *ask = RetrodexPadRestoreAlert(RetrodexPadRPG, ^{ [weak setNeedsLayout]; }, nil);
+  [self.window.rootViewController presentViewController:ask animated:YES completion:nil];
+}
+
+#if TARGET_OS_SIMULATOR
+- (void)testButtons
+{
+  [self moveButtons];
+  [_editor runTest];
+}
+#endif
+
 - (void)importSaves { [self postMenuAction:@"import"]; }
 - (void)exportSaves { [self postMenuAction:@"export"]; }
 
@@ -468,6 +533,30 @@ static CGFloat RetrodexGameScale(CGSize size)
 
   CGFloat c = 30 * u;
   _menuButton.frame = CGRectMake(size.width / 2 - c / 2, top + 6 * u, c, c);
+
+  // Then where the player moved them.
+  if (right <= left || bottom <= top)
+    return;
+  _area = CGRectMake(left, top, right - left, bottom - top);
+  _home = retrodex::PadLayout(_area.size.width, _area.size.height, u);
+  const char *ids[] = { "+", "A", "B", "X", "Y", "L", "R", "SELECT", "START" };
+  NSArray<UIView *> *keys = self.keys;
+  for (NSUInteger i = 0; i < keys.count; i++) {
+    CGRect r = CGRectOffset(keys[i].frame, -left, -top);
+    _home.add(ids[i], r.origin.x, r.origin.y, r.size.width, r.size.height, i >= 1 && i <= 4);
+  }
+  CGRect m = CGRectOffset(_menuButton.frame, -left, -top);
+  _home.setMenu(m.origin.x, m.origin.y, m.size.width, m.size.height);
+  std::string saved = RetrodexPadSaved(RetrodexPadRPG);
+  if (!saved.empty()) {
+    retrodex::PadLayout now = _home;
+    now.load(saved);
+    for (NSUInteger i = 0; i < keys.count; i++) {
+      const retrodex::PadKey &k = now.keys[i];
+      keys[i].frame = CGRectMake(left + k.x - k.w / 2, top + k.y - k.h / 2, k.w, k.h);
+    }
+  }
+  [_editor showKind:RetrodexPadRPG layout:_home area:_area touch:CGRectNull];
 }
 
 @end
@@ -540,6 +629,20 @@ static __weak UIWindow *sAppWindow;
       if (ticks % 8 == 0) SDL_SendKeyboardKey(1, kScanC);
       else if (ticks % 8 == 1) SDL_SendKeyboardKey(0, kScanC);
     }
+  }
+  // RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
+  // RETRODEX_TEST_MENU = seconds after the start: opens the menu.
+  static CFTimeInterval padStart;
+  static BOOL padDone, menuDone;
+  if (!padStart) padStart = CACurrentMediaTime();
+  const char *pad = getenv("RETRODEX_TEST_PAD"), *menu = getenv("RETRODEX_TEST_MENU");
+  if (pad && !padDone && sView && CACurrentMediaTime() - padStart > atof(pad)) {
+    padDone = YES;
+    [sView testButtons];
+  }
+  if (menu && !menuDone && sView && CACurrentMediaTime() - padStart > atof(menu)) {
+    menuDone = YES;
+    [sView openMenu];
   }
 #endif
 
