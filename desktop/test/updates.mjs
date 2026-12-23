@@ -63,9 +63,9 @@ const call = (name, ...args) => page.evaluate(([n, a]) => window.__retrodexHost.
 let failed = null;
 try {
   // Nothing of this test may reach the players' counter or the error reports.
-  await page.route(/supabase\.co/, (r) => r.abort());
+  await page.route(/^https:\/\/[^/]+\.supabase\.co\//, (r) => r.abort());
   let releases = [];
-  await page.route(/api\.github\.com/, (r) => r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await page.route(/^https:\/\/api\.github\.com\//, (r) => r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await press(/^(Salta|Skip)$/);
 
   await page.getByText(/^(Riavvia ora|Restart now)$/).first().waitFor();
