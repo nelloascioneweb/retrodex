@@ -36,6 +36,14 @@ jobs:
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$XC"
           xcodebuild -version
+      - name: idb (taps and screen tree on the simulator)
+        run: |
+          brew tap facebook/fb
+          # Newer Homebrew loads formulae of other taps only once trusted.
+          brew trust facebook/fb 2>/dev/null || true
+          brew install idb-companion
+          python3 -m pip install --quiet --break-system-packages fb-idb
+          idb --help >/dev/null
       - run: npm ci
       - run: npx expo prebuild -p ios --no-install
       # Only for this test: the server is a plain http address, and the app must
@@ -61,12 +69,6 @@ jobs:
         run: |
           npm ci
           npx esbuild src/index.ts --bundle --format=esm '--external:cloudflare:*' --outfile=dist/index.js --log-level=error --tsconfig=tsconfig.json
-      - name: idb (taps and screen tree on the simulator)
-        run: |
-          brew tap facebook/fb
-          brew install idb-companion
-          python3 -m pip install --quiet --break-system-packages fb-idb
-          idb --help >/dev/null
       - name: Start a simulator
         run: |
           DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
