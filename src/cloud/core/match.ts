@@ -9,7 +9,7 @@
 export function matchOf(name: string, base64: string): string | null {
   try {
     const bytes = decode(base64);
-    return /\.sav$/i.test(name) ? gen3(bytes) : /\.(rxdata|rvdata2?)$/i.test(name) ? new Marshal(bytes).trainer() : null;
+    return /\.sav$/i.test(name) ? (gba(bytes) ?? ds4(bytes) ?? ds5(bytes)) : /\.(rxdata|rvdata2?)$/i.test(name) ? new Marshal(bytes).trainer() : null;
   } catch {
     return null;
   }
@@ -40,19 +40,81 @@ function decode(text: string): Uint8Array {
   return out.subarray(0, n);
 }
 
-/** GBA games of the third generation and the hacks made from them: the newest of the two copies. */
-function gen3(b: Uint8Array): string | null {
-  const u32 = (at: number) => (b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)) >>> 0;
+const u16 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8);
+const u32 = (b: Uint8Array, at: number) => (u16(b, at) | (u16(b, at + 2) << 16)) >>> 0;
+/** The player's number as text: none is "cannot tell". */
+const number = (id: number): string | null => (id === 0 || id === 0xffffffff ? null : id.toString(16));
+
+const SECTOR = 0x1000;
+const SECTORS = 14;
+
+/**
+ * GBA games and the hacks made from them: two copies of 14 sectors each, the
+ * newest whole one counts. Hacks sign their sectors in their own way, so the
+ * signature is not compared with a known one: it only has to be the same in all.
+ */
+function gba(b: Uint8Array): string | null {
   let best = -1;
-  let id: number | null = null;
-  for (let at = 0; at + 0x1000 <= Math.min(b.length, 0x1c000); at += 0x1000) {
-    if (u32(at + 0xff8) !== 0x08012025 || b[at + 0xff4] !== 0 || b[at + 0xff5] !== 0) continue;
-    const count = u32(at + 0xffc);
-    if (count <= best) continue;
+  let id: string | null = null;
+  for (let copy = 0; copy + SECTORS * SECTOR <= Math.min(b.length, 2 * SECTORS * SECTOR); copy += SECTORS * SECTOR) {
+    const sign = u32(b, copy + 0xff8);
+    const count = u32(b, copy + 0xffc);
+    if (sign === 0 || sign === 0xffffffff || count <= best) continue;
+    let first = -1;
+    let seen = 0;
+    for (let at = copy; at < copy + SECTORS * SECTOR; at += SECTOR) {
+      const section = u16(b, at + 0xff4);
+      if (section >= SECTORS || u32(b, at + 0xff8) !== sign || u32(b, at + 0xffc) !== count) break;
+      seen |= 1 << section;
+      if (section === 0) first = at;
+    }
+    if (seen !== (1 << SECTORS) - 1) continue;
     best = count;
-    id = u32(at + 0x0a);
+    id = number(u32(b, first + 0x0a));
   }
-  return id === null ? null : id.toString(16);
+  return id;
+}
+
+/** DS, fourth generation: two halves, each ends with its own size and a date that is always the same. */
+function ds4(b: Uint8Array): string | null {
+  let best = -1;
+  let id: string | null = null;
+  for (const half of [0, 0x40000]) {
+    // Hacks may have a longer block: its end is where the size written there says.
+    for (let size = 0xc000; size <= 0x12000 && half + size <= b.length; size += 4) {
+      const date = u32(b, half + size - 8);
+      if ((date !== 0x20060623 && date !== 0x20070903) || u32(b, half + size - 12) !== size) continue;
+      const major = u32(b, half + size - 20);
+      const minor = u32(b, half + size - 16);
+      const count = major === 0xffffffff ? 0 : major * 0x100000000 + minor;
+      // The game of the middle keeps the player four bytes later.
+      if (count > best) id = number(u32(b, half + (size === 0xcf2c ? 0x78 : 0x74)));
+      best = Math.max(best, count);
+      break;
+    }
+  }
+  return id;
+}
+
+/** DS, fifth generation: the player's block has its own checksum, at a distance that depends on the game. */
+function ds5(b: Uint8Array): string | null {
+  const at = 0x19400;
+  for (const [size, sum] of [
+    [0x68, 0x6a],
+    [0xb0, 0xb2],
+  ])
+    if (at + sum + 2 <= b.length && crc(b, at, size) === u16(b, at + sum)) return number(u32(b, at + 0x14));
+  return null;
+}
+
+/** CRC-16/CCITT. */
+function crc(b: Uint8Array, at: number, size: number): number {
+  let c = 0xffff;
+  for (let i = at; i < at + size; i++) {
+    c ^= b[i] << 8;
+    for (let k = 0; k < 8; k++) c = (c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1) & 0xffff;
+  }
+  return c;
 }
 
 const TRAINER = /^(?:\w+::)*(?:\w*Trainer|Player)$/;

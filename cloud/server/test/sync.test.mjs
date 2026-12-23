@@ -86,7 +86,7 @@ async function device(who, name) {
           for (const f of files) assert.equal(sha(Buffer.from(f.data, 'base64')), f.sha);
           d.backups.push(g(p).files);
           g(p).files = Object.fromEntries(
-            files.map((f) => [f.name, { data: Buffer.from(f.data, 'base64').toString(), mtime: ++clock }]),
+            files.map((f) => [f.name, { data: /sav$/.test(f.name) ? Buffer.from(f.data, 'base64') : Buffer.from(f.data, 'base64').toString(), mtime: ++clock }]),
           );
         },
       },
@@ -120,7 +120,7 @@ test('a cartridge that was never saved is not a save', async () => {
   pc.write(c, 'a real save', 'game.sav');
   assert.equal(await pc.sync.send(c), 'sent');
   assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
-  assert.equal(phone.content(p, 'game.sav'), 'a real save');
+  assert.equal(String(phone.content(p, 'game.sav')), 'a real save');
 });
 
 test('phone → PC → phone, without questions', async () => {
@@ -258,18 +258,59 @@ test('the playthrough is read from the save', () => {
   assert.equal(matchOf('Game.rxdata', b64('plays 1')), null);
   assert.equal(matchOf('Game.rxdata', b64(rpg(5, 'RED').slice(0, 20))), null);
   assert.equal(matchOf('Game.rxdata', ''), null);
-  // GBA: two copies, the newest counts.
-  const rom = Buffer.alloc(0x20000, 0xff);
-  const copy = (at, id, count) => {
-    rom.writeUInt32LE(id, at + 0x0a);
-    rom.writeUInt32LE(0, at + 0xff4);
-    rom.writeUInt32LE(0x08012025, at + 0xff8);
-    rom.writeUInt32LE(count, at + 0xffc);
-  };
-  assert.equal(matchOf('game.sav', rom.toString('base64')), null);
-  copy(0x3000, 0xaaaa1111, 7);
-  copy(0x11000, 0xbbbb2222, 8);
-  assert.equal(matchOf('game.sav', rom.toString('base64')), 'bbbb2222');
+});
+
+const blank = (size) => Buffer.alloc(size, 0xff);
+/** One copy of a GBA save: 14 sectors, starting from any of them. */
+function sectors(b, copy, id, count, sign = 0x08012025, whole = 14) {
+  for (let i = 0; i < whole; i++) {
+    const at = copy * 0xe000 + i * 0x1000;
+    b.fill(count & 255, at, at + 0xff4);
+    const section = (i + count) % 14;
+    if (section === 0) b.writeUInt32LE(id, at + 0x0a);
+    b.writeUInt16LE(section, at + 0xff4);
+    b.writeUInt32LE(sign, at + 0xff8);
+    b.writeUInt32LE(count, at + 0xffc);
+  }
+  return b;
+}
+const gba = (id, count = 8, sign) =>
+  sectors(sectors(blank(0x20000), (count - 1) % 2, id, count - 1, sign), count % 2, id, count, sign);
+/** One half of a DS save of the fourth generation. */
+function half(b, n, id, count, size = 0xf628, at = 0x74) {
+  const from = n * 0x40000;
+  b.fill(count & 255, from, from + size);
+  b.writeUInt32LE(id, from + at);
+  b.writeUInt32LE(count, from + size - 20);
+  b.writeUInt32LE(count, from + size - 16);
+  b.writeUInt32LE(size, from + size - 12);
+  b.writeUInt32LE(0x20060623, from + size - 8);
+  return b;
+}
+const ds = (id, count = 8, size, at) =>
+  half(half(blank(0x80000), (count - 1) % 2, id, count - 1, size, at), count % 2, id, count, size, at);
+const read = (b) => matchOf('game.sav', b.toString('base64'));
+
+test('the playthrough is read from the cartridges', () => {
+  assert.equal(read(blank(0x20000)), null);
+  // The signature of the original games and the one of a hack.
+  for (const sign of [0x08012025, 0x01121999]) {
+    assert.equal(read(gba(0xaaaa1111, 8, sign)), 'aaaa1111');
+    // Two copies, the newest counts; one written halfway does not.
+    const b = gba(0xaaaa1111, 8, sign);
+    assert.equal(read(sectors(Buffer.from(b), 1, 0xbbbb2222, 9, sign)), 'bbbb2222');
+    assert.equal(read(sectors(Buffer.from(b), 1, 0xbbbb2222, 9, sign, 13)), 'aaaa1111');
+  }
+  assert.equal(read(randomBytes(0x20000)), null);
+  // DS: original sizes, the game that keeps the player elsewhere, a hack with a longer block.
+  for (const [size, at] of [[0xf628], [0xc100], [0xcf2c, 0x78], [0xf7cc]]) {
+    assert.equal(read(ds(0x89a86a36, 8, size, at)), '89a86a36');
+    assert.equal(read(half(ds(0x89a86a36, 8, size, at), 1, 0x1234, 9, size, at)), '1234');
+    // The very first save fills only the second half.
+    assert.equal(read(half(blank(0x80000), 1, 0x1234, 1, size, at)), '1234');
+  }
+  assert.equal(read(randomBytes(0x80000)), null);
+  assert.equal(read(Buffer.alloc(0x80000)), null);
 });
 
 /** A phone with a saved playthrough and a PC that got it from the cloud. */
@@ -325,6 +366,71 @@ test('a new game from the menu of the game never replaces the save of the phone'
   await pc.sync.takeMatch(c, other.slot);
   assert.equal(pc.content(c), rpg(222, 'pc 11'));
   assert.equal((await pc.sync.refresh()).length, 2);
+});
+
+test('GBA and DS: a new game on one device never replaces the one of the other', async () => {
+  const kinds = { gba, hack: (id, n) => gba(id, n, 0x01121999), ds, longer: (id, n) => ds(id, n, 0xf7cc) };
+  for (const [kind, make] of Object.entries(kinds)) {
+    const phone = await device(`c-${kind}`, 'Phone');
+    const pc = await device(`c-${kind}`, 'PC');
+    const p = phone.install('One', '1.0');
+    const c = pc.install('One', '1.0');
+    phone.write(p, make(0xaaaa1111, 8), 'game.sav');
+    assert.equal(await phone.sync.send(p), 'sent');
+    assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+    // Going on with the same game asks nothing.
+    pc.write(c, make(0xaaaa1111, 9), 'game.sav');
+    assert.equal(await pc.sync.send(c), 'sent');
+    const next = await phone.sync.beforePlay(p);
+    assert.equal(next.note, 'resumed');
+    assert.equal(next.kept, undefined);
+    // A new game does not touch the one of the phone.
+    pc.write(c, make(0xbbbb2222, 10), 'game.sav');
+    assert.equal(await pc.sync.send(c), 'sent');
+    assert.equal((await phone.sync.beforePlay(p)).kind, 'match');
+    assert.deepEqual(phone.content(p, 'game.sav'), make(0xaaaa1111, 9));
+    assert.equal((await phone.sync.refresh()).length, 2);
+  }
+});
+
+test('a save copied by an app that could not read the player yet', async () => {
+  const phone = await device('older', 'Phone');
+  const p = phone.install('One', '1.0');
+  phone.write(p, gba(0xaaaa1111, 8), 'game.sav');
+  assert.equal(await phone.sync.send(p), 'sent');
+  // What the older app had written down, here and in the cloud.
+  const strip = (l) => l.map((e) => ({ ...e, files: e.files.map(({ match: _, ...f }) => f) }));
+  const list = phone.api.list.bind(phone.api);
+  phone.api.list = async (...a) => strip(await list(...a));
+  const m = JSON.parse(phone.memory.text);
+  m.games[p.path].base.matches = [];
+  delete m.players;
+  phone.memory.text = JSON.stringify({ ...m, cloud: strip(m.cloud), matches: { [sha(gba(0xaaaa1111, 8))]: '' } });
+  phone.restart();
+  assert.deepEqual(await phone.sync.beforePlay(p), { kind: 'go' });
+  phone.write(p, gba(0xbbbb2222, 9), 'game.sav');
+  assert.equal(await phone.sync.send(p), 'sent');
+  assert.equal((await phone.sync.refresh()).length, 2);
+});
+
+test('another playthrough in the same place of the cloud: asked, not replaced', async () => {
+  const { phone, pc, p, c } = await two('hole');
+  await pc.sync.beforePlay(c);
+  // A device that does not know which playthrough it had.
+  const m = JSON.parse(pc.memory.text);
+  m.games[c.path].base.matches = [];
+  pc.memory.text = JSON.stringify(m);
+  pc.restart();
+  pc.write(c, rpg(222, 'pc'));
+  assert.equal(await pc.sync.send(c), 'sent');
+  assert.equal((await phone.sync.beforePlay(p)).kind, 'pick');
+  assert.equal(phone.content(p), rpg(111, 'phone 1'));
+  await phone.sync.keepLocal(p);
+  assert.equal((await phone.sync.refresh())[0].files[0].sha, sha(rpg(111, 'phone 1')));
+  assert.equal((await pc.sync.beforePlay(c)).kind, 'pick');
+  await pc.sync.takeCloud(c);
+  assert.equal(pc.content(c), rpg(111, 'phone 1'));
+  assert.deepEqual(await pc.sync.beforePlay(c), { kind: 'go' });
 });
 
 test('start over: the new game has its own place', async () => {
@@ -397,7 +503,12 @@ test('saves that say nothing: the last one of each device stays among the versio
   assert.equal(versions.length, 6);
   const old = versions.find((v) => v.device === 'Phone');
   assert.equal(old.files[0].sha, sha('phone 1'));
+  // And the player is told that the save of this device was put aside.
+  const next = await phone.sync.beforePlay(p);
+  assert.equal(next.note, 'resumed');
+  assert.equal(next.kept, true);
   await phone.sync.restore(slot, old.rev);
+  assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
   assert.equal(phone.content(p), 'phone 1');
   assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
   assert.equal(pc.content(c), 'phone 1');

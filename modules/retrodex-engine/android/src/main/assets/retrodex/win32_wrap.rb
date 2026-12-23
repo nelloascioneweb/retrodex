@@ -618,7 +618,14 @@ class Win32API
 		end
 
 		if TOLERATE_ERRORS
-			System.puts("[Win32API] [#{@dll}:#{@func}] #{args.to_s}") if !@called
+			# Once per function and game: games that make a new Win32API each
+			# frame (This Gym of Mine's battery clock, GetSystemPowerStatus)
+			# filled the whole log of an error report with the same line.
+			key = "#{@dll}:#{@func}"
+			unless @called || Win32API.retrodex_logged[key]
+				System.puts("[Win32API] [#{@dll}:#{@func}] #{args.to_s}")
+				Win32API.retrodex_logged[key] = true
+			end
 			@called = true
 			return 0
 		else
@@ -632,6 +639,10 @@ end
 # would bypass the wrapper above. Point it at the wrapped call too.
 class Win32API
 	alias_method :Call, :call
+
+	def self.retrodex_logged
+		@retrodex_logged ||= {}
+	end
 end
 
 # Retrodex: write every Ruby exception raised by the game to the Android log
@@ -959,27 +970,20 @@ RetrodexPath.log("[Retrodex] preload active: case-insensitive file names on")
 module RetrodexWholeSave
 	NAME = /\.(rxdata|rvdata2?)\z/i
 
-	def open(path, *args, **opts, &block)
-		return super unless block && opts.empty? && args.length == 1 && args[0].is_a?(String) && args[0] =~ /\Aw[bt]?\z/
-		return super unless path.is_a?(String) && path =~ NAME
-		to = RetrodexPath.real_for_write(path)
-		return super unless File.retrodex_exact_file?(to)
+	def self.save?(path, args, opts)
+		opts.empty? && args.length == 1 && args[0].is_a?(String) && args[0] =~ /\Aw[bt]?\z/ &&
+			path.is_a?(String) && path =~ NAME
+	end
+
+	# Calls the block with the name to write to, then puts the file in its place.
+	def self.write(to)
 		part = "#{to}.part"
 		error = $!
 		begin
-			super(part, *args) do |f|
-				begin
-					block.call(f)
-				ensure
-					unless f.closed?
-						f.flush
-						f.fsync rescue nil
-					end
-				end
-			end
+			yield part
 		ensure
 			# Also after a "return" or "break" in the game's block: only an error leaves the old save.
-			$!.equal?(error) ? RetrodexWholeSave.put(part, to) : (File.delete(part) rescue nil)
+			$!.equal?(error) ? put(part, to) : (File.delete(part) rescue nil)
 		end
 	end
 
@@ -991,7 +995,28 @@ module RetrodexWholeSave
 		File.delete(part)
 	end
 end
-File.singleton_class.prepend(RetrodexWholeSave)
+
+# An alias and not prepend: a game that aliases File.open and calls the old one
+# from its own would never come to an end.
+class << File
+	alias_method :retrodex_whole_open, :open unless method_defined?(:retrodex_whole_open)
+	def open(path, *args, **opts, &block)
+		to = RetrodexPath.real_for_write(path) if block && RetrodexWholeSave.save?(path, args, opts)
+		return retrodex_whole_open(path, *args, **opts, &block) unless to && retrodex_exact_file?(to)
+		RetrodexWholeSave.write(to) do |part|
+			retrodex_whole_open(part, *args) do |f|
+				begin
+					block.call(f)
+				ensure
+					unless f.closed?
+						f.flush
+						f.fsync rescue nil
+					end
+				end
+			end
+		end
+	end
+end
 # <<< retrodex-whole-save
 
 # Windows always has %TEMP%; Android has no TEMP/TMP (Essentials does
@@ -1759,20 +1784,26 @@ module RetrodexSilentMidi
 		true
 	end
 
-	module Play
-		def bgm_play(name, *args)
-			return bgm_stop if RetrodexSilentMidi.silent?(name)
-			super
-		end
-
-		def bgs_play(name, *args)
-			return bgs_stop if RetrodexSilentMidi.silent?(name)
-			super
+	# Wrapped the RGSS way (alias + new method), not with prepend: a game
+	# that does "alias old_bgm_play bgm_play" and calls old_bgm_play from its
+	# own bgm_play (Pokemon Insurgence, 038:Audio, report 78) made the
+	# prepended super call the game's method again, without end
+	# (SystemStackError at the first music).
+	def self.wrap(audio)
+		k = audio.singleton_class
+		[[:bgm_play, :bgm_stop], [:bgs_play, :bgs_stop]].each do |play, stop|
+			old = :"retrodex_#{play}"
+			next if k.method_defined?(old) || !k.method_defined?(play)
+			k.send(:alias_method, old, play)
+			k.send(:define_method, play) do |name, *args, &block|
+				return send(stop) if RetrodexSilentMidi.silent?(name)
+				send(old, name, *args, &block)
+			end
 		end
 	end
 end
 
-Audio.singleton_class.prepend(RetrodexSilentMidi::Play) if defined?(Audio)
+RetrodexSilentMidi.wrap(Audio) if defined?(Audio)
 # <<< retrodex-silent-midi
 
 # >>> retrodex-discord

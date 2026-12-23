@@ -95,6 +95,23 @@ class RetrodexWholeSaveTest < Minitest::Test
     assert_equal "old save", File.open("Game.rxdata", "rb") { |g| g.read }
   end
 
+  # As games do with Audio.bgm_play: the old method is called from the new one.
+  def test_game_that_aliases_open
+    pid = fork do
+      File.singleton_class.class_eval do
+        alias_method :old_open, :open
+        def open(*args, &block) = old_open(*args, &block)
+      end
+      begin
+        File.open("Game.rxdata", "wb") { |f| f.write("through the game") }
+        exit!(File.binread("Game.rxdata") == "through the game" ? 0 : 1)
+      rescue SystemStackError
+        exit!(2)
+      end
+    end
+    assert_equal 0, Process.wait2(pid)[1].exitstatus
+  end
+
   def test_other_letter_case
     File.open("game.rxdata", "wb") { |f| f.write("same file") }
     assert_equal ["Game.rxdata"], files

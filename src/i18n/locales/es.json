@@ -446,6 +446,7 @@
     "deleteKeep": "Las partidas de tus dispositivos se quedan donde están.",
     "deleted": "Cuenta eliminada. Las partidas de este dispositivo siguen aquí.",
     "resumed": "Continúas la partida de {{when}}, hecha en {{device}}.",
+    "resumedKept": "Continúas la partida de {{when}}, hecha en {{device}}. La que estaba aquí está en ⋯ → «Copias de seguridad».",
     "offlinePlay": "La nube no responde: juega tranquilo, lo copio todo cuando vuelva la conexión.",
     "expiredPlay": "Tu sesión ha caducado: juega tranquilo. Para sincronizar, inicia sesión de nuevo en Ajustes.",
     "keptLocal": "Continúas la partida de este dispositivo. La otra está en las versiones anteriores.",

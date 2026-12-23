@@ -562,7 +562,7 @@ async function check(game: SyncGame): Promise<void> {
   if (answer.note === 'expired') expire();
   const message =
     answer.note === 'resumed' && answer.from
-      ? t('cloud.resumed', { when: when(answer.from.savedAt), device: deviceLabel(answer.from) })
+      ? t(answer.kept ? 'cloud.resumedKept' : 'cloud.resumed', { when: when(answer.from.savedAt), device: deviceLabel(answer.from) })
       : answer.note === 'expired'
         ? t('cloud.expiredPlay')
         : answer.note === 'offline'

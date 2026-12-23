@@ -1,0 +1,80 @@
+# Prepares the GitHub release of a new version as a DRAFT: the Windows and Mac
+# apps, the GPL sources and the notes. The APK is signed elsewhere: it is added
+# by hand, then the draft is published by hand. Started by changing
+# docs/release.md on main (first line: version; then the notes, 3-4 short lines).
+name: Prepare the app release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "docs/release.md"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: app-release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Version
+        run: |
+          VERSION=$(head -1 docs/release.md | tr -d '[:space:]')
+          [ "$VERSION" = "$(jq -r .expo.version app.json)" ] || { echo "::error::docs/release.md says $VERSION, app.json another version"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          tail -n +2 docs/release.md | sed '/./,$!d' > /tmp/notes.md
+          grep -q '^- ' /tmp/notes.md
+      # The app downloads it for the games that have MIDI music and no sounds.
+      # A pre-release, never the "latest" one, where the app looks for updates.
+      - name: Spare sound bank
+        run: |
+          if gh release view soundfont-1 >/dev/null 2>&1; then exit 0; fi
+          curl -fsSL --retry 5 -o GeneralUser-GS-2.0.3.sf2 https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/main/GeneralUser-GS.sf2
+          echo "9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe  GeneralUser-GS-2.0.3.sf2" | sha256sum -c
+          gh release create soundfont-1 --prerelease --target "$GITHUB_SHA" \
+            --title "Sound bank for MIDI music (GeneralUser GS 2.0.3)" \
+            --notes "GeneralUser GS by S. Christian Collins, with its licence. Downloaded by Retrodex only for games that need it. Not a Retrodex release." \
+            GeneralUser-GS-2.0.3.sf2 src/lib/spare-sound/LICENSE-GeneralUser-GS.txt
+      - name: Files of this version
+        run: |
+          mkdir out
+          # An app built on main, from this same code.
+          app() {
+            gh api "repos/$GH_REPO/actions/workflows/$1/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0]|"\(.id) \(.head_sha)"' > /tmp/run
+            read -r run sha < /tmp/run
+            git diff --quiet "$sha" HEAD -- desktop src modules app.json package.json || { echo "::error::$1 has not finished on this code yet"; exit 1; }
+            gh run download "$run" -n "$2" -D out
+          }
+          app desktop.yml retrodex-windows
+          app desktop-mac.yml retrodex-mac
+          .github/scripts/last-build.sh engine-windows.yml engine-windows-src out
+          .github/scripts/last-build.sh engine-macos.yml engine-macos-src out
+          .github/scripts/last-build.sh handheld.yml handheld-src out
+          cd out; ls -l
+          for f in *.exe *.dmg; do case "$f" in *"$VERSION"*) ;; *) echo "::error::$f is not $VERSION"; exit 1;; esac; done
+          sha256sum *
+      - name: Draft
+        run: |
+          TAG="v$VERSION"
+          if gh release view "$TAG" --json isDraft --jq .isDraft > /tmp/draft 2>/dev/null; then
+            [ "$(cat /tmp/draft)" = true ] || { echo "::error::$TAG is already out"; exit 1; }
+            gh release upload "$TAG" --clobber out/*
+            gh release edit "$TAG" --notes-file /tmp/notes.md --target "$GITHUB_SHA"
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Retrodex $VERSION" --notes-file /tmp/notes.md out/*
+          fi
+          gh release view "$TAG" --json url,isDraft,assets --jq '.url, .isDraft, (.assets[]|"\(.name) \(.size)")'

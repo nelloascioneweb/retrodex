@@ -15,6 +15,7 @@ on:
       - "src/**"
       - "modules/**"
       - ".github/workflows/desktop.yml"
+      - ".github/scripts/last-build.sh"
 
 permissions:
   contents: read
@@ -61,16 +62,12 @@ jobs:
         run: npm test
       - name: Engine of the last good build
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/engine-windows.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
-          [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No Windows engine yet: run engine-windows.yml first"; exit 1; }
           mkdir -p resources/7zip
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n engine-windows -D resources/engine
+          ../.github/scripts/last-build.sh engine-windows.yml engine-windows resources/engine
           cat resources/engine/engine-commit.txt
       - name: GBA and DS player of the last good build
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=handheld-windows&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|max_by(.id).workflow_run.id')
-          [ -n "$run" ] && [ "$run" != null ] || { echo "::error::No GBA and DS player yet: run handheld.yml first"; exit 1; }
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n handheld-windows -D resources/handheld
+          ../.github/scripts/last-build.sh handheld.yml handheld-windows resources/handheld
           ls -la resources/handheld
       - name: Icon and licences
         run: |
@@ -92,6 +89,7 @@ jobs:
         id: msys2
         with:
           msystem: mingw64
+          cache: false
           install: mingw-w64-x86_64-mesa mingw-w64-x86_64-gdb
       - name: Software OpenGL
         shell: msys2 {0}
