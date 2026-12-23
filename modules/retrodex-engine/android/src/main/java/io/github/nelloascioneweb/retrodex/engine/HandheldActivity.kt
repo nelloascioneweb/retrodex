@@ -260,6 +260,8 @@ class HandheldActivity : Activity() {
       // them, and creating them wrote ~570 MB and took over a minute at first start.
       Variable("melonds_homebrew_sdcard", "disabled"),
       Variable("melonds_dsi_sdcard", "disabled"),
+      // The console's clock is the phone's: going on from a saved point brought back the time of then.
+      Variable("melonds_start_time_mode", "sync"),
     )
   } else {
     arrayOf(

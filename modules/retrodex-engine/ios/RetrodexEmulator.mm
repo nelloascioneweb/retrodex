@@ -2030,6 +2030,8 @@ static void CoreOptions(NSString *system)
     // SD card images are for homebrew and DSi software only, and slow to create.
     gVars["melonds_homebrew_sdcard"] = "disabled";
     gVars["melonds_dsi_sdcard"] = "disabled";
+    // The console's clock is the phone's: going on from a saved point brought back the time of then.
+    gVars["melonds_start_time_mode"] = "sync";
     // No JIT on iOS.
     gVars["melonds_jit_enable"] = "disabled";
     gVars["melonds_render_mode"] = "software";

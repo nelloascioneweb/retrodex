@@ -682,6 +682,8 @@ static bool startGame(const string &rom, string &error) {
         // Only for homebrew and DSi software, and slow to create.
         {"melonds_homebrew_sdcard", "disabled"},
         {"melonds_dsi_sdcard", "disabled"},
+        // The console's clock is the computer's: going on from a saved point brought back the time of then.
+        {"melonds_start_time_mode", "sync"},
         {"melonds_render_mode", "software"},
         {"melonds_threaded_renderer", "enabled"},
         {"melonds_jit_enable", useTranslator(rom) ? "enabled" : "disabled"},
