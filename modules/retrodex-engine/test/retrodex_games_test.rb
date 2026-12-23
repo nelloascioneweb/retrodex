@@ -500,6 +500,29 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # Pokemon Insurgence (report 78): the game aliases bgm_play and calls the
+  # old one from its own; with prepend that never ended.
+  def test_silent_midi_game_alias
+    played = []
+    audio = Module.new
+    audio.define_singleton_method(:bgm_play) { |n, *a| played << n }
+    audio.define_singleton_method(:bgm_stop) { played << :stop }
+    audio.define_singleton_method(:bgs_play) { |n, *a| played << n }
+    audio.define_singleton_method(:bgs_stop) { played << :bgs_stop }
+    RetrodexSilentMidi.wrap(audio)
+    RetrodexSilentMidi.wrap(audio) # a second load changes nothing
+    audio.singleton_class.class_eval do
+      alias_method :old_bgm_play, :bgm_play
+      define_method(:bgm_play) { |n, *a| old_bgm_play(n, *a) }
+    end
+    RetrodexSilentMidi.stub(:silent?, ->(n) { n == "blank" }) do
+      audio.bgm_play("song", 80)
+      audio.bgm_play("blank")
+      audio.bgs_play("rain")
+    end
+    assert_equal ["song", :stop, "rain"], played
+  end
+
   # Released copies load their scripts from Data/Scripts.xvd (Marshal of
   # [id, title, zlib of the code in base64]): the same fixes, by title.
   def test_xenoverse_scripts_xvd
