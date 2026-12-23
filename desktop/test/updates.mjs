@@ -120,6 +120,8 @@ try {
       if (app.process().exitCode !== null) throw new Error('The app closed without an installer');
       console.log('With the installer refused the app stays open and offers the browser.');
       await page.reload();
+      // Offered again when the app opens.
+      await press(/^(Più tardi|Later)$/);
     }
     releases = [release(NEWER_VERSION)];
     // The app's own folder, not the test's: the system opens the new version without the test's settings.
