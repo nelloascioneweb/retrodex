@@ -38,7 +38,9 @@ export function UpdatePrompt() {
     // On a computer the download goes on while the player plays: the popup
     // can be closed, and comes back when only the restart is missing.
     const ready = apkDownload.phase === 'downloaded';
-    const key = updateKey('apk', ready ? `${apk.version}:ready` : apk.version);
+    // A computer whose antivirus stopped the installer: what to do now is shown even after "Later".
+    const failed = !!desktopBridge() && apkDownload.phase === 'error';
+    const key = updateKey('apk', ready ? `${apk.version}:ready` : failed ? `${apk.version}:failed` : apk.version);
     const busy = !desktopBridge() && apkDownload.phase !== 'idle' && apkDownload.phase !== 'error';
     if (isDismissed(key) && !busy) return null;
     return (
