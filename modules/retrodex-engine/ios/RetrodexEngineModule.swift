@@ -8,7 +8,7 @@ public class RetrodexEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("RetrodexEngine")
 
-    Events("onExtractProgress", "onGameEnded")
+    Events("onExtractProgress", "onGameEnded", "onSavesChanged")
 
     OnCreate {
       RetrodexPaths.prepare()
@@ -221,6 +221,61 @@ public class RetrodexEngineModule: Module {
 
     Function("canManageSaves") { true }
 
+    // Cloud saves (see RetrodexCloudSaves.swift and src/cloud)
+
+    Function("canSyncSaves") { true }
+
+    AsyncFunction("gameInfo") { (gamePath: String) -> [String: String] in
+      try RetrodexEngineModule.gameInfo(URL(fileURLWithPath: gamePath))
+    }
+
+    AsyncFunction("listSaves") { (gamePath: String) -> [[String: Any]] in
+      try RetrodexEngineModule.cloudSaves(gamePath).list().map {
+        ["name": $0.name, "size": Double($0.size), "mtime": $0.mtime, "sha": RetrodexCloudSaves.sha256(try Data(contentsOf: $0.url))]
+      }
+    }
+
+    AsyncFunction("readSave") { (gamePath: String, name: String) -> String in
+      guard let item = try RetrodexEngineModule.cloudSaves(gamePath).list().first(where: { $0.name == name }) else {
+        throw cloudError("Save not found: \(name)")
+      }
+      return try Data(contentsOf: item.url).base64EncodedString()
+    }
+
+    AsyncFunction("replaceSaves") { (gamePath: String, files: [[String: String]]) in
+      var content: [(name: String, data: Data)] = []
+      for f in files {
+        guard let name = f["name"], let data = Data(base64Encoded: f["data"] ?? "", options: .ignoreUnknownCharacters),
+              RetrodexCloudSaves.sha256(data) == f["sha"] else { throw cloudError("Damaged download") }
+        content.append((name, data))
+      }
+      try RetrodexEngineModule.cloudSaves(gamePath).replace(content)
+    }
+
+    // The safety copies kept on this device, newest first: [{ id, savedAt, names }].
+    AsyncFunction("listSaveCopies") { (gamePath: String) -> [[String: Any]] in
+      let saves = try RetrodexEngineModule.cloudSaves(gamePath)
+      return saves.copies().map { copy in
+        let files = saves.files(of: copy)
+        return ["id": String(copy), "savedAt": files.map(\.mtime).max() ?? 0, "names": files.map(\.name)]
+      }
+    }
+
+    AsyncFunction("restoreSaveCopy") { (gamePath: String, id: String) in
+      try RetrodexEngineModule.cloudSaves(gamePath).restore(Int64(id) ?? -1)
+    }
+
+    // While a game runs, "onSavesChanged" when it writes a save; '' stops.
+    Function("watchSaves") { (gamePath: String) in
+      if gamePath.isEmpty {
+        self.gameWatch.stop()
+      } else {
+        self.gameWatch.start(try RetrodexEngineModule.cloudSaves(gamePath)) { [weak self] in
+          self?.sendEvent("onSavesChanged", ["path": gamePath])
+        }
+      }
+    }
+
     AsyncFunction("exportSaves") { (gamePath: String, promise: Promise) in
       RetrodexSavesPicker.present(export: true, gamePath: gamePath, from: self.appContext?.utilities?.currentViewController(), promise: promise)
     }.runOnQueue(.main)
@@ -242,6 +297,64 @@ public class RetrodexEngineModule: Module {
     }
   }
 
+  private let gameWatch = RetrodexGameWatch()
+
+  /// Fingerprints already computed (path -> what they were computed from, result).
+  private static var fingerprints: [String: (stamp: String, fp: String)] = [:]
+  private static let fingerprintLock = NSLock()
+
+  static func cloudSaves(_ gamePath: String) throws -> RetrodexCloudSaves {
+    let game = URL(fileURLWithPath: gamePath)
+    guard RetrodexHandheld.isGameDir(game) else { throw cloudError("Not a game: \(gamePath)") }
+    let meta = RetrodexImport.readMeta(game)
+    return RetrodexCloudSaves(
+      game: game,
+      saves: RetrodexPaths.saveDir(for: game),
+      backups: RetrodexPaths.saveBackups(for: game),
+      handheld: RetrodexHandheld.isHandheldGame(game),
+      installedAt: max((meta["importedAt"] as? Double) ?? 0, (meta["patchedAt"] as? Double) ?? 0))
+  }
+
+  /// Runs [install], which puts files over an installed game, without touching the player's saves.
+  static func keepingSaves<T>(_ game: URL?, _ install: () throws -> T) throws -> T {
+    guard let game, RetrodexHandheld.isGameDir(game) else { return try install() }
+    let beside = try cloudSaves(game.path).protect()
+    let result = Result { try install() }
+    try cloudSaves(game.path).installed(beside)
+    try RetrodexCloudSaves.giveBack(beside)
+    return try result.get()
+  }
+
+  static func gameInfo(_ game: URL) throws -> [String: String] {
+    guard RetrodexHandheld.isGameDir(game) else { throw cloudError("Not a game: \(game.path)") }
+    let meta = RetrodexImport.readMeta(game)
+    let rom = RetrodexHandheld.isHandheldGame(game)
+    var info: [String: String] = ["system": rom ? (meta["system"] as? String ?? "") : "rgss"]
+    for key in ["source", "patchName", "patchLanguage"] + (rom ? ["romCode", "romTitle"] : []) {
+      if let v = meta[key] as? String, !v.isEmpty { info[key] = v }
+    }
+    if rom {
+      guard let crc = meta["romCrc"] as? String, !crc.isEmpty else { throw cloudError("ROM without checksum") }
+      info["fp"] = crc
+      return info
+    }
+    if let title = RetrodexPaths.readTitle(game.appendingPathComponent("Game.ini")) { info["iniTitle"] = title }
+    let stamp = RetrodexFingerprint.stamp(game)
+    fingerprintLock.lock()
+    let known = fingerprints[game.path]
+    fingerprintLock.unlock()
+    if let known, known.stamp == stamp {
+      info["fp"] = known.fp
+      return info
+    }
+    let fp = try RetrodexFingerprint.of(game)
+    fingerprintLock.lock()
+    fingerprints[game.path] = (stamp, fp)
+    fingerprintLock.unlock()
+    info["fp"] = fp
+    return info
+  }
+
   static func autoplay(_ path: String, times: Int) {
     guard times > 0 else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
@@ -260,15 +373,27 @@ public class RetrodexEngineModule: Module {
 
   static func importAny(uri: String, name: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
     if let rom = try RetrodexHandheld.importRom(uri: uri, pickedName: name, progress: progress) { return rom }
-    return try RetrodexImport.importZip(uri: uri, pickedName: name, progress: progress)
+    let folder = RetrodexImport.folder(uri: uri, pickedName: name)
+    let old = RetrodexImport.findGameFolder(folder)
+    let path = try keepingSaves(old) {
+      try RetrodexImport.importZip(uri: uri, pickedName: name, progress: progress)
+    }
+    if old == nil {
+      let saves = try cloudSaves(path)
+      saves.installed([])
+      if !RetrodexImport.othersWithSaves(of: URL(fileURLWithPath: path), top: folder) { try saves.shelve() }
+    }
+    return path
   }
 
   static func applyAny(uri: String, name: String, gamePath: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> Int {
     let game = URL(fileURLWithPath: gamePath)
-    if RetrodexHandheld.isHandheldGame(game) {
-      return try RetrodexHandheld.applyRomPatch(uri: uri, pickedName: name, game: game, progress: progress)
+    return try keepingSaves(game) {
+      if RetrodexHandheld.isHandheldGame(game) {
+        return try RetrodexHandheld.applyRomPatch(uri: uri, pickedName: name, game: game, progress: progress)
+      }
+      return try RetrodexImport.applyPatch(uri: uri, pickedName: name, gamePath: gamePath, progress: progress)
     }
-    return try RetrodexImport.applyPatch(uri: uri, pickedName: name, gamePath: gamePath, progress: progress)
   }
 
   static func gameEnded(_ path: String) {
@@ -277,6 +402,8 @@ public class RetrodexEngineModule: Module {
 
   static func startGame(path: String, ended: (() -> Void)? = nil) throws {
     let dir = URL(fileURLWithPath: path)
+    // Whatever happens during the game, the saves of before are kept.
+    do { try cloudSaves(path).snapshot() } catch { NSLog("[Retrodex] no safety copy of the saves: %@", "\(error)") }
     if RetrodexHandheld.isHandheldGame(dir) {
       guard !RetrodexGameLauncher.isRunning else {
         throw Exception(name: "ERR_GAME_RUNNING", description: "A game is already running", code: "ERR_GAME_RUNNING")
@@ -352,6 +479,12 @@ enum RetrodexPaths {
       .appendingPathComponent(game.lastPathComponent, isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
+  }
+
+  /// Copies of the saves replaced by a cloud save.
+  static func saveBackups(for game: URL) -> URL {
+    support.appendingPathComponent("save-backups", isDirectory: true)
+      .appendingPathComponent(game.lastPathComponent, isDirectory: true)
   }
 
   /// Copies the preload script and rbconfig.rb from the app bundle and tells

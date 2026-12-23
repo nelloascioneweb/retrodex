@@ -12,12 +12,14 @@ type Props = {
   confirmLabel: string;
   cancelLabel: string;
   busy?: boolean;
+  /** A few lines of free text. */
+  long?: boolean;
   onConfirm: (text: string) => void;
   onClose: () => void;
 };
 
 /** Small dialog with one text field (Android has no Alert.prompt). Give it a key to reset the text. */
-export function TextPrompt({ title, hint, initial, confirmLabel, cancelLabel, busy, onConfirm, onClose }: Props) {
+export function TextPrompt({ title, hint, initial, confirmLabel, cancelLabel, busy, long, onConfirm, onClose }: Props) {
   const [text, setText] = useState(initial ?? '');
   return (
     <Modal visible={title !== null} transparent animationType="fade" onRequestClose={onClose}>
@@ -40,12 +42,14 @@ export function TextPrompt({ title, hint, initial, confirmLabel, cancelLabel, bu
               value={text}
               onChangeText={setText}
               autoFocus
-              autoCorrect={false}
-              autoCapitalize="none"
+              autoCorrect={long}
+              autoCapitalize={long ? 'sentences' : 'none'}
+              multiline={long}
+              maxLength={long ? 1000 : undefined}
               editable={!busy}
-              returnKeyType="search"
-              onSubmitEditing={() => !busy && onConfirm(text)}
-              style={styles.input}
+              returnKeyType={long ? undefined : 'search'}
+              onSubmitEditing={long ? undefined : () => !busy && onConfirm(text)}
+              style={[styles.input, long && styles.long]}
               placeholderTextColor={Colors.textMuted}
               selectionColor={Colors.accent}
             />
@@ -93,6 +97,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     backgroundColor: Colors.background,
   },
+  long: { height: 110, textAlignVertical: 'top' },
   row: { flexDirection: 'row', gap: Spacing.sm },
   flex: { flex: 1 },
 });

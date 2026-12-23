@@ -1,12 +1,14 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { useWideWindow } from '@/hooks/use-wide-window';
 
-export type SheetAction = { label: string; destructive?: boolean; onPress: () => void };
+export type SheetAction = { label: string; /** When two labels can be the same. */ key?: string; destructive?: boolean; onPress: () => void };
 
 type Props = {
   title: string | null;
+  note?: string;
   actions: SheetAction[];
   cancelLabel: string;
   onClose: () => void;
@@ -16,27 +18,31 @@ type Props = {
  * Options menu that slides up from the bottom. Used instead of Alert because
  * Android dialogs show at most three buttons.
  */
-export function ActionSheet({ title, actions, cancelLabel, onClose }: Props) {
+export function ActionSheet({ title, note, actions, cancelLabel, onClose }: Props) {
   const insets = useSafeAreaInsets();
+  const wide = useWideWindow();
   return (
     <Modal visible={title !== null} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={cancelLabel} />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.md }]}>
+      <View style={[styles.sheet, { paddingBottom: insets.bottom + Spacing.md }, wide && styles.sheetWide]}>
         <Text style={styles.title} numberOfLines={1}>
           {title}
         </Text>
-        {actions.map((action) => (
-          <Pressable
-            key={action.label}
-            accessibilityRole="button"
-            onPress={() => {
-              onClose();
-              action.onPress();
-            }}
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-            <Text style={[styles.label, action.destructive && styles.destructive]}>{action.label}</Text>
-          </Pressable>
-        ))}
+        {!!note && <Text style={styles.note}>{note}</Text>}
+        <ScrollView style={styles.list} contentContainerStyle={styles.rows} alwaysBounceVertical={false}>
+          {actions.map((action) => (
+            <Pressable
+              key={action.key ?? action.label}
+              accessibilityRole="button"
+              onPress={() => {
+                onClose();
+                action.onPress();
+              }}
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+              <Text style={[styles.label, action.destructive && styles.destructive]}>{action.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
         <Pressable
           accessibilityRole="button"
           onPress={onClose}
@@ -50,7 +56,9 @@ export function ActionSheet({ title, actions, cancelLabel, onClose }: Props) {
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(7,5,26,0.6)' },
+  sheetWide: { width: '100%', maxWidth: 520, alignSelf: 'center', borderLeftWidth: 2, borderRightWidth: 2 },
   sheet: {
+    maxHeight: '92%',
     backgroundColor: Colors.surface,
     borderTopLeftRadius: Radius.lg,
     borderTopRightRadius: Radius.lg,
@@ -67,6 +75,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: Spacing.sm,
   },
+  note: { color: Colors.textSecondary, fontSize: 14, textAlign: 'center', marginBottom: Spacing.sm },
+  list: { flexGrow: 0, flexShrink: 1 },
+  rows: { gap: Spacing.sm },
   row: {
     backgroundColor: Colors.surfaceRaised,
     borderRadius: Radius.md,

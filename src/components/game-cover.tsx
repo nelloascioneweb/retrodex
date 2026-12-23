@@ -2,6 +2,8 @@ import { Image } from 'expo-image';
 import { useState } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 
+import { desktopBridge } from '../../modules/retrodex-engine';
+
 type Props = {
   /** Absolute path of the game's title-screen image, if it has one. */
   uri?: string;
@@ -9,6 +11,12 @@ type Props = {
   seed: string;
   style?: ViewStyle;
 };
+
+/** Paths can hold spaces (iOS: "Application Support"): encode them. The Windows app serves its pictures itself. */
+function imageAddress(path: string): string {
+  if (desktopBridge()) return `/_picture/${encodeURIComponent(path)}`;
+  return path.startsWith('file://') ? path : `file://${encodeURI(path)}`;
+}
 
 /**
  * Game cover: the game's own title screen, or a pixel-art night landscape
@@ -20,8 +28,7 @@ export function GameCover({ uri, seed, style }: Props) {
     <View style={[styles.frame, style]}>
       {uri && !failed ? (
         <Image
-          // Paths can hold spaces (iOS: "Application Support"): encode them.
-          source={{ uri: uri.startsWith('file://') ? uri : `file://${encodeURI(uri)}` }}
+          source={{ uri: imageAddress(uri) }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           transition={150}

@@ -33,6 +33,10 @@ internal class LibretroDroidRenderer(
     private var running = false
     private var framePending = false
 
+    /** Times the core was run: each one is a frame of the game, or two when it is late. */
+    @Volatile var steps = 0
+        private set
+
     fun registerEGLContextCallback(callback: GLRenderer.EGLContextCallback) {
         renderer.registerEGLContextCallback(callback)
     }
@@ -101,6 +105,7 @@ internal class LibretroDroidRenderer(
                 if (renderTarget == null || !running) return
                 try {
                     egl.swapRequested = LibretroDroid.step(callbacks)
+                    steps++
                     requestFrame()
                 } catch (error: Throwable) {
                     onError(error)

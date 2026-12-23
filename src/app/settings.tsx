@@ -4,13 +4,15 @@ import * as Linking from 'expo-linking';
 import * as Updates from 'expo-updates';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canReportErrors, getGamesDirectory, isEngineAvailable } from '../../modules/retrodex-engine';
+import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
 
+import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Screen } from '@/components/screen';
+import { COMPONENTS, CREDITS } from '@/constants/credits';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { LANGUAGES, type LanguagePreference } from '@/i18n';
 import { useLanguage } from '@/i18n/language-context';
@@ -18,6 +20,7 @@ import { ApkBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates } from '@/lib/app-updates';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
+import { keyNames } from '@/lib/key-names';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
 
 const SOURCE_URL = 'https://github.com/nelloascioneweb/retrodex';
@@ -39,19 +42,22 @@ export default function SettingsScreen() {
   };
 
   const options: { value: LanguagePreference; name: string }[] = [
-    { value: 'system', name: t('settings.languageSystem') },
+    { value: 'system', name: t(desktopBridge() ? 'cloud.languageWindows' : 'settings.languageSystem') },
     ...LANGUAGES.map((l) => ({ value: l.code, name: l.name })),
   ];
   // Closed: only the current choice; "Same as phone" also names the language in use.
   const inUse = LANGUAGES.find((l) => l.code === i18n.language)?.name;
   const currentLanguage =
     preference === 'system'
-      ? [t('settings.languageSystem'), inUse].filter(Boolean).join(' · ')
+      ? [t(desktopBridge() ? 'cloud.languageWindows' : 'settings.languageSystem'), inUse].filter(Boolean).join(' · ')
       : (options.find((o) => o.value === preference)?.name ?? '');
 
   return (
     <Screen title={t('settings.title')}>
       <OnlineCard />
+
+      {cloudAvailable && <AccountCard />}
+      {desktopBridge() && <KeysCard />}
 
       <Text style={styles.section}>{t('settings.language')}</Text>
       <Card style={styles.list}>
@@ -121,6 +127,7 @@ export default function SettingsScreen() {
         <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
         </Pressable>
+        <ComponentsRows />
       </Card>
       {isEngineAvailable() && (
         <Card style={styles.list}>
@@ -151,6 +158,104 @@ export default function SettingsScreen() {
   );
 }
 
+/** The optional account of the cloud saves. */
+function AccountCard() {
+  const { t } = useTranslation();
+  const { account, expired } = useCloud();
+  const value = !account
+    ? t('cloud.notConnected')
+    : expired
+      ? t('cloud.signInAgainShort')
+      : account.provider === 'apple'
+        ? 'Apple'
+        : 'Google';
+  return (
+    <>
+      <Text style={styles.section}>{t('cloud.section')}</Text>
+      <Card style={styles.list}>
+        <Pressable accessibilityRole="button" onPress={openAccount} style={styles.row}>
+          <Text style={styles.rowLabel}>{t('cloud.account')}</Text>
+          <Text style={styles.rowValue}>{value} ▶</Text>
+        </Pressable>
+        {account ? (
+          <Pressable accessibilityRole="button" onPress={openCloudList} style={[styles.row, styles.rowDivider]}>
+            <Text style={[styles.rowLabel, styles.shrink]}>{t('cloud.mySaves')}</Text>
+            <Text style={styles.rowValue}>▶</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.folderBody, styles.accountHint]}>{t('cloud.optional')}</Text>
+        )}
+      </Card>
+    </>
+  );
+}
+
+/** Windows app: which keys play the games, or which buttons with a controller connected. */
+function KeysCard() {
+  const { t } = useTranslation();
+  const [pad, setPad] = useState(false);
+  useEffect(() => {
+    const look = () => setPad(navigator.getGamepads?.().some((p) => p?.connected) ?? false);
+    look();
+    const timer = setInterval(look, 1500);
+    return () => clearInterval(timer);
+  }, []);
+  const names = keyNames();
+  // On the keyboard, who comes from the phone also reads the button they know.
+  const known = (what: string, button: string) => (pad ? what : t('cloud.keysPhone', { what, button }));
+  const rows: [string, string, string][] = [
+    [t('cloud.keysMove'), t('cloud.keysArrows'), t('cloud.keysStick')],
+    [known(t('cloud.keysConfirm'), 'A'), t('cloud.keysEnter'), 'A'],
+    [known(t('cloud.keysCancel'), 'B'), t('cloud.keysEsc'), 'B'],
+    [known(t('cloud.keysMenu'), 'X'), names.X, 'X / START'],
+    [known(t('cloud.keysSpecial'), 'Y'), names.Y, 'Y'],
+    [known(t('cloud.keysPages'), 'L, R'), `${names.L}, ${names.R}`, 'L1 / R1'],
+    [known(t('cloud.keysItem'), 'SELECT'), names.SELECT, 'Back / Share'],
+    [t('cloud.keysHelp'), isMac() ? 'Fn + F1' : 'F1', t('cloud.keysHelpPad')],
+    [t('cloud.keysFullscreen'), t('cloud.keysFullscreenKeys'), t('cloud.keysFullscreenKeys')],
+  ];
+  return (
+    <>
+      <Text style={styles.section}>{t('cloud.keysSection')}</Text>
+      <Card style={styles.list}>
+        <InfoRow label={t('cloud.keysUsing')} value={t(pad ? 'cloud.keysPad' : 'cloud.keysKeyboard')} link />
+        {rows.map(([what, key, button]) => (
+          <InfoRow key={what} label={what} value={pad ? button : key} divider />
+        ))}
+      </Card>
+      <Text style={styles.keysNote}>{t('cloud.keysHandheld')}</Text>
+    </>
+  );
+}
+
+const ONLINE_BLINK = [
+  { toValue: 0.25, duration: 700 },
+  { toValue: 1, duration: 700 },
+];
+const CURSOR_BLINK = [
+  { toValue: 0, duration: 0, delay: 600 },
+  { toValue: 1, duration: 0, delay: 400 },
+];
+
+/** An opacity that goes on and off, still for who turned the animations off. */
+function useBlink(steps: { toValue: number; duration: number; delay?: number }[]) {
+  const [blink] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence(steps.map((s) => Animated.timing(blink, { ...s, useNativeDriver: true }))),
+    );
+    let gone = false;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then((still) => !still && !gone && loop.start());
+    return () => {
+      gone = true;
+      loop.stop();
+    };
+  }, [blink, steps]);
+  return blink;
+}
+
 /** "Players online now": live counter for everyone + "count me too" switch. */
 function OnlineCard() {
   const { t } = useTranslation();
@@ -158,19 +263,11 @@ function OnlineCard() {
   const offline = state === 'offline';
   const count = offline ? null : state;
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [blink] = useState(() => new Animated.Value(1));
+  const blink = useBlink(ONLINE_BLINK);
 
   useEffect(() => {
     isOnlineEnabled().then(setEnabled);
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(blink, { toValue: 0.25, duration: 700, useNativeDriver: true }),
-        Animated.timing(blink, { toValue: 1, duration: 700, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [blink]);
+  }, []);
 
   const toggle = (value: boolean) => {
     setEnabled(value);
@@ -212,29 +309,50 @@ function OnlineCard() {
   );
 }
 
-/** End-of-game style credits roll at the bottom of Settings. */
-const CREDITS: { role: string; names: string[] }[] = [
-  { role: 'settings.creditsIdea', names: ['niohammer'] },
-  { role: 'settings.creditsPatches', names: ['itsDEEZ'] },
-  { role: 'settings.creditsEngine', names: ['mkxp-z', 'Ancurio · Struma · warmwinter'] },
-  { role: 'settings.creditsMidi', names: ['FluidSynth'] },
-  { role: 'settings.creditsCode', names: ['Claude'] },
-];
+/** What the app is made of, with authors and licences; closed until asked. */
+function ComponentsRows() {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const app = desktopBridge() ? 'desktop' : Platform.OS === 'ios' ? 'ios' : 'android';
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        style={[styles.row, styles.rowDivider]}>
+        <Text style={[styles.rowLabel, styles.shrink]}>{t('settings.components')}</Text>
+        <Text style={styles.rowValue}>{open ? '▲' : '▼'}</Text>
+      </Pressable>
+      {open &&
+        COMPONENTS.map(({ group, items }) => (
+          <View key={group}>
+            <Text style={[styles.expertTitle, styles.rowDivider, styles.componentGroup]}>{t(group)}</Text>
+            {items
+              .filter((c) => !c.only || c.only.includes(app))
+              .map((c) => (
+                <Pressable
+                  key={c.name}
+                  accessibilityRole="link"
+                  onPress={() => Linking.openURL(c.url)}
+                  style={[styles.row, styles.component]}>
+                  <View style={styles.shrink}>
+                    <Text style={styles.componentName}>{c.name}</Text>
+                    <Text style={styles.componentBy}>{`${c.by} · ${c.license}`}</Text>
+                  </View>
+                  <Text style={[styles.rowValue, styles.link]}>↗</Text>
+                </Pressable>
+              ))}
+          </View>
+        ))}
+    </>
+  );
+}
 
+/** End-of-game style credits roll at the bottom of Settings. */
 function Credits() {
   const { t } = useTranslation();
-  const [blink] = useState(() => new Animated.Value(1));
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(blink, { toValue: 0, duration: 0, delay: 600, useNativeDriver: true }),
-        Animated.timing(blink, { toValue: 1, duration: 0, delay: 400, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [blink]);
+  const blink = useBlink(CURSOR_BLINK);
 
   return (
     <View style={styles.creditsFrame}>
@@ -246,8 +364,8 @@ function Credits() {
         <Text style={styles.creditsTitle}>★ {t('settings.credits').toUpperCase()} ★</Text>
         <PixelDivider />
         {CREDITS.map((c) => (
-          <View key={c.role} style={styles.creditBlock}>
-            <Text style={styles.creditRole}>{t(c.role)}</Text>
+          <View key={c.names[0]} style={styles.creditBlock}>
+            {c.role !== '' && <Text style={styles.creditRole}>{t(c.role)}</Text>}
             {c.names.map((n, i) => (
               <Text key={n} style={i === 0 ? styles.creditName : styles.creditSub}>
                 {n}
@@ -354,6 +472,8 @@ const styles = StyleSheet.create({
   rowLabel: { color: Colors.text, fontSize: 16 },
   rowValue: { color: Colors.textSecondary, fontSize: 16 },
   link: { color: Colors.accent },
+  shrink: { flexShrink: 1, paddingRight: Spacing.sm },
+  accountHint: { paddingBottom: Spacing.md },
   radio: {
     width: 22,
     height: 22,
@@ -386,6 +506,10 @@ const styles = StyleSheet.create({
   updatesStatus: { color: Colors.accent, fontFamily: Fonts.labelBold, fontSize: 15, textAlign: 'center' },
   expertBody: { paddingVertical: Spacing.md, gap: Spacing.sm },
   expertTitle: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 14 },
+  componentGroup: { paddingTop: Spacing.md, paddingBottom: Spacing.xs },
+  component: { paddingVertical: Spacing.xs, minHeight: 48 },
+  componentName: { color: Colors.text, fontSize: 15 },
+  componentBy: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18 },
   folderBody: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
   folderPath: { color: Colors.text, fontSize: 13, fontFamily: 'monospace' },
   creditsFrame: {
@@ -438,5 +562,6 @@ const styles = StyleSheet.create({
   creditsEndRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   creditsCursor: { color: Colors.accent, fontFamily: Fonts.title, fontSize: 10 },
   creditsEnd: { color: Colors.accent, fontFamily: Fonts.labelBold, fontSize: 15 },
+  keysNote: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19 },
   disclaimer: { color: Colors.textMuted, fontSize: 13, lineHeight: 19, marginTop: Spacing.sm },
 });

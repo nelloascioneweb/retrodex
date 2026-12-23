@@ -1,0 +1,18 @@
+{
+  // Retrodex cloud saves: one Worker plus one SQLite Durable Object per player.
+  // Fits the Cloudflare free plan. Secrets are set with `wrangler secret put`
+  // (see docs/cloud-setup.md); without them the matching login is off.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "retrodex-cloud",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "PLAYERS", "class_name": "Player" }]
+  },
+  // Requests per minute from one address. A phone network can share one among many players.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Player"] }]
+}

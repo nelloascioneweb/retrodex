@@ -1,0 +1,121 @@
+diff --git a/macos/Info.plist b/macos/Info.plist
+index 094646e..c68b2f4 100644
+--- a/macos/Info.plist
++++ b/macos/Info.plist
+@@ -5,7 +5,7 @@
+ 	<key>CFBundleExecutable</key>
+ 	<string>$(MKXPZ_EXECUTABLE_NAME)</string>
+ 	<key>CFBundleGetInfoString</key>
+-	<string>mkxp-z</string>
++	<string>Retrodex</string>
+ 	<key>CFBundleIconFile</key>
+ 	<string>icon.icns</string>
+ 	<key>CFBundleIdentifier</key>
+@@ -13,7 +13,7 @@
+ 	<key>CFBundleInfoDictionaryVersion</key>
+ 	<string>6.0</string>
+ 	<key>CFBundleName</key>
+-	<string>mkxp-z</string>
++	<string>Retrodex</string>
+ 	<key>CFBundlePackageType</key>
+ 	<string>APPL</string>
+ 	<key>CFBundleShortVersionString</key>
+diff --git a/src/config.cpp b/src/config.cpp
+index adaef3d..4b58ff0 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -30,7 +30,7 @@
+ 
+ namespace json = json5pp;
+ 
+-#if defined(__ANDROID__) || defined(__WIN32__)
++#if defined(__ANDROID__) || defined(__WIN32__) || defined(MKXPZ_BUILD_XCODE)
+ #define RETRODEX_APP
+ #ifdef __WIN32__
+ #include <windows.h>
+@@ -500,9 +500,9 @@ void Config::readGameINI() {
+     if (dataPathApp.empty())
+         dataPathApp = game.title;
+     
+-#ifdef __WIN32__
++#if defined(__WIN32__) || defined(MKXPZ_BUILD_XCODE)
+     // Retrodex: asking for the pref path also creates it, an empty folder per
+-    // game in the user's AppData.
++    // game in the user's AppData (Application Support on a Mac).
+     if (retrodexEnv("RETRODEX_SAVE_DIR").empty())
+ #endif
+     customDataPath = mkxp_fs::normalizePath(prefPath(dataPathOrg.c_str(), dataPathApp.c_str()).c_str(), 0, 1);
+diff --git a/src/input/keybindings.cpp b/src/input/keybindings.cpp
+index 3acea39..187a2cc 100644
+--- a/src/input/keybindings.cpp
++++ b/src/input/keybindings.cpp
+@@ -110,7 +110,7 @@ static const CtrlBindingData defaultCtrlBindings[] =
+ 	{ SDL_CONTROLLER_BUTTON_X, Input::A  },
+ 	{ SDL_CONTROLLER_BUTTON_B, Input::B  },
+ 	{ SDL_CONTROLLER_BUTTON_A, Input::C },
+-#ifdef __WIN32__
++#if defined(__WIN32__) || defined(MKXPZ_BUILD_XCODE)
+ 	/* Retrodex: the same buttons as on the phone (GamepadConfig.java). */
+ 	{ SDL_CONTROLLER_BUTTON_Y, Input::Z  },
+ 	{ SDL_CONTROLLER_BUTTON_BACK, Input::X },
+diff --git a/src/main.cpp b/src/main.cpp
+index dc4d59e..9e08a45 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -195,10 +195,19 @@ static void rgssThreadError(RGSSThreadData *rtData, const std::string &msg) {
+   rtData->rqTermAck.set();
+ }
+ 
+-static void showInitError(const std::string &msg) {
++/* Retrodex: the game's folder, given by the app that starts the engine. */
+ #ifdef __WIN32__
++#define RETRODEX_DESKTOP
++static bool startedByRetrodex() { return _wgetenv(L"RETRODEX_GAME_DIR"); }
++#elif defined(MKXPZ_BUILD_XCODE)
++#define RETRODEX_DESKTOP
++static bool startedByRetrodex() { return getenv("RETRODEX_GAME_DIR"); }
++#endif
++
++static void showInitError(const std::string &msg) {
++#ifdef RETRODEX_DESKTOP
+   /* Retrodex: the app explains it, in the player's language. */
+-  if (_wgetenv(L"RETRODEX_GAME_DIR")) {
++  if (startedByRetrodex()) {
+     Debug() << "[Retrodex] cannot start: " + msg;
+     return;
+   }
+@@ -287,6 +296,14 @@ int main(int argc, char *argv[]) {
+             return 0;
+         }
+     }
++#elif defined(MKXPZ_BUILD_XCODE)
++    if (const char *retrodexGame = getenv("RETRODEX_GAME_DIR")) {
++        if (*retrodexGame && !mkxp_fs::setCurrentDirectory(retrodexGame)) {
++            showInitError("Retrodex: cannot open the game folder");
++            SDL_Quit();
++            return 0;
++        }
++    }
+ #endif
+ #endif
+ 
+@@ -571,16 +588,16 @@ int main(int argc, char *argv[]) {
+           win);
+ 
+     if (!rtData.rgssErrorMsg.empty()) {
+-#ifdef __WIN32__
++#ifdef RETRODEX_DESKTOP
+       /* Retrodex: no OpenGL, found by the game's thread. */
+-      if (_wgetenv(L"RETRODEX_GAME_DIR"))
++      if (startedByRetrodex())
+         showInitError(rtData.rgssErrorMsg);
+       else {
+ #endif
+       Debug() << rtData.rgssErrorMsg;
+       SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, conf.game.title.c_str(),
+                                rtData.rgssErrorMsg.c_str(), win);
+-#ifdef __WIN32__
++#ifdef RETRODEX_DESKTOP
+       }
+ #endif
+     }

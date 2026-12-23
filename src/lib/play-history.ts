@@ -10,6 +10,8 @@ export type GameStats = {
   last: number;
   /** Total time spent in the game (milliseconds). */
   totalMs: number;
+  /** When the game was added (milliseconds): it starts on top of the Library. */
+  added?: number;
 };
 
 /** Play stats keyed by game folder path. */
@@ -38,9 +40,14 @@ async function update(path: string, change: (s: GameStats) => GameStats): Promis
   return history;
 }
 
-/** Call when a game starts. */
-export function markPlayed(path: string, now = Date.now()): Promise<PlayHistory> {
-  return update(path, (s) => ({ ...s, last: now }));
+/** Call when a game starts, or with the time of a save made elsewhere and brought here. */
+export function markPlayed(path: string, time = Date.now()): Promise<PlayHistory> {
+  return update(path, (s) => ({ ...s, last: Math.max(s.last, time) }));
+}
+
+/** Call when a game was just added. */
+export function markAdded(path: string): Promise<PlayHistory> {
+  return update(path, (s) => ({ ...s, added: Date.now() }));
 }
 
 /** Call when the player comes back from the game: adds the session to the total. */

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="controls">Commandes</string>
     <string name="report_problem">Signaler un problème</string>
     <string name="report_saved">Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque.</string>
 
@@ -25,5 +26,11 @@
     <string name="emu_restart_title">Recommencer le jeu ?</string>
     <string name="emu_restart_body">Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.</string>
     <string name="emu_resumed">De retour là où tu t\'étais arrêté</string>
+    <string name="emu_finishing">Fin de la sauvegarde en cours…</string>
+    <string name="emu_not_saved">Mémoire pleine : sauvegarde non écrite. Libère de la place avant de quitter.</string>
+    <string name="emu_full_title">Ta sauvegarde n’est pas encore écrite</string>
+    <string name="emu_full_body">La mémoire est pleine. Va à l’écran d’accueil sans fermer Retrodex, supprime quelque chose, puis reviens ici et touche Réessayer.</string>
+    <string name="emu_full_again">Réessayer</string>
+    <string name="emu_full_leave">Quitter sans sauvegarder</string>
     <string name="emu_error_start">Impossible de lancer ce jeu</string>
 </resources>

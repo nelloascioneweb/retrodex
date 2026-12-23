@@ -11,17 +11,21 @@ on:
       - "scripts/gen-preload.mjs"
       - ".github/workflows/preload-test.yml"
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: "3.1"
       - run: ruby -c modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb
       - run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_whole_save_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_names_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_ruby18_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_discord_test.rb
@@ -30,6 +34,8 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_sprintf_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_save_check_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_reload_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_pc_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_keys_page_test.rb
       # The copy of the preload inside the JS bundle (sent with EAS Update)
       # must match the .rb file.
       - run: node scripts/gen-preload.mjs && git diff --exit-code modules/retrodex-engine/src/preload.generated.ts

@@ -1,0 +1,77 @@
+# Small RPG Maker XP "game" for test/window.mjs: draws, moves, writes a save.
+log = []
+begin
+  log << "ruby #{RUBY_VERSION} #{RUBY_PLATFORM}"
+  log << "preload #{defined?(Win32API) ? 'ok' : 'ERROR missing'}, desktop #{$RETRODEX_DESKTOP.inspect}, screen #{$RETRODEX_SCREEN.inspect}"
+  log << "user folders #{%w[USERPROFILE APPDATA LOCALAPPDATA].map { |k| ENV[k].inspect }.join(' ')}"
+  log << "keys #{Win32API.new('user32', 'GetAsyncKeyState', 'i', 'i').call(0x41).inspect}"
+  Graphics.resize_screen(512, 384)
+  back = Sprite.new
+  back.bitmap = Bitmap.new(512, 384)
+  back.bitmap.fill_rect(0, 0, 512, 384, Color.new(91, 63, 217))
+  back.bitmap.font.size = 40
+  back.bitmap.draw_text(0, 150, 512, 60, 'Retrodex', 1)
+  # The first time, the page of the controls is over the game: shown for a while,
+  # then closed as with a key.
+  log << "keys page #{$RETRODEX_FIRST_TIME ? 'asked' : 'ERROR not asked'}, F1 window #{RetrodexKeysPage.title('x')}"
+  ticks = 0
+  RetrodexKeysPage.define_singleton_method(:down?) { |_| (ticks += 1).between?(480, 490) }
+  Graphics.update
+  log << "keys page #{ticks > 480 && !$RETRODEX_FIRST_TIME ? "closed after #{ticks} frames" : "ERROR not shown (#{ticks})"}, brightness #{Graphics.brightness}"
+  320.times do
+    Graphics.update
+    Input.update
+  end
+  # test/controller.py presses every button of a controller: each must arrive as
+  # the phone's button, for the engine's Input, for its raw keys and for games
+  # that ask Windows (GetAsyncKeyState, through the preload).
+  if ENV['RETRODEX_TEST_CONTROLLER']
+    pad = Input::Controller
+    axis = ->(name, i, sign) { -> { pad.send(name)[i] * sign > 0.6 } }
+    button = ->(name) { -> { pad.pressex?(name) } }
+    expected = {
+      'A' => [button[:A], Input::C, :C], 'B' => [button[:B], Input::B, :X],
+      'X' => [button[:X], Input::A, :Z], 'Y' => [button[:Y], Input::Z, :D],
+      'L1' => [button[:LEFTSHOULDER], Input::L, :Q], 'R1' => [button[:RIGHTSHOULDER], Input::R, :W],
+      'SELECT' => [button[:BACK], Input::X, :A], 'START' => [button[:START], Input::A, :Z],
+      'UP' => [button[:DPAD_UP], Input::UP, :UP], 'DOWN' => [button[:DPAD_DOWN], Input::DOWN, :DOWN],
+      'LEFT' => [button[:DPAD_LEFT], Input::LEFT, :LEFT], 'RIGHT' => [button[:DPAD_RIGHT], Input::RIGHT, :RIGHT],
+      'L2' => [axis[:axes_trigger, 0, 1], Input::L, :Q], 'R2' => [axis[:axes_trigger, 1, 1], Input::R, :W],
+      'stick left' => [axis[:axes_left, 0, -1], Input::LEFT, :LEFT], 'stick right' => [axis[:axes_left, 0, 1], Input::RIGHT, :RIGHT],
+      'stick up' => [axis[:axes_left, 1, -1], Input::UP, :UP], 'stick down' => [axis[:axes_left, 1, 1], Input::DOWN, :DOWN],
+    }
+    windows = { UP: 0x26, DOWN: 0x28, LEFT: 0x25, RIGHT: 0x27 }
+    async = Win32API.new('user32', 'GetAsyncKeyState', 'i', 'i')
+    before = RetrodexControls.keyboard?
+    seen = {}
+    felt = {}
+    1500.times do
+      break if seen.size == expected.size
+      Graphics.update
+      Input.update
+      next unless pad.connected?
+      expected.each do |name, (down, code, key)|
+        next if seen[name] || !down.call
+        ways = [Input.press?(code), Input.pressex?(key), async.call(windows[key] || key.to_s.ord) != 0]
+        felt[name] = ways
+        seen[name] = true if ways.all?
+      end
+    end
+    missing = (expected.keys - seen.keys).map { |name| "#{name} #{felt[name] || 'never pressed'}" }
+    log << "controller #{pad.connected? ? pad.name : 'ERROR not there'}, #{seen.size} of #{expected.size} buttons as on the phone#{" ERROR #{missing.join(', ')}" unless missing.empty?}"
+    log << "texts name #{RetrodexControls.keyboard? ? 'the keyboard ERROR' : "the phone's buttons"} (at the start: #{before ? 'keyboard' : 'buttons'})"
+  end
+  log << "game screen #{Graphics.width}x#{Graphics.height}, window scale #{Graphics.scale}"
+  shot = Graphics.snap_to_bitmap
+  c = shot.get_pixel(5, 5)
+  log << "colour #{c.red.to_i},#{c.green.to_i},#{c.blue.to_i}#{' ERROR' unless c.red.to_i == 91}"
+  dir = ENV['RETRODEX_SAVE_DIR']
+  shot.to_file(File.join(dir, 'picture.png'))
+  # As the oldest games do: next to the game.
+  File.open('Game1.rxdata', 'wb') { |f| Marshal.dump([1, 2], f) }
+rescue Exception => e
+  log << "ERROR #{e.class}: #{e.message}" << e.backtrace.to_a.first(10).join("\n")
+ensure
+  File.open(File.join(ENV['RETRODEX_SAVE_DIR'], 'Game.rxdata'), 'wb') { |f| f.write(log.join("\n")) }
+end
+exit

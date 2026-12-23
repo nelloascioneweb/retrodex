@@ -1,0 +1,16 @@
+diff --git a/src/config.cpp b/src/config.cpp
+index 4eb046a..adaef3d 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -500,6 +500,11 @@ void Config::readGameINI() {
+     if (dataPathApp.empty())
+         dataPathApp = game.title;
+     
++#ifdef __WIN32__
++    // Retrodex: asking for the pref path also creates it, an empty folder per
++    // game in the user's AppData.
++    if (retrodexEnv("RETRODEX_SAVE_DIR").empty())
++#endif
+     customDataPath = mkxp_fs::normalizePath(prefPath(dataPathOrg.c_str(), dataPathApp.c_str()).c_str(), 0, 1);
+ #ifdef RETRODEX_APP
+     // Retrodex: SDL's pref path on Android is the app's files folder for

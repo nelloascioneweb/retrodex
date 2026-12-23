@@ -68,6 +68,7 @@ end
 
 PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
 SRC = File.read(PRELOAD)
+eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
 %w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
@@ -500,6 +501,29 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # Pokemon Insurgence (report 78): the game aliases bgm_play and calls the
+  # old one from its own; with prepend that never ended.
+  def test_silent_midi_game_alias
+    played = []
+    audio = Module.new
+    audio.define_singleton_method(:bgm_play) { |n, *a| played << n }
+    audio.define_singleton_method(:bgm_stop) { played << :stop }
+    audio.define_singleton_method(:bgs_play) { |n, *a| played << n }
+    audio.define_singleton_method(:bgs_stop) { played << :bgs_stop }
+    RetrodexSilentMidi.wrap(audio)
+    RetrodexSilentMidi.wrap(audio) # a second load changes nothing
+    audio.singleton_class.class_eval do
+      alias_method :old_bgm_play, :bgm_play
+      define_method(:bgm_play) { |n, *a| old_bgm_play(n, *a) }
+    end
+    RetrodexSilentMidi.stub(:silent?, ->(n) { n == "blank" }) do
+      audio.bgm_play("song", 80)
+      audio.bgm_play("blank")
+      audio.bgs_play("rain")
+    end
+    assert_equal ["song", :stop, "rain"], played
+  end
+
   # Released copies load their scripts from Data/Scripts.xvd (Marshal of
   # [id, title, zlib of the code in base64]): the same fixes, by title.
   def test_xenoverse_scripts_xvd
@@ -574,8 +598,8 @@ class RetrodexGamesTest < Minitest::Test
     end
     [RetrodexReborn::CHOICE, RetrodexReborn::AFTER, RetrodexUT::TYPE_HELP,
      RetrodexUT::TURBO_TEXT, RetrodexUT::SHOOT_TEXT, RetrodexXeno::TYPE_HELP,
-     RetrodexPokeZ::PRESS, RetrodexPokeZ::AFTER_PAGE, RetrodexGSVitro::PRESS,
-     RetrodexTGOM::PRESS, RetrodexTGOM::EMPTY_READY, RetrodexTGOMRankUp::EMPTY_READY].each { |t| assert_equal langs, t.keys }
+     RetrodexControls::PRESS, RetrodexControls::PC_PRESS, RetrodexPokeZ::AFTER_PAGE,
+     RetrodexTGOM::EMPTY_READY, RetrodexTGOMRankUp::EMPTY_READY].each { |t| assert_equal langs, t.keys }
   end
 
   # Opalo "Map - Klein": a screen capture made of Windows calls gave an empty
@@ -626,6 +650,46 @@ class RetrodexGamesTest < Minitest::Test
     $RETRODEX_LANG = nil
   end
 
+  # The Windows app: a PC without a controller shows its keys, never the
+  # phone buttons they stand for.
+  def test_a_pc_shows_its_keys
+    assert_equal "PRESS A", RetrodexControls.press
+    assert_includes RetrodexControls.pick(RetrodexUT::TURBO_TEXT), "<b>Y</b>"
+    RetrodexControls.stub(:keyboard?, true) do
+      assert_equal "PRESS ENTER", RetrodexControls.press
+      assert_includes RetrodexControls.pick(RetrodexUT::TURBO_TEXT), "<b>D</b>"
+      assert_includes RetrodexControls.pick(RetrodexTGOM::EMPTY_READY), "registered to A for"
+      assert_equal "hold the X button to run", RetrodexXeno.phone_keys("hold Z-key to run")
+      assert_equal "press the Q button", RetrodexGSVitro.fix_text("press the Q key")
+      assert_equal "Interact and confirm", "Interact and confirm (typed text too)".sub(RetrodexControls::PHONE_ONLY, "")
+    end
+  end
+
+  # The same PC with a controller: the phone's buttons, from the moment it is
+  # connected until it goes away.
+  def test_a_controller_brings_back_the_phones_buttons
+    text = "Enter text using the keyboard. Press ENTER to confirm."
+    $RETRODEX_DESKTOP = true
+    RetrodexPad.stub(:connected?, true) do
+      refute RetrodexControls.keyboard?
+      assert_equal "PRESS A", RetrodexControls.press
+      assert_equal "A", RetrodexControls.keys_or("A", "Enter")
+      assert_includes RetrodexKeyTexts.fix(text), "Press A to confirm"
+      RetrodexPad.stub(:trigger?, ->(b) { b == :A }) do
+        assert RetrodexControls.confirm_text?
+        refute RetrodexControls.cancel_text?
+      end
+    end
+    RetrodexPad.stub(:connected?, false) do
+      assert RetrodexControls.keyboard?
+      assert_equal text, RetrodexKeyTexts.fix(text)
+      assert_equal "Enter", RetrodexControls.keys_or("A", "Enter")
+      refute RetrodexControls.confirm_text?
+    end
+  ensure
+    $RETRODEX_DESKTOP = nil
+  end
+
   # Pokemon Z 2.13 (Data/Scripts.rxdata, scripts by name).
   def test_pokez_scene_map_and_run
     map = "    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true\n        $game_temp.menu_beep = true\n      end\n    end\n" \
@@ -644,13 +708,13 @@ class RetrodexGamesTest < Minitest::Test
            "    [\"[A] Heal\", 1],\r\n    [\"[S] Travel\", 2],\r\n    [\"[D] Compass\", 3],\r\n    [\"F1: Change Controls\", 4],\r\n"
     out = RetrodexSource.apply(menu, RetrodexPokeZ::MENU, "test")
     refute_nil out
-    %w[[SELECT] [R] [L]].each { |k| assert_includes out, k }
+    %w[SELECT R L].each { |k| assert_includes out, "[\#{RetrodexControls.label('#{k}')}]" }
     refute_includes out, "F1"
     assert_includes out, "Input.trigger?(Input::A) || @done"
     item = 'Kernel.pbMessage("Recuerda que puedes cambiar los controles pulsando F1.")'
     assert_includes RetrodexSource.apply(item, RetrodexPokeZ::CONTROLS_ITEM, "test"), "RetrodexPokeZ::AFTER_PAGE"
     tip = "To Mega Evolve, press Z (or the key you have assigned to the Z key) when choosing a move."
-    RetrodexPokeZ::TEXTS.each { |re, to| tip = tip.gsub(re, to) }
+    RetrodexPokeZ::TEXTS.each { |re, to| tip = tip.gsub(re, RetrodexControls.keys(to)) }
     assert_equal "To Mega Evolve, press X when choosing a move.", tip
     assert_match RetrodexPokeZ::HELP_PICTURE, "Graphics/Pictures/helpbg"
     refute_match RetrodexPokeZ::HELP_PICTURE, "Graphics/Pictures/helpbg2"
@@ -687,6 +751,7 @@ class RetrodexGamesTest < Minitest::Test
           '         _INTL("Enter text using the keyboard.\nPress ENTER to confirm."),' + "\n"
     out = RetrodexSource.apply(src, RetrodexDesolation::TEXT_ENTRY, "test")
     refute_nil out
+    out = RetrodexSource.apply(out, RetrodexDesolation::TEXT_HELP, "test")
     assert_equal 2, out.scan("RetrodexControls.cancel_text?").length
     assert_equal 2, out.scan("RetrodexControls.confirm_text?").length
     assert_includes out, 'Enter (or A) confirms, B cancels.'
@@ -766,9 +831,11 @@ class RetrodexGamesTest < Minitest::Test
     out = RetrodexSource.apply(opts, RetrodexGSVitro::OPTIONS, "test")
     assert_equal 3, out.scan("proc { next false }").length
     entry = "  if $PokemonSystem.keyboardEntry == 0 #USEKEYBOARDTEXTENTRY\n"
-    assert_equal "  if false\n", RetrodexSource.apply(entry, RetrodexGSVitro::TEXT_ENTRY, "test")
+    assert_equal "  if RetrodexControls.keyboard? && $PokemonSystem.keyboardEntry == 0\n", RetrodexSource.apply(entry, RetrodexGSVitro::TEXT_ENTRY, "test")
     page = "  PAGES = 2\n  def drawPage(id=0)\n    @overlay.clear\n"
     assert_includes RetrodexSource.apply(page, RetrodexGSVitro::CONTROLS_PAGE, "test"), "return RetrodexGSVitro.draw_controls(@overlay)"
+    close = "      if Input.trigger?(Input::B)\n        break\n"
+    assert_includes RetrodexSource.apply(close, RetrodexGSVitro::CONTROLS_CLOSE, "test"), "Input.trigger?(Input::C)"
     msg = "def Kernel.pbMessageDisplay(msgwindow,message,letterbyletter=true,commandProc=nil)\n  return if !msgwindow\n"
     assert_includes RetrodexSource.apply(msg, RetrodexGSVitro::MESSAGES, "test"), "message = RetrodexGSVitro.fix_text(message)"
     field = "def pbUseKeyItem(itemKeyNumber)\n"
@@ -992,8 +1059,9 @@ class RetrodexGamesTest < Minitest::Test
            "    :FR => 'Invio/Clic: Dettagli',\n    :EN => 'Enter/Clic: Detail'\n"
     group = RetrodexEssentialsFixes::PLUGINS.find { |w, _| w.include?('legend') }[1]
     out = RetrodexSource.apply(code, group, "t")
-    assert_equal "    :FR => 'X: Lista',\n    :EN => 'X: List'\n    :FR => 'R +/-: Zoom',\n    :EN => 'R +/-: Zoom'\n" \
-                 "    :FR => 'A: Dettagli',\n    :EN => 'A: Detail'\n", out
+    shown = ->(pc) { RetrodexControls.stub(:keyboard?, pc) { out.lines.map { |l| eval("{#{l.chomp.delete_suffix(',')}}").values[0] } } }
+    assert_equal ['X: Lista', 'X: List', 'R +/-: Zoom', 'R +/-: Zoom', 'A: Dettagli', 'A: Detail'], shown.call(false)
+    assert_equal ['Shift: Lista', 'Shift: List', 'Ctrl +/-: Zoom', 'Ctrl +/-: Zoom', 'Invio/Clic: Dettagli', 'Enter/Clic: Detail'], shown.call(true)
   end
 
   def test_reborn_y_shows_stat_stages_in_battle
@@ -1267,7 +1335,7 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes out, "@PokemonOptions = @PokemonOptions.reject { |o| o.nil? }"
     assert_nil RetrodexTGOM::Hidden.new("Running Key", [], proc {})
     entry = "  if ($PokemonSystem.textinput==1 rescue false)   # Keyboard\n"
-    assert_equal "  if false   # Keyboard\n", RetrodexSource.apply(entry, RetrodexTGOM::TEXT_ENTRY, "test")
+    assert_equal "  if RetrodexControls.keyboard? && ($PokemonSystem.textinput==1 rescue false)   # Keyboard\n", RetrodexSource.apply(entry, RetrodexTGOM::TEXT_ENTRY, "test")
     ready = "    pbMessage(_INTL(\"An item in the Bag can be registered to this key for instant use.\"))\n"
     assert_includes RetrodexSource.apply(ready, RetrodexTGOM::READY, "test"), "RetrodexTGOM::EMPTY_READY"
   end
@@ -1293,7 +1361,7 @@ class RetrodexGamesTest < Minitest::Test
     out = RetrodexSource.apply(opts, RetrodexTGOMRankUp::OPTIONS, "test")
     assert_equal 2, out.scan("\"condition\"   => proc { next false },").length
     entry = "  if ($PokemonSystem.textinput == 1 rescue false)   # Keyboard\n"
-    assert_equal "  if false   # Keyboard\n", RetrodexSource.apply(entry, RetrodexTGOMRankUp::TEXT_ENTRY, "test")
+    assert_equal "  if RetrodexControls.keyboard? && ($PokemonSystem.textinput == 1 rescue false)   # Keyboard\n", RetrodexSource.apply(entry, RetrodexTGOMRankUp::TEXT_ENTRY, "test")
   end
 
 
