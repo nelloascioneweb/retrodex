@@ -55,8 +55,12 @@ $$;
 revoke execute on function retrodex.resolve(bigint, jsonb, text) from public, anon, authenticated;
 
 -- Called by the app: the resolved reports of this installation not shown yet
--- (last 60 days, at most 20).
-create or replace function public.retrodex_resolved(install_id uuid)
+-- (last 60 days, at most 20). A note with "partial": true is news on the
+-- report, not a fix (e.g. a closing we could not reproduce): only apps that
+-- say so with news (from 23/12) get it, older ones would call it "fixed".
+--   select retrodex.resolve(96, '{"partial":true,"it":"…","en":"…","es":"…","fr":"…"}');
+drop function if exists public.retrodex_resolved(uuid);
+create or replace function public.retrodex_resolved(install_id uuid, news boolean default false)
 returns jsonb
 language sql
 stable
@@ -71,6 +75,7 @@ as $$
      where r.install_id = retrodex_resolved.install_id
        and r.resolved_at > now() - interval '60 days'
        and r.notified_at is null
+       and (retrodex_resolved.news or coalesce(r.resolved_note->>'partial', '') <> 'true')
      order by r.resolved_at desc
      limit 20
   ) x;
@@ -91,5 +96,5 @@ as $$
      and r.notified_at is null;
 $$;
 
-revoke execute on function public.retrodex_resolved(uuid), public.retrodex_resolved_seen(uuid, bigint[]) from public;
-grant execute on function public.retrodex_resolved(uuid), public.retrodex_resolved_seen(uuid, bigint[]) to anon, authenticated;
+revoke execute on function public.retrodex_resolved(uuid, boolean), public.retrodex_resolved_seen(uuid, bigint[]) from public;
+grant execute on function public.retrodex_resolved(uuid, boolean), public.retrodex_resolved_seen(uuid, bigint[]) to anon, authenticated;
