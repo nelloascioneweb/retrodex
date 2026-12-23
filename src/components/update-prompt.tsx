@@ -28,7 +28,7 @@ import { markProblemsSeen, noteFor, useFixedProblems, type FixedProblem } from '
  * ready: a new APK to install, or an EAS Update to apply with a restart.
  */
 export function UpdatePrompt() {
-  const { apk, apkDownload, play, playDownload, loaded } = useAppUpdates();
+  const { apk, apkDownload, play, playDownload, elsewhere, loaded } = useAppUpdates();
   const { isUpdatePending, downloadedUpdate, isChecking, isDownloading } = Updates.useUpdates();
   const fixed = useFixedProblems();
   if (!loaded) return null;
@@ -58,6 +58,18 @@ export function UpdatePrompt() {
         <PlayBody play={play} download={playDownload} onLater={() => dismiss(key)} />
       </PromptFrame>
     );
+  }
+
+  // Play build that Play does not own: a newer version exists elsewhere.
+  if (elsewhere) {
+    const key = updateKey('elsewhere', elsewhere.version);
+    if (!isDismissed(key)) {
+      return (
+        <PromptFrame onClose={() => dismiss(key)}>
+          <ElsewhereBody apk={elsewhere} onLater={() => dismiss(key)} />
+        </PromptFrame>
+      );
+    }
   }
 
   // A report sent by this phone was fixed. If the fix is an update still
@@ -164,6 +176,25 @@ function OtaBody({ onLater }: { onLater: () => void }) {
         <Button label={t('updates.restartNow')} onPress={restartOnUpdate} />
         <Button label={t('updates.later')} variant="secondary" onPress={onLater} />
       </View>
+    </>
+  );
+}
+
+/**
+ * A newer version this app cannot install by itself (Play build that Play
+ * does not own here): only says where to get it. Also used in Settings.
+ */
+export function ElsewhereBody({ apk, onLater }: { apk: ApkRelease; onLater?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Text style={styles.title}>{t('updates.apkTitle', { version: apk.version })}</Text>
+      <Text style={styles.body}>{t('updates.elsewhereBody', { version: apk.version })}</Text>
+      {onLater && (
+        <View style={styles.buttons}>
+          <Button label={t('updates.later')} variant="secondary" onPress={onLater} />
+        </View>
+      )}
     </>
   );
 }

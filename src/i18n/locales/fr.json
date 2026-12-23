@@ -223,7 +223,8 @@
     "playDownloadedTitle": "Mise à jour téléchargée",
     "playDownloadedBody": "Redémarrez Retrodex pour l'installer : cela prend quelques secondes et vos jeux et sauvegardes sont conservés.",
     "restartInstall": "Redémarrer et installer",
-    "playError": "La mise à jour a échoué. Réessayez plus tard ou mettez à jour depuis le Play Store."
+    "playError": "La mise à jour a échoué. Réessayez plus tard ou mettez à jour depuis le Play Store.",
+    "elsewhereBody": "Retrodex {{version}} est sortie. Si tu l'as prise sur Google Play, mets-la à jour là-bas. Sinon, tu la trouveras là où tu as téléchargé celle-ci."
   },
   "online": {
     "section": "Joueurs en ligne",
