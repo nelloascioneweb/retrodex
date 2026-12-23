@@ -1,0 +1,84 @@
+# The Mac app of main, tried on whichever free Mac with the Apple chip comes
+# first. The "apple-chip" job of "Mac app" waits for one kind of Mac only, and
+# GitHub drops it after 15 minutes in the queue. Same trial, same .dmg: nothing
+# is built here. A green trial leaves the fingerprint of the .dmg, and
+# app-release.yml accepts it only for that very file.
+name: Mac app on the Apple chip
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/mac-apple-chip.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: mac-apple-chip-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.app.outputs.run }}
+      sha: ${{ steps.app.outputs.sha }}
+    steps:
+      - name: The newest Mac app of main
+        id: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/desktop-mac.yml/runs?branch=main&event=push&per_page=1"
+          gh api "$runs" --jq '.workflow_runs[0]|"run=\(.id)\nsha=\(.head_sha)"' | tee -a "$GITHUB_OUTPUT"
+
+  try:
+    needs: find
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-latest, xcode-27]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.find.outputs.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: retrodex-mac
+          path: dmg
+          run-id: ${{ needs.find.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Install from the .dmg, as a player does
+        run: |
+          sw_vers
+          [ "$(uname -m)" = arm64 ]
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" dmg/Retrodex-*.dmg
+          ls -la "$RUNNER_TEMP/dmg"
+          mkdir -p "$HOME/Applications" && cp -R "$RUNNER_TEMP/dmg/Retrodex.app" "$HOME/Applications/"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+      - name: Play a game with the finished app
+        working-directory: desktop
+        timeout-minutes: 8
+        run: |
+          npm ci --ignore-scripts
+          npm run test:build
+          npm install --no-save --ignore-scripts playwright-core@1
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
+          GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs "$HOME/Applications/Retrodex.app/Contents/MacOS/Retrodex"
+      - name: Fingerprint of the .dmg just tried
+        run: |
+          cd dmg
+          shasum -a 256 Retrodex-*.dmg | tee ../tried.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-tried-${{ matrix.mac }}
+          path: tried.txt
