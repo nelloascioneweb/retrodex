@@ -6,6 +6,8 @@ name: Freeze mkxp-z engine release
 on:
   workflow_dispatch:
   push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
     paths:
       - "engine/RELEASE"
       - ".github/workflows/engine-release.yml"

@@ -10,6 +10,8 @@ on:
         description: "warmwinter/mkxp-z branch, tag or commit"
         default: "17a5ec6cb3e8d2de05a82451bc4910f36517d322"
   push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
     paths:
       - ".github/workflows/engine-ios.yml"
       - "engine/patches/**"
