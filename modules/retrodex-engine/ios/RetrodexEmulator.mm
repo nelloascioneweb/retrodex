@@ -155,7 +155,7 @@ static NSString *T(NSString *key)
 static NSString *gEmuLogLines = @"";
 static NSObject *gEmuLogLock = [NSObject new];
 static NSString *gRomName;
-static long long gRomSize = -1;
+static long long gRomBytes = -1;
 static void EmuLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 static void EmuLog(NSString *format, ...)
 {
@@ -1707,7 +1707,7 @@ static __weak RetrodexEmuViewController *gScreen;
     @"core": [self isDS] ? @"melonDS DS" : @"mGBA",
     @"title": _gameTitle ?: @"",
     @"rom_name": gRomName ?: @"",
-    @"rom_size": @(gRomSize),
+    @"rom_size": @(gRomBytes),
     @"layout": _mode == RetrodexEmuModeGBA ? @"GBA" : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
     @"screens_swapped": @(_swapped),
     @"orientation": b.size.width > b.size.height ? @"landscape" : @"portrait",
@@ -2135,7 +2135,7 @@ static void CoreOptions(NSString *system)
   struct retro_game_info game = {};
   std::string path = rom.fileSystemRepresentation;
   gRomName = rom.lastPathComponent;
-  gRomSize = [[NSFileManager.defaultManager attributesOfItemAtPath:rom error:nil] fileSize];
+  gRomBytes = (long long)[[NSFileManager.defaultManager attributesOfItemAtPath:rom error:nil] fileSize];
   game.path = path.c_str();
   if (!info.need_fullpath) {
     int fd = open(path.c_str(), O_RDONLY);
