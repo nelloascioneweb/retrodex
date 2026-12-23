@@ -12,6 +12,8 @@ on:
   # Also started by changing engine/ios/test/GAMES (the games to test, one
   # line of slugs; empty = all): a workflow_dispatch only works from main.
   push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
     paths:
       - "engine/ios/test/GAMES"
   workflow_dispatch:

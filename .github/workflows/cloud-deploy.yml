@@ -12,6 +12,8 @@ name: Cloud server deploy
 on:
   workflow_dispatch:
   push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
     paths:
       - "cloud/server/DEPLOY"
 

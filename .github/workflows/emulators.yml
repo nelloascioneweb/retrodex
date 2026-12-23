@@ -12,6 +12,8 @@ name: Build handheld emulators (Android)
 on:
   workflow_dispatch:
   push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
     paths:
       - ".github/workflows/emulators.yml"
       - "emulators/**"
