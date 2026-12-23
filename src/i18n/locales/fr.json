@@ -228,17 +228,25 @@
   "resolved": {
     "titleOne": "Problème résolu !",
     "titleMany": "Problèmes résolus !",
-    "bodyOneBefore": "Tu te souviens de l'erreur dans ",
-    "bodyOneAfter": " ? Nous l'avons corrigée, grâce au rapport envoyé par ton téléphone.",
-    "bodyManyBefore": "Nous avons corrigé ",
     "errors_one": "{{count}} erreur",
     "errors_other": "{{count}} erreurs",
-    "bodyManyAfter": " que tu as eues, grâce aux rapports envoyés par ton téléphone.",
     "whatWeFixed": "Ce que nous avons corrigé",
     "unknownGame": "Retrodex",
     "genericNote": "Une erreur qui t'était arrivée",
     "hintRestart": "La correction est déjà téléchargée : redémarre Retrodex pour l'avoir, ça prend une seconde.",
     "hintActive": "La correction est déjà active : reprends là où tu t'étais arrêté.",
-    "backToPlaying": "Retour au jeu"
+    "backToPlaying": "Retour au jeu",
+    "autoOneBefore": "Quand tu as eu une erreur dans ",
+    "autoOneAfter": ", Retrodex nous a envoyé tout seul un rapport anonyme. Tu n'avais rien à faire : nous l'avons déjà corrigée.",
+    "autoManyBefore": "Quand tu as eu ",
+    "autoManyAfter": ", Retrodex nous a envoyé tout seul des rapports anonymes. Tu n'avais rien à faire : nous les avons déjà corrigées.",
+    "reportOneBefore": "Tu nous avais signalé un problème dans ",
+    "reportOneAfter": ". Nous l'avons corrigé : merci pour ton signalement !",
+    "reportManyBefore": "Tu nous avais signalé ",
+    "reportManyAfter": ". Nous les avons corrigés : merci pour tes signalements !",
+    "mixedManyBefore": "Nous avons corrigé ",
+    "mixedManyAfter": " : tu nous en as signalé certains, et Retrodex a trouvé les autres tout seul avec un rapport anonyme.",
+    "problems_one": "{{count}} problème",
+    "problems_other": "{{count}} problèmes"
   }
 }
