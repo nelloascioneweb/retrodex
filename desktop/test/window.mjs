@@ -141,7 +141,8 @@ try {
     await page.waitForTimeout(3000);
     await wholeScreen('6-gba');
     const folder = join(data, 'Retrodex', 'saves', readdirSync(join(data, 'Retrodex', 'saves')).find((n) => n !== 'Test game') ?? 'none');
-    for (let i = 0; i < 40 && !existsSync(join(folder, 'resume.state')); i++) await page.waitForTimeout(500);
+    // The script counts drawn frames, not seconds: a Mac that draws without a graphics card needs over 20 seconds.
+    for (let i = 0; i < 180 && !existsSync(join(folder, 'resume.state')); i++) await page.waitForTimeout(500);
     await page.waitForTimeout(3000);
     const kept = existsSync(folder) ? readdirSync(folder) : [];
     console.log('GBA saves:', kept.join(' '));
