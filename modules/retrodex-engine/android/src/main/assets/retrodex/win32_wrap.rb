@@ -5458,17 +5458,17 @@ module RetrodexAnil
 			["      elsif Input.trigger?(Input::BACK)\n        pbPlayCancelSE\n        break\n", "      elsif Input.trigger?(Input::BACK) || Input.trigger?(Input::ACTION)\n        pbPlayCancelSE\n        break\n"],
 		]],
 		['Anil: phone buttons in the pause menu', [
-			["['[S] Fly',", "[\"[\#{RetrodexAnil.key('<', 'S')}] Fly\","],
-			["[\"[A] Vial (", "[\"[\#{RetrodexAnil.key('SEL', 'A')}] Vial ("],
-			["['[D] Radar',", "[\"[\#{RetrodexControls.label('Y')}] Radar\","],
-			["[\"[W] Inf. Rep.\"", "[\"[\#{RetrodexControls.label('R')}] Inf. Rep.\""],
-			["[_INTL('[F1] Controls')", "[_INTL('[F1] Controls').sub('F1', RetrodexAnil.key('>', 'F1'))"],
+			["['[S] ", "['[' + RetrodexAnil.key('<', 'S') + '] "],
+			["[\"[A] ", "[\"[\#{RetrodexAnil.key('SEL', 'A')}] "],
+			["['[D] ", "['[' + RetrodexControls.label('Y') + '] "],
+			["[\"[W] ", "[\"[\#{RetrodexControls.label('R')}] "],
+			["[_INTL('[F1] ", "[RetrodexAnil.controls_label('[F1] "],
 		]],
 		['Anil: phone buttons in the photos', [
-			["[\"C: Open photo\"", "[RetrodexAnil.key('A', 'C') + \": Open photo\""],
-			["[\"X: Exit\"", "[RetrodexAnil.key('B', 'X') + \": Exit\""],
-			["[\"C: Open photo\"", "[RetrodexAnil.key('A', 'C') + \": Open photo\""],
-			["[\"X: Exit\"", "[RetrodexAnil.key('B', 'X') + \": Exit\""],
+			["[\"C: ", "[RetrodexAnil.key('A', 'C') + \": "],
+			["[\"X: ", "[RetrodexAnil.key('B', 'X') + \": "],
+			["[\"C: ", "[RetrodexAnil.key('A', 'C') + \": "],
+			["[\"X: ", "[RetrodexAnil.key('B', 'X') + \": "],
 		]],
 		# Pictures of the party for who streams the game: a folder nobody sees.
 		['Anil: no streamer options', [
@@ -5509,6 +5509,10 @@ module RetrodexAnil
 
 	def self.fly?
 		Input.trigger?(Input::LEFT) || (Input.trigger?(Input::Y) && !Input.trigger?(Input::R))
+	end
+
+	def self.controls_label(text)
+		_INTL(text).sub('F1', key('>', 'F1'))
 	end
 
 	def self.controls

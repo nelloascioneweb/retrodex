@@ -43,6 +43,8 @@ module QA
 			%i[dir4 dir8].each { |m| define_method(m) { QA.auto ? 0 : super() } }
 		end
 		Input.singleton_class.prepend(mod)
+		# Our own controls page reads the real buttons: nobody would close it here.
+		RetrodexKeysPage.define_singleton_method(:show) { |*| QA.log('play', 'pagina dei comandi') } if defined?(RetrodexKeysPage)
 		KEYS.each_key { |k| c = { 'C' => :C, 'B' => :B, 'A' => :A }[k]; KEYS[k] = Input.const_get(c) if c && Input.const_defined?(c) && Input.const_get(c).is_a?(Integer) }
 	end
 	def self.drive(tag, seq, limit, o = {})
@@ -194,8 +196,8 @@ module QA
 			GameData::Species.each do |s|
 				n += 1; log('cur', "specie #{n}") if n % 50 == 0; Graphics.qa_update if n % 20 == 0
 				id = "#{s.species}_#{s.form}"
-				chk('front', id) { %w[reunion ut].include?(CFG[:game]) ? GameData::Species.sprite_bitmap(s.species, s.form) : (f = GameData::Species.front_sprite_filename(s.species, s.form); f && AnimatedBitmap.new(f)) }
-				chk('back', id) { %w[reunion ut].include?(CFG[:game]) ? GameData::Species.sprite_bitmap(s.species, s.form, 0, false, false, true) : (f = GameData::Species.back_sprite_filename(s.species, s.form); f && AnimatedBitmap.new(f)) }
+				chk('front', id) { %w[reunion ut anil].include?(CFG[:game]) ? GameData::Species.sprite_bitmap(s.species, s.form) : (f = GameData::Species.front_sprite_filename(s.species, s.form); f && AnimatedBitmap.new(f)) }
+				chk('back', id) { %w[reunion ut anil].include?(CFG[:game]) ? GameData::Species.sprite_bitmap(s.species, s.form, 0, false, false, true) : (f = GameData::Species.back_sprite_filename(s.species, s.form); f && AnimatedBitmap.new(f)) }
 				chk('icon', id) { f = GameData::Species.icon_filename(s.species, s.form); f && AnimatedBitmap.new(f) }
 				c = GameData::Species.cry_filename(s.species, s.form) rescue $!.class
 				log('data', "cry\t#{id}\tNIL") if c.nil?
