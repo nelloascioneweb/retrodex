@@ -518,7 +518,7 @@
     "updates": {
       "apkHintBrowser": "Downloads in your browser ({{mb}} MB). Then open the downloaded file to install it: games and saves stay.",
       "apkHint": "It downloads inside Retrodex ({{mb}} MB) while you play, then it only needs a restart: games and saves stay.",
-      "downloadError": "Retrodex could not update by itself. Download the new version in your browser, then open the file: games and saves stay."
+      "downloadError": "Retrodex could not update by itself: sometimes it is the antivirus, which checks programs that have just come out. Download the new version in your browser and open the file. If the antivirus is checking it, wait until it has finished and open it again: games and saves stay."
     },
     "resolved": {
       "bodyOneAfter": "? We fixed it, thanks to the report your PC sent.",

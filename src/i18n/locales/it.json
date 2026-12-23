@@ -518,7 +518,7 @@
     "updates": {
       "apkHintBrowser": "Si scarica dal browser ({{mb}} MB). Poi apri il file scaricato per installarlo: giochi e salvataggi restano.",
       "apkHint": "Si scarica dentro Retrodex ({{mb}} MB) mentre giochi, poi basta riavviarlo: giochi e salvataggi restano.",
-      "downloadError": "Retrodex non è riuscito ad aggiornarsi da solo. Scarica la nuova versione dal browser, poi apri il file: giochi e salvataggi restano."
+      "downloadError": "Retrodex non è riuscito ad aggiornarsi da solo: a volte è l'antivirus, che controlla i programmi appena usciti. Scarica la nuova versione dal browser e apri il file. Se l'antivirus lo sta controllando, aspetta che finisca e riaprilo: giochi e salvataggi restano."
     },
     "resolved": {
       "bodyOneAfter": "? L'abbiamo corretto, grazie al rapporto inviato dal tuo PC.",
