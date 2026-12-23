@@ -1770,20 +1770,26 @@ module RetrodexSilentMidi
 		true
 	end
 
-	module Play
-		def bgm_play(name, *args)
-			return bgm_stop if RetrodexSilentMidi.silent?(name)
-			super
-		end
-
-		def bgs_play(name, *args)
-			return bgs_stop if RetrodexSilentMidi.silent?(name)
-			super
+	# Wrapped the RGSS way (alias + new method), not with prepend: a game
+	# that does "alias old_bgm_play bgm_play" and calls old_bgm_play from its
+	# own bgm_play (Pokemon Insurgence, 038:Audio, report 78) made the
+	# prepended super call the game's method again, without end
+	# (SystemStackError at the first music).
+	def self.wrap(audio)
+		k = audio.singleton_class
+		[[:bgm_play, :bgm_stop], [:bgs_play, :bgs_stop]].each do |play, stop|
+			old = :"retrodex_#{play}"
+			next if k.method_defined?(old) || !k.method_defined?(play)
+			k.send(:alias_method, old, play)
+			k.send(:define_method, play) do |name, *args, &block|
+				return send(stop) if RetrodexSilentMidi.silent?(name)
+				send(old, name, *args, &block)
+			end
 		end
 	end
 end
 
-Audio.singleton_class.prepend(RetrodexSilentMidi::Play) if defined?(Audio)
+RetrodexSilentMidi.wrap(Audio) if defined?(Audio)
 # <<< retrodex-silent-midi
 
 # >>> retrodex-discord
