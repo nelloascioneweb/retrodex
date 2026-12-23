@@ -10,7 +10,6 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,7 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.json.JSONObject;
+import io.github.nelloascioneweb.retrodex.engine.GameSaves;
 
 /**
  * Imports and exports RPG Maker save files ({@code .rxdata}, {@code .rvdata}
@@ -60,89 +59,6 @@ public final class SaveTransfer
                 return true;
         }
         return false;
-    }
-
-    /**
-     * Collects save files from every candidate root, deduplicated by file name.
-     */
-    public static List<File> findSaveFiles(File[] roots)
-    {
-        Map<String, File> unique = new LinkedHashMap<>();
-
-        if (roots != null) {
-            for (File root : roots) {
-                if (root != null && root.isDirectory()) {
-                    Log.i(TAG, "Scanning for save files in " + root.getAbsolutePath());
-                    collectSaveFiles(root, unique);
-                }
-            }
-        }
-
-        return new ArrayList<>(unique.values());
-    }
-
-    private static void collectSaveFiles(File dir, Map<String, File> out)
-    {
-        File[] children = dir.listFiles();
-        if (children == null)
-            return;
-
-        for (File child : children) {
-            if (child.isDirectory()) {
-                // The game's own database lives in Data/ and is not save data.
-                if (child.getName().equalsIgnoreCase("Data"))
-                    continue;
-                collectSaveFiles(child, out);
-            } else if (child.isFile() && isSaveFileName(child.getName())) {
-                if (!out.containsKey(child.getName()))
-                    out.put(child.getName(), child);
-            }
-        }
-    }
-
-    /** Files modified less than this long after the import count as the game's own. */
-    private static final long IMPORT_MARGIN_MS = 60_000;
-
-    /**
-     * Retrodex: the player's own saves. Everything in the game's save folder,
-     * plus save files in the game folder (classic RPG Maker games write there)
-     * that were changed after the game was imported or patched. Files that
-     * ship inside the game, like "Chap 1 complete.rxdata", are left out.
-     * Games copied by hand (no retrodex.json) keep every save file found.
-     */
-    public static List<File> findUserSaves(File saveDir, File gameDir)
-    {
-        Map<String, File> unique = new LinkedHashMap<>();
-        if (saveDir != null && saveDir.isDirectory())
-            collectSaveFiles(saveDir, unique);
-
-        if (gameDir != null && gameDir.isDirectory()) {
-            Map<String, File> inGame = new LinkedHashMap<>();
-            collectSaveFiles(gameDir, inGame);
-            long since = installedAt(gameDir);
-            for (File f : inGame.values()) {
-                if (!unique.containsKey(f.getName()) && (since <= 0 || f.lastModified() > since + IMPORT_MARGIN_MS))
-                    unique.put(f.getName(), f);
-            }
-        }
-        return new ArrayList<>(unique.values());
-    }
-
-    /** Latest import or patch time from the game's retrodex.json, or 0. */
-    private static long installedAt(File gameDir)
-    {
-        File meta = new File(gameDir, "retrodex.json");
-        if (!meta.isFile())
-            return 0;
-        try (InputStream in = new FileInputStream(meta)) {
-            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-            copy(in, bytes);
-            JSONObject json = new JSONObject(bytes.toString("UTF-8"));
-            return Math.max(json.optLong("importedAt", 0), json.optLong("patchedAt", 0));
-        } catch (Exception e) {
-            Log.w(TAG, "Could not read " + meta, e);
-            return 0;
-        }
     }
 
     /**
@@ -202,115 +118,46 @@ public final class SaveTransfer
     }
 
     /**
-     * Retrodex: copies the chosen documents into the game's save folder, and
-     * also into the game folder when a file with the same name is already
-     * there or the game has never saved to its save folder (classic RPG
-     * Maker games read their saves from the game folder).
+     * Retrodex: the chosen documents become the game's saves, next to those
+     * with other names. Nothing changes if a copy of the saves of now cannot
+     * be made.
      */
-    public static ImportResult importUserSaves(Context context, List<Uri> uris, File saveDir, File gameDir)
+    public static ImportResult importUserSaves(Context context, List<Uri> uris, File gameDir)
     {
         ContentResolver resolver = context.getContentResolver();
         ImportResult result = new ImportResult();
-        // Games that never wrote to their save folder keep saves in the game
-        // folder (old Essentials, e.g. Opalo, saves to "." when Windows'
-        // "Saved Games" folder is not available): put imports there too.
-        Map<String, File> existing = new LinkedHashMap<>();
-        if (saveDir.isDirectory())
-            collectSaveFiles(saveDir, existing);
-        boolean gameFolderSaves = existing.isEmpty();
-        saveDir.mkdirs();
+        Map<String, byte[]> files = new LinkedHashMap<>();
         for (Uri uri : uris) {
             String name = queryDisplayName(resolver, uri);
             if (name == null || name.isEmpty())
                 name = new File(String.valueOf(uri.getLastPathSegment())).getName();
-            if (!isSaveFileName(name)) {
+            if (!isSaveFileName(name) || name.startsWith(".")) {
                 Log.w(TAG, "Skipping non-save file: " + name);
                 result.skipped.add(name);
                 continue;
             }
-            try {
-                copyFromUri(resolver, uri, new File(saveDir, name));
-                File inGame = gameDir == null ? null : new File(gameDir, name);
-                if (inGame != null && (inGame.isFile() || gameFolderSaves))
-                    copyFromUri(resolver, uri, inGame);
-                Log.i(TAG, "Imported " + name + " -> " + saveDir.getAbsolutePath());
-                result.imported.add(name);
-            } catch (IOException e) {
-                Log.w(TAG, "Failed to import save file from " + uri, e);
+            try (InputStream in = resolver.openInputStream(uri)) {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                if (in != null)
+                    copy(in, bytes);
+                if (bytes.size() == 0)
+                    throw new IOException("Empty file");
+                files.put(name, bytes.toByteArray());
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "Failed to read save file from " + uri, e);
                 result.skipped.add(name);
             }
         }
+        if (files.isEmpty())
+            return result;
+        try {
+            GameSaves.of(context, gameDir).add(files);
+            result.imported.addAll(files.keySet());
+        } catch (IOException e) {
+            Log.w(TAG, "Nothing imported", e);
+            result.skipped.addAll(files.keySet());
+        }
         return result;
-    }
-
-    /**
-     * Copies every found save file into the document tree selected by the user.
-     *
-     * @return the number of save files that were exported.
-     */
-    public static int exportSaves(Context context, Uri treeUri, File[] roots)
-    {
-        ContentResolver resolver = context.getContentResolver();
-        List<File> saves = findSaveFiles(roots);
-
-        int exported = 0;
-        for (File save : saves) {
-            try {
-                if (copyToTree(resolver, treeUri, save)) {
-                    exported++;
-                    Log.i(TAG, "Exported " + save.getAbsolutePath());
-                }
-            } catch (IOException e) {
-                Log.w(TAG, "Failed to export " + save.getAbsolutePath(), e);
-            }
-        }
-
-        return exported;
-    }
-
-    /**
-     * Copies each selected document into every candidate root, overwriting any
-     * existing file with the same name. Non-save files are skipped.
-     *
-     * @return the number of save files that were imported.
-     */
-    public static int importSaves(Context context, List<Uri> uris, File[] roots)
-    {
-        ContentResolver resolver = context.getContentResolver();
-
-        int imported = 0;
-        for (Uri uri : uris) {
-            try {
-                String name = queryDisplayName(resolver, uri);
-                if (name == null || name.isEmpty())
-                    name = new File(uri.getLastPathSegment()).getName();
-
-                if (!isSaveFileName(name)) {
-                    Log.w(TAG, "Skipping non-save file: " + name);
-                    continue;
-                }
-
-                boolean copied = false;
-                if (roots != null) {
-                    for (File root : roots) {
-                        if (root == null || !root.isDirectory())
-                            continue;
-
-                        File dest = new File(root, name);
-                        copyFromUri(resolver, uri, dest);
-                        Log.i(TAG, "Imported " + name + " -> " + dest.getAbsolutePath());
-                        copied = true;
-                    }
-                }
-
-                if (copied)
-                    imported++;
-            } catch (IOException e) {
-                Log.w(TAG, "Failed to import save file from " + uri, e);
-            }
-        }
-
-        return imported;
     }
 
     private static boolean copyToTree(ContentResolver resolver, Uri treeUri, File source)
@@ -328,17 +175,6 @@ public final class SaveTransfer
         }
 
         return true;
-    }
-
-    private static void copyFromUri(ContentResolver resolver, Uri uri, File dest)
-        throws IOException
-    {
-        try (InputStream in = resolver.openInputStream(uri);
-             OutputStream out = new FileOutputStream(dest)) {
-            if (in == null)
-                throw new IOException("Could not open " + uri);
-            copy(in, out);
-        }
     }
 
     /**

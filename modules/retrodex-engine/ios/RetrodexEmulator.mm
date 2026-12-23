@@ -47,12 +47,16 @@ static BOOL RetrodexEmuControllerConnected(void)
 static NSString *const kSramFile = @"game.sav";
 // Where the player left, kept when leaving the game (as on Android).
 static NSString *const kResumeFile = @"resume.state";
-// A resume state this much older than the cartridge save still counts.
+// It ends with a mark of game.sav as it was then: a save made after wins, whatever
+// the clock said. The same as ResumePoint.java and engine/handheld/main.cpp.
+static const char kResumeName[] = "RDXSAVE1";
+static const NSUInteger kResumeTail = 16;
+// Files of before, without it: a resume state this much older than the save still counts.
 static const NSTimeInterval kResumeSlack = 5;
 static const int kSlots = 3;
 static const CGFloat kButtonAlpha = 0.55;
 static const CGFloat kThumbMax = 320;
-static const NSTimeInterval kAutosave = 60;
+static const NSTimeInterval kAutosave = 3;
 
 #pragma mark - Texts
 
@@ -77,7 +81,10 @@ static NSString *T(NSString *key)
         @"startError": @"Non è stato possibile avviare questo gioco",
         @"restart": @"Ricomincia da capo", @"restartTitle": @"Ricominciare il gioco?",
         @"restartBody": @"Il gioco riparte dall'inizio. I salvataggi del gioco e gli slot restano come sono.",
-        @"resumed": @"Ripreso da dove eri rimasto", @"menu": @"Menu",
+        @"resumed": @"Ripreso da dove eri rimasto", @"finishing": @"Finisco di salvare la partita…",
+        @"notSaved": @"Memoria piena: il salvataggio non è scritto. Libera spazio prima di uscire.",
+        @"fullTitle": @"Il salvataggio non è ancora scritto", @"fullAgain": @"Riprova", @"fullLeave": @"Esci senza salvare",
+        @"fullBody": @"La memoria è piena. Vai alla schermata Home senza chiudere Retrodex, elimina qualcosa, poi torna qui e tocca Riprova.", @"menu": @"Menu",
       },
       @"en": @{
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
@@ -92,7 +99,10 @@ static NSString *T(NSString *key)
         @"startError": @"This game could not be started",
         @"restart": @"Start over", @"restartTitle": @"Start the game over?",
         @"restartBody": @"The game restarts from its beginning. Your in-game saves and the slots stay as they are.",
-        @"resumed": @"Back where you left off", @"menu": @"Menu",
+        @"resumed": @"Back where you left off", @"finishing": @"Finishing your save…",
+        @"notSaved": @"Storage full: your save is not written. Free some space before you leave.",
+        @"fullTitle": @"Your save is not written yet", @"fullAgain": @"Try again", @"fullLeave": @"Leave without saving",
+        @"fullBody": @"The storage is full. Go to the Home screen without closing Retrodex, delete something, then come back here and tap Try again.", @"menu": @"Menu",
       },
       @"es": @{
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
@@ -107,7 +117,10 @@ static NSString *T(NSString *key)
         @"startError": @"No se pudo iniciar este juego",
         @"restart": @"Empezar de nuevo", @"restartTitle": @"¿Empezar el juego de nuevo?",
         @"restartBody": @"El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.",
-        @"resumed": @"Has vuelto a donde lo dejaste", @"menu": @"Menú",
+        @"resumed": @"Has vuelto a donde lo dejaste", @"finishing": @"Terminando de guardar la partida…",
+        @"notSaved": @"Memoria llena: la partida no está guardada. Libera espacio antes de salir.",
+        @"fullTitle": @"La partida aún no está guardada", @"fullAgain": @"Reintentar", @"fullLeave": @"Salir sin guardar",
+        @"fullBody": @"La memoria está llena. Ve a la pantalla de inicio sin cerrar Retrodex, elimina algo, vuelve aquí y toca Reintentar.", @"menu": @"Menú",
       },
       @"fr": @{
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
@@ -122,7 +135,10 @@ static NSString *T(NSString *key)
         @"startError": @"Impossible de lancer ce jeu",
         @"restart": @"Recommencer", @"restartTitle": @"Recommencer le jeu ?",
         @"restartBody": @"Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.",
-        @"resumed": @"De retour là où tu t'étais arrêté", @"menu": @"Menu",
+        @"resumed": @"De retour là où tu t'étais arrêté", @"finishing": @"Fin de la sauvegarde en cours…",
+        @"notSaved": @"Mémoire pleine : sauvegarde non écrite. Libère de la place avant de quitter.",
+        @"fullTitle": @"Ta sauvegarde n’est pas encore écrite", @"fullAgain": @"Réessayer", @"fullLeave": @"Quitter sans sauvegarder",
+        @"fullBody": @"La mémoire est pleine. Va à l’écran d’accueil sans fermer Retrodex, supprime quelque chose, puis reviens ici et touche Réessayer.", @"menu": @"Menu",
       },
     };
   });
@@ -523,13 +539,63 @@ static void DrainTasks(void)
     t();
 }
 
-static void WriteAtomically(NSData *data, NSString *path)
+static void WarnNotSaved(void);
+
+/// The last save did not fit on the storage: it is tried again.
+static bool gNotSaved = false; // core thread only
+
+/// Before a quick state brings back an older save: the current one is kept
+/// among the safety copies of the game (RetrodexCloudSaves.swift).
+static void KeepCartridgeCopy(NSString *saveDir)
 {
-  [data writeToFile:path options:NSDataWritingAtomic error:nil];
+  NSFileManager *fm = NSFileManager.defaultManager;
+  NSString *save = [saveDir stringByAppendingPathComponent:kSramFile];
+  if (![fm fileExistsAtPath:save])
+    return;
+  NSString *copies = [[[saveDir stringByDeletingLastPathComponent] stringByDeletingLastPathComponent]
+      stringByAppendingPathComponent:[@"save-backups" stringByAppendingPathComponent:saveDir.lastPathComponent]];
+  NSString *part = [copies stringByAppendingPathComponent:@"part"];
+  [fm removeItemAtPath:part error:nil];
+  [fm createDirectoryAtPath:part withIntermediateDirectories:YES attributes:nil error:nil];
+  if (![fm copyItemAtPath:save toPath:[part stringByAppendingPathComponent:kSramFile] error:nil])
+    return;
+  long long now = (long long)(NSDate.date.timeIntervalSince1970 * 1000);
+  [fm moveItemAtPath:part toPath:[copies stringByAppendingPathComponent:@(now).stringValue] error:nil];
 }
 
 /// Core thread only: writes game.sav when the core keeps the cartridge save
 /// in memory (mGBA). melonDS DS writes its own file in the save folder.
+// A little space kept aside for the saves: when the storage is full it is given
+// back, and the save still fits. The same as SaveRoom.java and engine/handheld/main.cpp.
+static NSString *RoomPath(void)
+{
+  NSString *dir = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+  [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+  return [dir stringByAppendingPathComponent:@"save-room"];
+}
+
+static void KeepSaveRoom(void)
+{
+  const NSUInteger size = 2 * 1024 * 1024;
+  NSFileManager *fm = NSFileManager.defaultManager;
+  if ([fm attributesOfItemAtPath:RoomPath() error:nil].fileSize >= size) return;
+  // Not zeros: they might not be given any space.
+  NSMutableData *data = [NSMutableData dataWithLength:size];
+  arc4random_buf(data.mutableBytes, size);
+  if (![data writeToFile:RoomPath() options:NSDataWritingAtomic error:nil]) [fm removeItemAtPath:RoomPath() error:nil];
+}
+
+static bool WriteSave(NSData *data, NSString *path)
+{
+  if ([data writeToFile:path options:NSDataWritingAtomic error:nil]) return true;
+  if (![NSFileManager.defaultManager removeItemAtPath:RoomPath() error:nil]) return false;
+  for (int i = 0; i < 4; i++) {
+    usleep(200000); // the space of a deleted file can take a moment to be free
+    if ([data writeToFile:path options:NSDataWritingAtomic error:nil]) return true;
+  }
+  return false;
+}
+
 static void SaveSramOnCore(void)
 {
   if (!gCoreInited)
@@ -541,8 +607,74 @@ static void SaveSramOnCore(void)
   NSData *data = [NSData dataWithBytes:mem length:size];
   NSString *path = [@(gSaveDir.c_str()) stringByAppendingPathComponent:kSramFile];
   NSData *old = [NSData dataWithContentsOfFile:path];
-  if (![old isEqualToData:data])
-    WriteAtomically(data, path);
+  // Nothing was ever saved: no file, or it would look like a save.
+  if (!old && !memcmp(mem, (const char *)mem + 1, size - 1))
+    return;
+  if ([old isEqualToData:data])
+    return;
+  bool ok = WriteSave(data, path);
+  if (ok) KeepSaveRoom();
+  // The game believes it has saved: the player must know.
+  if (!ok && !gNotSaved)
+    WarnNotSaved();
+  gNotSaved = !ok;
+}
+
+// A game takes seconds to write its save: a file copied half way through is a
+// damaged save. It is whole once the memory has been still for gStill seconds
+// of the game (not of the clock: a paused game writes nothing). Games that
+// never stop writing are not waited for longer than kSavingMax.
+static const double kSavingMax = 30;
+static double gStill = 2; // DS games stop for seconds between the parts of a save: 6
+static uint64_t gFramesRun = 0; // core thread only
+static struct {
+  std::vector<uint8_t> seen;
+  uint64_t changed = 0, since = 0;
+  bool writing = false;
+} gCartridge;
+
+/// Core thread only: is the game writing its save right now?
+static bool CartridgeWriting(void)
+{
+  if (!gCoreInited)
+    return false;
+  auto &c = gCartridge;
+  size_t size = gCore.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+  const uint8_t *mem = (const uint8_t *)gCore.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+  if (!size || !mem)
+    return false;
+  if (c.seen.size() != size || memcmp(c.seen.data(), mem, size)) {
+    c.seen.assign(mem, mem + size);
+    c.changed = gFramesRun;
+    if (!c.writing) c.since = gFramesRun;
+    c.writing = true;
+  } else if (gFramesRun - c.changed >= gStill * gFps) {
+    c.writing = false;
+  }
+  return c.writing && gFramesRun - c.since < kSavingMax * gFps;
+}
+
+/// Core thread only, when leaving: a second of the game, as fast as it goes,
+/// for the save it is writing. False when there is nothing left to wait for.
+static bool FinishCartridgeStep(void)
+{
+  for (int i = 0; i < gFps; i++) {
+    if (!CartridgeWriting())
+      return false;
+    gCore.run();
+    gFramesRun++;
+  }
+  return true;
+}
+
+/// Core thread only, every kAutosave: a save made in the game reaches the
+/// storage within seconds.
+static void WatchSramOnCore(void)
+{
+  bool before = gCartridge.writing;
+  CartridgeWriting();
+  if ((before || gNotSaved) && !gCartridge.writing)
+    SaveSramOnCore();
 }
 
 static void LoadSramOnCore(void)
@@ -550,9 +682,13 @@ static void LoadSramOnCore(void)
   size_t size = gCore.get_memory_size(RETRO_MEMORY_SAVE_RAM);
   void *mem = gCore.get_memory_data(RETRO_MEMORY_SAVE_RAM);
   NSData *data = [NSData dataWithContentsOfFile:[@(gSaveDir.c_str()) stringByAppendingPathComponent:kSramFile]];
-  if (!size || !mem || data.length == 0)
+  gCartridge = {};
+  if (!size || !mem)
     return;
   memcpy(mem, data.bytes, MIN(size, data.length));
+  gCartridge.seen.assign((uint8_t *)mem, (uint8_t *)mem + size);
+  if (data.length == 0)
+    return;
   EmuLog(@"cartridge save loaded (%lu bytes)", (unsigned long)data.length);
 }
 
@@ -570,7 +706,7 @@ static NSDate *NewestCartridgeSave(void)
   NSString *dir = @(gSaveDir.c_str());
   NSDate *newest = NSDate.distantPast;
   for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
-    if ([name hasSuffix:@".state"] || [name hasSuffix:@".png"] || [name hasSuffix:@".part"]) continue;
+    if ([name hasSuffix:@".state"] || [name hasSuffix:@".png"] || [name hasSuffix:@"part"]) continue;
     NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:[dir stringByAppendingPathComponent:name] error:nil];
     if ([a.fileType isEqualToString:NSFileTypeRegular] && [a.fileModificationDate compare:newest] == NSOrderedDescending)
       newest = a.fileModificationDate;
@@ -578,16 +714,48 @@ static NSDate *NewestCartridgeSave(void)
   return newest;
 }
 
-// The resume state, if it is the newest progress (else the game starts normally).
+// FNV-1a of the save of the game; 0 without one.
+static uint64_t SaveMark(void)
+{
+  NSData *save = [NSData dataWithContentsOfFile:[@(gSaveDir.c_str()) stringByAppendingPathComponent:kSramFile]];
+  if (save.length == 0) return 0;
+  uint64_t hash = 0xcbf29ce484222325ull;
+  const uint8_t *b = (const uint8_t *)save.bytes;
+  for (NSUInteger i = 0; i < save.length; i++) hash = (hash ^ b[i]) * 0x100000001b3ull;
+  return hash;
+}
+
+static void WriteResume(NSData *state)
+{
+  NSMutableData *d = [state mutableCopy];
+  uint64_t mark = CFSwapInt64HostToBig(SaveMark());
+  [d appendBytes:kResumeName length:8];
+  [d appendBytes:&mark length:8];
+  [d writeToFile:ResumePath() options:NSDataWritingAtomic error:nil];
+}
+
+// The resume state, unless the game saved after (then it starts normally).
 static NSData *UsableResume(void)
 {
   NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:ResumePath() error:nil];
   if (!a || a.fileSize == 0) return nil;
-  if ([a.fileModificationDate timeIntervalSinceDate:NewestCartridgeSave()] < -kResumeSlack) {
+  NSData *data = [NSData dataWithContentsOfFile:ResumePath()];
+  const uint8_t *tail = data.length > kResumeTail ? (const uint8_t *)data.bytes + data.length - kResumeTail : NULL;
+  const bool marked = tail && !memcmp(tail, kResumeName, 8);
+  uint64_t then = 0;
+  const uint64_t now = SaveMark();
+  for (int i = 8; marked && i < 16; i++) then = then << 8 | tail[i];
+  const bool late = marked && (then || now)
+    ? then != now
+    : [a.fileModificationDate timeIntervalSinceDate:NewestCartridgeSave()] < -kResumeSlack;
+  if (late) {
     EmuLog(@"resume state older than the cartridge save: normal start");
     return nil;
   }
-  return [NSData dataWithContentsOfFile:ResumePath()];
+  if (marked) return [data subdataWithRange:NSMakeRange(0, data.length - kResumeTail)];
+  // From now on a save made after wins, even if this point is dated tomorrow.
+  WriteResume(data);
+  return data;
 }
 
 static void SaveResumeOnCore(void)
@@ -595,8 +763,9 @@ static void SaveResumeOnCore(void)
   if (!gResumeChecked.load() || !gCore.serialize) return;
   size_t size = gCore.serialize_size();
   NSMutableData *d = [NSMutableData dataWithLength:size];
-  if (size && gCore.serialize(d.mutableBytes, size)) WriteAtomically(d, ResumePath());
-  else EmuLog(@"resume state not saved");
+  if (size && gCore.serialize(d.mutableBytes, size)) {
+    WriteResume(d);
+  } else EmuLog(@"resume state not saved");
 }
 
 @interface RetrodexEmuThread : NSObject
@@ -622,6 +791,7 @@ static void SaveResumeOnCore(void)
         continue;
       }
       gCore.run();
+      gFramesRun++;
       frames++;
       // Paced by the clock at the core's frame rate, corrected by the sound
       // ring: a little faster when it runs low, slower when it fills up, so
@@ -1049,6 +1219,8 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 @implementation RetrodexEmuWindow
 @end
 
+static __weak RetrodexEmuViewController *gScreen;
+
 @implementation RetrodexEmuViewController {
   CALayer *_screen;
   UIView *_controls;
@@ -1109,12 +1281,13 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(showFrame)];
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
   _autosave = [NSTimer scheduledTimerWithTimeInterval:kAutosave repeats:YES block:^(NSTimer *t) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ RunOnCore(^{ SaveSramOnCore(); }); });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ RunOnCore(^{ WatchSramOnCore(); }); });
   }];
 
   _audio = [RetrodexEmuAudio new];
   [_audio start];
 
+  gScreen = self;
   _observers = [NSMutableArray new];
   NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
   __weak RetrodexEmuViewController *weak = self;
@@ -1621,7 +1794,11 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   }
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     __block BOOL ok = NO;
-    RunOnCore(^{ ok = gCore.unserialize(state.bytes, state.length); });
+    RunOnCore(^{
+      if (!CartridgeWriting()) SaveSramOnCore();
+      KeepCartridgeCopy(@(gSaveDir.c_str()));
+      ok = gCore.unserialize(state.bytes, state.length);
+    });
     EmuLog(@"load state %d: %@", slot, ok ? @"ok" : @"failed");
     dispatch_async(dispatch_get_main_queue(), ^{
       [self toast:ok ? [NSString stringWithFormat:T(@"loaded"), slot] : T(@"error")];
@@ -1648,24 +1825,54 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   [self presentViewController:ask animated:YES completion:nil];
 }
 
-- (void)toast:(NSString *)text
+static void WarnNotSaved(void)
+{
+  EmuLog(@"cannot write the save");
+  dispatch_async(dispatch_get_main_queue(), ^{ [gScreen toast:T(@"notSaved") seconds:8]; });
+}
+
+/// Leaving now would lose the last save: the player can make room first (YES: try again). Not on the main thread.
+- (BOOL)askAgain
+{
+  __block BOOL again = NO;
+  dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIAlertController *ask = [UIAlertController alertControllerWithTitle:T(@"fullTitle") message:T(@"fullBody")
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+    [ask addAction:[UIAlertAction actionWithTitle:T(@"fullLeave") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+      dispatch_semaphore_signal(answered);
+    }]];
+    [ask addAction:[UIAlertAction actionWithTitle:T(@"fullAgain") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+      again = YES;
+      dispatch_semaphore_signal(answered);
+    }]];
+    [self presentViewController:ask animated:YES completion:nil];
+  });
+  dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+  return again;
+}
+
+- (void)toast:(NSString *)text { [self toast:text seconds:1.8]; }
+
+- (void)toast:(NSString *)text seconds:(NSTimeInterval)seconds
 {
   [_toast removeFromSuperview];
   UILabel *l = [UILabel new];
-  l.text = [NSString stringWithFormat:@"  %@  ", text];
+  l.text = text;
+  l.numberOfLines = 0;
   l.textColor = UIColor.whiteColor;
   l.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
   l.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.85];
   l.layer.cornerRadius = 14;
   l.clipsToBounds = YES;
   l.textAlignment = NSTextAlignmentCenter;
-  [l sizeToFit];
   CGRect b = self.view.bounds;
-  l.frame = CGRectMake((b.size.width - l.bounds.size.width - 12) / 2, b.size.height - self.view.safeAreaInsets.bottom - 64,
-                       l.bounds.size.width + 12, 30);
+  CGSize size = [l sizeThatFits:CGSizeMake(b.size.width - 64, CGFLOAT_MAX)];
+  l.frame = CGRectMake((b.size.width - size.width - 28) / 2, b.size.height - self.view.safeAreaInsets.bottom - 47 - size.height,
+                       size.width + 28, size.height + 13);
   [self.view addSubview:l];
   _toast = l;
-  [UIView animateWithDuration:0.3 delay:1.8 options:0 animations:^{ l.alpha = 0; } completion:^(BOOL f) {
+  [UIView animateWithDuration:0.3 delay:seconds options:0 animations:^{ l.alpha = 0; } completion:^(BOOL f) {
     [l removeFromSuperview];
   }];
 }
@@ -1677,7 +1884,13 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   if (_exiting) return;
   [self releaseButtons];
   [self setGamePaused:YES];
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); }); });
+  // Half way through a save only the resume point is kept: from there the game finishes it.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    RunOnCore(^{
+      if (!CartridgeWriting()) SaveSramOnCore();
+      SaveResumeOnCore();
+    });
+  });
 }
 
 - (void)appResumed
@@ -1698,7 +1911,23 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
   void (^onExit)(void) = _onExit;
   RetrodexEmuAudio *audio = _audio;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    RunOnCore(^{ SaveSramOnCore(); SaveResumeOnCore(); });
+    // The game may be writing its save: it finishes first, without sound.
+    gPaused.store(true);
+    __block bool writing = false;
+    RunOnCore(^{ writing = CartridgeWriting(); });
+    if (writing) {
+      EmuLog(@"the game is saving: finishing first");
+      dispatch_async(dispatch_get_main_queue(), ^{ [self toast:T(@"finishing") seconds:60]; });
+      CFTimeInterval limit = CACurrentMediaTime() + 20;
+      while (writing && CACurrentMediaTime() < limit)
+        RunOnCore(^{ writing = FinishCartridgeStep(); });
+    }
+    __block bool lost = false;
+    do {
+      RunOnCore(^{ SaveSramOnCore(); lost = gNotSaved; });
+    } while (lost && [self askAgain]);
+    RunOnCore(^{ SaveResumeOnCore(); });
+    gNotSaved = false;
     gResumeChecked.store(false);
     gPaused.store(false);
     gRunning.store(false);
@@ -1829,6 +2058,7 @@ static void CoreOptions(NSString *system)
   [NSFileManager.defaultManager createDirectoryAtPath:saveDir withIntermediateDirectories:YES attributes:nil error:nil];
   gSystemDir = systemDir.fileSystemRepresentation;
   gSaveDir = saveDir.fileSystemRepresentation;
+  gStill = [system isEqualToString:@"nds"] ? 6 : 2;
   CoreOptions(system);
   gPixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
   gTouchButtons.store(0);
@@ -1933,6 +2163,7 @@ static void CoreOptions(NSString *system)
   // Goes on from where the player left (after a few frames: some cores
   // load a state only once they have run).
   gResumeChecked.store(false);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ KeepSaveRoom(); });
   NSData *resume = UsableResume();
   __weak RetrodexEmuViewController *weakVc = vc;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),

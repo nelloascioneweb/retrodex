@@ -33,17 +33,24 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build
         working-directory: engine/ios/test/handheld/ds
-        run: make && ls -l RetrodexDS.nds
+        run: |
+          make && ls -l RetrodexDS.nds
+          # A GBA program that takes seconds to write its save.
+          export PATH="$DEVKITARM/bin:$PATH"
+          arm-none-eabi-as -mcpu=arm7tdmi ../../../../handheld/test/slow-save.s -o slow-save.o
+          arm-none-eabi-objcopy -O binary slow-save.o slow-save.gba
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ds-rom
-          path: engine/ios/test/handheld/ds/RetrodexDS.nds
+          path: |
+            engine/ios/test/handheld/ds/RetrodexDS.nds
+            engine/ios/test/handheld/ds/slow-save.gba
 
-  simulator:
-    needs: ds-rom
-    if: ${{ !cancelled() }}
+  build:
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
-    runs-on: macos-26
+    # Intel: a machine is free much sooner than with an Apple chip, which only
+    # the simulator needs. The app is built for Apple chips all the same.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -62,6 +69,9 @@ jobs:
         run: npm ci
       - name: Prebuild (iOS)
         run: npx expo prebuild -p ios --no-install
+      # Without its channel an app never receives a correction (EAS Update).
+      - name: Check the update channel
+        run: test "$(/usr/libexec/PlistBuddy -c 'Print :EXUpdatesRequestHeaders:expo-channel-name' ios/Retrodex/Supporting/Expo.plist)" = preview
       - name: Pods
         working-directory: ios
         run: pod install
@@ -74,6 +84,28 @@ jobs:
             -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
             COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee ../xcodebuild.log | grep -E "error:|warning: .*Retrodex|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" ../xcodebuild.log || { grep -B5 -A20 "error:" ../xcodebuild.log | head -150; exit 1; }
+      - name: Pack the app
+        run: tar -czf Retrodex.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator Retrodex.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-simulator-app
+          path: Retrodex.app.tar.gz
+
+  simulator:
+    needs: [ds-rom, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ios-simulator-app
+      - name: Unpack the app
+        run: |
+          mkdir -p ios/build/Build/Products/Release-iphonesimulator
+          tar -xzf Retrodex.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
       - name: Start a simulator
         run: |
           DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
@@ -174,6 +206,17 @@ jobs:
           GAMES="$DATA/Library/Application Support/retrodex"
           echo "--- files"; ls -lR "$GAMES/games" "$GAMES/saves" 2>/dev/null | grep -v "^$" | head -80 || true
           grep -q "retrodex-emu.*fps" shots/emu-*.txt || { echo "::error::no emulator frames"; exit 1; }
+          # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
+          cp hb/slow-save.gba "$DATA/tmp/slow-save.gba"
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/slow-save.gba" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
+          SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=3 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
+            xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-slow.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
+          sleep 25; cat shots/emu-slow.txt
+          # The game's folder takes its name from the file: "Slow save".
+          ls -l "$GAMES/saves/"[Ss]low*
+          N=$(find "$GAMES/saves" -ipath '*slow*' -name game.sav -exec cat {} + | LC_ALL=C tr -dc Z | wc -c)
+          grep -q "finishing first" shots/emu-slow.txt && [ "$N" -eq 300 ] || { echo "::error::half a save: $N bytes of 300"; exit 1; }
       - name: iPad
         run: |
           # The same test game on an iPad: the game is shrunk so the pad has

@@ -352,11 +352,10 @@ enum RetrodexHandheld {
   }
 
   /// Imports one cartridge save made by another emulator. The previous one
-  /// is kept as game.sav.bak.
+  /// is kept among the safety copies.
   static func importCartridgeSave(_ urls: [URL], game: URL) -> [String: [String]] {
     var imported: [String] = []
     var skipped: [String] = []
-    let dir = RetrodexPaths.saveDir(for: game)
     for url in urls {
       let name = url.lastPathComponent
       // One game has one cartridge save: the first valid file only.
@@ -365,14 +364,7 @@ enum RetrodexHandheld {
         skipped.append(name)
         continue
       }
-      let sram = dir.appendingPathComponent(sramFile)
-      let fm = FileManager.default
-      if fm.fileExists(atPath: sram.path) {
-        let bak = dir.appendingPathComponent(sramFile + ".bak")
-        try? fm.removeItem(at: bak)
-        try? fm.copyItem(at: sram, to: bak)
-      }
-      if (try? stripDesmumeFooter(data).write(to: sram, options: .atomic)) != nil {
+      if (try? RetrodexEngineModule.cloudSaves(game.path).replace([(sramFile, Data(stripDesmumeFooter(data)))])) != nil {
         imported.append(name)
       } else {
         skipped.append(name)

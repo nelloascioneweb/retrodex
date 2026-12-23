@@ -110,7 +110,57 @@ export type ZipInfo = {
   inner?: string | null;
 };
 
-type NativeEngine = {
+/** One of the player's saves (cloud saves). */
+export type SaveItem = { name: string; size: number; mtime: number; sha: string };
+
+/** Which game and version is installed (cloud saves). */
+export type InstalledGameInfo = {
+  fp: string;
+  system: string;
+  iniTitle?: string | null;
+  source?: string | null;
+  patchName?: string | null;
+  patchLanguage?: string | null;
+  romCode?: string | null;
+  romTitle?: string | null;
+};
+
+/** What the Windows app adds to the phone's functions. */
+export type DesktopBridge = {
+  os: 'windows' | 'mac';
+  /** Opens the login in the computer's browser; the address it comes back to, or null when cancelled. */
+  login(url: string): Promise<string | null>;
+  cancelLogin(): void;
+  /** Values kept encrypted by the system for this user. */
+  getSecret(key: string): Promise<string | null>;
+  setSecret(key: string, value: string | null): Promise<void>;
+  /**
+   * The last save of this game made with another program (Game.exe, an
+   * emulator). Unless 'asked', only for a game without saves and once.
+   */
+  outsideSaves(gamePath: string, when: 'play' | 'added' | 'asked'): Promise<{ savedAt: number; place: string } | null>;
+  takeOutsideSaves(gamePath: string): Promise<void>;
+  ignoreOutsideSaves(gamePath: string): Promise<void>;
+  /** The spare sound bank for MIDI music (src/lib/spare-sound). */
+  hasSpareSound?(): Promise<boolean>;
+  needsSpareSound?(gamePath: string): Promise<boolean>;
+  getSpareSound?(): Promise<void>;
+  /** Files dragged over the window, then dropped (at most two). */
+  onFiles?(listener: (over: boolean, files?: PickedZip[]) => void): () => void;
+};
+
+export type NativeEngine = {
+  canSyncSaves?(): boolean;
+  gameInfo?(gamePath: string): Promise<InstalledGameInfo>;
+  listSaves?(gamePath: string): Promise<SaveItem[]>;
+  readSave?(gamePath: string, name: string): Promise<string>;
+  replaceSaves?(gamePath: string, files: { name: string; sha: string; data: string }[]): Promise<void>;
+  listSaveCopies?(gamePath: string): Promise<SaveCopy[]>;
+  restoreSaveCopy?(gamePath: string, id: string): Promise<void>;
+  watchSaves?(gamePath: string): void;
+  takeLoginReturn?(): string | null;
+  /** Only in the computer app (desktop/). */
+  desktop?: DesktopBridge;
   getGamesDirectory(): string;
   isEngineInstalled(): boolean;
   listGames(): InstalledGame[];
@@ -150,7 +200,10 @@ type NativeEngine = {
   completePlayUpdate?(): void;
   addListener(event: 'onExtractProgress', listener: (e: ExtractProgress) => void): EventSubscription;
   addListener(event: 'onPlayUpdate', listener: (e: PlayUpdateState) => void): EventSubscription;
-  addListener(event: 'onGameEnded', listener: (e: { path: string }) => void): EventSubscription;
+  addListener(event: 'onSavesChanged', listener: (e: { path: string }) => void): EventSubscription;
+  addListener(event: 'onLoginReturn', listener: () => void): EventSubscription;
+  addListener(event: 'onGameEnded', listener: (e: { path: string; reason?: string }) => void): EventSubscription;
+  addListener(event: 'onGameOpened', listener: (e: { path: string }) => void): EventSubscription;
 };
 
 // Optional: the module is missing on web and in builds made before phase 2.
@@ -335,6 +388,46 @@ export async function importSaves(gamePath: string): Promise<SavesImport | null>
   return native.importSaves(gamePath);
 }
 
+/** Functions of the native module used by the cloud saves (src/cloud), or null in builds before 0.2.17. */
+export function cloudNative(): Required<
+  Pick<NativeEngine, 'gameInfo' | 'listSaves' | 'readSave' | 'replaceSaves' | 'watchSaves'>
+> &
+  Pick<NativeEngine, 'takeLoginReturn' | 'addListener'> | null {
+  try {
+    if (!native?.canSyncSaves?.()) return null;
+    return native as ReturnType<typeof cloudNative>;
+  } catch {
+    return null;
+  }
+}
+
+/** A safety copy of a game's saves, made by itself before each session and before every replacement. */
+export type SaveCopy = { id: string; savedAt: number; names: string[] };
+
+/** The safety copies on this device, newest first; none in builds that do not make them. */
+export async function listSaveCopies(gamePath: string): Promise<SaveCopy[]> {
+  return (await native?.listSaveCopies?.(gamePath)) ?? [];
+}
+
+export function canRestoreSaves(): boolean {
+  return !!native?.restoreSaveCopy;
+}
+
+/** Puts a safety copy back in use; the saves of now become a copy too. */
+export async function restoreSaveCopy(gamePath: string, id: string): Promise<void> {
+  if (!native?.restoreSaveCopy) throw new Error('Engine not available in this build');
+  await native.restoreSaveCopy(gamePath, id);
+}
+
+/** The Windows app's own functions, or null on phones. */
+export function desktopBridge(): DesktopBridge | null {
+  return native?.desktop ?? null;
+}
+
+export function isMac(): boolean {
+  return desktopBridge()?.os === 'mac';
+}
+
 /** True when this build has the GBA / GB / DS emulators. */
 export function emulatorsAvailable(): boolean {
   try {
@@ -369,29 +462,47 @@ export async function deleteGame(path: string): Promise<void> {
 /**
  * Starts the engine on the given game folder (opens a full-screen activity).
  * `language` is the app's language (e.g. "it"): pages that Retrodex draws
- * inside the game, such as the phone controls, use it.
+ * inside the game, such as the phone controls, use it. `firstTime`: never
+ * played on this device, so the game opens on the page of its controls. `keys`:
+ * the names of the keys on this computer's keyboard, by phone button.
  */
-export function launchGame(path: string, language?: string): void {
+export function launchGame(
+  path: string,
+  language?: string,
+  { firstTime = false, keys = {} }: { firstTime?: boolean; keys?: Record<string, string> } = {}
+): void {
   if (!native) throw new Error('Engine not available in this build');
   // Hand the engine the preload script from this JS bundle, so fixes to it
   // arrive with EAS Update. Older APKs without setPreload use their own copy.
   const lang = /^[a-z]{2,3}$/.test(language ?? '') ? language : 'en';
-  native.setPreload?.(`$RETRODEX_LANG = '${lang}'\n${PRELOAD_SOURCE}`);
+  const names = Object.entries(keys).filter(([button, key]) => /^[A-Z]+$/.test(button) && /^[A-Z0-9]$/.test(key));
+  const start = [
+    `$RETRODEX_LANG = '${lang}'`,
+    `$RETRODEX_FIRST_TIME = ${firstTime}`,
+    `$RETRODEX_KEYS = {${names.map(([button, key]) => `'${button}' => '${key}'`).join(', ')}}`,
+  ];
+  native.setPreload?.(`${start.join('\n')}\n${PRELOAD_SOURCE}`);
   native.launchGame(path);
 }
 
 /**
  * Calls [listener] when a game ends and the Library is back. Only iOS sends
  * it: there the app stays in the foreground during a game (on Android the
- * app is paused and resumes instead).
+ * app is paused and resumes instead). The Windows app sends it too, with the
+ * engine's own words in `reason` when the game could not start.
  */
-export function addGameEndedListener(listener: (path: string) => void): { remove(): void } {
+export function addGameEndedListener(listener: (path: string, reason?: string) => void): { remove(): void } {
   try {
-    if (native?.addListener) return native.addListener('onGameEnded', (e) => listener(e?.path ?? ''));
+    if (native?.addListener) return native.addListener('onGameEnded', (e) => listener(e?.path ?? '', e?.reason));
   } catch {
     // older builds without the event
   }
   return { remove() {} };
+}
+
+/** Windows app only: calls [listener] when the game's window is open. Null elsewhere. */
+export function addGameOpenedListener(listener: () => void): { remove(): void } | null {
+  return native?.desktop ? native.addListener('onGameOpened', listener) : null;
 }
 
 /**

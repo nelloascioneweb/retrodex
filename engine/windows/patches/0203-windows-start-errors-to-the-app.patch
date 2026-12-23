@@ -1,0 +1,37 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index 940eb47..dc4d59e 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -196,6 +196,13 @@ static void rgssThreadError(RGSSThreadData *rtData, const std::string &msg) {
+ }
+ 
+ static void showInitError(const std::string &msg) {
++#ifdef __WIN32__
++  /* Retrodex: the app explains it, in the player's language. */
++  if (_wgetenv(L"RETRODEX_GAME_DIR")) {
++    Debug() << "[Retrodex] cannot start: " + msg;
++    return;
++  }
++#endif
+   Debug() << msg;
+   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mkxp-z", msg.c_str(), 0);
+ }
+@@ -564,9 +571,18 @@ int main(int argc, char *argv[]) {
+           win);
+ 
+     if (!rtData.rgssErrorMsg.empty()) {
++#ifdef __WIN32__
++      /* Retrodex: no OpenGL, found by the game's thread. */
++      if (_wgetenv(L"RETRODEX_GAME_DIR"))
++        showInitError(rtData.rgssErrorMsg);
++      else {
++#endif
+       Debug() << rtData.rgssErrorMsg;
+       SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, conf.game.title.c_str(),
+                                rtData.rgssErrorMsg.c_str(), win);
++#ifdef __WIN32__
++      }
++#endif
+     }
+ 
+     if (rtData.glContext.load())

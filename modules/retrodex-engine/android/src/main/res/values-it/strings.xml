@@ -5,6 +5,7 @@
     <string name="import_saves">Importa salvataggi</string>
     <string name="export_saves">Esporta salvataggi</string>
     <string name="show_fps">Mostra FPS</string>
+    <string name="controls">Comandi</string>
     <string name="report_problem">Segnala un problema</string>
     <string name="report_saved">Segnalazione salvata: verrà inviata quando torni alla Libreria.</string>
 
@@ -30,5 +31,11 @@
     <string name="emu_restart_title">Ricominciare il gioco?</string>
     <string name="emu_restart_body">Il gioco riparte dall\'inizio. I salvataggi del gioco e gli slot restano come sono.</string>
     <string name="emu_resumed">Ripreso da dove eri rimasto</string>
+    <string name="emu_finishing">Finisco di salvare la partita…</string>
+    <string name="emu_not_saved">Memoria piena: il salvataggio non è scritto. Libera spazio prima di uscire.</string>
+    <string name="emu_full_title">Il salvataggio non è ancora scritto</string>
+    <string name="emu_full_body">La memoria è piena. Vai alla schermata Home senza chiudere Retrodex, elimina qualcosa, poi torna qui e tocca Riprova.</string>
+    <string name="emu_full_again">Riprova</string>
+    <string name="emu_full_leave">Esci senza salvare</string>
     <string name="emu_error_start">Non è stato possibile avviare questo gioco</string>
 </resources>

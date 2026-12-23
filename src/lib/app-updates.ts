@@ -9,7 +9,8 @@
  * - New APK (native changes): published as a GitHub Release with a tag like
  *   "v0.2.9" and the .apk attached. The app downloads it and opens Android's
  *   installer, which always asks the user to confirm. Builds without the
- *   native download (0.2.7) open the download in the browser instead.
+ *   native download (0.2.7) open the download in the browser instead, and so
+ *   does the Windows app, which looks for an .exe in the same releases.
  *
  * The Google Play build never looks for APKs (apkUpdatesAllowed): it asks
  * Google Play instead (in-app updates). Usually a "flexible" update: Play
@@ -32,6 +33,8 @@ import {
   canInstallApks,
   canUsePlayUpdates,
   completePlayUpdate,
+  desktopBridge,
+  isMac,
   downloadApk,
   installApk,
   openInstallPermission,
@@ -170,15 +173,16 @@ type GitHubRelease = {
   assets: { name: string; size: number; browser_download_url: string }[];
 };
 
-/** Newest app release with an .apk, if newer than the installed one. */
+/** Newest app release with an .apk (for a computer, the .exe or .dmg), if newer than the installed one. */
 async function fetchNewerApk(): Promise<ApkRelease | null> {
   const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
+  const wanted = isMac() ? '.dmg' : desktopBridge() ? '.exe' : '.apk';
   const releases = (await res.json()) as GitHubRelease[];
   let best: ApkRelease | null = null;
   for (const r of releases) {
     if (r.draft || !parseVersion(r.tag_name)) continue;
-    const asset = r.assets.find((a) => a.name.toLowerCase().endsWith('.apk'));
+    const asset = r.assets.find((a) => a.name.toLowerCase().endsWith(wanted));
     if (!asset) continue;
     const version = r.tag_name.replace(/^v/, '');
     if (best && !isNewerVersion(version, best.version)) continue;
@@ -313,7 +317,7 @@ async function checkNative(force: boolean): Promise<boolean> {
 async function checkApk(force: boolean): Promise<ApkRelease | null> {
   // APKs are Android only: on iPhone a new app version comes from the App
   // Store or TestFlight, which tell the user themselves.
-  if (Platform.OS !== 'android') {
+  if (Platform.OS !== 'android' && !desktopBridge()) {
     setState({ apk: null });
     return null;
   }

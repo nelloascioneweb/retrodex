@@ -1,0 +1,33 @@
+diff --git a/src/filesystem/filesystemImpl.cpp b/src/filesystem/filesystemImpl.cpp
+index b75bf52..6a8a71b 100644
+--- a/src/filesystem/filesystemImpl.cpp
++++ b/src/filesystem/filesystemImpl.cpp
+@@ -6,6 +6,7 @@
+ //
+ 
+ #include <SDL_filesystem.h>
++#include <SDL_rwops.h>
+ 
+ #ifdef __ANDROID__
+ #include <SDL_system.h>
+@@ -40,6 +41,20 @@ bool filesystemImpl::directoryExists(const char *path) {
+ // https://stackoverflow.com/questions/2912520/read-file-contents-into-a-string-in-c
+ std::string filesystemImpl::contentsOfFileAsString(const char *path) {
+     std::string ret;
++#ifdef __WIN32__
++    // Retrodex: std::ifstream takes the path in the system's code page, so
++    // nothing was read from a folder with accents in its name. SDL takes UTF-8.
++    size_t size = 0;
++    if (char *data = static_cast<char *>(SDL_LoadFile(path, &size))) {
++        ret.reserve(size);
++        // As in text mode: Windows line endings become \n.
++        for (size_t i = 0; i < size; ++i)
++            if (data[i] != '\r' || i + 1 == size || data[i + 1] != '\n')
++                ret += data[i];
++        SDL_free(data);
++    }
++    return ret;
++#endif
+     try {
+         std::ifstream ifs(path);
+         ret = std::string ( (std::istreambuf_iterator<char>(ifs) ),

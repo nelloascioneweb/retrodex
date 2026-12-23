@@ -1,0 +1,160 @@
+# The Mac app (Apple chip and Intel): tests, then the .dmg as a workflow
+# artifact, tried with the real engine on both kinds of Mac. Nothing is
+# published: the .dmg is attached by hand to the GitHub release.
+#
+# Signing and Apple's check ("notarization") start by themselves when these
+# repository secrets exist; without them the app works but a Mac asks to allow
+# it in Settings the first time.
+#   MAC_CERT_P12       "Developer ID Application" certificate with its key (.p12, base64)
+#   MAC_CERT_PASSWORD  password of the .p12
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   the same as for TestFlight
+name: Mac app
+
+on:
+  workflow_dispatch:
+    inputs:
+      cloud_url:
+        description: "Address of the cloud saves server (empty: the one in src/cloud/config.ts)"
+        required: false
+  push:
+    paths:
+      - "desktop/**"
+      - "src/**"
+      - "modules/**"
+      - ".github/workflows/desktop-mac.yml"
+      - ".github/scripts/last-build.sh"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: desktop-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPO_PUBLIC_CLOUD_URL: ${{ inputs.cloud_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: 7-Zip for both chips
+        run: |
+          mkdir -p resources/7zip "$RUNNER_TEMP/7z/arm" "$RUNNER_TEMP/7z/x64"
+          cd "$RUNNER_TEMP/7z"
+          curl -fsSL --retry 5 -o arm.tar.xz https://github.com/ip7z/7zip/releases/download/26.06/7z2606-mac.tar.xz
+          curl -fsSL --retry 5 -o x64.tar.xz https://github.com/ip7z/7zip/releases/download/26.06/7z2606-mac-x64.tar.xz
+          shasum -a 256 -c <<'EOF'
+          b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd  arm.tar.xz
+          3af68b124052da7fc2a246c96b0bea6a68bfee389baa788f4cead1a133445586  x64.tar.xz
+          EOF
+          tar -xJf arm.tar.xz -C arm; tar -xJf x64.tar.xz -C x64
+          lipo -info arm/7zz x64/7zz
+          D="$GITHUB_WORKSPACE/desktop/resources/7zip"
+          lipo -create arm/7zz x64/7zz -o "$D/7zz" 2>/dev/null || cp arm/7zz "$D/7zz"
+          cp arm/License.txt "$D/"
+          lipo "$D/7zz" -verify_arch arm64 x86_64
+          codesign --force --sign - "$D/7zz"
+      - run: npm ci
+      - run: npm run check
+      - name: Tests (with the 7-Zip that ships in the app)
+        env:
+          RETRODEX_7Z: ${{ github.workspace }}/desktop/resources/7zip/7zz
+        run: npm test
+      - name: Engine of the last good build
+        run: |
+          ../.github/scripts/last-build.sh engine-macos.yml engine-macos "$RUNNER_TEMP/engine"
+          mkdir -p resources/engine
+          tar -xzf "$RUNNER_TEMP/engine/engine-macos.tar.gz" -C resources/engine
+          cat resources/engine/engine-commit.txt
+      - name: GBA and DS player of the last good build
+        run: |
+          ../.github/scripts/last-build.sh handheld.yml handheld-macos "$RUNNER_TEMP/handheld"
+          mkdir -p resources/handheld
+          tar -xzf "$RUNNER_TEMP/handheld/handheld-macos.tar.gz" -C resources/handheld
+      - name: Icon and licences
+        run: |
+          cp build/icon.png resources/icon.png
+          cp ../LICENSE resources/LICENSE-Retrodex.txt
+      - name: The app's pages
+        working-directory: .
+        run: |
+          npm ci --ignore-scripts
+          npx expo export -p web --output-dir desktop/resources/web
+      - name: App and .dmg
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          npm run build
+          if [ -n "$MAC_CERT_P12" ]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+            export CSC_LINK="$MAC_CERT_P12" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
+            export APPLE_API_KEY="$RUNNER_TEMP/asc.p8" APPLE_API_KEY_ID="$ASC_KEY_ID" APPLE_API_ISSUER="$ASC_ISSUER_ID"
+            npx electron-builder --mac -c.mac.notarize=true
+            rm -f "$RUNNER_TEMP/asc.p8"
+          else
+            echo "::warning::No certificate: the app is not signed by a known developer"
+            npx electron-builder --mac -c.mac.identity=- -c.mac.notarize=false
+          fi
+          ls -la out
+          codesign --verify --deep --strict --verbose=1 out/mac-universal/Retrodex.app
+          lipo -info out/mac-universal/Retrodex.app/Contents/MacOS/Retrodex
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: retrodex-mac
+          path: desktop/out/Retrodex-*.dmg
+      - name: Play a game with the finished app
+        timeout-minutes: 8
+        run: |
+          npm install --no-save playwright-core@1
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
+          GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs out/mac-universal/Retrodex.app/Contents/MacOS/Retrodex
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: retrodex-mac-pictures
+          path: desktop/test/pictures
+          if-no-files-found: ignore
+
+  apple-chip:
+    needs: mac
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: retrodex-mac
+          path: dmg
+      - name: Install from the .dmg, as a player does
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" dmg/Retrodex-*.dmg
+          ls -la "$RUNNER_TEMP/dmg"
+          mkdir -p "$HOME/Applications" && cp -R "$RUNNER_TEMP/dmg/Retrodex.app" "$HOME/Applications/"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+      - name: Play a game with the finished app
+        working-directory: desktop
+        timeout-minutes: 8
+        run: |
+          npm ci --ignore-scripts
+          npm run test:build
+          npm install --no-save --ignore-scripts playwright-core@1
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
+          GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs "$HOME/Applications/Retrodex.app/Contents/MacOS/Retrodex"

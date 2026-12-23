@@ -37,6 +37,7 @@ object LibretroDroidSession {
         rumble.tryEmit(RumbleEvent(port, weak, strong))
     }
     @Volatile private var activeRenderer: LibretroDroidRenderer? = null
+    val steps: Int get() = activeRenderer?.steps ?: 0
 
     private lateinit var eglManager: EGLManager
 

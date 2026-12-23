@@ -150,16 +150,24 @@ class RetrodexRuby18Test < Minitest::Test
     $RGSS_SCRIPTS = s
     RetrodexRuby18.run_text_entry
     assert_includes s[0][3], "USEKEYBOARDTEXTENTRY = false"
+    # On a PC the keyboard is there: the grid only while a controller is connected.
+    $RETRODEX_DESKTOP = true
+    s = [[0, "Settings", nil, "USEKEYBOARDTEXTENTRY = true\n"], [1, "TextEntry", nil, "  if USEKEYBOARDTEXTENTRY\n"]]
+    $RGSS_SCRIPTS = s
+    RetrodexRuby18.run_text_entry
+    assert_equal "USEKEYBOARDTEXTENTRY = true\n", s[0][3]
+    assert_equal "  if (USEKEYBOARDTEXTENTRY && RetrodexControls.keyboard?)\n", s[1][3]
   ensure
+    $RETRODEX_DESKTOP = nil
     $RGSS_SCRIPTS = nil
   end
 
-  # This Gym of Mine: Essentials' FontInstaller said the text "will not be
-  # optimal"; the engine loads the game's Fonts folder, so it is skipped.
-  def test_font_installer_skipped_when_fonts_exist
+  # This Gym of Mine, Xenoverse: Essentials' FontInstaller wants the fonts in
+  # the Windows folder; the engine loads the game's Fonts folder: skipped.
+  def test_font_installer_skipped
     src = "module FontInstaller\r\n  Names = ['Power Green']\r\n  def self.install\r\n    pbMessage('x')\r\n  end\r\nend\r\n"
     out = RetrodexRuby18.fix_fonts(src)
-    assert_includes out, "  def self.install\r\n    return if (Names.all? { |n| Font.exist?(n) } rescue false)\n"
+    assert_includes out, "  def self.install\r\n    return\n"
     assert_nil RetrodexRuby18.fix_fonts("def self.install\n  1\nend\n")
   end
 

@@ -1,18 +1,26 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
+  addGameEndedListener,
+  addGameOpenedListener,
   canApplyPatches,
   canDeleteGames,
   canSetPatchInfo,
   canManageArt,
   canManageSaves,
   canRenameGames,
+  canRestoreSaves,
+  listSaveCopies,
+  restoreSaveCopy,
+  type SaveCopy,
   clearArt,
+  canReportErrors,
+  desktopBridge,
   deleteGame,
   exportSaves,
   extractArchive,
@@ -30,15 +38,32 @@ import {
   type GameArchive,
   type InstalledGame,
 } from '../../modules/retrodex-engine';
+import {
+  cloudAvailable,
+  deleteWarning,
+  gameAdded,
+  when,
+  gameDeleted,
+  gameEnded,
+  openGameVersions,
+  play as playWithCloud,
+  savesChanged,
+  openAccount,
+  searchOutside,
+  useCloud,
+} from '@/cloud/cloud';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { Badge } from '@/components/badge';
 import { Cartridge } from '@/components/cartridge';
+import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
+import { GameStarting } from '@/components/game-starting';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { TextPrompt } from '@/components/text-prompt';
+import { reportProblem } from '@/lib/error-report';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import {
   cartridgeCover,
@@ -49,20 +74,26 @@ import {
   onlineArtAvailable,
   searchArt,
 } from '@/lib/cover-art';
+import { useWideWindow } from '@/hooks/use-wide-window';
+import { Alert } from '@/lib/alert';
 import { guessLanguage } from '@/lib/game-language';
 import {
   addPlayTime,
   daysAgo,
   loadPlayHistory,
+  markAdded,
   markPlayed,
   playTime,
   type PlayHistory,
 } from '@/lib/play-history';
+import { keyNames } from '@/lib/key-names';
 import { markInGame } from '@/lib/online-players';
+import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
-  const [games, setGames] = useState<InstalledGame[]>([]);
+  const engine = isEngineAvailable();
+  const [games, setGames] = useState<InstalledGame[]>(() => (engine ? listGames() : []));
   const [archives, setArchives] = useState<GameArchive[]>([]);
   const [extracting, setExtracting] = useState<{
     path: string;
@@ -70,32 +101,67 @@ export default function LibraryScreen() {
     done: number;
     total: number;
   } | null>(null);
-  const [history, setHistory] = useState<PlayHistory>({});
-  const engine = isEngineAvailable();
+  // Null until it is read: the games show up already in their order.
+  const [played, setHistory] = useState<PlayHistory | null>(null);
+  const history = played ?? {};
+  const cloud = useCloud();
+  const wide = useWideWindow();
 
   // Game currently open in the engine. The engine is another Android screen:
   // Retrodex goes to the background while it runs and comes back when the
   // player exits, which is when the session time is added.
   const session = useRef<{ path: string; start: number; left: boolean } | null>(null);
 
+  // Windows app: said only when a game takes longer than usual to open.
+  const [slowStart, setSlowStart] = useState(false);
+  const slowTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const opened = useCallback(() => {
+    clearTimeout(slowTimer.current);
+    setSlowStart(false);
+  }, []);
   useEffect(() => {
-    loadPlayHistory().then(setHistory);
+    const open = addGameOpenedListener(opened);
+    const ended = addGameEndedListener((_path, reason) => {
+      opened();
+      if (!reason) return;
+      if (reason.includes('OpenGL')) Alert.alert(t('library.noGraphics'), t('library.noGraphicsHint'));
+      else Alert.alert(t('library.launchError', { message: reason }));
+    });
+    return () => {
+      open?.remove();
+      ended.remove();
+    };
+  }, [opened, t]);
+
+  useEffect(() => {
+    const finish = () => {
+      const current = session.current;
+      if (!current) return;
+      session.current = null;
+      void addPlayTime(current.path, current.start).then((h) => {
+        setHistory(h);
+        void gameEnded(current.path, Date.now() - current.start, h[current.path]?.totalMs ?? 0);
+      });
+    };
     const sub = AppState.addEventListener('change', (state) => {
       const current = session.current;
       if (!current) return;
       if (state === 'background') current.left = true;
-      else if (state === 'active' && current.left) {
-        session.current = null;
-        addPlayTime(current.path, current.start).then(setHistory);
-      }
+      else if (state === 'active' && current.left) finish();
     });
-    return () => sub.remove();
+    // iPhone and PC: the app never goes to the background, it is told instead.
+    const ended = addGameEndedListener(finish);
+    return () => {
+      sub.remove();
+      ended.remove();
+    };
   }, []);
 
   const refresh = useCallback(() => {
     const list = engine ? listGames() : [];
     setGames(list);
     setArchives(engine ? listArchives() : []);
+    void fetchSpareSound(list);
     // Download covers for new games in the background, then show them.
     fetchMissingArt(list)
       .then((changed) => changed && setGames(listGames()))
@@ -118,16 +184,45 @@ export default function LibraryScreen() {
 
   useFocusEffect(refresh);
 
-  const play = (game: InstalledGame) => {
+  // Also after a save was brought here: its game was played elsewhere.
+  const dialog = cloud.dialog?.kind;
+  useEffect(() => {
+    if (!dialog || dialog === 'broughtIn') loadPlayHistory().then(setHistory);
+  }, [dialog]);
+
+  const start = (game: InstalledGame): boolean => {
+    prepareSpareSound(game);
     try {
-      launchGame(game.path, i18n.language);
+      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {} });
+      if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);
       markPlayed(game.path, session.current.start).then(setHistory);
+      return true;
     } catch (e) {
       Alert.alert(t('library.launchError', { message: (e as Error).message }));
+      return false;
     }
   };
+
+  // With an account the most recent save comes here first.
+  const play = (game: InstalledGame) => {
+    if (cloudAvailable) void playWithCloud(game, () => start(game));
+    else start(game);
+  };
+
+  // Just added: its save may be waiting in the cloud.
+  const { added } = useLocalSearchParams<{ added?: string }>();
+  const startRef = useRef(start);
+  useEffect(() => {
+    startRef.current = start;
+  });
+  useEffect(() => {
+    if (!added) return;
+    router.setParams({ added: undefined });
+    markAdded(added).then(setHistory);
+    void gameAdded(added, (g) => startRef.current(g));
+  }, [added]);
 
   // Game whose cover search dialog is open.
   const [searchFor, setSearchFor] = useState<InstalledGame | null>(null);
@@ -172,13 +267,53 @@ export default function LibraryScreen() {
     if (canDeleteGames()) setOptionsFor(game);
   };
 
+  // Game the player is writing about.
+  const [reportFor, setReportFor] = useState<InstalledGame | null>(null);
+  const runReport = (text: string) => {
+    if (reportFor) reportProblem(reportFor, text);
+    setReportFor(null);
+    // An iPhone shows no message while the box above is closing.
+    setTimeout(() => Alert.alert(t('library.reportDone'), t('library.reportDoneText')), 400);
+  };
+
+  // The safety copies of a game, to choose one.
+  const [copiesFor, setCopiesFor] = useState<{ game: InstalledGame; copies: SaveCopy[] } | null>(null);
+
+  const showCopies = async (game: InstalledGame) => {
+    const copies = await listSaveCopies(game.path).catch(() => []);
+    if (copies.length) setCopiesFor({ game, copies });
+    else Alert.alert(t('library.copiesNone'), t('library.copiesNoneText'));
+  };
+
+  const askCopy = (game: InstalledGame, copy: SaveCopy) =>
+    Alert.alert(t('library.copyTitle'), t('library.copyText', { when: when(copy.savedAt) }), [
+      { text: t('library.cancel'), style: 'cancel' },
+      {
+        text: t('library.copyGo'),
+        onPress: async () => {
+          try {
+            await restoreSaveCopy(game.path, copy.id);
+            void savesChanged(game);
+            Alert.alert(t('library.copyDone'));
+          } catch (e) {
+            Alert.alert(t('library.savesError', { message: (e as Error).message }));
+          }
+        },
+      },
+    ]);
+
   const optionActions = (game: InstalledGame): SheetAction[] => [
     ...(canRenameGames() ? [{ label: t('library.rename'), onPress: () => setRenameFor(game) }] : []),
     ...(canManageSaves()
       ? [
           { label: t('library.exportSaves'), onPress: () => saveExport(game) },
           { label: t('library.importSaves'), onPress: () => saveImport(game) },
+          ...(canRestoreSaves() ? [{ label: t('library.copies'), onPress: () => void showCopies(game) }] : []),
+          ...(desktopBridge() ? [{ label: t('library.searchSaves'), onPress: () => void searchOutside(game) }] : []),
         ]
+      : []),
+    ...(cloud.account
+      ? [{ label: t('cloud.versionsMenu'), onPress: () => void openGameVersions(game) }]
       : []),
     ...(canApplyPatches()
       ? [
@@ -205,7 +340,8 @@ export default function LibraryScreen() {
             : []),
         ]
       : []),
-    { label: t('library.deleteGame'), destructive: true, onPress: () => confirmDelete(game) },
+    ...(canReportErrors() ? [{ label: t('library.report'), onPress: () => setReportFor(game) }] : []),
+    { label: t('library.deleteGame'), destructive: true, onPress: () => void confirmDelete(game) },
   ];
 
   // The game already contains the patch: read language and author from the
@@ -265,6 +401,7 @@ export default function LibraryScreen() {
     try {
       const result = await importSaves(game.path);
       if (!result) return;
+      if (result.imported.length) void savesChanged(game);
       const lines = [
         ...result.imported.map((name) => `✓ ${name}`),
         ...result.skipped.map((name) => `✗ ${name}`),
@@ -285,8 +422,15 @@ export default function LibraryScreen() {
     }
   };
 
-  const confirmDelete = (game: InstalledGame) => {
-    Alert.alert(t('library.deleteTitle', { title: game.title }), t('library.deleteBody'), [
+  const confirmDelete = async (game: InstalledGame) => {
+    const cloudCopy = await deleteWarning(game);
+    const body =
+      cloudCopy === 'safe'
+        ? t('cloud.deleteGameSafe')
+        : cloudCopy === 'risk'
+          ? t('cloud.deleteGameRisk')
+          : t('library.deleteBody');
+    Alert.alert(t('library.deleteTitle', { title: game.title }), body, [
       { text: t('library.cancel'), style: 'cancel' },
       {
         text: t('library.deleteGame'),
@@ -294,6 +438,8 @@ export default function LibraryScreen() {
         onPress: async () => {
           try {
             await deleteGame(game.path);
+            void gameDeleted(game.path);
+            forgetSpareSound(game.path);
           } catch (e) {
             Alert.alert(t('library.deleteError', { message: (e as Error).message }));
           }
@@ -303,9 +449,16 @@ export default function LibraryScreen() {
     ]);
   };
 
-  // Most recently played first; games never played keep alphabetical order.
-  const sorted = [...games].sort((a, b) => (history[b.path]?.last ?? 0) - (history[a.path]?.last ?? 0));
+  // Most recently played or added first; the others keep alphabetical order.
+  const recent = (g: InstalledGame) => Math.max(history[g.path]?.last ?? 0, history[g.path]?.added ?? 0);
+  const sorted = played ? [...games].sort((a, b) => recent(b) - recent(a)) : [];
   const [featured, ...others] = sorted;
+  const soundComing = useSoundComing(featured?.path);
+  // A new device: which games (and which version and patch) have a save in the
+  // cloud, waiting for their file. Two playthroughs of one game are one line.
+  const waiting = cloud.account
+    ? [...new Map([...cloud.saves].sort((a, b) => b.savedAt - a.savedAt).map((c) => [`${c.title}\n${c.label}`, c])).entries()]
+    : [];
 
   const lastPlayedText = (game: InstalledGame) => {
     const stats = history[game.path];
@@ -347,7 +500,7 @@ export default function LibraryScreen() {
           onPress={() => play(featured)}
           onLongPress={() => showOptions(featured)}
           style={({ pressed }) => [styles.hero, pressed && styles.heroPressed]}>
-          <GameCover uri={heroCover(featured)} seed={featured.title} style={styles.heroCover} />
+          <GameCover uri={heroCover(featured)} seed={featured.title} style={wide ? styles.heroCoverWide : styles.heroCover} />
           {!!heroCredit(featured) && (
             <Text style={styles.heroCredit} numberOfLines={1}>
               {t('library.coverCredit', { credit: heroCredit(featured) })}
@@ -373,6 +526,12 @@ export default function LibraryScreen() {
                 {heroMeta(featured)}
               </Text>
             </View>
+            {!!cloudStatus(cloud, featured.path) && (
+              <View style={styles.heroCloud}>
+                <CloudStatus status={cloudStatus(cloud, featured.path)!} />
+              </View>
+            )}
+            {soundComing && <Text style={styles.heroNote}>♪ {t('library.soundComing')}</Text>}
             <View style={styles.heroActions}>
               <View style={styles.continueButton}>
                 <Text style={styles.continueLabel}>
@@ -394,21 +553,30 @@ export default function LibraryScreen() {
       )}
 
       {others.length > 0 && <Text style={styles.section}>{t('library.otherGames')}</Text>}
-      {others.map((game) => (
-        <Cartridge
-          key={game.path}
-          title={game.title}
-          subtitle={lastPlayedText(game)}
-          playTime={playTimeText(game)}
-          cover={cartridgeCover(game)}
-          badge={languageOf(game)}
-          system={systemLabel(game)}
-          playLabel={t('library.play')}
-          disabled={extracting !== null}
-          onPress={() => play(game)}
-          onLongPress={() => showOptions(game)}
-        />
-      ))}
+      {others.length > 0 && (
+        <View style={wide ? styles.othersWide : styles.others}>
+          {others.map((game) => (
+            <Cartridge
+              key={game.path}
+              title={game.title}
+              subtitle={lastPlayedText(game)}
+              playTime={playTimeText(game)}
+              status={
+                cloudStatus(cloud, game.path) ? <CloudStatus status={cloudStatus(cloud, game.path)!} short /> : undefined
+              }
+              cover={cartridgeCover(game)}
+              badge={languageOf(game)}
+              system={systemLabel(game)}
+              playLabel={t('library.play')}
+              disabled={extracting !== null}
+              onPress={() => play(game)}
+              onLongPress={() => showOptions(game)}
+              wide={wide}
+              optionsLabel={t('library.options')}
+            />
+          ))}
+        </View>
+      )}
 
       {archives.map((archive) => (
         <Card key={archive.path}>
@@ -450,10 +618,37 @@ export default function LibraryScreen() {
           />
           <Text style={styles.emptyTitle}>{t('library.emptyTitle')}</Text>
           <Text style={styles.emptyBody}>{t('library.emptyBody')}</Text>
+          {waiting.length > 0 && (
+            <View style={styles.waiting}>
+              <Text style={styles.waitingTitle}>{t('library.waitingTitle')}</Text>
+              {waiting.slice(0, 5).map(([key, save]) => (
+                <View key={key}>
+                  <Text style={styles.waitingGame} numberOfLines={1}>
+                    {save.title}
+                  </Text>
+                  {!!save.label && (
+                    <Text style={styles.waitingText} numberOfLines={1}>
+                      {t('library.waitingVersion', { version: save.label })}
+                    </Text>
+                  )}
+                </View>
+              ))}
+              {waiting.length > 5 && (
+                <Text style={styles.waitingText}>{t('cloud.andMore', { count: waiting.length - 5 })}</Text>
+              )}
+              <Text style={styles.waitingText}>{t('library.waitingText')}</Text>
+            </View>
+          )}
           <Button label={t('library.addFirst')} onPress={() => router.navigate('/add')} />
+          {cloudAvailable && !cloud.account && (
+            <Pressable accessibilityRole="button" onPress={openAccount} style={styles.signIn}>
+              <Text style={styles.signInLabel}>{t('library.signIn')}</Text>
+            </Pressable>
+          )}
         </View>
       )}
 
+      <GameStarting visible={slowStart} />
       <TextPrompt
         key={searchFor?.path ?? 'none'}
         title={searchFor ? t('library.coverSearch') : null}
@@ -477,11 +672,33 @@ export default function LibraryScreen() {
         onClose={() => setRenameFor(null)}
       />
 
+      <TextPrompt
+        key={`report-${reportFor?.path ?? 'none'}`}
+        title={reportFor ? t('library.report') : null}
+        hint={t('library.reportHint')}
+        long
+        confirmLabel={t('library.reportGo')}
+        cancelLabel={t('library.cancel')}
+        onConfirm={runReport}
+        onClose={() => setReportFor(null)}
+      />
+
       <ActionSheet
         title={optionsFor?.title ?? null}
         actions={optionsFor ? optionActions(optionsFor) : []}
         cancelLabel={t('library.cancel')}
         onClose={() => setOptionsFor(null)}
+      />
+      <ActionSheet
+        title={copiesFor ? t('library.copies') : null}
+        note={t('library.copiesNote')}
+        actions={(copiesFor?.copies ?? []).map((copy) => ({
+          key: copy.id,
+          label: when(copy.savedAt),
+          onPress: () => copiesFor && askCopy(copiesFor.game, copy),
+        }))}
+        cancelLabel={t('library.cancel')}
+        onClose={() => setCopiesFor(null)}
       />
     </Screen>
   );
@@ -545,6 +762,8 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     backgroundColor: Colors.silhouette,
   },
+  others: { gap: Spacing.md },
+  othersWide: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
   heroPressed: { opacity: 0.85 },
   heroCredit: {
     position: 'absolute',
@@ -560,6 +779,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   heroCover: { width: '100%', aspectRatio: 4 / 3 },
+  heroCoverWide: { width: '100%', height: 300 },
   heroShade: { ...StyleSheet.absoluteFill },
   heroText: { position: 'absolute', left: Spacing.md, right: Spacing.md, bottom: Spacing.md },
   heroKicker: {
@@ -582,7 +802,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: Spacing.md,
   },
+  heroCloud: { flexDirection: 'row', marginTop: -Spacing.sm, marginBottom: Spacing.md },
   heroMeta: { color: Colors.textSecondary, fontSize: 13, flexShrink: 1 },
+  heroNote: { color: Colors.textSecondary, fontSize: 13, marginTop: -Spacing.sm, marginBottom: Spacing.md },
   heroActions: { flexDirection: 'row', gap: Spacing.sm },
   moreButton: {
     width: 52,
@@ -628,6 +850,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
   },
   logo: { width: 132, height: 132, marginBottom: Spacing.sm },
+  waiting: {
+    alignSelf: 'stretch',
+    maxWidth: 420,
+    marginHorizontal: 'auto',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+  waitingTitle: { color: Colors.accent, fontSize: 14, fontWeight: '700' },
+  waitingGame: { color: Colors.text, fontSize: 16, fontWeight: '600' },
+  waitingText: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  signIn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.md },
+  signInLabel: { color: Colors.accent, fontSize: 15, fontWeight: '600', textAlign: 'center' },
   emptyTitle: { color: Colors.text, fontSize: 22, fontWeight: '700', textAlign: 'center' },
   emptyBody: {
     color: Colors.textSecondary,

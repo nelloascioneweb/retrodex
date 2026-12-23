@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   applyPatch,
@@ -24,6 +24,8 @@ import { Card } from '@/components/card';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { forgetSpareSound } from '@/lib/spare-sound';
+import { Alert } from '@/lib/alert';
 import { reportError } from '@/lib/error-report';
 
 type Picked = { zip: PickedZip; info: ZipInfo | null };
@@ -47,8 +49,9 @@ export default function AddGameScreen() {
   const [game, setGame] = useState<Picked | null>(null);
   const [patch, setPatch] = useState<Picked | null>(null);
   const [target, setTarget] = useState<string | null>(null);
-  // Opened from the Library's "Apply patch": that game is preselected.
-  const params = useLocalSearchParams<{ target?: string }>();
+  // Opened from the Library's "Apply patch": the page is only about that game.
+  const [forGame, setForGame] = useState(false);
+  const params = useLocalSearchParams<{ target?: string; dropped?: string; at?: string }>();
   const [installed, setInstalled] = useState<InstalledGame[]>([]);
   const [busy, setBusy] = useState<{ label: string; percent: number } | null>(null);
   // Which slot's zip is being read right now (its index can take a while).
@@ -87,50 +90,13 @@ export default function AddGameScreen() {
       if (params.target) {
         setGame(null);
         setTarget(params.target);
+        setForGame(true);
+        router.setParams({ target: undefined });
       }
     }, [params.target])
   );
-
-  const pick = async (which: 'game' | 'patch') => {
-    let zip: PickedZip | null = null;
-    try {
-      zip = await pickZip();
-      if (!zip) return;
-      // A file taken out of a patch (its "INSTALLA ITALIANO.bat", an .exe)
-      // instead of the patch's archive: say so before reading it.
-      if (INSTALL_FILE.test(zip.name ?? '')) {
-        Alert.alert(t('add.pickedScriptTitle'), t('add.pickedScript', { name: zip.name }));
-        releaseZip(zip);
-        return;
-      }
-      clear(which);
-      const entry: Picked = { zip, info: null };
-      if (which === 'game') setGame(entry);
-      else setPatch(entry);
-      if (patches) {
-        setChecking(which);
-        const { size, ...info } = await inspectZip(zip, which, (phase, done, total) =>
-          setPrepare({
-            phase,
-            percent: total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0,
-          })
-        );
-        // The size of the zip really read (the one inside, or the copy), for the bar.
-        const ready: Picked = { zip: { ...zip, size }, info };
-        if (which === 'game') setGame(ready);
-        else setPatch(ready);
-      }
-    } catch (e) {
-      showError(t('add.readErrorTitle'), e, zip);
-      // Nothing usable was read: free the slot instead of importing it blind.
-      releaseZip(zip);
-      if (which === 'game') setGame(null);
-      else setPatch(null);
-    } finally {
-      setChecking(null);
-      setPrepare(null);
-    }
-  };
+  // Back here from the tabs: the page for a new game.
+  useFocusEffect(useCallback(() => () => setForGame(false), []));
 
   /** Short title + a message in plain words; the full error goes to the log. */
   const showError = (title: string, e: unknown, picked?: PickedZip | null) => {
@@ -156,6 +122,7 @@ export default function AddGameScreen() {
       ERR_ZIP_PASSWORD: t('add.errorPassword'),
       ERR_ZIP_UNSUPPORTED: t('add.errorUnsupported'),
       ERR_FILE_ACCESS: t('add.errorFileAccess'),
+      ERR_NO_GAME: t('add.errorFileAccess'),
       ERR_CLOUD_READ: t('add.errorCloud'),
       ERR_NOT_A_GAME: t('add.errorNotGame'),
       ERR_PATCH_INSTALLER: t('add.errorInstaller'),
@@ -164,6 +131,7 @@ export default function AddGameScreen() {
       ERR_PATCH_VERSION: t('add.errorPatchVersion'),
       ERR_PATCH_DATA: t('add.errorPatchData'),
       ERR_PATCH_WRITE: t('add.errorPatchWrite'),
+      ERR_PATCH_IO: t('add.errorPatchWrite'),
       ERR_NOT_A_ROM: t('add.errorNotRom'),
       ERR_NOT_A_PATCH: t('add.errorNotRomPatch'),
       ERR_ROM_WRONG: t('add.errorRomWrong'),
@@ -174,6 +142,76 @@ export default function AddGameScreen() {
     const message = (code && messages[code]) || ((e as Error).message ?? String(e));
     Alert.alert(title, message);
   };
+
+  const read = async (which: 'game' | 'patch', zip: PickedZip) => {
+    // A file taken out of a patch (its "INSTALLA ITALIANO.bat", an .exe)
+    // instead of the patch's archive: say so before reading it.
+    if (INSTALL_FILE.test(zip.name ?? '')) {
+      Alert.alert(t('add.pickedScriptTitle'), t('add.pickedScript', { name: zip.name }));
+      releaseZip(zip);
+      return;
+    }
+    try {
+      clear(which);
+      const entry: Picked = { zip, info: null };
+      if (which === 'game') setGame(entry);
+      else setPatch(entry);
+      if (patches) {
+        setChecking(which);
+        const { size, ...info } = await inspectZip(zip, which, (phase, done, total) =>
+          setPrepare({
+            phase,
+            percent: total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0,
+          })
+        );
+        // A ROM in the patch's box, or a ROM patch in the game's: it goes in the other one.
+        const other = which === 'game' ? 'patch' : 'game';
+        const moves = which === 'game' ? info.kind === 'rompatch' && !patch : info.kind === 'rom' && !game && !forGame;
+        if (moves) {
+          if (which === 'game') setGame(null);
+          else setPatch(null);
+          return await read(other, zip);
+        }
+        // The size of the zip really read (the one inside, or the copy), for the bar.
+        const ready: Picked = { zip: { ...zip, size }, info };
+        if (which === 'game') setGame(ready);
+        else setPatch(ready);
+      }
+    } catch (e) {
+      showError(t('add.readErrorTitle'), e, zip);
+      // Nothing usable was read: free the slot instead of importing it blind.
+      releaseZip(zip);
+      if (which === 'game') setGame(null);
+      else setPatch(null);
+    } finally {
+      setChecking(null);
+      setPrepare(null);
+    }
+  };
+
+  const pick = async (which: 'game' | 'patch') => {
+    try {
+      const zip = await pickZip();
+      if (zip) await read(which, zip);
+    } catch (e) {
+      showError(t('add.readErrorTitle'), e);
+    }
+  };
+
+  /** Files dropped on the window (Windows app): games go in box 1, anything else in box 2. */
+  const receive = async (files: PickedZip[]) => {
+    for (const zip of files) {
+      setChecking('game');
+      const kind = await inspectZip(zip).then((i) => i.kind).catch(() => 'game');
+      await read(['files', 'rompatch', 'installer'].includes(kind) ? 'patch' : 'game', zip);
+    }
+  };
+  const received = useRef('');
+  useEffect(() => {
+    if (!params.dropped || !params.at || received.current === params.at || busy || checking) return;
+    received.current = params.at;
+    void receive(JSON.parse(params.dropped) as PickedZip[]);
+  });
 
   // Is the game a ROM? The picked one, or the Library game the patch goes on.
   const targetGame = installed.find((g) => g.path === target);
@@ -229,6 +267,7 @@ export default function AddGameScreen() {
         await applyPatch(patch.zip, gamePath, (done) =>
           setBusy({ label: t('add.stepPatch'), percent: percent(offset + done) })
         );
+        forgetSpareSound(gamePath);
       }
       setBusy({ label: t('add.done'), percent: 100 });
       releaseZip(game?.zip);
@@ -236,7 +275,7 @@ export default function AddGameScreen() {
       setGame(null);
       setPatch(null);
       setTarget(null);
-      router.navigate('/');
+      router.navigate({ pathname: '/', params: gamePath && game ? { added: gamePath } : {} });
     } catch (e) {
       showError(t('add.importErrorTitle'), e);
     } finally {
@@ -244,25 +283,45 @@ export default function AddGameScreen() {
     }
   };
 
+  const only = forGame && !game ? targetGame : undefined;
+  const footer = busy ? (
+    <View style={styles.progress}>
+      <Text style={styles.progressText} numberOfLines={1}>
+        {busy.label} · {busy.percent}%
+      </Text>
+      <ProgressBar percent={busy.percent} />
+      <Text style={styles.slotHint}>{t('add.keepOpen')}</Text>
+    </View>
+  ) : game || patch ? (
+    <Button
+      label={checking ? t('add.checkingButton') : patchOnly ? t('add.applyPatch') : t('add.import')}
+      disabled={!canStart}
+      onPress={start}
+    />
+  ) : null;
+
   return (
-    <Screen title={t('add.title')}>
-      <Text style={styles.intro}>{t('add.intro')}</Text>
+    <Screen title={t(only ? 'add.applyPatch' : 'add.title')} footer={footer}>
+      <Text style={styles.intro}>{only ? t('add.introPatch', { title: only.title }) : t('add.intro')}</Text>
+
+      {!only && (
+        <FileSlot
+          step={1}
+          label={t('add.gameLabel')}
+          hint={roms ? t('add.gameZipHintRom') : t('add.gameZipHint')}
+          picked={game}
+          problem={gameProblem}
+          checking={checking === 'game'}
+          prepare={checking === 'game' ? prepare : null}
+          main={!patch || !installed.length}
+          onChoose={engine && !busy && !checking ? () => pick('game') : undefined}
+          onClear={game && !busy && !checking ? () => clear('game') : undefined}
+        />
+      )}
 
       <FileSlot
-        step={1}
-        label={t('add.gameLabel')}
-        hint={roms ? t('add.gameZipHintRom') : t('add.gameZipHint')}
-        picked={game}
-        problem={gameProblem}
-        checking={checking === 'game'}
-        prepare={checking === 'game' ? prepare : null}
-        onChoose={engine && !busy && !checking ? () => pick('game') : undefined}
-        onClear={game && !busy && !checking ? () => clear('game') : undefined}
-      />
-
-      <FileSlot
-        step={2}
-        label={t('add.patchLabel')}
+        step={only ? undefined : 2}
+        label={only ? t('add.patchLabel') : `${t('add.patchLabel')} · ${t('add.optional').toLowerCase()}`}
         hint={
           !patches ? t('add.patchSoon') : roms ? t('add.patchZipHintRom') : t('add.patchZipHint')
         }
@@ -270,11 +329,12 @@ export default function AddGameScreen() {
         problem={patchProblem}
         checking={checking === 'patch'}
         prepare={checking === 'patch' ? prepare : null}
+        main={!!only}
         onChoose={patches && !busy && !checking ? () => pick('patch') : undefined}
         onClear={patch && !busy && !checking ? () => clear('patch') : undefined}
       />
 
-      {patchOnly && (
+      {patchOnly && !only && (
         <Card>
           <Text style={styles.slotLabel}>{t('add.applyToTitle')}</Text>
           {installed.length === 0 ? (
@@ -296,24 +356,10 @@ export default function AddGameScreen() {
         </Card>
       )}
 
-      {busy ? (
-        <View style={styles.progress}>
-          <Text style={styles.progressText} numberOfLines={1}>
-            {busy.label} · {busy.percent}%
-          </Text>
-          <ProgressBar percent={busy.percent} />
-          <Text style={styles.slotHint}>{t('add.keepOpen')}</Text>
-        </View>
-      ) : (
-        (game || patch) && (
-          <Button
-            label={
-              checking ? t('add.checkingButton') : patchOnly ? t('add.applyPatch') : t('add.import')
-            }
-            disabled={!canStart}
-            onPress={start}
-          />
-        )
+      {only && !busy && (
+        <Pressable accessibilityRole="button" onPress={() => setForGame(false)} style={styles.link}>
+          <Text style={styles.linkText}>{t('add.newInstead')}</Text>
+        </Pressable>
       )}
 
       <Text style={styles.notice}>{t('add.notice')}</Text>
@@ -335,16 +381,20 @@ function FileSlot({
   problem,
   checking,
   prepare,
+  main,
   onChoose,
   onClear,
 }: {
-  step: number;
+  /** Its number, when there are two. */
+  step?: number;
   label: string;
   hint: string;
   picked: Picked | null;
   problem: string | null;
   checking: boolean;
   prepare: { phase: 'download' | 'unpack'; percent: number } | null;
+  /** The first thing to do on the page. */
+  main: boolean;
   onChoose?: () => void;
   onClear?: () => void;
 }) {
@@ -358,9 +408,11 @@ function FileSlot({
   return (
     <Card>
       <View style={styles.slotHeader}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{step}</Text>
-        </View>
+        {step && (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{step}</Text>
+          </View>
+        )}
         <View style={{ flex: 1 }}>
           <Text style={styles.slotLabel}>{label}</Text>
           <Text style={styles.slotHint}>{hint}</Text>
@@ -396,7 +448,7 @@ function FileSlot({
         <View style={{ flex: 1 }}>
           <Button
             label={picked ? t('add.change') : t('add.choose')}
-            variant={step === 1 ? 'primary' : 'secondary'}
+            variant={main && !picked ? 'primary' : 'secondary'}
             disabled={!onChoose}
             onPress={onChoose}
           />
@@ -447,5 +499,7 @@ const styles = StyleSheet.create({
   choiceText: { color: Colors.text, fontSize: 15 },
   progress: { gap: Spacing.sm },
   progressText: { color: Colors.textSecondary, fontSize: 14 },
+  link: { alignItems: 'center', padding: Spacing.sm },
+  linkText: { color: Colors.accent, fontSize: 15, fontWeight: '600' },
   notice: { color: Colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
 });

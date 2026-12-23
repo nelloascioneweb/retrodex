@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Tries the finished player with free test programs: play, save, save states,
+# going on from where the player left, touch screen, patches.
+#   try.sh PLAYER ROMS WORK
+# ROMS holds slow-save.gba (slow-save.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
+# (engine/ios/test/handheld/ds) with a.xdelta, which adds "hello world" to it. The pictures stay in WORK.
+set -euo pipefail
+player=$1 roms=$2 work=$3
+export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy}
+rm -rf "$work"; mkdir -p "$work/data"
+fail() { echo "FAILED: $*"; tail -n 30 "$work"/*.log; exit 1; }
+
+play() { # name system rom script [other options]
+  local saves="$work/sàve ñ $2-${3%%.*}"
+  mkdir -p "$saves"
+  echo "== $1"
+  RETRODEX_HANDHELD_SCRIPT=$4 "$player" --system "$2" --rom "$work/gàme/$3" --saves "$saves" \
+    --copies "$work/còpie $2-${3%%.*}" --data "$work/data" --title "Prova é" --lang it "${@:5}" >"$work/$1.log" 2>&1 || fail "$1: exit $?"
+  cat "$work/$1.log"
+  grep -q "window open" "$work/$1.log" || fail "$1: no window"
+  ! grep -q "shot .* failed" "$work/$1.log" || fail "$1: no picture"
+}
+mkdir -p "$work/gàme"; cp "$roms"/* "$work/gàme/"
+
+play gba-1 gba sram.gba "wait 60;shot $work/gba-1.png;quit"
+s="$work/sàve ñ gba-sram"
+[ "$(wc -c <"$s/game.sav")" -eq 32768 ] || fail "no cartridge save"
+[ -s "$s/resume.state" ] || fail "no resume state"
+play gba-2 gba sram.gba "wait 30;quit"
+grep -q "resume: ok" "$work/gba-2.log" || fail "did not go on from where it was"
+# A later cartridge save (the app closed at once, or one put there by hand) wins, whatever the dates say.
+printf X | dd of="$s/game.sav" bs=1 seek=9 conv=notrunc 2>/dev/null
+touch -t 203001010000 "$s/resume.state"
+play gba-3 gba sram.gba "wait 30;quit"
+grep -q "normal start" "$work/gba-3.log" || fail "an old resume state was used"
+# A point of an older Retrodex (no mark), dated tomorrow: good once, then a save made after going on from it wins.
+head -c $(($(wc -c <"$s/resume.state") - 16)) "$s/resume.state" >"$work/old.state"; mv "$work/old.state" "$s/resume.state"; touch -t 203001010000 "$s/resume.state"
+play gba-old gba sram.gba "wait 5;die"
+grep -q "resume: ok" "$work/gba-old.log" || fail "a point of before was not used"
+printf Y | dd of="$s/game.sav" bs=1 seek=9 conv=notrunc 2>/dev/null
+touch -t 203001010000 "$s/resume.state"
+play gba-old-2 gba sram.gba "wait 30;quit"
+grep -q "normal start" "$work/gba-old-2.log" || fail "a point of before hid a later save"
+
+# Leaving while the game writes its save (300 bytes): never half of it.
+play gba-slow gba slow-save.gba "wait 150;quit"
+[ "$(tr -dc Z <"$work/sàve ñ gba-slow-save/game.sav" | wc -c)" -eq 300 ] || fail "half a save"
+
+play gba-4 gba hello.gba "wait 60;key Escape;wait 5;shot $work/menu.png;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;shot $work/load.png;key Return;wait 10;shot $work/loaded.png;quit"
+s="$work/sàve ñ gba-hello"
+[ -s "$s/state-2.state" ] && [ -s "$s/state-2.png" ] || fail "no save state"
+[ ! -e "$s/game.sav" ] || fail "a cartridge save out of nothing"
+
+# A quick state loaded by mistake: the save of the game it replaces is among the safety copies.
+play gba-5 gba sram.gba "wait 60;key Escape;wait 5;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;key Return;wait 10;quit"
+cmp "$work/còpie gba-sram"/[0-9]*/game.sav "$work/sàve ñ gba-sram/game.sav" || fail "no copy before loading a state"
+
+play nds-1 nds RetrodexDS.nds "wait 240;down C;touch 0.5 0.75;wait 30;shot $work/nds-touch.png;release;up C;size 1100 620;wait 60;shot $work/nds-wide.png;key Tab;wait 60;shot $work/nds-swap.png;wait 1000;quit"
+grep -q "fps=" "$work/nds-1.log" || fail "no speed"
+! grep -qE "undefined ARM|abort" "$work/nds-1.log" || fail "the DS emulator runs the program wrong"
+play nds-2 nds RetrodexDS.nds "wait 120;shot $work/nds-again.png;quit"
+grep -q "resume: ok" "$work/nds-2.log" || fail "DS did not go on from where it was"
+
+# The first time the page of the controls is over the game: its button starts it, F1 shows it again.
+play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 20;shot $work/first-game.png;key F1;wait 5;shot $work/first-again.png;key F1;wait 20;shot $work/first-back.png;quit" --keys first
+cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the controls"
+! cmp -s "$work/first-keys.png" "$work/first-game.png" || fail "the controls do not go away"
+cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the controls"
+play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
+
+# A controller connected while playing: its buttons, its menu, its page of the
+# controls (and the keyboard's again once it is gone).
+play pad nds RetrodexDS.nds "wait 60;pad on;wait 20;pad down a;pad down dpup;wait 20;shot $work/pad-play.png;pad up a;pad up dpup;wait 10;pad down rightstick;wait 5;pad up rightstick;wait 5;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down dpup;wait 3;pad up dpup;wait 3;pad down a;wait 3;pad up a;wait 5;shot $work/pad-keys.png;pad off;wait 20;shot $work/pad-gone.png;quit"
+grep -q "controller ok" "$work/pad.log" || fail "no controller"
+! cmp -s "$work/pad-keys.png" "$work/pad-gone.png" || fail "the controls page does not follow the controller"
+
+echo "== patches"
+p="$work/gàme"
+printf 'hello world' >"$p/src"
+printf 'PATCH\0\0\6\0\5THEREEOF' >"$p/a.ips"
+"$player" --patch "$p/src" "$p/a.ips" "$p/out" || fail "ips"
+[ "$(cat "$p/out")" = "hello THERE" ] || fail "ips result: $(cat "$p/out")"
+"$player" --patch "$p/src" "$p/a.ips" "$p/out" || fail "ips over an old result"
+printf 'not a patch' >"$p/no"
+! "$player" --patch "$p/src" "$p/no" "$p/out2" 2>"$work/no.log" || fail "a bad patch was accepted"
+grep -q "^patch:" "$work/no.log" || fail "reason of the bad patch"
+[ ! -e "$p/out2" ] || fail "something was left after a bad patch"
+cat "$p/RetrodexDS.nds" "$p/src" >"$p/want"
+"$player" --patch "$p/RetrodexDS.nds" "$p/a.xdelta" "$p/out" || fail "xdelta"
+cmp "$p/out" "$p/want" || fail "xdelta result"
+! "$player" --patch "$p/sram.gba" "$p/a.xdelta" "$p/out3" 2>"$work/no2.log" || fail "xdelta on another game"
+cat "$work/no2.log"
+echo "ALL FINE"

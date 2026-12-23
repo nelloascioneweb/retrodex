@@ -1,0 +1,101 @@
+# Puts the cloud saves server (cloud/server) online on Cloudflare. Started by
+# hand from the Actions tab, or by changing cloud/server/DEPLOY (one line: why).
+# How to get each value: docs/cloud-setup.md.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
+#   CLOUD_GOOGLE_CLIENT_ID, CLOUD_GOOGLE_CLIENT_SECRET
+#   CLOUD_APPLE_KEY_ID, CLOUD_APPLE_PRIVATE_KEY (APPLE_TEAM_ID is already there)
+# A login whose values are missing stays off; the rest works.
+name: Cloud server deploy
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "cloud/server/DEPLOY"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: cloud/server
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Check the Cloudflare values
+        working-directory: .
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for s in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
+            [ -n "${!s}" ] || { echo "::error::Missing repository secret: $s"; exit 1; }
+          done
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler deploy | tee deploy.log
+      - name: Login values
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.CLOUD_GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.CLOUD_GOOGLE_CLIENT_SECRET }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_KEY_ID: ${{ secrets.CLOUD_APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.CLOUD_APPLE_PRIVATE_KEY }}
+          APPLE_CLIENT_ID: io.github.nelloascioneweb.retrodex.login
+        run: |
+          npx wrangler secret list > have.json
+          # SESSION_SECRET is made here once and never changed: every account depends on it.
+          node -e '
+            const { readFileSync } = require("node:fs");
+            const have = JSON.parse(readFileSync("have.json", "utf8")).map((s) => s.name);
+            const out = {};
+            for (const k of ["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","APPLE_CLIENT_ID","APPLE_TEAM_ID","APPLE_KEY_ID","APPLE_PRIVATE_KEY"])
+              if (process.env[k]) out[k] = process.env[k].trim();
+            if (!have.includes("SESSION_SECRET")) out.SESSION_SECRET = require("node:crypto").randomBytes(48).toString("base64url");
+            process.stdout.write(JSON.stringify(out));
+          ' | npx wrangler secret bulk
+          rm have.json
+      - name: Is it online?
+        id: online
+        run: |
+          url=$(grep -o 'https://[a-z0-9.-]*workers\.dev' deploy.log | head -1)
+          echo "Server: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          for i in 1 2 3 4 5 6; do
+            curl -fsS "$url/v1/status" && exit 0
+            sleep 10
+          done
+          exit 1
+      - name: Do Google and Apple accept the values?
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.CLOUD_GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.CLOUD_GOOGLE_CLIENT_SECRET }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_KEY_ID: ${{ secrets.CLOUD_APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.CLOUD_APPLE_PRIVATE_KEY }}
+          APPLE_CLIENT_ID: io.github.nelloascioneweb.retrodex.login
+        run: |
+          npx esbuild src/providers.ts --bundle --format=esm --outfile=dist/providers.js --log-level=error
+          node check-logins.mjs "${{ steps.online.outputs.url }}"

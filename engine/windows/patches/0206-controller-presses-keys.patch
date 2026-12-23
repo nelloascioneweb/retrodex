@@ -1,0 +1,74 @@
+diff --git a/src/input/input.cpp b/src/input/input.cpp
+index 2b132a6..4adf56e 100644
+--- a/src/input/input.cpp
++++ b/src/input/input.cpp
+@@ -501,6 +501,47 @@ struct Binding
+     Input::ButtonCode target;
+ };
+ 
++/* Retrodex on a computer: the controller also presses the keys that the phone's
++ * buttons send (GamepadConfig.java), for games that read the keyboard
++ * themselves. Only in the raw keys: Input::A and the others have their own
++ * controller bindings (keybindings.cpp), which the player can change. */
++static void addControllerKeys(uint8_t *keys)
++{
++    static const struct { SDL_GameControllerButton button; SDL_Scancode key; } buttons[] =
++    {
++        { SDL_CONTROLLER_BUTTON_A,             SDL_SCANCODE_C     },
++        { SDL_CONTROLLER_BUTTON_B,             SDL_SCANCODE_X     },
++        { SDL_CONTROLLER_BUTTON_X,             SDL_SCANCODE_Z     },
++        { SDL_CONTROLLER_BUTTON_Y,             SDL_SCANCODE_D     },
++        { SDL_CONTROLLER_BUTTON_LEFTSHOULDER,  SDL_SCANCODE_Q     },
++        { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_SCANCODE_W     },
++        { SDL_CONTROLLER_BUTTON_START,         SDL_SCANCODE_Z     },
++        { SDL_CONTROLLER_BUTTON_BACK,          SDL_SCANCODE_A     },
++        { SDL_CONTROLLER_BUTTON_DPAD_UP,       SDL_SCANCODE_UP    },
++        { SDL_CONTROLLER_BUTTON_DPAD_DOWN,     SDL_SCANCODE_DOWN  },
++        { SDL_CONTROLLER_BUTTON_DPAD_LEFT,     SDL_SCANCODE_LEFT  },
++        { SDL_CONTROLLER_BUTTON_DPAD_RIGHT,    SDL_SCANCODE_RIGHT },
++    };
++    static const struct { SDL_GameControllerAxis axis; int dir; SDL_Scancode key; } axes[] =
++    {
++        { SDL_CONTROLLER_AXIS_LEFTX,        -1, SDL_SCANCODE_LEFT  },
++        { SDL_CONTROLLER_AXIS_LEFTX,         1, SDL_SCANCODE_RIGHT },
++        { SDL_CONTROLLER_AXIS_LEFTY,        -1, SDL_SCANCODE_UP    },
++        { SDL_CONTROLLER_AXIS_LEFTY,         1, SDL_SCANCODE_DOWN  },
++        { SDL_CONTROLLER_AXIS_TRIGGERLEFT,   1, SDL_SCANCODE_Q     },
++        { SDL_CONTROLLER_AXIS_TRIGGERRIGHT,  1, SDL_SCANCODE_W     },
++    };
++    const EventThread::ControllerState &pad = EventThread::controllerState;
++
++    for (const auto &b : buttons)
++        if (pad.buttons[b.button])
++            keys[b.key] = 1;
++
++    for (const auto &a : axes)
++        if (pad.axes[a.axis] * a.dir > JAXIS_THRESHOLD)
++            keys[a.key] = 1;
++}
++
+ /* Keyboard binding */
+ /* Keyboard state seen by this frame: keys held now, plus keys that went down
+  * and up again since an earlier frame (see EventThread::keyTapped). Each such
+@@ -1093,6 +1134,7 @@ struct InputPrivate
+     {
+         
+         memcpy(rawStates, frameKeyStates, SDL_NUM_SCANCODES);
++        addControllerKeys(rawStates);
+         
+         for (int i = 0; i < SDL_NUM_SCANCODES; i++)
+         {
+diff --git a/src/input/keybindings.cpp b/src/input/keybindings.cpp
+index 187a2cc..a8b9359 100644
+--- a/src/input/keybindings.cpp
++++ b/src/input/keybindings.cpp
+@@ -166,6 +166,9 @@ BDescVec genDefaultBindings(const Config &conf)
+ 	addAxisBinding(d, SDL_CONTROLLER_AXIS_LEFTX, Positive, Input::Right);
+ 	addAxisBinding(d, SDL_CONTROLLER_AXIS_LEFTY, Negative, Input::Up   );
+ 	addAxisBinding(d, SDL_CONTROLLER_AXIS_LEFTY, Positive, Input::Down );
++	/* Retrodex: both pairs of shoulder buttons are L and R. */
++	addAxisBinding(d, SDL_CONTROLLER_AXIS_TRIGGERLEFT,  Positive, Input::L);
++	addAxisBinding(d, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, Positive, Input::R);
+ 
+ 	return d;
+ }

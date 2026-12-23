@@ -49,3 +49,4 @@ credentials/
 # iOS engine and emulators, downloaded by the podspec
 modules/retrodex-engine/ios/Engine/
 modules/retrodex-engine/ios/Emu/
+cloud/phone-test/pictures/
