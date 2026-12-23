@@ -1,0 +1,115 @@
+diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
+index 1e4d50a..2abcf24 100644
+--- a/libretrodroid/src/main/cpp/libretrodroid.cpp
++++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
+@@ -15,6 +15,7 @@
+  *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  */
+ 
++#include <optional>
+ #include <jni.h>
+ 
+ #include <EGL/egl.h>
+@@ -314,13 +315,18 @@ void LibretroDroid::loadGameFromPath(const std::string& gamePath) {
+     game_info.path = Utils::cloneToCString(gamePath);
+     game_info.meta = nullptr;
+ 
++    // Retrodex: the core copies what it needs while loading (libretro does not
++    // promise the data for longer), so the file goes away at the end of this
++    // function. It used to stay in memory for the whole game: 512 MB for the
++    // biggest DS games.
++    std::optional<Utils::GameFile> file;
+     if (system_info.need_fullpath) {
+         game_info.data = nullptr;
+         game_info.size = 0;
+     } else {
+-        struct Utils::ReadResult file = Utils::readFileAsBytes(gamePath);
+-        game_info.data = file.data;
+-        game_info.size = file.size;
++        file.emplace(gamePath);
++        game_info.data = file->data();
++        game_info.size = file->size();
+     }
+ 
+     bool result = core->retro_load_game(&game_info);
+diff --git a/libretrodroid/src/main/cpp/utils/utils.cpp b/libretrodroid/src/main/cpp/utils/utils.cpp
+index e12e597..870579c 100644
+--- a/libretrodroid/src/main/cpp/utils/utils.cpp
++++ b/libretrodroid/src/main/cpp/utils/utils.cpp
+@@ -18,6 +18,9 @@
+ #include <iostream>
+ #include <fstream>
+ #include <unistd.h>
++#include <fcntl.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
+ 
+ #include "utils.h"
+ #include "../log.h"
+@@ -36,6 +39,34 @@ Utils::ReadResult Utils::readFileAsBytes(const std::string &filePath) {
+     return ReadResult { size, bytes };
+ }
+ 
++Utils::GameFile::GameFile(const std::string &filePath) {
++    int fd = open(filePath.c_str(), O_RDONLY | O_CLOEXEC);
++    if (fd >= 0) {
++        struct stat info {};
++        if (fstat(fd, &info) == 0 && info.st_size > 0) {
++            // Private and writable: a core that touched its input would change
++            // only its own copy, never the file.
++            void* area = mmap(nullptr, info.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
++            if (area != MAP_FAILED) {
++                bytes = area;
++                length = info.st_size;
++                mapped = true;
++            }
++        }
++        close(fd);
++    }
++    if (!mapped) {
++        ReadResult file = readFileAsBytes(filePath);
++        bytes = file.data;
++        length = file.size;
++    }
++}
++
++Utils::GameFile::~GameFile() {
++    if (mapped) munmap(bytes, length);
++    else delete[] static_cast<char*>(bytes);
++}
++
+ Utils::ReadResult Utils::readFileAsBytes(const int fileDescriptor) {
+     FILE* file = fdopen(fileDescriptor, "r");
+     size_t size = getFileSize(file);
+diff --git a/libretrodroid/src/main/cpp/utils/utils.h b/libretrodroid/src/main/cpp/utils/utils.h
+index 48f3e3b..9f0c453 100644
+--- a/libretrodroid/src/main/cpp/utils/utils.h
++++ b/libretrodroid/src/main/cpp/utils/utils.h
+@@ -30,6 +30,27 @@ public:
+     static ReadResult readFileAsBytes(const std::string &filePath);
+     static ReadResult readFileAsBytes(const int fileDescriptor);
+ 
++    /**
++     * Retrodex: a whole file, only for as long as this object lives. The file
++     * is mapped, so the system can take its pages back while it is read; it is
++     * copied in memory only where mapping is refused.
++     */
++    class GameFile {
++    public:
++        explicit GameFile(const std::string &filePath);
++        ~GameFile();
++        GameFile(const GameFile&) = delete;
++        GameFile& operator=(const GameFile&) = delete;
++
++        const void* data() const { return bytes; }
++        size_t size() const { return length; }
++
++    private:
++        void* bytes = nullptr;
++        size_t length = 0;
++        bool mapped = false;
++    };
++
+     static const char* cloneToCString(const std::string &input);
+ 
+     static size_t getFileSize(FILE* file);
