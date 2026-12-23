@@ -224,7 +224,9 @@
     "playDownloadedBody": "Redémarrez Retrodex pour l'installer : cela prend quelques secondes et vos jeux et sauvegardes sont conservés.",
     "restartInstall": "Redémarrer et installer",
     "playError": "La mise à jour a échoué. Réessayez plus tard ou mettez à jour depuis le Play Store.",
-    "elsewhereBody": "Retrodex {{version}} est sortie. Si tu l'as prise sur Google Play, mets-la à jour là-bas. Sinon, tu la trouveras là où tu as téléchargé celle-ci."
+    "elsewhereBody": "Retrodex {{version}} est sortie. Si tu l'as prise sur Google Play, mets-la à jour là-bas. Sinon, tu la trouveras là où tu as téléchargé celle-ci.",
+    "keepPlaying": "Continuer à jouer",
+    "fromBrowser": "Télécharger dans le navigateur"
   },
   "online": {
     "section": "Joueurs en ligne",
@@ -275,18 +277,26 @@
   "resolved": {
     "titleOne": "Problème résolu !",
     "titleMany": "Problèmes résolus !",
-    "bodyOneBefore": "Tu te souviens de l'erreur dans ",
-    "bodyOneAfter": " ? Nous l'avons corrigée, grâce au rapport envoyé par ton téléphone.",
-    "bodyManyBefore": "Nous avons corrigé ",
     "errors_one": "{{count}} erreur",
     "errors_other": "{{count}} erreurs",
-    "bodyManyAfter": " que tu as eues, grâce aux rapports envoyés par ton téléphone.",
     "whatWeFixed": "Ce que nous avons corrigé",
     "unknownGame": "Retrodex",
     "genericNote": "Une erreur qui t'était arrivée",
     "hintRestart": "La correction est déjà téléchargée : redémarre Retrodex pour l'avoir, ça prend une seconde.",
     "hintActive": "La correction est déjà active : reprends là où tu t'étais arrêté.",
-    "backToPlaying": "Retour au jeu"
+    "backToPlaying": "Retour au jeu",
+    "autoOneBefore": "Quand tu as eu une erreur dans ",
+    "autoOneAfter": ", Retrodex nous a envoyé tout seul un rapport anonyme. Tu n'avais rien à faire : nous l'avons déjà corrigée.",
+    "autoManyBefore": "Quand tu as eu ",
+    "autoManyAfter": ", Retrodex nous a envoyé tout seul des rapports anonymes. Tu n'avais rien à faire : nous les avons déjà corrigées.",
+    "reportOneBefore": "Tu nous avais signalé un problème dans ",
+    "reportOneAfter": ". Nous l'avons corrigé : merci pour ton signalement !",
+    "reportManyBefore": "Tu nous avais signalé ",
+    "reportManyAfter": ". Nous les avons corrigés : merci pour tes signalements !",
+    "mixedManyBefore": "Nous avons corrigé ",
+    "mixedManyAfter": " : tu nous en as signalé certains, et Retrodex a trouvé les autres tout seul avec un rapport anonyme.",
+    "problems_one": "{{count}} problème",
+    "problems_other": "{{count}} problèmes"
   },
   "cloud": {
     "section": "Compte et sauvegardes",
@@ -508,7 +518,9 @@
       "reportsBody": "Quand un jeu ou l'app plante, Retrodex envoie aux développeurs le message d'erreur, le journal, les noms du jeu et du patch, les versions et un code aléatoire. Jamais de sauvegardes, de fichiers de jeu ni de données personnelles."
     },
     "updates": {
-      "apkHintBrowser": "Se télécharge dans le navigateur ({{mb}} Mo). Ouvre ensuite le fichier téléchargé pour l'installer : les jeux et les sauvegardes sont conservés."
+      "apkHintBrowser": "Se télécharge dans le navigateur ({{mb}} Mo). Ouvre ensuite le fichier téléchargé pour l'installer : les jeux et les sauvegardes sont conservés.",
+      "apkHint": "Le téléchargement se fait dans Retrodex ({{mb}} Mo) pendant que tu joues, puis il suffit de le redémarrer : les jeux et les sauvegardes sont conservés.",
+      "downloadError": "Retrodex n'a pas pu se mettre à jour tout seul. Télécharge la nouvelle version dans le navigateur, puis ouvre le fichier : les jeux et les sauvegardes sont conservés."
     },
     "resolved": {
       "bodyOneAfter": " ? Nous l'avons corrigée, grâce au rapport envoyé par ton PC.",
@@ -541,7 +553,8 @@
       "gamesFolderBody": "Pour les experts : tu peux aussi copier ici le dossier d'un jeu (avec Game.ini) ou son .zip. La Bibliothèque le trouve toute seule."
     },
     "updates": {
-      "apkHintBrowser": "Le téléchargement se fait dans le navigateur ({{mb}} Mo). Ouvre ensuite le fichier téléchargé, ferme Retrodex et glisse la nouvelle version dans Applications : les jeux et les sauvegardes restent."
+      "apkHintBrowser": "Le téléchargement se fait dans le navigateur ({{mb}} Mo). Ouvre ensuite le fichier téléchargé, ferme Retrodex et glisse la nouvelle version dans Applications : les jeux et les sauvegardes restent.",
+      "downloadError": "Retrodex n'a pas pu se mettre à jour tout seul. Télécharge la nouvelle version dans le navigateur, ouvre le fichier, ferme Retrodex et glisse la nouvelle version dans Applications : les jeux et les sauvegardes sont conservés."
     },
     "resolved": {
       "bodyOneAfter": " ? Nous l'avons corrigée, grâce au rapport envoyé par ton Mac.",

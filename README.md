@@ -12,7 +12,7 @@
 <p align="center">
   <b><a href="https://retrodex.it/en">retrodex.it</a></b> ·
   <a href="https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex">Google Play</a> ·
-  <a href="https://github.com/nelloascioneweb/retrodex/releases/latest">Latest APK</a> ·
+  <a href="https://github.com/nelloascioneweb/retrodex/releases/latest">Latest version</a> ·
   <a href="https://retrodex.it/en/guide">Guide</a>
 </p>
 
@@ -26,7 +26,7 @@
 | --- | --- |
 | Android (64-bit) | On [Google Play](https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex) and as an [APK](https://github.com/nelloascioneweb/retrodex/releases/latest) |
 | iPhone and iPad | Closed test on TestFlight |
-| Windows and Mac | Coming with version 0.2.17 |
+| Windows (64-bit) and Mac (macOS 12 or later) | [Installer and disk image](https://github.com/nelloascioneweb/retrodex/releases/latest) |
 
 ## What it does
 
@@ -41,16 +41,12 @@
 - **GBA and DS games** run on [mGBA](https://mgba.io) and [melonDS DS](https://github.com/JesseTG/melonds-ds), in the same Library and with the same buttons.
 - **Library:** last played game first with *Continue*, the others as pixel-art cartridges, play time,
   patch language and author, covers (from the game, from [SteamGridDB](https://www.steamgriddb.com) or picked from the phone).
-- **Saves:** export and import from the Library (e.g. to move a save from a PC).
+- **Saves:** safety copies on the device, export and import from the Library, and an optional sign-in (Google or Apple)
+  that keeps them in the cloud, to start on the phone and continue on the computer.
 - **Languages:** Italian, English, Spanish and French.
 
 Retrodex is a generic player, like a video player for movies:
 **it does not include or link to any game or patch.** You only use files you already have.
-
-## Next
-
-- Optional sign-in with cloud saves, to start on the phone and continue on the computer
-- Retrodex for Windows and Mac
 
 ## Tech stack
 

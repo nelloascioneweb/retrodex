@@ -7,6 +7,8 @@ name: iOS simulator check
 on:
   workflow_dispatch:
   push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
     paths:
       - ".github/workflows/ios-check.yml"
       - "modules/retrodex-engine/ios/**"

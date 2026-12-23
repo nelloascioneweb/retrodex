@@ -1,6 +1,6 @@
 # Retrodex – Privacy Policy
 
-_Last updated: 22 December 2026 (optional account and cloud saves, Windows app)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
+_Last updated: 23 December 2026 (updates of the Windows and Mac apps)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
 
 Retrodex is a free, open-source app (GPL v3) for playing games made with
 RPG Maker XP that you already own. It is developed by niohammer as a hobby
@@ -66,7 +66,8 @@ Retrodex checks for small updates of the app (Expo EAS Update). The update serve
 receives the app version and the platform (Android), as with any app download.
 The Google Play version is updated by Google Play.
 
-The Windows app only checks on GitHub whether a newer version exists.
+The Windows and Mac apps look on GitHub for newer versions and corrections and download
+them from there. GitHub receives only what any download sends, such as the IP address.
 
 ### 5. Account and cloud saves (only if you sign in)
 
@@ -134,7 +135,7 @@ new date.
 
 # Informativa sulla privacy (italiano)
 
-_Ultimo aggiornamento: 22 dicembre 2026 (account facoltativo e salvataggi nel cloud, app per Windows)_
+_Ultimo aggiornamento: 23 dicembre 2026 (aggiornamenti delle app per Windows e Mac)_
 
 Retrodex è un'app gratuita e open source (GPL v3) per giocare ai giochi creati con
 RPG Maker XP che possiedi già. È sviluppata da niohammer come progetto amatoriale.
@@ -204,7 +205,8 @@ Retrodex controlla i piccoli aggiornamenti dell'app (Expo EAS Update). Il server
 riceve la versione dell'app e la piattaforma (Android), come per qualsiasi
 download. La versione del Google Play si aggiorna tramite Google Play.
 
-L'app per Windows controlla soltanto su GitHub se esiste una versione più recente.
+Le app per Windows e Mac cercano su GitHub versioni più recenti e correzioni e le
+scaricano da lì. GitHub riceve solo ciò che ogni download invia, come l'indirizzo IP.
 
 ### 5. Account e salvataggi nel cloud (solo se accedi)
 

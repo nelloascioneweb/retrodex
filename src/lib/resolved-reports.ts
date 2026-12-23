@@ -23,6 +23,8 @@ export type FixedProblem = {
   ids: number[];
   game?: string;
   note?: FixNote;
+  /** The player wrote the report ("Report a problem"); otherwise Retrodex sent it by itself. */
+  reported: boolean;
 };
 
 type ServerItem = {
@@ -31,6 +33,8 @@ type ServerItem = {
   game_folder?: string | null;
   note?: FixNote | null;
   fixed_in?: string | null;
+  /** Report kind: "user_report" when the player sent it (servers before 23/12 leave it out). */
+  kind?: string | null;
 };
 
 const SEEN_KEY = 'retrodex.resolved.seen';
@@ -105,10 +109,11 @@ export function groupProblems(items: ServerItem[]): FixedProblem[] {
   for (const item of items) {
     const game = item.game_title?.trim() || item.game_folder?.trim() || undefined;
     const note = item.note && typeof item.note === 'object' ? item.note : undefined;
-    const key = `${game ?? ''}\u0000${JSON.stringify(note ?? null)}`;
+    const reported = item.kind === 'user_report';
+    const key = `${reported ? 'r' : 'a'}\u0000${game ?? ''}\u0000${JSON.stringify(note ?? null)}`;
     const group = groups.get(key);
     if (group) group.ids.push(item.id);
-    else groups.set(key, { ids: [item.id], game, note });
+    else groups.set(key, { ids: [item.id], game, note, reported });
   }
   return [...groups.values()];
 }

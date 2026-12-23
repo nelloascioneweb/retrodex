@@ -1,7 +1,6 @@
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
-import * as Updates from 'expo-updates';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -18,7 +17,8 @@ import { LANGUAGES, type LanguagePreference } from '@/i18n';
 import { useLanguage } from '@/i18n/language-context';
 import { ApkBody, ElsewhereBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
-import { checkNow, restartOnUpdate, useAppUpdates } from '@/lib/app-updates';
+import { checkNow, restartOnUpdate, useAppUpdates, useSmallUpdate } from '@/lib/app-updates';
+import { runningUpdate } from '@/lib/running-update';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
 import { keyNames } from '@/lib/key-names';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
@@ -399,7 +399,7 @@ function PixelDivider() {
 function UpdatesCard() {
   const { t } = useTranslation();
   const { apk, apkDownload, play, playDownload, elsewhere, checking, checkResult } = useAppUpdates();
-  const { isUpdatePending } = Updates.useUpdates();
+  const { pending: isUpdatePending } = useSmallUpdate();
   return (
     <Card style={styles.list}>
       <InfoRow label={t('settings.version')} value={Constants.expoConfig?.version ?? '-'} />
@@ -434,14 +434,15 @@ function UpdatesCard() {
   );
 }
 
-/** Which JS bundle is running: the one inside the APK or an EAS Update. */
+/** Which JS bundle is running: the one inside the app or a newer one (EAS Update, on a computer newer pages). */
 function updateLabel(embedded: string): string {
-  if (Updates.isEmbeddedLaunch || !Updates.updateId) return embedded;
-  const date = Updates.createdAt;
+  const update = runningUpdate();
+  if (!update) return embedded;
+  const date = update.created;
   const when = date
     ? `${date.getDate()}/${date.getMonth() + 1} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
     : '';
-  return `${when} · ${Updates.updateId.slice(0, 8)}`.trim();
+  return `${when} · ${update.id.slice(0, 8)}`.trim();
 }
 
 function InfoRow(props: { label: string; value: string; divider?: boolean; link?: boolean }) {

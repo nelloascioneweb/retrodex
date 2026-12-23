@@ -65,7 +65,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
   canManageSaves: () => true,
   canManageArt: () => true,
   apkUpdatesAllowed: () => true,
-  desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound', later), onFiles },
+  desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound pageWaiting pageWorks checkPage restartPage downloadApp installApp', later), pageRunning: now('pageRunning'), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event)!.add(listener);
