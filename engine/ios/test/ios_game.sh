@@ -104,6 +104,15 @@ if [ $RESULT = 0 ]; then
     grep -i "ruby\|error\|crash\|\[QA\]" "$OUT/qa-app.log" | tail -300 > "$OUT/qa/app-log.txt" || true
     rm -f "$OUT/qa-app.log"
     echo "--- problems"; cat "$OUT/qa/problems.txt" 2>/dev/null || echo none
+    # What the screen showed when a part crashed or hung, and the end of its
+    # log, also in the job log (the artifact needs a download to be seen).
+    for png in "$OUT"/qa/*-HANG-*.png "$OUT"/qa/*-CRASH-*.png "$OUT"/qa/*-TIME-*.png; do
+      [ -f "$png" ] || continue
+      part=$(basename "$png" | cut -d- -f1)
+      echo "--- $part log (end)"; tail -40 "$OUT/qa/$part/$part.txt" 2>/dev/null || ls "$OUT/qa/$part"
+      sips -s format jpeg -s formatOptions 50 -Z 480 "$png" --out /tmp/qa-shot.jpg >/dev/null 2>&1 && \
+        echo "picture $(basename "$png" .png): $(base64 < /tmp/qa-shot.jpg | tr -d '\n')"
+    done
   fi
   endstep
 fi
