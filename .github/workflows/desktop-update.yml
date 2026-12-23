@@ -35,9 +35,12 @@ jobs:
           [ "$GITHUB_REF_NAME" = "ota/$VERSION" ] || { echo "::error::$GITHUB_REF_NAME, but app.json says $VERSION"; exit 1; }
           [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = false ] || { echo "::error::v$VERSION is not out yet"; exit 1; }
           # The program itself stays the installed one: new pages cannot ask it for new functions.
-          git diff --exit-code "v$VERSION" HEAD -- desktop/src/bridge.ts desktop/src/preload.ts || {
-            echo "::error::The program's functions changed after v$VERSION: this needs a new version, or a branch from v$VERSION with only the corrections"; exit 1; }
+          # "desktop-<version>" when its files were replaced after the release (desktop-replace.yml).
+          PROGRAM="v$VERSION"; ! git rev-parse -q --verify "refs/tags/desktop-$VERSION" >/dev/null || PROGRAM="desktop-$VERSION"
+          git diff --exit-code "$PROGRAM" HEAD -- desktop/src/bridge.ts desktop/src/preload.ts || {
+            echo "::error::The program's functions changed after $PROGRAM: this needs a new version, or a branch from $PROGRAM with only the corrections"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "PROGRAM=$PROGRAM" >> "$GITHUB_ENV"
       - name: The app's pages
         run: |
           npm ci --ignore-scripts
@@ -45,7 +48,7 @@ jobs:
       # Tried in the program of the released version, not in the one of this commit.
       - name: The released app opens with them
         run: |
-          git worktree add "$RUNNER_TEMP/released" "v$VERSION"
+          git worktree add "$RUNNER_TEMP/released" "$PROGRAM"
           cp desktop/test/updates.mjs "$RUNNER_TEMP/released/desktop/test/"
           cp scripts/pack-pages.mjs "$RUNNER_TEMP/released/scripts/"
           cd "$RUNNER_TEMP/released/desktop"

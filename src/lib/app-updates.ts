@@ -245,13 +245,7 @@ export function isPlayUnavailable(e: unknown): boolean {
   return PLAY_UNAVAILABLE.test(message);
 }
 
-/** Play does not count the app as taken from Play by this phone's account. */
-export function isNotFromPlay(e: unknown): boolean {
-  const message = e instanceof Error ? e.message : String(e ?? '');
-  return /Install Error\(-10\)/.test(message);
-}
-
-/** Play build not owned by Play here: is there a newer version on GitHub? (announced only) */
+/** Play build that Play offers no update for: is there a newer version on GitHub? (announced only, never downloaded) */
 async function checkElsewhere(force: boolean): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   const saved = await AsyncStorage.getItem(ELSEWHERE_CHECK_KEY);
@@ -276,11 +270,11 @@ async function checkPlay(force: boolean): Promise<boolean> {
   } catch (e) {
     if (!isPlayUnavailable(e)) throw e;
     setState({ play: null });
-    return isNotFromPlay(e) ? checkElsewhere(force) : false;
+    return checkElsewhere(force);
   }
   if (!info) {
     setState({ play: null });
-    return false;
+    return checkElsewhere(force);
   }
   if (info.status === 'downloaded') {
     setState({
@@ -296,7 +290,10 @@ async function checkPlay(force: boolean): Promise<boolean> {
   }
   if (info.availability !== 'available' || (!info.flexibleAllowed && !info.immediateAllowed)) {
     setState({ play: null, playDownload: { phase: 'idle' } });
-    return false;
+    // Play offers nothing: a version still under review or rolling out, or
+    // an install that Play does not manage. Never say "up to date" while a
+    // newer Retrodex is out; the notice only tells where to get it.
+    return checkElsewhere(force);
   }
   const immediate =
     info.immediateAllowed && (!info.flexibleAllowed || (info.stalenessDays ?? 0) >= IMMEDIATE_AFTER_DAYS);
