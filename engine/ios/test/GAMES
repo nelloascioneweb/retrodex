@@ -1,3 +1,3 @@
 # Games tested by .github/workflows/ios-games.yml (slugs, empty = all)
-# run 9: groups of 3 games, at most 2 Macs at once; the 7 games GitHub left without a Mac
-fireash gsvitro pokemonz reunion unbreakableties unbound opalo
+# run 10: the 3 games GitHub left without a Mac
+reunion unbreakableties unbound
