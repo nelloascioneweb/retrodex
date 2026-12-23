@@ -69,6 +69,7 @@ static NSString *T(NSString *key)
   dispatch_once(&once, ^{
     table = @{
       @"it": @{
+        @"report": @"Segnala un problema", @"reported": @"Segnalazione salvata: verrà inviata quando torni alla Libreria.",
         @"continue": @"Continua", @"save": @"Salva stato", @"load": @"Carica stato",
         @"swap": @"Scambia schermi", @"library": @"Torna alla libreria",
         @"saved": @"Stato salvato nello slot %d", @"loaded": @"Caricato lo slot %d",
@@ -87,6 +88,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria è piena. Vai alla schermata Home senza chiudere Retrodex, elimina qualcosa, poi torna qui e tocca Riprova.", @"menu": @"Menu",
       },
       @"en": @{
+        @"report": @"Report a problem", @"reported": @"Report saved: it will be sent when you go back to the Library.",
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
         @"swap": @"Swap screens", @"library": @"Back to library",
         @"saved": @"State saved in slot %d", @"loaded": @"Slot %d loaded",
@@ -105,6 +107,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"The storage is full. Go to the Home screen without closing Retrodex, delete something, then come back here and tap Try again.", @"menu": @"Menu",
       },
       @"es": @{
+        @"report": @"Informar de un problema", @"reported": @"Informe guardado: se enviará cuando vuelvas a la Biblioteca.",
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
         @"swap": @"Intercambiar pantallas", @"library": @"Volver a la biblioteca",
         @"saved": @"Estado guardado en la ranura %d", @"loaded": @"Ranura %d cargada",
@@ -123,6 +126,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria está llena. Ve a la pantalla de inicio sin cerrar Retrodex, elimina algo, vuelve aquí y toca Reintentar.", @"menu": @"Menú",
       },
       @"fr": @{
+        @"report": @"Signaler un problème", @"reported": @"Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque.",
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
         @"swap": @"Inverser les écrans", @"library": @"Retour à la bibliothèque",
         @"saved": @"État sauvegardé dans l'emplacement %d", @"loaded": @"Emplacement %d chargé",
@@ -147,6 +151,11 @@ static NSString *T(NSString *key)
   return t[key] ?: table[@"en"][key] ?: key;
 }
 
+// The emulator's last log lines and the ROM's name and size, for "Report a problem".
+static NSString *gEmuLogLines = @"";
+static NSObject *gEmuLogLock = [NSObject new];
+static NSString *gRomName;
+static long long gRomSize = -1;
 static void EmuLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 static void EmuLog(NSString *format, ...)
 {
@@ -156,6 +165,15 @@ static void EmuLog(NSString *format, ...)
   va_end(args);
   // stdout too: the simulator checks read it.
   printf("[retrodex-emu] %s\n", text.UTF8String);
+  // The last lines, for "Report a problem".
+  static NSMutableArray<NSString *> *lines;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ lines = [NSMutableArray array]; });
+  @synchronized(gEmuLogLock) {
+    [lines addObject:[NSString stringWithFormat:@"%@ %@", [NSDate date], text]];
+    if (lines.count > 200) [lines removeObjectAtIndex:0];
+    gEmuLogLines = [lines componentsJoinedByString:@"\n"];
+  }
   fflush(stdout);
   NSLog(@"[retrodex-emu] %@", text);
 }
@@ -1669,10 +1687,39 @@ static __weak RetrodexEmuViewController *gScreen;
   [menu addAction:[UIAlertAction actionWithTitle:T(@"restart") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak confirmRestart];
   }]];
+  [menu addAction:[UIAlertAction actionWithTitle:T(@"report") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [weak reportProblem];
+  }]];
   [menu addAction:[UIAlertAction actionWithTitle:T(@"library") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
     [weak exitGame];
   }]];
   [self presentViewController:menu animated:YES completion:nil];
+}
+
+// "Report a problem", as in the RPG menu: the module saves it as a report of
+// the player (RetrodexInGameMenu), sent from the Library. What helps for a
+// GBA/DS game, never the ROM or the saves.
+- (void)reportProblem
+{
+  CGRect b = self.view.bounds;
+  NSDictionary *extra = @{
+    @"console": _system ?: @"",
+    @"core": [self isDS] ? @"melonDS DS" : @"mGBA",
+    @"title": _gameTitle ?: @"",
+    @"rom_name": gRomName ?: @"",
+    @"rom_size": @(gRomSize),
+    @"layout": _mode == RetrodexEmuModeGBA ? @"GBA" : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
+    @"screens_swapped": @(_swapped),
+    @"orientation": b.size.width > b.size.height ? @"landscape" : @"portrait",
+    @"screen": [NSString stringWithFormat:@"%.0fx%.0f", b.size.width, b.size.height],
+    @"fps": @(gFps),
+  };
+  NSString *log;
+  @synchronized(gEmuLogLock) { log = gEmuLogLines; }
+  [NSNotificationCenter.defaultCenter postNotificationName:@"RetrodexInGameMenu" object:self
+                                                  userInfo:@{ @"action": @"report", @"extra": extra, @"log": log ?: @"" }];
+  [self closeMenu];
+  [self toast:T(@"reported") seconds:4];
 }
 
 - (void)showSlots:(BOOL)saving
@@ -2087,6 +2134,8 @@ static void CoreOptions(NSString *system)
   gCore.get_system_info(&info);
   struct retro_game_info game = {};
   std::string path = rom.fileSystemRepresentation;
+  gRomName = rom.lastPathComponent;
+  gRomSize = [[NSFileManager.defaultManager attributesOfItemAtPath:rom error:nil] fileSize];
   game.path = path.c_str();
   if (!info.need_fullpath) {
     int fd = open(path.c_str(), O_RDONLY);

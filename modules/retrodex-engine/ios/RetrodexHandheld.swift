@@ -386,6 +386,8 @@ enum RetrodexHandheld {
     guard FileManager.default.fileExists(atPath: rom.path) else {
       throw Exception(name: "ERR_NO_GAME", description: "ROM missing in \(dir.path)", code: "ERR_NO_GAME")
     }
+    // "Report a problem" in the game menu saves the report for this game.
+    RetrodexInGameMenu.gamePath = dir.path
     var error: NSString?
     let started = RetrodexEmulator.launchRom(rom.path, system: system, title: meta["title"] as? String ?? dir.lastPathComponent,
                                              saveDir: RetrodexPaths.saveDir(for: dir).path, completion: ended, error: &error)

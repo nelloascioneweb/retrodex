@@ -569,7 +569,8 @@ enum RetrodexPaths {
 }
 
 /// "Import saves" / "Export saves" in the in-game menu (RetrodexGamepad.mm):
-/// the same pickers as the Library, shown over the game.
+/// the same pickers as the Library, shown over the game. "Report a problem"
+/// (RPG and GBA/DS menus): a report of the player, sent from the Library.
 enum RetrodexInGameMenu {
   private static var observer: NSObjectProtocol?
   static var gamePath: String?
@@ -580,6 +581,19 @@ enum RetrodexInGameMenu {
       forName: Notification.Name("RetrodexInGameMenu"), object: nil, queue: .main
     ) { note in
       guard let path = gamePath, let vc = note.object as? UIViewController else { return }
+      if (note.userInfo?["action"] as? String) == "report" {
+        var report: [String: Any] = [
+          "kind": "user_report",
+          "message": "Problem reported by the player",
+          "game_path": path,
+          "extra": note.userInfo?["extra"] as? [String: Any] ?? [:],
+        ]
+        if let log = note.userInfo?["log"] as? String, !log.isEmpty { report["log_tail"] = String(log.suffix(8000)) }
+        if let data = try? JSONSerialization.data(withJSONObject: report), let json = String(data: data, encoding: .utf8) {
+          RetrodexReports.save(json)
+        }
+        return
+      }
       let export = (note.userInfo?["action"] as? String) == "export"
       RetrodexSavesPicker.present(export: export, gamePath: path, from: vc, reply: .init(
         resolve: { result in
