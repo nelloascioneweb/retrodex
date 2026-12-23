@@ -16,7 +16,7 @@ import { COMPONENTS, CREDITS } from '@/constants/credits';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { LANGUAGES, type LanguagePreference } from '@/i18n';
 import { useLanguage } from '@/i18n/language-context';
-import { ApkBody, PlayBody } from '@/components/update-prompt';
+import { ApkBody, ElsewhereBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates } from '@/lib/app-updates';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
@@ -398,7 +398,7 @@ function PixelDivider() {
 /** Installed version, running update and "Check for updates". */
 function UpdatesCard() {
   const { t } = useTranslation();
-  const { apk, apkDownload, play, playDownload, checking, checkResult } = useAppUpdates();
+  const { apk, apkDownload, play, playDownload, elsewhere, checking, checkResult } = useAppUpdates();
   const { isUpdatePending } = Updates.useUpdates();
   return (
     <Card style={styles.list}>
@@ -409,6 +409,8 @@ function UpdatesCard() {
           <ApkBody apk={apk} download={apkDownload} />
         ) : play ? (
           <PlayBody play={play} download={playDownload} />
+        ) : elsewhere && !isUpdatePending ? (
+          <ElsewhereBody apk={elsewhere} />
         ) : isUpdatePending ? (
           <>
             <Text style={styles.updatesStatus}>{t('updates.otaTitle')}</Text>
