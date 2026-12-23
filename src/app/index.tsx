@@ -64,7 +64,13 @@ import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { TextPrompt } from '@/components/text-prompt';
 import { pagesWork } from '@/lib/app-updates';
-import { reportProblem } from '@/lib/error-report';
+import {
+  completeGameReport,
+  dropGameReport,
+  REPORT_MIN_LETTERS,
+  reportProblem,
+  waitingGameReports,
+} from '@/lib/error-report';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import {
   cartridgeCover,
@@ -276,6 +282,40 @@ export default function LibraryScreen() {
     setReportFor(null);
     // An iPhone shows no message while the box above is closing.
     setTimeout(() => Alert.alert(t('library.reportDone'), t('library.reportDoneText')), 400);
+  };
+
+  // A report made from a game's own menu: sent once the player says what happened.
+  const [gameReport, setGameReport] = useState<{ id: string; title: string } | null>(null);
+  const askWaiting = useCallback(() => {
+    const next = waitingGameReports()[0];
+    if (!next) return setGameReport(null);
+    const clean = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+    const game = (engine ? listGames() : []).find((g) => clean(g.path) === clean(next.gamePath));
+    setGameReport({ id: next.id, title: game?.title ?? next.gamePath.split(/[\\/]/).filter(Boolean).pop() ?? '' });
+  }, [engine]);
+  useEffect(() => {
+    // A report left from the last time (the app was closed in the game).
+    const first = setTimeout(askWaiting, 1500);
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && askWaiting());
+    const ended = addGameEndedListener(() => askWaiting());
+    return () => {
+      clearTimeout(first);
+      sub.remove();
+      ended.remove();
+    };
+  }, [askWaiting]);
+  const sendWaiting = (text: string) => {
+    if (gameReport) completeGameReport(gameReport.id, text);
+    setGameReport(null);
+    setTimeout(() => {
+      Alert.alert(t('library.reportDone'), t('library.reportDoneText'));
+      askWaiting();
+    }, 400);
+  };
+  const dropWaiting = () => {
+    if (gameReport) dropGameReport(gameReport.id);
+    setGameReport(null);
+    setTimeout(askWaiting, 400);
   };
 
   // The safety copies of a game, to choose one.
@@ -679,10 +719,23 @@ export default function LibraryScreen() {
         title={reportFor ? t('library.report') : null}
         hint={t('library.reportHint')}
         long
+        minLength={REPORT_MIN_LETTERS}
         confirmLabel={t('library.reportGo')}
         cancelLabel={t('library.cancel')}
         onConfirm={runReport}
         onClose={() => setReportFor(null)}
+      />
+
+      <TextPrompt
+        key={`report-game-${gameReport?.id ?? 'none'}`}
+        title={gameReport && !reportFor ? t('library.report') : null}
+        hint={t('library.reportFromGame', { game: gameReport?.title ?? '' })}
+        long
+        minLength={REPORT_MIN_LETTERS}
+        confirmLabel={t('library.reportGo')}
+        cancelLabel={t('library.reportDrop')}
+        onConfirm={sendWaiting}
+        onClose={dropWaiting}
       />
 
       <ActionSheet
