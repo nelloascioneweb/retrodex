@@ -70,7 +70,7 @@ class RetrodexEngineModule : Module() {
 
   /** Folder that contains Game.ini: [dir] itself or a subfolder (max 3 levels). */
   private fun findGameFolder(dir: File, depth: Int = 0): File? {
-    if (File(dir, "Game.ini").isFile) return dir
+    if (File(dir, "Game.ini").isFile || GameNames.adopt(dir)) return dir
     if (depth >= 3) return null
     return dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }
       ?.firstNotNullOfOrNull { findGameFolder(it, depth + 1) }
@@ -223,6 +223,7 @@ class RetrodexEngineModule : Module() {
           .minByOrNull { it.length }
           ?.substringBeforeLast('/')
           ?.plus("/")
+          ?: GameNames.find(names)?.first?.let { p -> names.first { it.startsWith(p, ignoreCase = true) }.take(p.length) }
           ?: ""
       }
       val root = dest.canonicalFile
@@ -373,7 +374,7 @@ class RetrodexEngineModule : Module() {
     val hasIni = base.any { it == "game.ini" }
     val hasScripts = lower.any { it.endsWith("data/scripts.rxdata") || it.endsWith("data/scripts.rvdata") || it.endsWith("data/scripts.rvdata2") }
     val hasArchive = base.any { it in gameMarkers }
-    if (hasIni && (hasScripts || hasArchive)) return "game"
+    if (hasIni && (hasScripts || hasArchive) || GameNames.find(names) != null) return "game"
     // An installer whose data Retrodex can apply itself (see AdaptivePatch).
     if (AdaptivePatch.dataPrefix(names) != null) return "files"
     // Any other Windows installer (e.g. a .bat + a PowerShell script)
@@ -758,7 +759,9 @@ class RetrodexEngineModule : Module() {
    * whose files best match the game's top-level entries (Data, Graphics…).
    */
   private fun patchRoot(names: List<String>, game: File): String {
-    val top = (game.list() ?: emptyArray()).map { it.lowercase() }.toSet() +
+    val here = (game.list() ?: emptyArray()).map { it.lowercase() }
+    // Uranium.ini here: Uranium.rgssad in the patch is the game's (see GameNames).
+    val top = here.toSet() + here.filter { it.endsWith(".ini") }.map { it.removeSuffix(".ini") + ".rgssad" } +
       setOf("data", "graphics", "audio", "fonts", "plugins", "game.ini")
     val prefixes = names.flatMap { n ->
       val parts = n.split('/').dropLast(1)
@@ -919,6 +922,7 @@ class RetrodexEngineModule : Module() {
    * plugin updater is turned off (it would try to download updates).
    */
   private fun prepareForAndroid(game: File) {
+    GameNames.adopt(game)
     game.walkTopDown().maxDepth(3)
       .filter { it.isFile && it.nameWithoutExtension.equals("pu_config", true) && it.length() < 256 * 1024 }
       .forEach { cfg ->
@@ -1637,7 +1641,7 @@ class RetrodexEngineModule : Module() {
       extractZip(zip, dest) { done, total ->
         sendEvent("onExtractProgress", mapOf("path" to path, "done" to done, "total" to total))
       }
-      if (!File(dest, "Game.ini").isFile) {
+      if (!GameNames.adopt(dest)) {
         throw IOException("Game.ini not found in the archive")
       }
       zip.delete()

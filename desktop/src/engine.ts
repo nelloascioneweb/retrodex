@@ -58,6 +58,7 @@ import {
   titleFromName,
   writeNdsIcon,
 } from './handheld';
+import { adoptNames, gameIni } from './names';
 import { findCartridge, findRpg, placeOf, type Root } from './outside';
 import { isSaveName, Saves, sha256 } from './saves';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
@@ -241,7 +242,7 @@ export class Engine {
 
   private iniTitle(game: string): string | null {
     try {
-      const raw = readFileSync(join(game, 'Game.ini'));
+      const raw = readFileSync(gameIni(game)!);
       let text = raw.toString('utf8');
       if (text.includes('\uFFFD')) text = new TextDecoder('windows-1252').decode(raw);
       return /^\uFEFF?\s*title\s*=\s*(.+?)\s*$/im.exec(text)?.[1] ?? null;
@@ -302,7 +303,7 @@ export class Engine {
 
   /** The file, or the whole folder for an extracted game: the player picks its Game.exe or drops the folder. */
   picked = (path: string): Picked => {
-    const inGame = /\.(exe|ini)$/i.test(path) && !!child(dirname(path), 'Game.ini');
+    const inGame = /\.(exe|ini)$/i.test(path) && !!gameIni(dirname(path));
     const uri = isFolder(path) ? (findGame(path) ?? path) : inGame ? dirname(path) : path;
     const size = isFolder(uri) ? filesIn(uri).reduce((n, f) => n + f.size, 0) : statSync(uri).size;
     return { uri, name: basename(uri), size };
@@ -413,6 +414,7 @@ export class Engine {
       if (!found) throw new CodedError('ERR_NOT_A_GAME', 'Game.ini not found in the archive');
       const base = (folder ? name : name.replace(/\.[^.]*$/, '')).replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game';
       const dest = this.freeFolder(base);
+      adoptNames(found);
       turnUpdaterOff(found);
       await move(found, dest);
       this.writeMeta(dest, {
@@ -589,6 +591,7 @@ export class Engine {
           if (++written % 50 === 0) report(0.5 + (0.5 * written) / files.length);
         }
       }
+      adoptNames(game);
       turnUpdaterOff(game);
       this.writeMeta(game, {
         patchName: name,
@@ -1164,8 +1167,8 @@ async function copyFolder(from: string, to: string, files: Entry[], report: (par
 
 /** The folder with Game.ini: this one or a subfolder (at most 3 levels). */
 function findGame(dir: string, depth = 0): string | null {
+  if (gameIni(dir)) return dir;
   const names = readdirSync(dir, { withFileTypes: true });
-  if (names.some((n) => n.isFile() && n.name.toLowerCase() === 'game.ini')) return dir;
   if (depth >= 3) return null;
   for (const n of names.filter((x) => x.isDirectory()).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const hit = findGame(join(dir, n.name), depth + 1);

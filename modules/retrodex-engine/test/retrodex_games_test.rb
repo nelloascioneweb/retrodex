@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1379,6 +1379,74 @@ class RetrodexGamesTest < Minitest::Test
     assert_in_delta 0.016, RetrodexDelta.seconds(16_000), 1e-9
     assert_equal 500_000, RetrodexDelta.micro(0.5)
     assert_equal 500_000, RetrodexDelta.micro(500_000)
+  end
+
+  # Scripts of Ruby 1.8: any byte could be in the text.
+  def test_old_accented_letters_in_scripts
+    old = "a = \"caf\xE9\"\n".b
+    out = RetrodexScriptNames.fix_encoding(old)
+    assert out.valid_encoding?
+    assert_equal "a = \"café\"\n", out
+    good = "a = \"café\"\n"
+    assert_nil RetrodexScriptNames.fix_encoding(good)
+    assert_equal good, RetrodexScriptNames.fix_encoding(good.b)
+  end
+
+  # Uranium.exe reads Uranium.ini and Uranium.rgssad; here they are Game.*.
+  def test_game_with_another_program_name
+    Dir.mktmpdir do |d|
+      Dir.chdir(d) do
+        File.write("Game.ini", "[Game]\nScripts=Data\\Scripts.rxdata\n")
+        File.write("Uranium.ini", "[Game]\r\nScripts=Data\\Scripts.rxdata\r\n")
+        File.write("desktop.ini", "[x]\n")
+        assert_equal ["Uranium"], RetrodexScriptNames.program_names
+      end
+    end
+    src = "a='.\\Uranium.ini'\nb=\"Uranium.rgssad\"\nc=\"Uranium.rxdata\"\nd='Pokemon Uranium.ini'\n"
+    assert_equal "a='.\\Game.ini'\nb=\"Game.rgssad\"\nc=\"Uranium.rxdata\"\nd='Pokemon Uranium.ini'\n", RetrodexScriptNames.fix_names(src, ["Uranium"])
+    assert_nil RetrodexScriptNames.fix_names("x = 1\n", ["Uranium"])
+  end
+
+  def test_uranium_events
+    cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
+    list = [cmd.(102, ["Adventure", "Controls", "Reconfigure Controls", "No Info Needed"], 4),
+            cmd.(402, 0, "Adventure"), cmd.(0), cmd.(402, 1, "Controls"), cmd.(0),
+            cmd.(402, 2, "Reconfigure Controls"), cmd.(355, "x"), cmd.(0), cmd.(402, 3, "No Info Needed"), cmd.(0), cmd.(404)]
+    RetrodexUranium.fix_intro(list)
+    assert_equal [["Adventure", "Controls", "No Info Needed"], 3], list[0].parameters
+    assert_equal [0, 1, 2], list.select { |c| c.code == 402 }.map { |c| c.parameters[0] }
+    assert_equal 8, list.length
+    RetrodexUranium.fix_intro(list)
+    assert_equal 8, list.length, "only once"
+    list = [cmd.(111, 11, 11), cmd.(111, 11, 13), cmd.(101, "Hold Z when you press the Action button to mark a "), cmd.(101, "Hold it")]
+    RetrodexUranium.fix_list(list)
+    assert_equal [11, 12], list[0].parameters
+    assert_equal [11, 13], list[1].parameters
+    assert_equal "Hold B when you press A to mark a ", list[2].parameters[0]
+    assert_equal "Hold it", list[3].parameters[0]
+  end
+
+  # exit! alone gave status 1, which the app reports as a crash.
+  def test_a_game_that_closes_itself_ends_well
+    ended = []
+    base = Class.new { define_method(:exit!) { |status = false| ended << status } }
+    game = Class.new(base) { include RetrodexExit }
+    game.prepend(RetrodexExit)
+    game.new.exit!
+    game.new.exit!(3)
+    assert_equal [true, 3], ended
+    assert Process.singleton_class.ancestors.first == RetrodexExit
+  end
+
+  def test_anil_changes
+    map = "      elsif Input.trigger?(Input::BACK)\n        if !$game_system.menu_disabled && !$game_player.moving?\n"
+    assert_includes RetrodexSource.apply(map, RetrodexAnil::SCENE_MAP, "test"), "Input.trigger?(Input::ACTION)"
+    turbo = "        if !@boton_turbo\n          @boton_turbo = Sprite.new\n        elsif @boton_turbo\n          x\n"
+    out = RetrodexSource.apply(turbo, RetrodexAnil::TURBO, "test")
+    assert_includes out, "elsif @boton_turbo && @retrodex_speed != $GameSpeed"
+    vsync = "  \"parameters\"  => [_INTL(\"Sí\"), _INTL(\"No\")],\n  \"condition\"   => proc { next !$joiplay },\n"
+    assert_includes RetrodexSource.apply(vsync, [RetrodexAnil::OPTIONS[2]], "test"), "proc { next false }"
+    refute RetrodexAnil.game?
   end
 
 end

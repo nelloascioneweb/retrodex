@@ -86,7 +86,7 @@ enum RetrodexImport {
     let hasIni = base.contains("game.ini")
     let hasScripts = lower.contains { $0.hasSuffix("data/scripts.rxdata") || $0.hasSuffix("data/scripts.rvdata") || $0.hasSuffix("data/scripts.rvdata2") }
     let hasArchive = base.contains { gameMarkers.contains($0) }
-    if hasIni && (hasScripts || hasArchive) { return "game" }
+    if hasIni && (hasScripts || hasArchive) || RetrodexNames.find(names) != nil { return "game" }
     if adaptiveDataPrefix(names) != nil { return "files" }
     let hasInstaller = base.contains { $0.hasSuffix(".bat") || $0.hasSuffix(".ps1") || $0.hasSuffix(".cmd") || $0.hasSuffix(".exe") }
     let top: Set<String> = ["data", "graphics", "audio", "fonts", "plugins"]
@@ -180,7 +180,7 @@ enum RetrodexImport {
   /// Folder with Game.ini: [dir] or a subfolder, up to 3 levels down.
   static func findGameFolder(_ dir: URL, depth: Int = 0) -> URL? {
     let fm = FileManager.default
-    if fm.fileExists(atPath: dir.appendingPathComponent("Game.ini").path) { return dir }
+    if fm.fileExists(atPath: dir.appendingPathComponent("Game.ini").path) || RetrodexNames.adopt(dir) { return dir }
     if depth == 0 && RetrodexHandheld.isHandheldGame(dir) { return dir }
     if depth >= 3 { return nil }
     let subs = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
@@ -203,7 +203,9 @@ enum RetrodexImport {
 
   static func patchRoot(_ names: [String], game: URL) -> String {
     let fm = FileManager.default
-    let top = Set(((try? fm.contentsOfDirectory(atPath: game.path)) ?? []).map { $0.lowercased() })
+    let here = ((try? fm.contentsOfDirectory(atPath: game.path)) ?? []).map { $0.lowercased() }
+    // Uranium.ini here: Uranium.rgssad in the patch is the game's (see RetrodexNames).
+    let top = Set(here + here.filter { $0.hasSuffix(".ini") }.map { String($0.dropLast(4)) + ".rgssad" })
       .union(["data", "graphics", "audio", "fonts", "plugins", "game.ini"])
     var prefixes = Set<String>()
     for n in names {
@@ -270,6 +272,7 @@ enum RetrodexImport {
   }
 
   static func prepareGame(_ game: URL) {
+    RetrodexNames.adopt(game)
     let renamed = composeNames(game)
     if renamed > 0 { print("[retrodex] composed \(renamed) file names (NFC) in \(game.lastPathComponent)") }
     let fm = FileManager.default

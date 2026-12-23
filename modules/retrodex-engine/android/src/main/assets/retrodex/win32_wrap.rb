@@ -660,6 +660,9 @@ begin
 			next if $retrodex_raise_count >= 200
 			# Syntax checks of the Ruby 1.8 fixer (RetrodexRuby18.error_at) are expected.
 			next if e.is_a?(SyntaxError) && (e.backtrace || []).any? { |l| l.include?('error_at') }
+			# Old Essentials' picture cache looks for pictures already freed: normal,
+			# and each has its own number, so they alone would fill the list.
+			next if e.is_a?(RangeError) && e.message =~ /recycled object|is not id value/
 			where = (e.backtrace || [])[0, 1].join
 			key = "#{e.class}|#{e.message.to_s[0, 200]}|#{where}"
 			next if $retrodex_raise_seen[key]
@@ -1103,6 +1106,77 @@ end
 RetrodexPC.run if $RETRODEX_DESKTOP
 # <<< retrodex-pc
 
+# >>> retrodex-exit (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Kernel.exit! with nothing else ends the program with status 1, which the app
+# takes for a crash (Anil's VSync option and its forced update close the game
+# this way). A game that closes itself on purpose ends well, and the log says
+# where.
+module RetrodexExit
+	def exit!(status = true)
+		System.puts("[Retrodex] the game closed itself (exit!) at #{caller(1, 1)&.first}") rescue nil
+		super(status)
+	end
+end
+[Kernel.singleton_class, Process.singleton_class, Object].each { |k| k.prepend(RetrodexExit) }
+# <<< retrodex-exit
+
+# >>> retrodex-script-names (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Two things RPG Maker XP let a game do that the engine and Retrodex do not
+# expect, made regular before anything else looks at the scripts.
+module RetrodexScriptNames
+	# Ruby 1.8 took any byte in a script. One Windows-1252 letter (the "e" with
+	# an accent in Uranium's Battle Tower) makes the text invalid UTF-8, and every
+	# search in it raises ArgumentError: Retrodex's own fixes stopped there.
+	def self.fix_encoding(src)
+		return nil if src.encoding == Encoding::UTF_8 && src.valid_encoding?
+		text = src.dup.force_encoding(Encoding::UTF_8)
+		return text if text.valid_encoding?
+		text.scrub do |bytes|
+			bytes.force_encoding(Encoding::Windows_1252).encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+		end
+	end
+
+	# A game whose program is not called Game (Uranium.exe, with Uranium.ini and
+	# Uranium.rgssad): when it is added, the app gives those files the names that
+	# every other game has, and leaves the original .ini next to Game.ini. Here
+	# the scripts that look for them by name find them.
+	def self.program_names
+		Dir.entries('.').filter_map do |f|
+			next unless f =~ /\A(.+)\.ini\z/i
+			name = $1
+			next if name.casecmp?('Game')
+			name if File.binread(f, 4096) =~ /^[ \t]*Scripts[ \t]*=/i
+		end
+	rescue SystemCallError
+		[]
+	end
+
+	def self.fix_names(src, names)
+		out = names.reduce(src) do |text, name|
+			text.gsub(/(?<![\w ])#{Regexp.escape(name)}\.(?=(?:ini|rgssad|rgss2a|rgss3a)\b)/i, 'Game.')
+		end
+		out == src ? nil : out
+	end
+
+	def self.run
+		names = program_names
+		$RGSS_SCRIPTS.each do |s|
+			next unless s.is_a?(Array) && s[3].is_a?(String)
+			if (text = fix_encoding(s[3]))
+				System.puts("[Retrodex] #{s[1]}: old accented letters fixed") if text.b != s[3].b
+				s[3] = text
+			end
+			next if names.empty? || !(text = fix_names(s[3], names))
+			s[3] = text
+			System.puts("[Retrodex] #{s[1]}: reads the files of #{names.join(', ')} by their new names")
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] script names not fixed: #{e.class}: #{e.message}") rescue nil
+	end
+end
+RetrodexScriptNames.run
+# <<< retrodex-script-names
+
 # The engine's own Ruby files (rbconfig.rb), installed by the app: on PC every
 # Ruby finds RbConfig, here the folder must be on the load path. Games made for
 # mkxp-z (e.g. Pokemon Reborn) load rubygems, which needs it.
@@ -1482,9 +1556,10 @@ module RetrodexStringInput18
 		c.is_a?(String) ? c.getbyte(0) : c
 	end
 
-	# Marshal.load of current Ruby reads with getbyte (1.8 used getc).
+	# Marshal.load of current Ruby reads with getbyte (1.8 used getc). In
+	# Uranium the class is an IO, whose own getbyte reads a file it never opened.
 	def getbyte
-		defined?(super) ? super : getc
+		defined?(super) && !is_a?(IO) ? super : getc
 	end
 
 	# String#each (lines) no longer exists.
@@ -2576,6 +2651,8 @@ def load_data(file, *rest)
 		raise if real == file
 		super(real, *rest)
 	end
+	# load_data(file, true): the file's bytes, not its data.
+	return data if rest[0]
 	RetrodexSource.data_hooks.each do |re, blk|
 		next unless file.to_s =~ re
 		begin
@@ -4843,6 +4920,644 @@ module RetrodexReunion
 end
 # <<< retrodex-reunion
 
+# >>> retrodex-uranium (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Uranium 1.4.1 (Essentials 16 with parts of 17, for RPG Maker XP and
+# Ruby 1.8, in an encrypted archive). What it gets from Windows libraries comes
+# from the engine: music and sounds (FMOD through "RGSS Linker"), the moving
+# pattern of the stat changes (KleinBitmap.dll). Its texts are cut into words
+# by regexps on bytes, an error in today's Ruby. Phone buttons like the other
+# games: X/START menu (was B), B runs when held (was Z), SELECT key items (was
+# F5), L/R pages, Y automatic running (was Z in the pause menu). Its own page
+# to choose the keys gives way to Retrodex's page. Game files untouched.
+module RetrodexUranium
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: Mega'],
+			['Y', 'Corsa automatica: attiva o disattiva'],
+			['L', 'Pagina su negli elenchi'],
+			['R', "Pagina gi\u00f9 negli elenchi"],
+			['SELECT', "Strumenti base. Pok\u00e9dex: cerca"],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). In battle: Mega'],
+			['Y', 'Automatic running: on or off'],
+			['L', 'Page up in lists'],
+			['R', 'Page down in lists'],
+			['SELECT', "Key Items. Pok\u00e9dex: search"],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: Mega"],
+			['Y', "Correr autom\u00e1tico: activar o desactivar"],
+			['L', "P\u00e1gina arriba en las listas"],
+			['R', "P\u00e1gina abajo en las listas"],
+			['SELECT', "Objetos clave. Pok\u00e9dex: buscar"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', "Interagis et confirme (textes aussi)"],
+			['B', "Retour. Maintiens-le pour courir"],
+			['X', "Ouvre le menu (START aussi). Combat : M\u00e9ga"],
+			['Y', "Course automatique : active ou d\u00e9sactive"],
+			['L', "Page pr\u00e9c\u00e9dente dans les listes"],
+			['R', 'Page suivante dans les listes'],
+			['SELECT', "Objets rares. Pok\u00e9dex : chercher"],
+		],
+	}
+
+	# Every picture is looked for with five endings, and each missing one was an
+	# error raised and caught (20 thousandths of a second a picture on a phone).
+	FILES = [
+		["def pbGetFileChar(file)\n  file=canonicalize(file)\n",
+		 "def pbGetFileChar(file)\n  file=canonicalize(file)\n  return File.open(file, 'rb') { |f| f.read(1) } if File.file?(file)\n  return nil if !System.file_exist?(file)\n"],
+	]
+
+	# What the game asks for -> keys, as the phone's buttons send them. Fixed: a
+	# save from a computer can hold other keys, that a phone has no button for.
+	KEYS = {
+		2 => [0x28], 4 => [0x25], 6 => [0x27], 8 => [0x26],
+		13 => [0x43, 0x0D, 0x20], # C: phone A
+		12 => [0x58, 0x1B],       # B
+		11 => [0x5A],             # A: phone X and START
+		17 => [0x51, 0x21],       # L
+		18 => [0x57, 0x22],       # R
+		25 => [0x41, 0x74],       # F5: phone SELECT
+	}
+	Y_KEY = 0x44
+
+	def self.keys(button)
+		KEYS[button]
+	end
+
+	BINDINGS = [
+		['return $PokemonSystem.keyboardBindings[button] || buttonToKeyOld(button)',
+		 'return RetrodexUranium.keys(button) || buttonToKeyOld(button)'],
+	]
+
+	# One letter of a language written without spaces.
+	CJK = <<~'RUBY'
+		module CJKUtils
+			module WordRegexp
+				HanZi = /[\u4E00-\u9FA5]/
+				Kana = /[\u3041-\u3093\u30A1-\u30F6\u30FC]/
+				HangulSyllables = /[\uAC00-\uD7AF]/
+				HangulJamo = /[\u1100-\u11FF]/
+				HangulJamoExtendedA = /[\uA960-\uA97F]/
+				HangulJamoExtendedB = /[\uD7B0-\uD7FF]/
+				HangulCompatibilityJamo = /[\u3130-\u318F]/
+				Hangul = /[\uAC00-\uD7FF\u1100-\u11FF\uA960-\uA97F\u3130-\u318F]/
+				CJK = /(#{HanZi}|#{Kana}|#{Hangul})/
+				LatinCharSet = /[a-zA-Z\u00C0-\u00FF\u0100-\u017E]/
+				FullWidthLatin = /[\uFF21-\uFF3A\uFF41-\uFF5A]/
+				FullWidthNumber = /[\uFF10-\uFF19]/
+				GreekCharSet = /[\u0386-\u03CE]/
+				WesternLatinWord = /(?:#{LatinCharSet}|#{GreekCharSet}|#{FullWidthLatin}|[0-9]|#{FullWidthNumber})+\-?/
+				NotAllowedAtStartSet = /[\)\]\}>\.,\!?;:\-~"\'%]/
+				NotAllowedAtStartFullWidth = /[\u2019\u201D\u2026\u203A\u3001\u3002\u3009\u300B\u300D\u300F\u3011\u3015\u3017\uFE5E\uFF01\uFF09\uFF0C\uFF0D\uFF1A\uFF1B\uFF1E\uFF1F\uFF3D\uFF5E]/
+				NotAllowedAtStart = /(?:#{NotAllowedAtStartSet}|#{NotAllowedAtStartFullWidth})/
+				NotAllowedAtEndSet = /[\(\[\{<\$@]/
+				NotAllowedAtEndFullWidth = /[\uFE64\uFE5D\uFF08\uFF1C\u3010\u300A\u3016\u3008\u3014\u300C\u300E\u201C\u2018\u2039]/
+				NotAllowedAtEnd = /(?:#{NotAllowedAtEndSet}|#{NotAllowedAtEndFullWidth})/
+				WordRegexp = /#{NotAllowedAtEnd}*(#{HanZi}|#{Kana}|#{Hangul}|#{WesternLatinWord}|\S)#{NotAllowedAtStart}*/
+			end
+		end
+	RUBY
+	CJK_OLD = /^  module WordRegexp\n.*?^  end\n/m
+
+	DRAW_TEXT = [
+		['#{CJKUtils::WordRegexp::WordRegexp}[ \r\t\f]*)/n)', '#{CJKUtils::WordRegexp::WordRegexp}[ \r\t\f]*)/)'],
+	]
+
+	# "RGSS Linker.dll" and "RGSS FmodEx.dll": the game's Audio already knows how
+	# to play with the engine when FMOD is not its library.
+	LINKER = "module Kernel\n  def self.load_module(*args); end\nend\n"
+	AUDIO = [
+		["  ::FmodEx.init(64)\n", ''],
+		["  @library = ::FmodEx\n", "  @library = nil\n  module ::FmodEx; end\n"],
+		# The place where the music stopped for a battle: the engine knows it.
+		["  def bgm_play(file_name, volume = 100, pitch = 100)\n", "  def bgm_position\n    bgm_pos\n  end\n  def bgm_play(file_name, volume = 100, pitch = 100, position = nil)\n"],
+		['return @bgm_play.call(file_name, volume, pitch) if', 'return @bgm_play.call(file_name, volume, pitch, *position) if'],
+	]
+
+	# KleinBitmap.dll: only what the game uses (the arrows of a stat going up or
+	# down that run over the battler), with the engine's own sprite pattern.
+	KLEIN = <<~'RUBY'
+		KLEIN_BFUNCS_WORKING = true
+
+		class Bitmap
+			def retrodex_scroll(dy)
+				dy %= height
+				return if dy == 0
+				copy = clone
+				clear
+				blt(0, dy, copy, Rect.new(0, 0, width, height - dy))
+				blt(0, 0, copy, Rect.new(0, height - dy, width, dy))
+				copy.dispose
+			end
+
+			def scroll_up(speed = 1); retrodex_scroll(-speed); end
+			def scroll_down(speed = 1); retrodex_scroll(speed); end
+		end
+
+		class Sprite
+			# alpha: how much of the sprite itself is left.
+			def set_pattern(pattern, alpha, everyframe = false)
+				self.pattern = pattern
+				self.pattern_tile = true
+				self.pattern_blend_type = 0
+				self.pattern_opacity = [[255 - alpha, 0].max, 255].min
+			end
+
+			def delete_pattern
+				self.pattern = nil
+			end
+		end
+
+		def klein_bitmap_version; 1; end
+	RUBY
+
+	SCENE_MAP = [
+		["    if Input.trigger?(Input::B) || $mouse.rightClick?\n",
+		 "    RetrodexUranium.toggle_run if Input.triggerex?(RetrodexUranium::Y_KEY)\n    if Input.trigger?(Input::A) || $mouse.rightClick?\n"],
+	]
+	RUN = [['return Input.press?(Input::A) && ', 'return Input.press?(Input::B) && ']]
+	RUN_TOGGLE = [
+		['toggle=(!$PokemonGlobal.runToggle && Input.press?(Input::A)) || (!Input.press?(Input::A) && $PokemonGlobal.runToggle)',
+		 'toggle=($PokemonGlobal.runToggle ? !Input.press?(Input::B) : Input.press?(Input::B))'],
+	]
+	PAUSE_MENU = [
+		["      if Input.trigger?(Input::B) || $mouse.rightClick?\n",
+		 "      if Input.trigger?(Input::B) || Input.trigger?(Input::A) || $mouse.rightClick?\n"],
+		['if @sprites["iconRun"] && (Input.trigger?(Input::A) ||', 'if @sprites["iconRun"] && (Input.triggerex?(RetrodexUranium::Y_KEY) ||'],
+	]
+
+	def self.toggle_run
+		return if pbMapInterpreterRunning? || !$PokemonGlobal || !$PokemonGlobal.runningShoes
+		$PokemonGlobal.runToggle = !$PokemonGlobal.runToggle
+		pbSEPlay('BW2MenuChoose')
+	end
+
+	# The size of the window: here the screen is what it is, and "full screen"
+	# (from a computer's settings) gave a picture of no size at all.
+	SCREEN = [["  factor=[0.5,1.0,2.0,-1][factor] if !norecalc\n", "  factor=1.0 if !norecalc\n"]]
+	OPTIONS = [
+		["    @sprites[\"option\"]=Window_PokemonOption.new(@PokemonOptions,0,\n",
+		 "    RetrodexUranium.options(@PokemonOptions, @HELPTEXT)\n    @sprites[\"option\"]=Window_PokemonOption.new(@PokemonOptions,0,\n"],
+	]
+	CONTROLS_HELP = {
+		'it' => 'Mostra i comandi del gioco.', 'en' => 'Shows the controls of the game.',
+		'es' => 'Muestra los controles del juego.', 'fr' => 'Affiche les commandes du jeu.',
+	}
+
+	# No window size and no vibration of a Windows controller; "Set Controls"
+	# shows Retrodex's page.
+	def self.options(list, help)
+		gone = [_INTL('Screen Size'), _INTL('Vibration'), _INTL('Test Vibration')]
+		(list.length - 1).downto(0) do |i|
+			if gone.include?(list[i].name)
+				list.delete_at(i)
+				help.delete_at(i)
+			elsif list[i].name == _INTL('Set Controls')
+				list[i] = ButtonOption.new(_INTL('CONTROLS'), proc { RetrodexKeysPage.show })
+				help[i] = RetrodexControls.pick(CONTROLS_HELP)
+			end
+		end
+	end
+
+	# The help of the first dialogue ("Controls").
+	HELP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]helpbg(\.png)?\z}i
+	HELP = <<~'RUBY'
+		class ButtonEventScene < EventScene
+			def initialize(viewport = nil)
+				super
+				Graphics.freeze
+				addImage(0, 0, "Graphics/Pictures/helpbg")
+				pictureWait
+				Graphics.transition(20)
+				onCTrigger.set(method(:pbOnScreen1))
+			end
+
+			def pbOnScreen1(scene, args)
+				Graphics.freeze
+				scene.dispose
+				Graphics.transition(20)
+			end
+		end
+	RUBY
+	NAMING_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]namingControls(\.png)?\z}i
+	MEGA_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]BATTLE[/\\]megaEvoButton(\.png)?\z}i
+
+	# Events read Z (held with C to flag a tile, to jump): it opens the menu now,
+	# so they read B. The texts that name the keys follow.
+	def self.fix_list(list)
+		list.each do |c|
+			if c.code == 111 && c.parameters == [11, 11]
+				c.parameters = [11, 12]
+			elsif c.code == 101 && c.parameters[0].is_a?(String)
+				text = c.parameters[0]
+				if text.start_with?('Hold Z w')
+					c.parameters[0] = text.sub('Hold Z', "Hold #{RetrodexControls.label('B')}")
+						.sub('the Action button', RetrodexControls.label('A'))
+				end
+			end
+		end
+	end
+
+	# First dialogue: "Reconfigure Controls" is left out of the choices.
+	def self.fix_intro(list)
+		i = list.index { |c| c.code == 102 && c.parameters[0].is_a?(Array) && c.parameters[0][2] == 'Reconfigure Controls' }
+		return unless i
+		from = (i...list.length).find { |n| list[n].code == 402 && list[n].parameters[0] == 2 }
+		to = (i...list.length).find { |n| list[n].code == 402 && list[n].parameters[0] == 3 }
+		return unless from && to && list[i].parameters[1] == 4
+		list[to].parameters[0] = 2
+		list.slice!(from...to)
+		list[i].parameters[0].delete_at(2)
+		list[i].parameters[1] = 3
+		RetrodexSource.log('Uranium: no choice of the keys in the first dialogue')
+	end
+
+	# When its music ends the title starts again. It used RPG Maker's reset,
+	# after which this game opens itself anew and closes.
+	TITLE = [
+		["    # Creates/updates the main title screen loop\n    self.update\n",
+		 "    # Creates/updates the main title screen loop\n    if catch(:retrodex_title) { self.update; nil }\n      $scene=Scene_Intro.new(@pics)\n      return\n    end\n"],
+		["    self.dispose(false)\n    raise Reset.new\n", "    self.dispose(false)\n    throw :retrodex_title, true\n"],
+	]
+
+	# The game's server closed years ago. Online features ran whatever program
+	# that address answered with, over an open connection: now they say, with the
+	# game's own words, that the server cannot be reached.
+	ONLINE = [
+		["def initializeOnline\n", "def initializeOnline\n  Kernel.pbMessage(_INTL(\"Failed to connect, the servers may be experiencing problems. Please try again later.\"))\n  return false\n"],
+	]
+	LOAD_MENU = [
+		["    commands[cmdVersionCheck=commands.length]=_INTL(\"Check for Updates\") #JV\n", ''],
+	]
+
+	# A line left from the tests of the game: Ctrl near a berry tree printed it.
+	BERRIES = [["p berryData if Input.trigger?(Input::CTRL)\n", "\n"]]
+
+	TITLE_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]Start(\.png)?\z}i
+
+	# "Press Space to Continue".
+	def self.draw_title(b)
+		b.clear
+		b.font.name = 'Power Red and Green' rescue nil
+		b.font.size = 32
+		text = RetrodexControls.press
+		y = RetrodexControls.ink_offset(b, b.height)
+		b.font.color = Color.new(40, 40, 48)
+		b.draw_text(2, y + 2, b.width, b.height, text, 1)
+		b.font.color = Color.new(248, 248, 248)
+		b.draw_text(0, y, b.width, b.height, text, 1)
+	end
+
+	# The Mega Evolution button of the battle: two states, with the key's letter.
+	def self.draw_mega(b)
+		return unless b.width == 116 && b.height == 96
+		[0, 48].each do |y|
+			(66..90).each { |x| b.blt(x, y + 4, b, Rect.new(60, y + 4, 1, 34)) }
+			RetrodexControls.symbol(b, 62, y + 7, 34, 28, 'X')
+		end
+	end
+
+	# A letter of a picture: the column at the left of it is drawn over it, then
+	# the button's name.
+	def self.letter(b, x, y, w, h, button, size, ink, edge = nil)
+		(x...x + w).each { |i| b.blt(i, y, b, Rect.new(x - 2, y, 1, h)) }
+		b.font.name = 'Power Red and Green' rescue nil
+		b.font.bold = true rescue nil
+		b.font.size = size
+		text = RetrodexControls.label(button)
+		ty = y + RetrodexControls.ink_offset(b, h)
+		if edge
+			b.font.color = edge
+			[[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [1, -1], [-1, 1]].each { |dx, dy| b.draw_text(x - 4 + dx * 2, ty + dy * 2, w + 8, h, text, 1) }
+		end
+		b.font.color = ink
+		b.draw_text(x - 4, ty, w + 8, h, text, 1)
+	end
+
+	WHITE = Color.new(248, 248, 248)
+	INK = Color.new(60, 60, 60)
+	PICTURES = {
+		# Automatic running in the pause menu: off and on.
+		'MENU/icon_run' => lambda do |b|
+			letter(b, 19, 25, 32, 34, 'Y', 30, Color.new(184, 184, 184), Color.new(88, 88, 88))
+			letter(b, 19, 109, 32, 34, 'Y', 30, WHITE, Color.new(192, 104, 16))
+		end,
+		'Mining/miningbg' => ->(b) { letter(b, 459, 223, 14, 18, 'X', 20, INK) },
+		'Voltorb Flip/boardbg' => lambda do |b|
+			b.fill_rect(45, 216, 38, 15, INK)
+			RetrodexControls.fit_text(b, 47, 216, 34, 15, RetrodexControls.label('X'), WHITE, 16, 1)
+			letter(b, 27, 334, 16, 34, 'B', 24, WHITE, INK)
+		end,
+	}
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Uranium\z/i ? true : false
+	end
+
+	def self.fix_words(src)
+		text = src.gsub("\r\n", "\n")
+		return nil unless text =~ CJK_OLD
+		"#{CJK}\n#{text.sub(CJK_OLD, '')}"
+	end
+
+	# Errors of the game itself: each of these stopped the game (or the battle's
+	# turn) with an error message, on the PC too.
+	BUGS = [
+		['***PokeBattle_Battler', [
+			['sbattler.effect[PBEffects::Toxic]', 'sbattler.effects[PBEffects::Toxic]'],
+			['sbattler.effectss[PBEffects::Toxic]', 'sbattler.effects[PBEffects::Toxic]'],
+			['pbCanIncreaseStatStage?(PBStats::DEF)', 'pbCanIncreaseStatStage?(PBStats::DEFENSE)'],
+			['self.species==PBSpecies::AEGISLASH', 'isConst?(self.species,PBSpecies,:AEGISLASH)'],
+		]],
+		# Immunity, Water Veil and Limber against a status; Own Tempo and a move
+		# that confuses its own user.
+		['* PokeBattle_BattlerEffects', [
+			['hasWorkingAbility(:OWNTEMPO) && !attacker.hasBypassingAbility', 'hasWorkingAbility(:OWNTEMPO)'],
+			["class PokeBattle_Battler\n", "class PokeBattle_Battler\n  def showMessages; true; end\n"],
+		]],
+		['***PokeBattle_MoveEffects', [
+			['attacker.effects[PBEffects::Attract]=user.index', 'attacker.effects[PBEffects::Attract]=opponent.index'],
+			['opponent.pbParnter.', 'opponent.pbPartner.'],
+			['@battle.isOpposing?(', '@battle.pbIsOpposing?('],
+			['hit the opposing {2}!",opponent', 'hit the opposing {2}!",nil,opponent'],
+			['flame hit {2}!",opponent', 'flame hit {2}!",nil,opponent'],
+			["            attacker.pbPartner.effects[PBEffects::MoveNext]=true\n", ''],
+			['!attacker.hasBypassAbility', '!attacker.hasBypassingAbility'],
+			['!attacker.hasBypassAbility', '!attacker.hasBypassingAbility'],
+			['!attacker.hasBypassAbility', '!attacker.hasBypassingAbility'],
+		]],
+		# Symbiosis: only the items that can be given.
+		['* PokeBattle_Battle', [
+			['(pbIsUnlosableItem(poke.pbPartner,poke.pbPartner.item) || pbIsUnlosableItem(poke,poke.item))', '!pbIsUnlosableItem(poke.pbPartner,poke.pbPartner.item) && !pbIsUnlosableItem(poke,poke.item)'],
+			['pbEffectMessage(poke.pbPartner)', 'pbDisplayEffect(poke.pbPartner)'],
+		]],
+		['* PItem_ItemEffects', [['scene.pbIsOpposing?(attacker.index)', 'battler.battle.pbIsOpposing?(battler.index)']]],
+		['PScreen_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
+		# Choosing a berry to plant.
+		['BW_Bag', [
+			["    if pbIsBerry?(item)\n    @bag.lastpocket=BERRYPOCKET\n    elsif pbIsMulch?(item)\n    @bag.lastpocket=MULCHPOCKET\n    end\n", "    @bag.lastpocket=BERRYPOCKET\n"],
+			["      if (!pbIsBerry?(item) && !@bag.lastpocket==BERRYPOCKET) || (!pbIsMulch?\n        (item) && @bag.lastpocket==MULCHPOCKET)\n", "      if !pbIsBerry?(item)\n"],
+		]],
+	]
+
+	def self.run
+		return unless game?
+		patch = RetrodexSource.method(:patch_script)
+		$RGSS_SCRIPTS.each do |s|
+			next unless s.is_a?(Array) && s[1].to_s == 'CJK Utilities' && (out = fix_words(s[3]))
+			s[3] = out
+			RetrodexSource.log('Uranium: words cut by letters')
+		end
+		patch.call('FileTests v17', 'Uranium: quicker search of the pictures', FILES)
+		patch.call('DrawText', 'Uranium: words cut by letters', DRAW_TEXT)
+		patch.call('RGSS Linker', 'Uranium: no Windows libraries', replace: LINKER)
+		patch.call('F-mod main script', 'Uranium: sounds played by the engine', AUDIO)
+		patch.call('Klein BitmapFunctions', 'Uranium: stat arrows drawn by the engine', replace: KLEIN)
+		patch.call('Control Binding', 'Uranium: phone buttons', BINDINGS)
+		patch.call('* Scene_Map', 'Uranium: X/START menu', SCENE_MAP)
+		patch.call('Game_Player_Visuals', 'Uranium: hold B to run', RUN)
+		patch.call('Scene_Controls v17', 'Uranium: phone controls page', replace: HELP)
+		patch.call('Extra Scripts', 'Uranium: hold B to run (automatic running)', RUN_TOGGLE)
+		patch.call('Uranium Pause Menu', 'Uranium: X/START close the menu', PAUSE_MENU)
+		patch.call('* Sprite_Resizer', 'Uranium: one screen size', SCREEN)
+		patch.call('BW_Options', 'Uranium: no window and vibration options', OPTIONS)
+		patch.call('Title Screen', 'Uranium: the title starts again', TITLE)
+		patch.call('Online Main', 'Uranium: closed online service', ONLINE)
+		patch.call('* PScreen_Load', 'Uranium: no search for updates', LOAD_MENU)
+		BUGS.each { |name, changes| patch.call(name, "Uranium: errors of #{name}", changes) }
+		patch.call('PField_BerryPlants', 'Uranium: test line', BERRIES)
+		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| RetrodexSource.each_list(map) { |list| fix_list(list) } }
+		RetrodexSource.on_load_data(/Map051\.rxdata\z/i) { |map| RetrodexSource.each_list(map) { |list| fix_intro(list) } }
+		RetrodexSource.on_load_data(/CommonEvents\.rxdata\z/i) { |all| all.compact.each { |c| fix_list(c.list) } }
+		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| RetrodexGSVitro.draw_naming(b) }
+		PICTURES.each do |name, draw|
+			RetrodexControls.modify_picture(%r{(\A|[/\\])Graphics[/\\]Pictures[/\\]#{name.split('/').join('[/\\\\]')}(\.png)?\z}i, &draw)
+		end
+		RetrodexControls.modify_picture(MEGA_PICTURE) { |b| draw_mega(b) }
+		RetrodexControls.replace_picture(TITLE_PICTURE, 512, 38) { |b| draw_title(b) }
+		RetrodexSource.log('Uranium: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Uranium changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-uranium
+
+# >>> retrodex-anil (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Anil / Indigo 4 (Game.ini title "Pokemon Anil", Essentials 21.1 made
+# with the "Base de Sky"). Its own keys were the other way round: X (phone B)
+# opened the menu and Z (phone X, START) held ran. Here B runs and X/START open
+# the menu, as in the other games. Page down of lists, Boxes and battle (S) had
+# no phone button: R does it. The pause menu's own shortcuts keep R for the
+# repel, and flying gets the left arrow.
+module RetrodexAnil
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', "Apri il menu (anche START). Borsa: ordina. In lotta: Mega"],
+			['Y', 'Oggetti registrati. Squadra: Box del PC'],
+			['L', "Velocit\u00e0 del gioco (1x, 2x, 2,5x)"],
+			['R', "Pagina gi\u00f9 negli elenchi. In lotta: Ball o info mossa"],
+			['SELECT', "Pagina su. Mappa: chi ti segue. In lotta: info"],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). Bag: sort. In battle: Mega'],
+			['Y', 'Registered items. Party: PC Boxes'],
+			['L', 'Game speed (1x, 2x, 2.5x)'],
+			['R', 'Page down in lists. In battle: Balls or move info'],
+			['SELECT', 'Page up. On the map: your follower. In battle: info'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Mochila: ordenar. En combate: Mega"],
+			['Y', 'Objetos registrados. Equipo: Cajas del PC'],
+			['L', 'Velocidad del juego (1x, 2x, 2,5x)'],
+			['R', "P\u00e1gina abajo en las listas. En combate: Balls o info del ataque"],
+			['SELECT', "P\u00e1gina arriba. Mapa: qui\u00e9n te sigue. En combate: info"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). Sac : trier. En combat : M\u00e9ga"],
+			['Y', "Objets enregistr\u00e9s. \u00c9quipe : Bo\u00eetes du PC"],
+			['L', 'Vitesse du jeu (1x, 2x, 2,5x)'],
+			['R', "Page suivante des listes. En combat : Balls ou infos capacit\u00e9"],
+			['SELECT', "Page pr\u00e9c\u00e9dente. Carte : qui te suit. En combat : infos"],
+		],
+	}
+
+	SCENE_MAP = [["      elsif Input.trigger?(Input::BACK)\n        if !$game_system.menu_disabled", "      elsif Input.trigger?(Input::ACTION)\n        if !$game_system.menu_disabled"]]
+	RUN = [["^ Input.press?(Input::ACTION)", "^ Input.press?(Input::BACK)"]]
+
+	# Every update made the turbo's picture again, 150 times each time it
+	# changed, and the old ones stayed in memory.
+	TURBO = [
+		["          @boton_turbo = Sprite.new\n", "          @boton_turbo = Sprite.new\n          @retrodex_speed = $GameSpeed\n"],
+		["        elsif @boton_turbo\n", "        elsif @boton_turbo && @retrodex_speed != $GameSpeed\n          @retrodex_speed = $GameSpeed\n          @boton_turbo.bitmap&.dispose\n"],
+	]
+
+	# VSync rewrote mkxp.json and closed the game; the window's size is the app's.
+	NO = "  \"condition\"   => proc { next false },\n"
+	OPTIONS = [
+		["  \"name\"        => _INTL(\"Entrada de Texto\"),\n", "  \"name\"        => _INTL(\"Entrada de Texto\"),\n  \"condition\"   => proc { next RetrodexControls.keyboard? },\n"],
+		["  \"order\"       => 120,\n  \"type\"        => EnumOption,\n  \"condition\"   => proc { next !$joiplay },\n", "  \"order\"       => 120,\n  \"type\"        => EnumOption,\n#{NO}"],
+		["  \"parameters\"  => [_INTL(\"S\u00ed\"), _INTL(\"No\")],\n  \"condition\"   => proc { next !$joiplay },\n", "  \"parameters\"  => [_INTL(\"S\u00ed\"), _INTL(\"No\")],\n#{NO}"],
+	]
+	TEXT_ENTRY = [["  if ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n", "  if RetrodexControls.keyboard? && ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n"]]
+
+	PLUGINS = [
+		# It looked for the network at four addresses before the title's menu, for
+		# an update that the app cannot do.
+		['Anil: no search for updates', [["\tdef check_for_updates(from_update_button=false)\n", "\tdef check_for_updates(from_update_button=false)\n\t\treturn\n"]]],
+		['Anil: pause menu buttons', [
+			["      if Input.trigger?(Input::JUMPDOWN) && $bag.has?(:POKERIDER)", "      RetrodexAnil.controls if Input.trigger?(Input::RIGHT)\n      if RetrodexAnil.fly? && $bag.has?(:POKERIDER)"],
+			["      elsif Input.trigger?(Input::BACK)\n        pbPlayCancelSE\n        break\n", "      elsif Input.trigger?(Input::BACK) || Input.trigger?(Input::ACTION)\n        pbPlayCancelSE\n        break\n"],
+		]],
+		['Anil: phone buttons in the pause menu', [
+			["['[S] Fly',", "[\"[\#{RetrodexAnil.key('<', 'S')}] Fly\","],
+			["[\"[A] Vial (", "[\"[\#{RetrodexControls.label('SELECT')}] Vial ("],
+			["['[D] Radar',", "[\"[\#{RetrodexControls.label('Y')}] Radar\","],
+			["[\"[W] Inf. Rep.\"", "[\"[\#{RetrodexControls.label('R')}] Inf. Rep.\""],
+			["[_INTL('[F1] Controls')", "[_INTL('[F1] Controls').sub('F1', RetrodexAnil.key('>', 'F1'))"],
+		]],
+		# Pictures of the party for who streams the game: a folder nobody sees.
+		['Anil: no streamer options', [
+			["  \"name\"        => _INTL(\"Modo Streamer\"),\n", "  \"name\"        => _INTL(\"Modo Streamer\"),\n#{NO}"],
+			["  \"name\"        => _INTL(\"Graficos streamer\"),\n", "  \"name\"        => _INTL(\"Graficos streamer\"),\n#{NO}"],
+		]],
+	]
+
+	def self.key(phone, pc)
+		RetrodexControls.keyboard? ? pc : phone
+	end
+
+	# Page down is on R too, except in the pause menu (repel).
+	module Buttons
+		%i[trigger? press? repeat? release?].each do |m|
+			define_method(m) do |b, *rest|
+				hit = super(b, *rest)
+				hit || (b == Input::Y ? super(Input::R, *rest) : hit)
+			end
+		end
+	end
+
+	def self.fly?
+		Input.trigger?(Input::LEFT) || (Input.trigger?(Input::Y) && !Input.trigger?(Input::R))
+	end
+
+	def self.controls
+		RetrodexKeysPage.show unless RetrodexControls.keyboard?
+	end
+
+	WHITE = Color.new(248, 248, 248)
+	BLACK = Color.new(0, 0, 0)
+
+	# The background at x is drawn again over a key's letter.
+	def self.cover(b, x, y, w, h, from)
+		column = Bitmap.new(1, h)
+		column.blt(0, 0, b, Rect.new(from, y, 1, h))
+		b.fill_rect(x, y, w, h, Color.new(0, 0, 0, 0))
+		(x...x + w).each { |i| b.blt(i, y, column, column.rect) }
+		column.dispose
+	end
+
+	# The pictures with a key's name, with the phone's (on a PC they are right).
+	PICTURES = {
+		'Plugins/Deluxe Battle Kit/skip_button' => ->(b) { RetrodexUranium.letter(b, 94, 11, 20, 22, 'X', 24, Color.new(248, 176, 48), BLACK) },
+		'Plugins/Enhanced Battle UI/menu_prompts' => lambda do |b|
+			[[3, 'SELECT'], [28, 'R'], [55, 'SELECT'], [80, 'R']].each do |y, name|
+				cover(b, 72, y, 20, 22, 70)
+				RetrodexControls.pill(b, 72, y + 1, name == 'R' ? 26 : 62, 19, name)
+			end
+		end,
+		'UI/Battle/cursor_mega' => lambda do |b|
+			cover(b, 84, 16, 16, 24, 80)
+			RetrodexControls.symbol(b, 80, 15, 26, 26, 'X')
+		end,
+		'UI/Battle/cursor_shift' => ->(b) { RetrodexUranium.letter(b, 19, 12, 13, 22, 'Y', 22, Color.new(240, 112, 72)) },
+		'UI/BetterMoveSummary/help_actionkey' => lambda do |b|
+			b.fill_rect(14, 2, 32, 18, Color.new(232, 232, 232))
+			RetrodexControls.symbol(b, 20, 1, 20, 20, 'X')
+		end,
+		'UI/Pokedex/bg_list' => ->(b) { draw_dex(b) },
+		'UI/Pokedex/bg_listsearch' => ->(b) { draw_dex(b) },
+		'UI/Summary/button_desc' => lambda do |b|
+			%w[A Y B].each_with_index do |name, i|
+				cover(b, 3, i * 28 + 2, 23, 23, 27)
+				RetrodexControls.symbol(b, 4, i * 28 + 3, 22, 22, name)
+			end
+		end,
+		'UI/Naming/overlay_controls' => ->(b) { draw_naming(b) },
+		'Translations/English/overlay_controls' => ->(b) { draw_naming(b) },
+	}
+
+	def self.draw_dex(b)
+		[[11, 'X'], [445, 'Y']].each do |x, name|
+			cover(b, x, 6, 28, 28, x - 4)
+			RetrodexControls.symbol(b, x, 7, 26, 26, name)
+		end
+	end
+
+	def self.draw_naming(b)
+		[[24, 254, 'Y'], [294, 80, 'B'], [376, 80, 'X']].each do |x, w, name|
+			fill = b.get_pixel(x + 4, 8)
+			b.fill_rect(x + 2, 3, w - 4, 12, fill)
+			RetrodexControls.fit_text(b, x, 1, w, 16, name, WHITE, 18, 1)
+		end
+	end
+
+	HELP_PICTURE = %r{(\A|[/\\])Graphics[/\\]UI[/\\]Controls help[/\\]bg_controles(\.png)?\z}i
+
+	def self.game?
+		return @game unless @game.nil?
+		title = RetrodexControls.game_title.b
+		@game = title.match?(/\APok(?:e|\xC3\xA9|\xE9)mon A(?:n|\xC3\xB1|\xF1)il\b/in) &&
+			($RGSS_SCRIPTS || []).any? { |s| s.is_a?(Array) && s[3].is_a?(String) && s[3].b.include?('module LBDSKY') }
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('Scene_Map', 'Anil: X/START menu', SCENE_MAP)
+		patch.call('Game_Player', 'Anil: hold B to run', RUN)
+		patch.call('Turbo', 'Anil: one picture of the turbo', TURBO)
+		patch.call('UI_Options', 'Anil: no window options', OPTIONS)
+		patch.call('UI_TextEntry', 'Anil: names with the letters on screen', TEXT_ENTRY)
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		PICTURES.each do |name, draw|
+			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
+			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+		end
+		RetrodexSource.log('Anil: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Anil changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-anil
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Bugs of Pokemon Essentials itself, in every game built on it, fixed in the
 # game's scripts as loaded (files untouched).
@@ -4872,8 +5587,8 @@ module RetrodexEssentialsFixes
 		src[0...i] + body.sub('msgwin.dispose', 'Kernel.pbDisposeMessageWindow(msgwin)') + src[j..-1]
 	end
 
-	# handle_input: Pokemon Z's Bag search (DP Scripting Utilities).
-	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1|handle_input)\b/
+	# pbEnterText: the Cable Club plugin. handle_input: Pokemon Z's Bag search (DP Scripting Utilities).
+	TEXT_DEFS = /^[ \t]*def[ \t]+(?:Kernel\.|self\.)?(?:pbFreeText|pbEntry1|pbEnterText|handle_input)\b/
 	# trigger?(Input::ESC / ENTER): This Gym of Mine's own Input module;
 	# events.any?{...VK_ESCAPE}: GS Vitro's KeyboardText.
 	# A key a game's own change already pairs with a phone button
@@ -5164,6 +5879,23 @@ module RetrodexKeyTexts
 			[/aprietas la(\s+)tecla C\./, "aprietas el\\1bot\u00f3n A."],
 			[/premi il tasto C\./, 'premi A.'],
 		],
+		# The punching bag, and the Poke Pod's Communicator.
+		'RetrodexUranium' => [
+			[/presiona C(?= cuando el indicador)/, 'presiona A'],
+			[/\AUse the Action button on/, 'Press A on'],
+		],
+		# Turbo on L, details on Y, related entries on A.
+		'RetrodexAnil' => [
+			[/pulsando la tecla ALT/, 'pulsando L'],
+			[/by pressing the ALT key/, 'by pressing L'],
+			[/\[D\]/, '[Y]'], [/\[C\]/, '[A]'],
+			[/\[Z\](?= View|\.)/, '[X]'],
+			[/\(Press X to exit now\)/, '(Press B to exit now)'],
+			[/ y las capturas de pantalla que hagas al pulsar F8 en el acceso directo.*\z/m, " en los ajustes del juego, en Retrodex."],
+			[/ and the screenshots you take by pressing F8 in the shortcut.*\z/m, " in the game's settings, in Retrodex."],
+			[/\AEn la carpeta del juego tienes un acceso directo.*\z/m, "Tu partida guardada est\u00e1 en los ajustes del juego, en Retrodex, por si quieres llevarla a otro dispositivo."],
+			[/\AIn the game folder you have a shortcut.*\z/m, "Your saved game is in the game's settings, in Retrodex, in case you want to take it to another device."],
+		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
 		],
@@ -5438,7 +6170,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil]
 	end
 
 	def self.rows
@@ -5617,6 +6349,8 @@ RetrodexGSVitro.run
 RetrodexTGOM.run
 RetrodexTGOMRankUp.run
 RetrodexReunion.run
+RetrodexUranium.run
+RetrodexAnil.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run

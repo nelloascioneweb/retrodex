@@ -4,6 +4,7 @@ import { closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync
 
 import { dataPrefix } from './adaptive-patch';
 import { isJunk, isRomPatch, romSystem } from './handheld';
+import { otherNames } from './names';
 
 export class CodedError extends Error {
   constructor(
@@ -157,7 +158,7 @@ export function classify(names: string[]): Kind {
   if (real.some(isRomPatch)) return 'rompatch';
   const scripts = lower.some((n) => /data\/scripts\.(rxdata|rvdata2?)$/.test(n));
   const archive = bases.some((n) => /^game\.(rgssad|rgss2a|rgss3a)$/.test(n));
-  if (bases.includes('game.ini') && (scripts || archive)) return 'game';
+  if ((bases.includes('game.ini') && (scripts || archive)) || otherNames(names)) return 'game';
   if (dataPrefix(names) !== null) return 'files';
   const installer = bases.some((n) => /\.(bat|ps1|cmd|exe)$/.test(n));
   const top = new Set(['data', 'graphics', 'audio', 'fonts', 'plugins']);
@@ -199,7 +200,11 @@ export function guessAuthor(archive: string): string | null {
 /** Folder of the patch that corresponds to the game folder. */
 export function patchRoot(names: string[], game: string): string {
   const top = new Set(['data', 'graphics', 'audio', 'fonts', 'plugins', 'game.ini']);
-  for (const n of readdirSync(game)) top.add(n.toLowerCase());
+  for (const n of readdirSync(game)) {
+    top.add(n.toLowerCase());
+    // Uranium.ini here: Uranium.rgssad in the patch is the game's (see names.ts).
+    if (/\.ini$/i.test(n)) top.add(n.toLowerCase().replace(/ini$/, 'rgssad'));
+  }
   const prefixes = new Set<string>(['']);
   for (const n of names) {
     const parts = n.split('/').slice(0, -1);

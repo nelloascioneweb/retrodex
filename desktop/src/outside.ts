@@ -85,7 +85,7 @@ export async function findRpg(game: Rpg, roots: Root[], until: number): Promise<
   for await (const { path, entries } of folders(game.titled.map((t) => ({ path: t, depth: 0 })), until))
     for (const e of entries) if (e.isDirectory() && plain(e.name) === plain(game.title)) await add(join(path, e.name));
   for await (const { path, entries } of folders(roots, until))
-    if (entries.some((e) => e.name.toLowerCase() === 'game.ini') && plain(game.titleOf(path) ?? '') === plain(game.title))
+    if (entries.some((e) => /\.ini$/i.test(e.name)) && plain(game.titleOf(path) ?? '') === plain(game.title))
       await add(path);
   return newest(all);
 }
