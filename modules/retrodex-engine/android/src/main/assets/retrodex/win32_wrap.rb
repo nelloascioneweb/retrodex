@@ -970,27 +970,20 @@ RetrodexPath.log("[Retrodex] preload active: case-insensitive file names on")
 module RetrodexWholeSave
 	NAME = /\.(rxdata|rvdata2?)\z/i
 
-	def open(path, *args, **opts, &block)
-		return super unless block && opts.empty? && args.length == 1 && args[0].is_a?(String) && args[0] =~ /\Aw[bt]?\z/
-		return super unless path.is_a?(String) && path =~ NAME
-		to = RetrodexPath.real_for_write(path)
-		return super unless File.retrodex_exact_file?(to)
+	def self.save?(path, args, opts)
+		opts.empty? && args.length == 1 && args[0].is_a?(String) && args[0] =~ /\Aw[bt]?\z/ &&
+			path.is_a?(String) && path =~ NAME
+	end
+
+	# Calls the block with the name to write to, then puts the file in its place.
+	def self.write(to)
 		part = "#{to}.part"
 		error = $!
 		begin
-			super(part, *args) do |f|
-				begin
-					block.call(f)
-				ensure
-					unless f.closed?
-						f.flush
-						f.fsync rescue nil
-					end
-				end
-			end
+			yield part
 		ensure
 			# Also after a "return" or "break" in the game's block: only an error leaves the old save.
-			$!.equal?(error) ? RetrodexWholeSave.put(part, to) : (File.delete(part) rescue nil)
+			$!.equal?(error) ? put(part, to) : (File.delete(part) rescue nil)
 		end
 	end
 
@@ -1002,7 +995,28 @@ module RetrodexWholeSave
 		File.delete(part)
 	end
 end
-File.singleton_class.prepend(RetrodexWholeSave)
+
+# An alias and not prepend: a game that aliases File.open and calls the old one
+# from its own would never come to an end.
+class << File
+	alias_method :retrodex_whole_open, :open unless method_defined?(:retrodex_whole_open)
+	def open(path, *args, **opts, &block)
+		to = RetrodexPath.real_for_write(path) if block && RetrodexWholeSave.save?(path, args, opts)
+		return retrodex_whole_open(path, *args, **opts, &block) unless to && retrodex_exact_file?(to)
+		RetrodexWholeSave.write(to) do |part|
+			retrodex_whole_open(part, *args) do |f|
+				begin
+					block.call(f)
+				ensure
+					unless f.closed?
+						f.flush
+						f.fsync rescue nil
+					end
+				end
+			end
+		end
+	end
+end
 # <<< retrodex-whole-save
 
 # Windows always has %TEMP%; Android has no TEMP/TMP (Essentials does
