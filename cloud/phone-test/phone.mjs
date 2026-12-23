@@ -18,7 +18,7 @@ export function shot(name) {
   writeFileSync(file + '.png', png);
   // Also in the log: small, for whoever cannot open the artifacts.
   if (process.env.CI) {
-    const jpg = execFileSync('convert', ['-', '-resize', '360x', '-quality', '55', 'jpg:-'], { input: png, maxBuffer: 1 << 26 });
+    const jpg = execFileSync('convert', ['-', '-resize', process.env.PICTURE_SIZE ?? '360x', '-quality', '55', 'jpg:-'], { input: png, maxBuffer: 1 << 26 });
     console.log(`picture ${String(shots).padStart(2, '0')}-${name}: ${jpg.toString('base64')}`);
   }
 }
