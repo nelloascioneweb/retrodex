@@ -451,8 +451,12 @@ export function updateKey(kind: 'apk' | 'play' | 'ota' | 'elsewhere', id: string
   return `${kind}:${id}`;
 }
 
-export function isDismissed(key: string): boolean {
-  const at = state.dismissed[key];
+/**
+ * `dismissed` comes from useAppUpdates(): a component that did not name it
+ * would not be drawn again after "Later" (React Compiler), and the popup would stay.
+ */
+export function isDismissed(dismissed: UpdatesState['dismissed'], key: string): boolean {
+  const at = dismissed[key];
   return !!at && Date.now() - at < DISMISS_FOR;
 }
 
