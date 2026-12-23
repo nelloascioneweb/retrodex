@@ -88,9 +88,9 @@ try {
   try {
     await tap(en.guide.skip, 30);
   } catch {}
-  await tap(en.tabs.settings);
-  shot('settings');
-  await tap(ACCOUNT);
+  // The tab bar is one single element for the accessibility tree: the empty
+  // Library has its own way in, the same sign-in.
+  await tap(new RegExp('^' + en.library.signIn.replace(/[?.]/g, '\\$&') + '$', 'i'));
   shot('account');
   await tap(/^(sign in with )?Test$/i);
   // iOS asks whether the app may open the sign-in page; then the page itself
