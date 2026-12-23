@@ -3,6 +3,7 @@ package io.github.nelloascioneweb.retrodex.engine
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -37,6 +38,9 @@ import com.mkxpz.MainActivity
 import com.mkxpz.R
 import com.mkxpz.gamepad.GamepadButton
 import com.mkxpz.gamepad.GamepadDPad
+import com.mkxpz.gamepad.PadEditor
+import com.mkxpz.gamepad.PadLayout
+import com.mkxpz.gamepad.PadStore
 import com.swordfish.libretrodroid.ShaderConfig
 import com.swordfish.libretrodroid.Variable
 import com.swordfish.libretrodroid.ViewportAlignment
@@ -91,6 +95,11 @@ class HandheldActivity : Activity() {
   private var swapped = false
   private var started = false
   private var menuOpen = false
+  private val padStore by lazy { PadStore(this) }
+  /** The buttons where the app puts them, for the size and orientation of now. */
+  private var padHome: PadLayout? = null
+  /** Open while the player moves the buttons; the game waits. */
+  private var padEditor: PadEditor? = null
   private var dialog: AlertDialog? = null
   private var backCallback: Any? = null
 
@@ -311,7 +320,8 @@ class HandheldActivity : Activity() {
       // gets a little smaller rather than going under the buttons.
       Mode.DS_LANDSCAPE -> {
         val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * s, w)
-        RectF(0f, 0f, frame / w, frame / (h * 16f / 9f))
+        val top = dsTop(frame, h)
+        RectF(0f, top / h, frame / w, (top + frame * 9f / 16f) / h)
       }
       // GBA (3:2) centred, keeping room on both sides for the buttons.
       Mode.GBA -> {
@@ -322,10 +332,36 @@ class HandheldActivity : Activity() {
       else -> RectF(0f, 0f, 1f, 1f)
     }
     if (!leaving) buildControls(w, h)
+    padEditor?.show(padKind(), padHome, touchScreen(w, h))
+  }
+
+  /**
+   * On a screen less wide than usual (16:9, tablets) the picture is lower, and
+   * so is the touch screen: L, SELECT and the swap button need room above it.
+   */
+  private fun dsTop(frame: Float, h: Float): Float {
+    val fh = frame * 9f / 16f
+    return (DS_ABOVE_TOUCH * h / 380f - fh / 3f).coerceIn(0f, maxOf(0f, h - fh))
+  }
+
+  /** Where the DS touch screen is, or null. */
+  private fun touchScreen(w: Float, h: Float): RectF? = when (mode) {
+    Mode.GBA -> null
+    Mode.DS_PORTRAIT -> {
+      val frame = minOf(w, h / 1.5f)
+      RectF((w - frame) / 2f, frame * 0.75f, (w + frame) / 2f, frame * 1.5f)
+    }
+    Mode.DS_LANDSCAPE -> {
+      val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * h / 380f, w)
+      val fh = frame * 9f / 16f
+      val top = dsTop(frame, h)
+      if (swapped) RectF(frame / 4f, top, frame, top + fh) else RectF(0f, top + fh / 3f, frame / 4f, top + fh * 2f / 3f)
+    }
   }
 
   private fun buildControls(w: Float, h: Float) {
     overlay.removeAllViews()
+    placed.clear()
     // Sizes from the approved layout, drawn for a 380 px tall landscape
     // screen (or 380 px wide portrait one), scaled to this phone.
     when (mode) {
@@ -365,13 +401,14 @@ class HandheldActivity : Activity() {
         // and the swap button above it, the d-pad below it, where the thumb is.
         val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * s, w)
         val fh = frame * 9f / 16f
+        val top = dsTop(frame, h)
         val column = frame / 4f
         button("L", KeyEvent.KEYCODE_BUTTON_L1, 14 * s, 12 * s, 96 * s, 30 * s, square = true)
         button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 96f), 12 * s, 96 * s, 30 * s, square = true)
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 18 * s, 50 * s, 90 * s, 26 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 50 * s, 90 * s, 26 * s, square = true)
-        swapButton(5 * s, fh / 3f - 36 * s, column - 10 * s, 30 * s)
-        val padTop = minOf(fh * 2f / 3f + 11 * s, h - 110 * s)
+        swapButton(5 * s, top + fh / 3f - 36 * s, column - 10 * s, 30 * s)
+        val padTop = minOf(top + fh * 2f / 3f + 11 * s, h - 110 * s)
         dpad(22 * s, padTop, 102 * s)
         // Compact diamond (40) so it fits in the band at the right of the
         // game, level with the d-pad.
@@ -382,9 +419,70 @@ class HandheldActivity : Activity() {
         button("B", KeyEvent.KEYCODE_BUTTON_B, right(52f, 40f), dy + 84 * s, 40 * s, 40 * s)
       }
     }
+    putButtons(w, h, if (mode == Mode.DS_PORTRAIT) w / 380f else h / 380f)
   }
 
-  private fun place(v: View, x: Float, y: Float, width: Float, height: Float) {
+  private class Placed(val id: String, val view: GamepadButton, val x: Float, val y: Float, val width: Float, val height: Float)
+  private val placed = mutableListOf<Placed>()
+
+  private fun padKind() = when (mode) {
+    Mode.GBA -> PadStore.GBA
+    Mode.DS_PORTRAIT -> PadStore.DS_PORTRAIT
+    Mode.DS_LANDSCAPE -> PadStore.DS_LANDSCAPE
+  }
+
+  /** The buttons of buildControls on the screen: there, or where the player moved them. */
+  private fun putButtons(w: Float, h: Float, unit: Float) {
+    val home = PadLayout(w.toDouble(), h.toDouble(), unit.toDouble())
+    for (b in placed) {
+      home.add(b.id, b.x.toDouble(), b.y.toDouble(), b.width.toDouble(), b.height.toDouble(), b.id.length == 1 && b.id in "ABXY")
+    }
+    padHome = home
+    val saved = padStore.load(padKind())
+    home.load(saved)
+    for (b in placed) {
+      val k = home.key(b.id)
+      if (saved.isEmpty()) {
+        put(b.view, b.x, b.y, b.width, b.height)
+      } else {
+        if (b.view !is GamepadDPad) b.view.setTextScale(k.size / 100f)
+        put(b.view, (k.x - k.w / 2).toFloat(), (k.y - k.h / 2).toFloat(), k.w.toFloat(), k.h.toFloat())
+      }
+    }
+    overlay.visibility = if (padEditor == null) View.VISIBLE else View.INVISIBLE
+  }
+
+  private fun openPadEditor() {
+    val home = padHome ?: return
+    val editor = PadEditor(this) {
+      padEditor = null
+      menuOpen = false
+      relayout()
+      if (!isFinishing && !leaving) {
+        setRunning(true)
+        hideSystemBars()
+      }
+    }
+    padEditor = editor
+    overlay.visibility = View.INVISIBLE
+    root.addView(editor, FrameLayout.LayoutParams(-1, -1))
+    editor.show(padKind(), home, touchScreen(root.width.toFloat(), root.height.toFloat()))
+  }
+
+  private fun askRestoreButtons() {
+    show(
+      AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle(R.string.pad_restore_ask)
+        .setPositiveButton(R.string.pad_restore) { _, _ ->
+          padStore.save(padKind(), "")
+          relayout()
+          toast(getString(R.string.pad_restored))
+        }
+        .setNegativeButton(R.string.emu_cancel, null),
+    )
+  }
+
+  private fun put(v: View, x: Float, y: Float, width: Float, height: Float) {
     // The see-through look goes on a holder: the buttons set their own alpha
     // when pressed and back to 1 when released, which would leave them lit.
     val holder = FrameLayout(this)
@@ -403,7 +501,7 @@ class HandheldActivity : Activity() {
     b.setKey(key)
     b.setOnKeyDownListener { k -> LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, k) }
     b.setOnKeyUpListener { k -> LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, k) }
-    place(b, x, y, width, height)
+    placed.add(Placed(label, b, x, y, width, height))
   }
 
   private fun dpad(x: Float, y: Float, size: Float) {
@@ -412,7 +510,7 @@ class HandheldActivity : Activity() {
     d.setForegroundResource(R.drawable.gamepad_dpad_front)
     d.setOnKeyDownListener { k -> LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, k) }
     d.setOnKeyUpListener { k -> LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, k) }
-    place(d, x, y, size, size)
+    placed.add(Placed(PadLayout.DPAD, d, x, y, size, size))
   }
 
   private fun swapButton(x: Float, y: Float, width: Float, height: Float) {
@@ -420,7 +518,7 @@ class HandheldActivity : Activity() {
     b.setBackgroundResource(R.drawable.gamepad_button_square)
     b.setForegroundText("⇄")
     b.setOnKeyUpListener { swapScreens() }
-    place(b, x, y, width, height)
+    placed.add(Placed(PadLayout.SWAP, b, x, y, width, height))
   }
 
   private fun swapScreens() {
@@ -479,6 +577,10 @@ class HandheldActivity : Activity() {
     k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT
 
   private fun openMenu() {
+    padEditor?.let {
+      it.back()
+      return
+    }
     if (menuOpen || !started || leaving) return
     menuOpen = true
     setRunning(false)
@@ -494,6 +596,10 @@ class HandheldActivity : Activity() {
       },
     )
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
+    if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+      items.add(getString(R.string.pad_title) to { openPadEditor() })
+      if (padStore.isChanged(padKind())) items.add(getString(R.string.pad_restore_menu) to { askRestoreButtons() })
+    }
     items.add(getString(R.string.emu_restart) to { confirmRestart() })
     items.add(getString(R.string.report_problem) to { reportProblem() })
     items.add(getString(R.string.back_to_library) to { exitGame() })
@@ -514,7 +620,7 @@ class HandheldActivity : Activity() {
     d.setOnDismissListener {
       if (dialog === d) dialog = null
       handler.post {
-        if (dialog == null && menuOpen) {
+        if (dialog == null && menuOpen && padEditor == null) {
           menuOpen = false
           if (!isFinishing && !leaving) {
             setRunning(true)
@@ -997,6 +1103,8 @@ class HandheldActivity : Activity() {
     private const val BUTTON_ALPHA = 0.55f
     /** Width kept free at the right of the DS landscape picture (layout units of 380 = height). */
     private const val DS_RIGHT_BAND = 150f
+    /** Height of L, SELECT and the swap button above the DS touch screen in landscape. */
+    private const val DS_ABOVE_TOUCH = 112f
     /** Width kept free on each side of the GBA picture. */
     private const val GBA_SIDE_BAND = 124f
   }
