@@ -228,17 +228,25 @@
   "resolved": {
     "titleOne": "¡Problema resuelto!",
     "titleMany": "¡Problemas resueltos!",
-    "bodyOneBefore": "¿Recuerdas el error que tuviste en ",
-    "bodyOneAfter": "? Lo hemos corregido, gracias al informe que envió tu teléfono.",
-    "bodyManyBefore": "Hemos corregido ",
     "errors_one": "{{count}} error",
     "errors_other": "{{count}} errores",
-    "bodyManyAfter": " que tuviste, gracias a los informes que envió tu teléfono.",
     "whatWeFixed": "Qué hemos arreglado",
     "unknownGame": "Retrodex",
     "genericNote": "Un error que te había pasado",
     "hintRestart": "La corrección ya está descargada: reinicia Retrodex para tenerla, tarda un segundo.",
     "hintActive": "La corrección ya está activa: sigue justo donde lo dejaste.",
-    "backToPlaying": "Volver a jugar"
+    "backToPlaying": "Volver a jugar",
+    "autoOneBefore": "Cuando tuviste un error en ",
+    "autoOneAfter": ", Retrodex nos envió un informe anónimo por su cuenta. No tenías que hacer nada: ya lo hemos solucionado.",
+    "autoManyBefore": "Cuando tuviste ",
+    "autoManyAfter": ", Retrodex nos envió informes anónimos por su cuenta. No tenías que hacer nada: ya los hemos solucionado.",
+    "reportOneBefore": "Nos avisaste de un problema en ",
+    "reportOneAfter": ". Ya está solucionado: ¡gracias por avisarnos!",
+    "reportManyBefore": "Nos avisaste de ",
+    "reportManyAfter": ". Ya están solucionados: ¡gracias por avisarnos!",
+    "mixedManyBefore": "Hemos solucionado ",
+    "mixedManyAfter": ": algunos nos los avisaste tú y los demás los detectó Retrodex por su cuenta con un informe anónimo.",
+    "problems_one": "{{count}} problema",
+    "problems_other": "{{count}} problemas"
   }
 }

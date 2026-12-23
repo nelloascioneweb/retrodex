@@ -225,17 +225,25 @@
   "resolved": {
     "titleOne": "Problema risolto!",
     "titleMany": "Problemi risolti!",
-    "bodyOneBefore": "Ti ricordi l'errore che hai avuto in ",
-    "bodyOneAfter": "? L'abbiamo corretto, grazie al rapporto inviato dal tuo telefono.",
-    "bodyManyBefore": "Abbiamo corretto ",
     "errors_one": "{{count}} errore",
     "errors_other": "{{count}} errori",
-    "bodyManyAfter": " che hai avuto, grazie ai rapporti inviati dal tuo telefono.",
     "whatWeFixed": "Cosa abbiamo sistemato",
     "unknownGame": "Retrodex",
     "genericNote": "Un errore che ti era capitato",
     "hintRestart": "La correzione è già scaricata: riavvia Retrodex per averla, ci vuole un secondo.",
     "hintActive": "La correzione è già attiva: riprendi pure da dove eri rimasto.",
-    "backToPlaying": "Torna a giocare"
+    "backToPlaying": "Torna a giocare",
+    "autoOneBefore": "Quando hai avuto un errore in ",
+    "autoOneAfter": ", Retrodex ci ha mandato da solo un rapporto anonimo. Non dovevi fare niente: l'abbiamo già risolto.",
+    "autoManyBefore": "Quando hai avuto ",
+    "autoManyAfter": ", Retrodex ci ha mandato da solo dei rapporti anonimi. Non dovevi fare niente: li abbiamo già risolti.",
+    "reportOneBefore": "Ci avevi segnalato un problema in ",
+    "reportOneAfter": ". L'abbiamo risolto: grazie per la segnalazione!",
+    "reportManyBefore": "Ci avevi segnalato ",
+    "reportManyAfter": ". Li abbiamo risolti: grazie per le segnalazioni!",
+    "mixedManyBefore": "Abbiamo risolto ",
+    "mixedManyAfter": ": alcuni ce li hai segnalati tu, gli altri li ha rilevati Retrodex da solo con un rapporto anonimo.",
+    "problems_one": "{{count}} problema",
+    "problems_other": "{{count}} problemi"
   }
 }

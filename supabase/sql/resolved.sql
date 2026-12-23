@@ -66,7 +66,7 @@ as $$
   select coalesce(jsonb_agg(x order by x.resolved_at), '[]'::jsonb)
   from (
     select r.id, r.game_title, r.game_folder, r.resolved_note as note,
-           r.fixed_in_version as fixed_in, r.resolved_at
+           r.fixed_in_version as fixed_in, r.resolved_at, r.kind
       from retrodex.reports r
      where r.install_id = retrodex_resolved.install_id
        and r.resolved_at > now() - interval '60 days'
