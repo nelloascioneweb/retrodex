@@ -60,17 +60,21 @@ enum RetrodexHandheld {
 
   // MARK: - Names and headers
 
+  /// "v1.0.9", "4.0.3b", "patch 2". A number on its own stays: it can be the game's ("Black 2").
+  private static let versions =
+    "(?<![a-z0-9])((v\\d+([._]\\d+)*|\\d+(\\.\\d+)+)[a-z]?|(patch|rev|beta|alpha|rc)[\\s_-]+\\d+)(?![a-z0-9])"
   private static let noise = try! NSRegularExpression(
-    pattern: "^(v?\\d+([._]\\d+)*[a-z]?|rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
+    pattern: "^(rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
       "en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$",
     options: [.caseInsensitive])
 
-  /// A readable title from a file name: "Pokemon Unbound Official.ups" ->
-  /// "Pokemon Unbound"; tags in brackets and version numbers are dropped.
+  /// A readable title from a file name: "boundless-black-2-v1.0.9.xdelta" ->
+  /// "Boundless black 2"; tags in brackets and version numbers are dropped.
   static func titleFromName(_ fileName: String) -> String {
     var base = ((fileName.split(separator: "/").last.map(String.init) ?? fileName) as NSString).deletingPathExtension
     base = base.replacingOccurrences(of: "[\\[(][^\\])]*[\\])]", with: " ", options: .regularExpression)
     base = base.replacingOccurrences(of: "^\\d{3,5}\\s*-\\s*", with: "", options: .regularExpression)
+    base = base.replacingOccurrences(of: versions, with: " ", options: [.regularExpression, .caseInsensitive])
     let words = base.components(separatedBy: CharacterSet(charactersIn: " \t_-.")).filter { !$0.isEmpty }
     var kept = words.filter { w in noise.firstMatch(in: w, range: NSRange(w.startIndex..., in: w)) == nil }
     if kept.isEmpty { kept = words }

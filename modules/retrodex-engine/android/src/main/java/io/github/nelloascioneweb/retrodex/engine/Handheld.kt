@@ -204,21 +204,28 @@ object Handheld {
     }
   }
 
+  /** "v1.0.9", "4.0.3b", "patch 2". A number on its own stays: it can be the game's ("Black 2"). */
+  private val versions = Regex(
+    "(?<![a-z0-9])((v\\d+([._]\\d+)*|\\d+(\\.\\d+)+)[a-z]?|(patch|rev|beta|alpha|rc)[\\s_-]+\\d+)(?![a-z0-9])",
+    RegexOption.IGNORE_CASE
+  )
+
   private val noise = Regex(
-    "^(v?\\d+([._]\\d+)*[a-z]?|rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
+    "^(rc\\d*|beta\\d*|alpha\\d*|official|patch(ed)?|final|full|" +
       "en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$",
     RegexOption.IGNORE_CASE
   )
 
   /**
    * A readable title from a file name: "Pokemon Unbound Official.ups" ->
-   * "Pokemon Unbound", "originhg-4.0.3-EN-1.0.0-RC8.nds" -> "Originhg".
+   * "Pokemon Unbound", "boundless-black-2-v1.0.9.xdelta" -> "Boundless black 2".
    * Tags in brackets ("(U)", "[a1]") and version numbers are dropped.
    */
   fun titleFromName(fileName: String): String {
     val base = fileName.substringAfterLast('/').substringBeforeLast('.')
       .replace(Regex("[\\[(][^\\])]*[\\])]"), " ")
       .replace(Regex("^\\d{3,5}\\s*-\\s*"), "") // "1636 - " numbering of ROM sets
+      .replace(versions, " ")
     val words = base.split(Regex("[\\s_\\-.]+")).filter { it.isNotEmpty() }
     val kept = words.filterNot { noise.matches(it) }.ifEmpty { words }
     val title = kept.joinToString(" ").trim()

@@ -131,15 +131,18 @@ export function writeNdsIcon(rom: string, dest: string): boolean {
   return true;
 }
 
+/** "v1.0.9", "4.0.3b", "patch 2". A number on its own stays: it can be the game's ("Black 2"). */
+const VERSIONS = /(?<![a-z0-9])((v\d+([._]\d+)*|\d+(\.\d+)+)[a-z]?|(patch|rev|beta|alpha|rc)[\s_-]+\d+)(?![a-z0-9])/gi;
 const NOISE =
-  /^(v?\d+([._]\d+)*[a-z]?|rc\d*|beta\d*|alpha\d*|official|patch(ed)?|final|full|en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$/i;
+  /^(rc\d*|beta\d*|alpha\d*|official|patch(ed)?|final|full|en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$/i;
 
-/** "Unbound Official.ups" -> "Unbound": without tags in brackets and version numbers. */
+/** "boundless-black-2-v1.0.9.xdelta" -> "Boundless black 2": without tags in brackets and version numbers. */
 export function titleFromName(fileName: string): string {
   const words = base(fileName)
     .replace(/\.[^.]*$/, '')
     .replace(/[[(][^\])]*[\])]/g, ' ')
     .replace(/^\d{3,5}\s*-\s*/, '') // "1636 - " numbering of ROM sets
+    .replace(VERSIONS, ' ')
     .split(/[\s_\-.]+/)
     .filter(Boolean);
   const kept = words.filter((w) => !NOISE.test(w));

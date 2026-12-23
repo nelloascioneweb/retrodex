@@ -157,6 +157,17 @@ test('a file that only has the name of a ROM is refused and leaves nothing', asy
   assert.deepEqual(readdirSync(join(app.dir, 'data/temp')), []);
 });
 
+test('the title from a file name keeps the number of the game, not the version', async () => {
+  const app = make({ player });
+  for (const [name, title] of [
+    ['boundless-black-2-v1.0.9.xdelta', 'Boundless black 2'],
+    ['Unbound Official Patch 2.1.1.ups', 'Unbound'],
+    ['Luna 2 patch 3.ups', 'Luna 2'],
+    ['originhg-4.0.3-EN-1.0.0-RC8.ups', 'Originhg'],
+  ])
+    assert.equal((await app.engine.inspectZip(put(join(app.dir, name), patch('ok')), name)).title, title);
+});
+
 test('a DS game has its icon as cover', async () => {
   const app = make({ player });
   const [, game] = await add(app, put(join(app.dir, 'Two.nds'), nds()));
