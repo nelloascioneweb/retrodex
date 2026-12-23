@@ -520,7 +520,7 @@
     "updates": {
       "apkHintBrowser": "Se télécharge dans le navigateur ({{mb}} Mo). Ouvre ensuite le fichier téléchargé pour l'installer : les jeux et les sauvegardes sont conservés.",
       "apkHint": "Le téléchargement se fait dans Retrodex ({{mb}} Mo) pendant que tu joues, puis il suffit de le redémarrer : les jeux et les sauvegardes sont conservés.",
-      "downloadError": "Retrodex n'a pas pu se mettre à jour tout seul. Télécharge la nouvelle version dans le navigateur, puis ouvre le fichier : les jeux et les sauvegardes sont conservés."
+      "downloadError": "Retrodex n'a pas pu se mettre à jour tout seul : parfois c'est l'antivirus, qui vérifie les programmes tout juste sortis. Télécharge la nouvelle version dans le navigateur et ouvre le fichier. Si l'antivirus est en train de le vérifier, attends la fin et ouvre-le à nouveau : les jeux et les sauvegardes sont conservés."
     },
     "resolved": {
       "bodyOneAfter": " ? Nous l'avons corrigée, grâce au rapport envoyé par ton PC.",

@@ -520,7 +520,7 @@
     "updates": {
       "apkHintBrowser": "Se descarga en el navegador ({{mb}} MB). Después abre el archivo descargado para instalarlo: los juegos y las partidas se mantienen.",
       "apkHint": "Se descarga dentro de Retrodex ({{mb}} MB) mientras juegas y luego solo hay que reiniciarlo: los juegos y las partidas se conservan.",
-      "downloadError": "Retrodex no ha podido actualizarse solo. Descarga la nueva versión con el navegador y abre el archivo: los juegos y las partidas se conservan."
+      "downloadError": "Retrodex no ha podido actualizarse solo: a veces es el antivirus, que revisa los programas recién publicados. Descarga la nueva versión con el navegador y abre el archivo. Si el antivirus lo está revisando, espera a que termine y ábrelo otra vez: los juegos y las partidas se conservan."
     },
     "resolved": {
       "bodyOneAfter": "? Lo hemos corregido, gracias al informe que envió tu PC.",

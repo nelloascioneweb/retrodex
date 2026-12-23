@@ -30,6 +30,8 @@ nsis:
   artifactName: Retrodex-Setup-${version}.${ext}
   oneClick: true
   perMachine: false
+  # An update never asks for the administrator.
+  packElevateHelper: false
   createDesktopShortcut: true
   deleteAppDataOnUninstall: false
 mac:

@@ -10,7 +10,7 @@
   "scripts": {
     "build": "esbuild src/main.ts src/preload.ts src/bridge.ts --bundle --platform=node --target=node22 --external:electron --outdir=dist --log-level=warning",
     "check": "tsc --noEmit -p .",
-    "test:build": "esbuild src/engine.ts src/login.ts src/adaptive-patch.ts src/page-updates.ts --bundle --platform=node --format=esm --outdir=test/dist --out-extension:.js=.mjs --log-level=warning",
+    "test:build": "esbuild src/engine.ts src/login.ts src/adaptive-patch.ts src/page-updates.ts src/installer.ts --bundle --platform=node --format=esm --outdir=test/dist --out-extension:.js=.mjs --log-level=warning",
     "test": "npm run test:build && node --test --test-timeout=60000 test/*.test.mjs",
     "start": "npm run build && electron ."
   },
