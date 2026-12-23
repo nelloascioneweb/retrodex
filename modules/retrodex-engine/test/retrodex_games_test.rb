@@ -2,7 +2,7 @@
 # (modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb,
 # sections retrodex-controls, retrodex-source, retrodex-snapshot, retrodex-reborn,
 # retrodex-fireash, retrodex-ut, retrodex-xeno, retrodex-silent-midi, retrodex-pokez,
-# retrodex-desolation, retrodex-gsvitro, retrodex-tgom, retrodex-reunion, retrodex-delta). The script lines below are the few lines
+# retrodex-desolation, retrodex-gsvitro, retrodex-tgom, retrodex-reunion, retrodex-insurgence, retrodex-delta). The script lines below are the few lines
 # of each game that the preload expects, as they are in Reborn 19.5.0, Fire Ash 3.7.1,
 # Pokemon Z 2.13, Pokemon Desolation 6.0.0, Pokemon GS Vitro 2.0.3 and
 # Pokemon This Gym of Mine 4.2.3.
@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1471,6 +1471,69 @@ class RetrodexGamesTest < Minitest::Test
       RetrodexSlotKeys.draw(b)
       assert_empty b.rects
     end
+  end
+
+  # Insurgence gives Bitmap's initialize another name: with a prepended module
+  # each picture called itself without end.
+  def test_pictures_with_a_game_that_renames_initialize
+    klass = Class.new { attr_reader :args; def initialize(*a) @args = a end }
+    drawn = []
+    pictures = { /Controls/ => [512, 384, ->(b) { drawn << b.args }], /Bar/ => [nil, nil, ->(b) { drawn << b.args }] }
+    RetrodexControls.stub(:pictures, pictures) do
+      RetrodexControls.wrap_pictures(klass)
+      klass.class_eval do
+        alias_method :mkxp_initialize, :initialize
+        def initialize(*a) mkxp_initialize(*a) end
+      end
+      RetrodexControls.wrap_pictures(klass)
+      assert_equal ["Graphics/x"], klass.new("Graphics/x").args
+      assert_equal [32, 32], klass.new(32, 32).args
+      assert_equal [512, 384], klass.new("Graphics/Controls").args
+      assert_equal ["Graphics/Bar"], klass.new("Graphics/Bar").args
+    end
+    assert_equal [[512, 384], ["Graphics/Bar"]], drawn
+  end
+
+  # The ground of the maps in perspective: no hole between two lines, larger
+  # towards the bottom of the screen.
+  def test_perspective_strips
+    cos, sin = Math.cos(1.0), Math.sin(1.0)
+    list = RetrodexHM7.strips(384, 224, cos, sin, 480.0, 1.0)
+    assert_equal 0, list.first[0] % RetrodexHM7::STRIP
+    assert_equal 382, list.last[0]
+    list.each_cons(2) do |a, b|
+      assert_equal RetrodexHM7::STRIP, b[0] - a[0]
+      assert a[1] + a[2] >= b[1] - 1 || a[2] == RetrodexHM7::EXTRA, "hole after line #{a[0]}"
+      assert b[3] > a[3]
+    end
+    assert_in_delta 0, RetrodexHM7.ground(0, cos, sin, 480.0, 1.0)
+    assert_nil RetrodexHM7.ground(-10_000, cos, sin, 480.0, 1.0)
+  end
+
+  def test_insurgence_buttons
+    refute RetrodexInsurgence.game?
+    assert_includes RetrodexInsurgence.keys(13), 0x43
+    assert_includes RetrodexInsurgence.keys(12), 0x58
+    assert_includes RetrodexInsurgence.keys(39), 0x44
+    assert_empty RetrodexInsurgence.typing { RetrodexInsurgence.keys(39) }
+    assert_includes RetrodexInsurgence.keys(39), 0x44
+    assert_nil RetrodexInsurgence.keys(99)
+    assert_equal 1, RetrodexInsurgence::ROWS.values.map(&:length).uniq.length
+    text = "Hi. (Press C) Don't forget, you can press V to Quicksave!"
+    refute_match(/Press C|press V/, RetrodexInsurgence.text(text))
+    assert_equal "Hello", RetrodexInsurgence.text("Hello")
+    assert_nil RetrodexInsurgence.text(nil)
+  end
+
+  def test_insurgence_mistakes_of_the_game
+    out = RetrodexSource.apply("      if opponent.canConfuse?(false)\n", [RetrodexInsurgence::MOVES[0]], "test")
+    assert_includes out, "opponent.pbCanConfuse?(attacker,false)"
+    shop = "pbPokemonMart([:POKEBALL,:SNOREBALL:,:POTION,:\nSUPERPOTION,:REVIVE\n,:REPEL,:ESCAPEROPE,\n"
+    def self.pbPokemonMart(list) list end
+    assert_equal %i[POKEBALL SNOREBALL POTION SUPERPOTION REVIVE REPEL ESCAPEROPE], eval(RetrodexInsurgence.event(shop))
+    assert_equal "pbWildBattle(PBSpecies::YVELTAL,100,1)", RetrodexInsurgence.event("pbWildBattle(PBSpecies::YVETAL,100,1)")
+    good = "pbPokemonMart([:POTION,\n"
+    assert_same good, RetrodexInsurgence.event(good)
   end
 
 end
