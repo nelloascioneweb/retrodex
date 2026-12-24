@@ -52,6 +52,7 @@ build_preload() { # $1 = parts
     [ $NAME = solar ] && cat "$QA/solar.rb"
     [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
     [ $NAME = africanvs ] && cat "$QA/africanvs.rb"
+    [ $NAME = gadir ] && cat "$QA/gadir.rb"
     true
   } > "$PRE"
 }
@@ -115,5 +116,7 @@ run play "play" "bmap: $BMAP, $WILD" 40
 run media "data audio images" "" 60
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
+# Gadir: saving in Guardar, and a save next to Game.ini moved there (gsave.txt).
+[ $NAME = gadir ] && run gsave "gsave" "" 10
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]
