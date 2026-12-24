@@ -5,7 +5,8 @@ Builds the signed files of a version on Windows: the APK for GitHub and the
   powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1 -Out C:\somewhere [-Only apk|aab] [-Compare old.apk]
 
 The folder needs a short path (C:\rdx-build): the C++ build stops at 260
-letters. Needs next to app.json (never in git): .env.local, credentials.json and the
+letters. credentials must be a real folder, not a link (prebuild never ends).
+Needs next to app.json (never in git): .env.local, credentials.json and the
 keystore it names. Nothing is published. With -Compare the certificate must be
 the same as the one of an APK already published.
 #>
@@ -51,6 +52,8 @@ $key = (Get-Content credentials.json -Raw | ConvertFrom-Json).android.keystore
 $store = (Resolve-Path $key.keystorePath).Path
 # Through the environment, so that the passwords are on no command line.
 $env:CI = "1" # prebuild asks nothing
+# Short, and new for each run: see short-paths.gradle.
+$env:RDX_CXX_DIR = "$env:SystemDrive\rx$(Get-Random -Maximum 9999)"
 $env:RDX_STORE_PASS = $key.keystorePassword
 $env:RDX_KEY_PASS = $key.keyPassword
 
@@ -66,7 +69,7 @@ function Build([string]$Task, [bool]$Play) {
   Push-Location android
   try {
     # R8 needs more room than the default.
-    Run $Task { .\gradlew.bat $Task '-PreactNativeArchitectures=arm64-v8a' '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' --no-daemon }
+    Run $Task { .\gradlew.bat $Task -I $PSScriptRoot\short-paths.gradle --max-workers=3 '-PreactNativeArchitectures=arm64-v8a' '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' --no-daemon }
   } finally { Pop-Location }
 }
 
@@ -114,5 +117,6 @@ try {
     '{0}  {1:N1} MB  {2}' -f (Get-FileHash $_.FullName).Hash.ToLower(), ($_.Length / 1MB), $_.FullName
   }
 } finally {
-  Remove-Item Env:RDX_STORE_PASS, Env:RDX_KEY_PASS, Env:RETRODEX_STORE, Env:CI -ErrorAction SilentlyContinue
+  Remove-Item $env:RDX_CXX_DIR -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item Env:RDX_STORE_PASS, Env:RDX_KEY_PASS, Env:RETRODEX_STORE, Env:RDX_CXX_DIR, Env:CI -ErrorAction SilentlyContinue
 }
