@@ -25,5 +25,7 @@ jobs:
           & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -keystore credentials\k.jks -storepass trial-pass -keypass trial-pass -alias trial -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Trial" 2>$null
           '{"android":{"keystore":{"keystorePath":"credentials/k.jks","keystorePassword":"trial-pass","keyAlias":"trial","keyPassword":"trial-pass"}}}' | Set-Content credentials.json
           '' | Set-Content .env.local
+          # Windows stops at 260 letters: the folder must have a short path.
+          Copy-Item . C:\r -Recurse -Force; Set-Location C:\r
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-android.ps1 -Out C:\o
           exit $LASTEXITCODE

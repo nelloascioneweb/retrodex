@@ -273,11 +273,14 @@ try {
   sh('wm size 1080x1920');
   await wait(4000);
   await rom('PadDs', 'game.nds', 'nds')();
+  await turn(0);
+  await turn(1);
   const short = await settled(DS_SIDE, 10);
   shot('ds-landscape-16-9');
   check(short.SWAP.y - short.SWAP.h / 2 >= short.SELECT.y + short.SELECT.h / 2, 'on a 16:9 screen nothing is over SELECT');
   await turn(0);
   sh('wm size 1600x2560; wm density 320');
+  await wait(4000);
   await turn(1);
   await settled(DS_SIDE, 10);
   shot('ds-landscape-tablet');

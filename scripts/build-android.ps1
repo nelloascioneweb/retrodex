@@ -4,7 +4,8 @@ Builds the signed files of a version on Windows: the APK for GitHub and the
 
   powershell -ExecutionPolicy Bypass -File scripts\build-android.ps1 -Out C:\somewhere [-Only apk|aab] [-Compare old.apk]
 
-Needs next to app.json (never in git): .env.local, credentials.json and the
+The folder needs a short path (C:\rdx-build): the C++ build stops at 260
+letters. Needs next to app.json (never in git): .env.local, credentials.json and the
 keystore it names. Nothing is published. With -Compare the certificate must be
 the same as the one of an APK already published.
 #>
