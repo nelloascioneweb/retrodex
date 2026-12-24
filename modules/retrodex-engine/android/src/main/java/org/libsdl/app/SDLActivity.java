@@ -1484,6 +1484,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
     /** Result of current messagebox. Also used for blocking the calling thread. */
     protected final int[] messageboxSelection = new int[1];
+    /** Retrodex: wait() can also end by itself (a signal is enough): the box would close unread. */
+    private boolean messageboxClosed;
 
     /**
      * This method is called by SDL using JNI.
@@ -1505,6 +1507,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             final int[] colors) {
 
         messageboxSelection[0] = -1;
+        synchronized (messageboxSelection) {
+            messageboxClosed = false;
+        }
 
         // sanity checks
 
@@ -1536,7 +1541,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         synchronized (messageboxSelection) {
             try {
-                messageboxSelection.wait();
+                while (!messageboxClosed) {
+                    messageboxSelection.wait();
+                }
             } catch (InterruptedException ex) {
                 ex.printStackTrace();
                 return -1;
@@ -1584,6 +1591,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             @Override
             public void onDismiss(DialogInterface unused) {
                 synchronized (messageboxSelection) {
+                    messageboxClosed = true;
                     messageboxSelection.notify();
                 }
             }
