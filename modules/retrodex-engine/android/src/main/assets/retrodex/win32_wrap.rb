@@ -6982,9 +6982,12 @@ module RetrodexGadir
 		],
 	}
 
-	CONTROLS = [["      return [0x74] # F5\n", "      return [0x74,0x41] # F5, phone SELECT\n"]]
+	# F5 is SELECT too, in each place that asks for it: the game has a table of
+	# keys, but on this engine it reads the engine's own keys and never the table.
+	SELECT = [['Input.trigger?(Input::F5)', '(Input.trigger?(Input::F5) || Input.trigger?(Input::X))']]
+	SELECT_SCRIPTS = ['Game_System', 'TextEntry', 'Scene_Map', 'PScreen_PauseMenu', 'PScreen_Pokedex', 'DEX Mejora']
 	# Phone Y is the turbo, but in the menus it is the Agenda and the Pokedex's search.
-	TURBO_KEY = [['if $CanToggle && Input.trigger?(Input::ALT)', 'if $CanToggle && Input.trigger?(Input::ALT) && !RetrodexGadir.menu_key?']]
+	TURBO_KEY = [['if $CanToggle && Input.trigger?(Input::ALT)', 'if $CanToggle && RetrodexGadir.turbo_key?']]
 	MENU = [
 		['if Input.trigger?(Input::F6)', 'if Input.trigger?(Input::F6) || Input.trigger?(Input::L)'],
 		['if Input.trigger?(Input::F7)', 'if Input.trigger?(Input::F7) || Input.trigger?(Input::R)'],
@@ -7041,6 +7044,8 @@ module RetrodexGadir
 		['Info Combate', [
 			['if (effect != 0 && !ROLLOUT_UPDATED)', 'if effect != 0'],
 			['if (effect != 0 && ROLLOUT_UPDATED)', 'if effect != 0'],
+			# Ability, item and last move were written over the list on the right.
+			*([['x = xystat[stat.size-1][0]', 'x = 5']] * 2),
 		]],
 		['PScreen_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
 		# Hall of fame: a Pokemon from nowhere.
@@ -7048,6 +7053,13 @@ module RetrodexGadir
 		# Triple Triad: the opponent without a move. Mystery Gift: deleting a card.
 		['PMinigame_TripleTriad', [["          playerTurn=!playerTurn\n          continue\n", "          playerTurn=!playerTurn\n          next\n"]]],
 		['REGALO MISTERIO2', [['Kernel.pbConfirmMessageSystem(1,false,', 'Kernel.pbConfirmMessage(']]],
+		# Typed text (the Pokedex's search, codes): bytes read as Ruby 1.8 did.
+		['ACENTOS', [
+			['current = kbs[0x14]', 'current = kbs.getbyte(0x14)'],
+			['kbs[0x14] = (current & 0xFE) | caps_real', 'kbs.setbyte(0x14, (current & 0xFE) | caps_real)'],
+			['ch = buf[j]', 'ch = b[j]'],
+			['insert((0xC0|((ch>>6)&0x1F)).chr+(0x80|(ch&0x3F)).chr)', "insert([ch].pack('U'))"],
+		]],
 		# Flash: the badge it asks for has no number in this game, an error. It works
 		# where the map is dark, without a badge.
 		['PField_HiddenMoves', [["   if !$DEBUG &&\n      !(HIDDENMOVESCOUNTBADGES ? $Trainer.numbadges>=BADGEFORFLASH : $Trainer.badges[BADGEFORFLASH])\n", "   if false\n"]]],
@@ -7058,8 +7070,10 @@ module RetrodexGadir
 		]],
 	]
 
-	def self.menu_key?
-		$game_temp && $game_temp.in_menu && Input.press?(Input::Z) ? true : false
+	def self.turbo_key?
+		return true if Input.trigger?(Input::ALT)
+		return false unless Input.trigger?(Input::Z)
+		!($game_temp && $game_temp.in_menu) && !Input.text_input
 	rescue StandardError
 		false
 	end
@@ -7095,16 +7109,6 @@ module RetrodexGadir
 			b.fill_rect(x + 8, 348, w - 16, 20, black)
 			letter(b, x + 8, 346, w - 16, 24, button, 24, light)
 		end
-	end
-
-	def self.draw_phone(b)
-		draw_disc(b, 266, 2, 'A')
-		draw_disc(b, 410, 2, 'B')
-	end
-
-	def self.draw_slots(b)
-		draw_disc(b, 286, 4, 'A')
-		draw_disc(b, 414, 4, 'B')
 	end
 
 	CLOSE = ->(b) { draw_disc(b, 410, 2, 'B') }
@@ -7144,11 +7148,6 @@ module RetrodexGadir
 		'Pictures/pokedexEntry' => CLOSE,
 		'Pictures/pokedexNest' => CLOSE,
 		'Pictures/pokedexForm' => CLOSE,
-		'Pictures/jukeboxbg' => CLOSE,
-		'Pictures/pokegearbg' => CLOSE,
-		'Pictures/pokegearbgf' => CLOSE,
-		'Pictures/phonebg' => ->(b) { draw_phone(b) },
-		'Pictures/Slot Machine/bg' => ->(b) { draw_slots(b) },
 		'Pictures/mapbg' => ->(b) { RetrodexAfricanvs.draw_map(b) },
 		'Pictures/namingControls' => ->(b) { RetrodexGSVitro.draw_naming(b) },
 	}
@@ -7159,10 +7158,9 @@ module RetrodexGadir
 
 	def self.run
 		return unless game?
-		$RETRODEX_Y_IS_ALT = true
 		patch = RetrodexSource.method(:patch_script)
 		BUGS.each { |name, changes| patch.call(name, "Gadir: errors of #{name}", changes) }
-		patch.call('PSystem_Controls', 'Gadir: phone buttons', CONTROLS)
+		SELECT_SCRIPTS.each { |name| patch.call(name, 'Gadir: SELECT is F5', SELECT) }
 		patch.call('Scene_Map', 'Gadir: X/START menu', RetrodexAfricanvs::SCENE_MAP)
 		patch.call('Walk_Run', 'Gadir: hold B to run', RetrodexAfricanvs::RUN)
 		patch.call('MOD Regional', 'Gadir: Y turbo, not in the menus', TURBO_KEY)
@@ -7189,6 +7187,8 @@ module RetrodexSlotKeys
 		return if b.width != 512 || RetrodexControls.keyboard?
 		back = b.get_pixel(290, 1)
 		DISCS.each do |x, button|
+			# Gadir Deluxe: this disc is a little further left.
+			x = 286 if x == 294 && b.get_pixel(287, 16) != back
 			ink = b.get_pixel(x, 16)
 			next if ink == back
 			b.fill_rect(x + 3, 9, 18, 14, ink)

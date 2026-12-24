@@ -21,7 +21,7 @@ class Color
   def initialize(r, g, b, a = 255) @red, @green, @blue = r, g, b end
 end
 module Input
-  A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; D = 31; E = 32; CTRL = 33
+  A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; ALT = 23; D = 31; E = 32; CTRL = 33
   def self.text_input; false; end
   @down = []
   @fresh = []
@@ -1661,6 +1661,28 @@ class RetrodexGamesTest < Minitest::Test
   end
 
   # Fly without the Med Kit: the text of the shortcuts starts from an empty one.
+  # Y is the turbo while playing, not in the menus nor while typing.
+  def test_gadir_turbo
+    temp = Struct.new(:in_menu)
+    old = $game_temp
+    check = lambda do |keys, menu, typing|
+      $game_temp = temp.new(menu)
+      Input.stub(:trigger?, ->(k) { keys.include?(k) }) { Input.stub(:text_input, typing) { RetrodexGadir.turbo_key? } }
+    end
+    assert check.([Input::Z], false, false)
+    refute check.([Input::Z], true, false)
+    refute check.([Input::Z], false, true)
+    assert check.([Input::ALT], true, false)
+    refute check.([], false, false)
+  ensure
+    $game_temp = old
+  end
+
+  def test_gadir_select_is_f5
+    out = RetrodexSource.apply("if Input.trigger?(Input::F5) && x\n", RetrodexGadir::SELECT, "test")
+    assert_equal "if (Input.trigger?(Input::F5) || Input.trigger?(Input::X)) && x\n", out
+  end
+
   def test_gadir_shortcuts_without_the_first
     src = "    if $PokemonBag.pbHasItem?(674)\n      loctext = _INTL(\"{1}\", \"[F5]\")\n    end\n" \
           "    if $PokemonBag.pbHasItem?(807)\n      loctext += _INTL(\"{1}\", \"[F6]\")\n    end\n" \
