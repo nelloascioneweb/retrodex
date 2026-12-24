@@ -37,6 +37,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_games_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_using_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_no_trace_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_nil_self_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_sprintf_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_save_check_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_reload_test.rb
