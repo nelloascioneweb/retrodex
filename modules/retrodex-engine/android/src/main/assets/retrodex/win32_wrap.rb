@@ -7053,6 +7053,11 @@ module RetrodexGadir
 		# Triple Triad: the opponent without a move. Mystery Gift: deleting a card.
 		['PMinigame_TripleTriad', [["          playerTurn=!playerTurn\n          continue\n", "          playerTurn=!playerTurn\n          next\n"]]],
 		['REGALO MISTERIO2', [['Kernel.pbConfirmMessageSystem(1,false,', 'Kernel.pbConfirmMessage(']]],
+		# Battle Frontier: "Rest", and the start and end of a challenge, saved to a
+		# file without a number, which the game never shows: now to the game in use.
+		['MULTIPLES PARTIDAS', [
+			['def pbSave(safesave=false,archivo=NOMBREPARTIDA)', 'def pbSave(safesave=false,archivo=nil); archivo ||= RetrodexGadir.slot'],
+		]],
 		# Typed text (the Pokedex's search, codes): bytes read as Ruby 1.8 did.
 		['ACENTOS', [
 			['current = kbs[0x14]', 'current = kbs.getbyte(0x14)'],
@@ -7162,9 +7167,16 @@ module RetrodexGadir
 	# "Guardar" with the same name. Dates are never looked at, clocks may be
 	# wrong. A different one that is there is copied first, with a name that the
 	# cloud does not count; if the copy fails nothing changes.
-	# Without a number: written by the Battle Frontier (pbSave with no name).
+	# Without a number: what the Battle Frontier wrote before it saved to a slot.
 	SAVE = /\A(Partida_JessWishes\d*|Respaldo)\.rxdata\z/i
 	COPIES = 3
+
+	# The slot of the game in use; if it was never saved the first free one, as
+	# the game's own automatic save does.
+	def self.slot
+		$game_temp.archivoguardado ||= (1..10).map { |n| "Partida_JessWishes#{n}" }.find { |f| !there?("Guardar/#{f}.rxdata") }
+		$game_temp.archivoguardado || 'Partida_JessWishes'
+	end
 
 	def self.bring_saves(game = Dir.pwd)
 		folder = File.join(game, 'Guardar')

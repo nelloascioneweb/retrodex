@@ -52,6 +52,7 @@ build_preload() { # $1 = parts
     [ $NAME = solar ] && cat "$QA/solar.rb"
     [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
     [ $NAME = africanvs ] && cat "$QA/africanvs.rb"
+    [ $NAME = gadir ] && cat "$QA/gadir.rb"
     true
   } > "$PRE"
 }
@@ -75,7 +76,11 @@ launch() { # $1 = cfg options
 }
 
 # Runs one group of parts until done.txt, restarting after a crash or a hang.
+# engine/ios/test/QA_ONLY (optional): only these parts, e.g. "gsave gsave2"
+# to check again only the saves after a change.
+ONLY=$(grep -v '^#' "$HERE/QA_ONLY" 2>/dev/null | tr '\n' ' ')
 run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
+  if [ -n "${ONLY// /}" ] && [[ " $ONLY " != *" $1 "* ]]; then echo "== $SLUG $1: skipped (QA_ONLY)"; return 0; fi
   TAG=$1; local parts=$2 extra=$3 limit=$(( $4 * 60 )) start=$SECONDS tries=0
   local p; local list=$(for p in $parts; do printf ':%s,' $p; done)
   rm -rf "$QDIR/$NAME"
@@ -115,5 +120,9 @@ run play "play" "bmap: $BMAP, $WILD" 40
 run media "data audio images" "" 60
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
+# Gadir: saving in Guardar, and a save next to Game.ini moved there (gsave.txt).
+[ $NAME = gadir ] && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
+# A save check that found something wrong fails the game too.
+cat "$OUT"/gsave*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]

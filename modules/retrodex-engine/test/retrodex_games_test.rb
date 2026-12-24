@@ -1836,6 +1836,34 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # The Battle Frontier saves with no name: to the game in use, or the first
+  # free slot when it was never saved.
+  def test_gadir_battle_frontier_saves_to_the_slot_in_use
+    changes = RetrodexGadir::BUGS.find { |name, _| name == "MULTIPLES PARTIDAS" }[1]
+    code = "def pbSave(safesave=false,archivo=NOMBREPARTIDA)\n  [safesave, archivo]\nend"
+    changes.each { |from, to| assert_includes code, from; code = code.sub(from) { to } }
+    game = Class.new { class_eval(code) }.new
+    old = $game_temp
+    $game_temp = Struct.new(:archivoguardado).new("Partida_JessWishes3")
+    assert_equal [true, "Partida_JessWishes3"], game.pbSave(true)
+    assert_equal [true, "Partida_JessWishes3"], game.pbSave(true, nil)
+    assert_equal [false, "Respaldo"], game.pbSave(false, "Respaldo")
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        Dir.mkdir("Guardar")
+        IO.binwrite("Guardar/Partida_JessWishes1.rxdata", "x")
+        $game_temp.archivoguardado = nil
+        assert_equal [true, "Partida_JessWishes2"], game.pbSave(true)
+        assert_equal "Partida_JessWishes2", $game_temp.archivoguardado
+        (2..10).each { |n| IO.binwrite("Guardar/Partida_JessWishes#{n}.rxdata", "x") }
+        $game_temp.archivoguardado = nil
+        assert_equal [true, "Partida_JessWishes"], game.pbSave(true)
+      end
+    end
+  ensure
+    $game_temp = old
+  end
+
   # Y is the turbo while playing, not in the menus nor while typing.
   def test_gadir_turbo
     temp = Struct.new(:in_menu)
