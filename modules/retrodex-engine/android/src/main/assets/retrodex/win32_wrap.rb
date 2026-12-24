@@ -1486,9 +1486,13 @@ module RetrodexRuby18
 		nil
 	end
 
+	# On bytes: in a text with accented letters each src[i] counts from the
+	# start, and Gadir Deluxe spent minutes here before its first screen.
 	def self.fix_procs(src)
+		enc = src.encoding
+		src = src.b
 		count = 0
-		out = +''
+		out = ''.b
 		pos = 0
 		while (m = PROC_OPEN.match(src, pos))
 			out << src[pos...m.begin(0)]
@@ -1502,7 +1506,7 @@ module RetrodexRuby18
 			end
 			pos = m.end(0)
 		end
-		count > 0 ? [out << src[pos..-1], count] : nil
+		count > 0 ? [(out << src[pos..-1]).force_encoding(enc), count] : nil
 	end
 
 	def self.run_procs

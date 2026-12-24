@@ -146,6 +146,19 @@ class RetrodexRuby18Test < Minitest::Test
   end
 
   # Solar Light's pause menu: "proc{ return true }", no arguments.
+  # Accented letters made every step count from the start of the script: one
+  # game (Gadir Deluxe) waited minutes for its first screen.
+  def test_procs_in_a_long_script_with_accents
+    line = "ItemHandlers.add(:X, proc{|item| x = 'Pok\u00e9mon'; next 1 })\n"
+    src = line * 4000 + "a = proc{|item| return '\u00e9' }\n"
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    out, n = RetrodexRuby18.fix_procs(src)
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - start, :<, 5
+    assert_equal 1, n
+    assert_equal line * 4000 + "a = lambda{|item=nil,*| return '\u00e9' }\n", out
+    assert_equal Encoding::UTF_8, out.encoding
+  end
+
   def test_procs_with_return_and_no_arguments
     src = "A = proc{ return $x > 0 }\nB = proc { 5 }\nC = proc { |*a| return a }\nD = proc {\n  # return\n  6\n}\n"
     out, n = RetrodexRuby18.fix_procs(src)
