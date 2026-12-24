@@ -2,7 +2,7 @@
 # (modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb,
 # sections retrodex-controls, retrodex-source, retrodex-snapshot, retrodex-reborn,
 # retrodex-fireash, retrodex-ut, retrodex-xeno, retrodex-silent-midi, retrodex-pokez,
-# retrodex-desolation, retrodex-gsvitro, retrodex-tgom, retrodex-reunion, retrodex-delta). The script lines below are the few lines
+# retrodex-desolation, retrodex-gsvitro, retrodex-tgom, retrodex-reunion, retrodex-insurgence, retrodex-delta). The script lines below are the few lines
 # of each game that the preload expects, as they are in Reborn 19.5.0, Fire Ash 3.7.1,
 # Pokemon Z 2.13, Pokemon Desolation 6.0.0, Pokemon GS Vitro 2.0.3 and
 # Pokemon This Gym of Mine 4.2.3.
@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-africanvs retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1458,6 +1458,133 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [["a"], ["b"], []], list.map(&:parameters)
   end
 
+  # Game.ini as RPG Maker XP saves it: an accent in the title is Windows-1252.
+  def test_game_ini_with_an_accented_title
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        assert_equal "", RetrodexScriptNames.game_ini
+        File.binwrite("Game.ini", "[Game]\r\nTitle=Pok\xE9mon Solar Light & Lunar Dark\r\n".b)
+        ini = RetrodexScriptNames.game_ini
+        assert ini.valid_encoding?
+        assert_nil ini =~ /^\s*Title\s*=\s*Xenoverse/i
+        assert_equal "Pok\u00e9mon Solar Light & Lunar Dark", ini[/^Title=(.*)$/, 1].strip
+        File.binwrite("Game.ini", "[Game]\nTitle=Pok\u00e9mon X\n")
+        assert_includes RetrodexScriptNames.game_ini, "Pok\u00e9mon X"
+      end
+    end
+    refute_includes SRC, "File.read('Game.ini')"
+  end
+
+  def solar_v1(files)
+    key = 0xDEADCAFE
+    step = -> { k = key; key = (key * 7 + 3) & 0xFFFFFFFF; k }
+    files.reduce("RGSSAD\0\x01".b) do |out, (name, data)|
+      out << [name.bytesize ^ step.call].pack("V")
+      name.each_byte { |c| out << (c ^ (step.call & 255)).chr }
+      out << [data.bytesize ^ step.call].pack("V") << data.b
+    end
+  end
+
+  def solar_v3(files)
+    key = (7 * 9 + 3) & 0xFFFFFFFF
+    pad = [key].pack("V").bytes
+    out = "RGSSAD\0\x03".b + [7].pack("V")
+    files.each do |name, data|
+      out << [100, data.bytesize, 5, name.bytesize].map { |n| n ^ key }.pack("V4")
+      out << name.bytes.each_with_index.map { |c, i| c ^ pad[i % 4] }.pack("C*")
+    end
+    out << [0, 0, 0, 0].map { |n| n ^ key }.pack("V4")
+  end
+
+  # Solar Light asks for Graphics/windowskins, its archive has Windowskins.
+  def test_archived_files_ignore_case
+    files = [["Graphics\\Windowskins\\frlgtextskin.png", "abcde"], ["Data\\Map001.rxdata", ""], ["Graphics\\Pok\u00e9.png", "x"]]
+    { "Game.rgssad" => solar_v1(files), "Game.rgss3a" => solar_v3(files) }.each do |name, data|
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) do
+          File.binwrite(name, data)
+          RetrodexArchive.instance_variable_set(:@names, nil)
+          assert_equal "Graphics/Windowskins/frlgtextskin.png", RetrodexArchive.find("./Graphics\\windowskins/frlgtextskin.png")
+          assert_equal "Graphics/Pok\u00e9.png", RetrodexArchive.find("graphics/pok\u00e9.PNG")
+          assert_nil RetrodexArchive.find("Graphics/windowskins/other.png")
+          assert_nil RetrodexArchive.find(nil)
+        end
+      end
+    end
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        ["", "RGSSAD\0\x01\x01\x02", "not an archive"].each do |bad|
+          File.binwrite("Game.rgssad", bad)
+          RetrodexArchive.instance_variable_set(:@names, nil)
+          assert_nil RetrodexArchive.find("Data/x.rxdata")
+        end
+      end
+    end
+  ensure
+    RetrodexArchive.instance_variable_set(:@names, nil)
+  end
+
+  def test_solar_changes
+    keys = RetrodexSolar::KEYS.map(&:first).join("\n")
+    out = RetrodexSource.apply(keys, RetrodexSolar::KEYS, "test")
+    # X/START (Z) is only the menu, R (W) only turns pages, SELECT (A) and Y (D) use the items.
+    assert_equal 1, out.scan("0x5A").length
+    assert_match(/Input::R;.*0x57/, out)
+    assert_match(/Input::F5;.*0x44,0x41/, out)
+    map = RetrodexSolar::SCENE_MAP.map(&:first).join("\n")
+    out = RetrodexSource.apply(map, RetrodexSolar::SCENE_MAP, "test")
+    assert_includes out, "if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning?"
+    refute_includes out, "Input::B"
+    assert_includes RetrodexSource.apply(RetrodexSolar::RUN[0][0], RetrodexSolar::RUN, "test"), "Input.press?(Input::B)"
+    summary = "x\n mapname = INTL(\"a\")\n mapname = INTL(\"b\")\n"
+    bugs = RetrodexSolar::BUGS.to_h
+    refute_match(/= INTL\(/, RetrodexSource.apply(summary, bugs["PScreen_Summary"], "test"))
+    assert_includes RetrodexSource.apply("  trace = ex.backtrace || caller\n  script_id = 1", bugs["Marin Scripting Utilities"], "test"), "raise ex\n"
+    assert_includes RetrodexSource.apply("getCurrentStorage.pbDelete(pkmn)", bugs["Pokemon_Storage"], "test"), "(box,index)"
+    assert_includes RetrodexSource.apply("if !scene.pbIsOpposing?(attacker.index)", bugs["PItem_ItemEffects"], "test"), "battler.battle"
+    refute RetrodexSolar.game?
+  end
+
+  def test_solar_berry
+    list = [Struct.new(:parameters).new(["Kernel.pbItemBall(:WACCANBERRY)", 3]), Struct.new(:parameters).new([])]
+    RetrodexSolar.fix_list(list)
+    assert_equal ["Kernel.pbItemBall(:WACANBERRY)", 3], list[0].parameters
+  end
+
+  # "X BACK" on the region map and Pokegear pages, only where the disc is.
+  def test_top_right_back_label
+    keys = RetrodexSlotKeys::TOP_PICTURES
+    hit = ->(path) { keys.select { |re, _| path =~ re }.values }
+    assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/mapbg")
+    assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/Pokegear/bg_f.png")
+    assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/pokegearbgf")
+    assert_equal [[[402, 18, "B"]]], hit.("Graphics/Pictures/Pokegear/badgebg")
+    assert_equal %w[A A B], hit.("Graphics/Pictures/phonebg")[0].map(&:last)
+    assert_empty hit.("Graphics/Pictures/Bag/bg")
+    pic = Class.new do
+      attr_reader :rects, :texts
+      def initialize(on) @on = on; @rects = []; @texts = []; end
+      def font; @font ||= Struct.new(:size, :color).new; end
+      def draw_text(*a) @texts << a[4]; end
+      def width; 512; end
+      def height; 384; end
+      def get_pixel(x, y)
+        inside = (x - 421.5)**2 + (y - 13.5)**2 <= 144
+        @on && inside ? Color.new(248, 248, 248) : Color.new(32, 48, 152)
+      end
+      def fill_rect(*r) @rects << r; end
+    end
+    RetrodexControls.stub(:ink_offset, 0) do
+      off = pic.new(false)
+      RetrodexSlotKeys.draw_top(off, [[410, 2, "B"]])
+      assert_empty off.texts
+      on = pic.new(true)
+      RetrodexSlotKeys.draw_top(on, [[410, 2, "B"], [290, 2, "A"]])
+      assert_equal ["B"], on.texts
+      assert_equal 3, on.rects.length
+    end
+  end
+
   def test_africanvs_changes
     map = "    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n      end\n    end\n" \
           "    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1\n"
@@ -1512,6 +1639,114 @@ class RetrodexGamesTest < Minitest::Test
       RetrodexSlotKeys.draw(b)
       assert_empty b.rects
     end
+  end
+
+  # Insurgence gives Bitmap's initialize another name: with a prepended module
+  # each picture called itself without end.
+  def test_pictures_with_a_game_that_renames_initialize
+    klass = Class.new { attr_reader :args; def initialize(*a) @args = a end }
+    drawn = []
+    pictures = { /Controls/ => [512, 384, ->(b) { drawn << b.args }], /Bar/ => [nil, nil, ->(b) { drawn << b.args }] }
+    RetrodexControls.stub(:pictures, pictures) do
+      RetrodexControls.wrap_pictures(klass)
+      klass.class_eval do
+        alias_method :mkxp_initialize, :initialize
+        def initialize(*a) mkxp_initialize(*a) end
+      end
+      RetrodexControls.wrap_pictures(klass)
+      assert_equal ["Graphics/x"], klass.new("Graphics/x").args
+      assert_equal [32, 32], klass.new(32, 32).args
+      assert_equal [512, 384], klass.new("Graphics/Controls").args
+      assert_equal ["Graphics/Bar"], klass.new("Graphics/Bar").args
+    end
+    assert_equal [[512, 384], ["Graphics/Bar"]], drawn
+  end
+
+  # The ground of the maps in perspective: no hole between two lines, larger
+  # towards the bottom of the screen.
+  def test_perspective_strips
+    cos, sin = Math.cos(1.0), Math.sin(1.0)
+    list = RetrodexHM7.strips(384, 224, cos, sin, 480.0, 1.0)
+    assert_equal 0, list.first[0] % RetrodexHM7::STRIP
+    assert_equal 382, list.last[0]
+    list.each_cons(2) do |a, b|
+      assert_equal RetrodexHM7::STRIP, b[0] - a[0]
+      assert a[1] + a[2] >= b[1] - 1 || a[2] == RetrodexHM7::EXTRA, "hole after line #{a[0]}"
+      assert b[3] > a[3]
+    end
+    assert_in_delta 0, RetrodexHM7.ground(0, cos, sin, 480.0, 1.0)
+    assert_nil RetrodexHM7.ground(-10_000, cos, sin, 480.0, 1.0)
+  end
+
+  def test_insurgence_buttons
+    refute RetrodexInsurgence.game?
+    assert_includes RetrodexInsurgence.keys(13), 0x43
+    assert_includes RetrodexInsurgence.keys(12), 0x58
+    assert_includes RetrodexInsurgence.keys(39), 0x44
+    assert_empty RetrodexInsurgence.typing { RetrodexInsurgence.keys(39) }
+    assert_includes RetrodexInsurgence.keys(39), 0x44
+    assert_nil RetrodexInsurgence.keys(99)
+    assert_equal 1, RetrodexInsurgence::ROWS.values.map(&:length).uniq.length
+    text = "Hi. (Press C) Don't forget, you can press V to Quicksave!"
+    refute_match(/Press C|press V/, RetrodexInsurgence.text(text))
+    assert_equal "Hello", RetrodexInsurgence.text("Hello")
+    assert_nil RetrodexInsurgence.text(nil)
+  end
+
+  def test_insurgence_conditions_read_once
+    owner = Struct.new(:on) { def on?(c); on == c; end }
+    a, b = owner.new("A"), owner.new("B")
+    2.times do
+      assert_equal true, RetrodexInsurgence.condition(a, 'on?("A")')
+      assert_equal false, RetrodexInsurgence.condition(b, 'on?("A")')
+    end
+    a.on = "C"
+    assert_equal false, RetrodexInsurgence.condition(a, 'on?("A")')
+    assert_raises(NameError) { RetrodexInsurgence.condition(a, "notthere?") }
+    line = "      return eval($~.post_match)\n"
+    assert_includes RetrodexSource.apply(line, RetrodexInsurgence::CONDITION, "test"), "RetrodexInsurgence.condition"
+    script = "get_character(0).move_speed=$game_player.move_speed\n$game_map.need_refresh=true\n"
+    assert_includes RetrodexInsurgence.event(script), "need_refresh=true if RetrodexInsurgence.again?\n"
+    assert_equal "$game_map.need_refresh=true\n", RetrodexInsurgence.event("$game_map.need_refresh=true\n")
+    assert_equal 2, 20.times.count { RetrodexInsurgence.again? }
+  end
+
+  # The DexNav by buttons: left and right choose, a mouse that moves takes it back.
+  def test_insurgence_dexnav
+    src = "    mousepos=Mouse::getMousePos\n    prefix=1\n" + "        if Input.releaseex?(Input::LeftMouseKey)\n" * 4
+    refute_match(/releaseex/, RetrodexSource.apply(src, RetrodexInsurgence::DEXNAV, "test"))
+    pressed = nil
+    fake = Module.new do
+      const_set(:RIGHT, 6); const_set(:LEFT, 4); const_set(:C, 13); const_set(:LeftMouseKey, 1)
+      define_singleton_method(:trigger?) { |k| k == pressed }
+      define_singleton_method(:pressex?) { |_| false }
+      define_singleton_method(:releaseex?) { |_| false }
+    end
+    code = SRC[/^\tDEXNAV_PLACES = .*?(?=^\tdef self\.back)/m]
+    nav = Module.new
+    nav.const_set(:Input, fake)
+    nav.module_eval(code)
+    places = nav::DEXNAV_PLACES
+    assert_equal places[0], nav.dexnav(nil, [5, 5])
+    pressed = 6
+    assert_equal places[1], nav.dexnav(nil, [5, 5])
+    pressed = 13
+    assert_equal places[1], nav.dexnav(nil, [5, 5])
+    assert nav.dexnav_press?
+    pressed = nil
+    assert_equal [6, 5], nav.dexnav(nil, [6, 5])
+    refute nav.dexnav_press?
+  end
+
+  def test_insurgence_mistakes_of_the_game
+    out = RetrodexSource.apply("      if opponent.canConfuse?(false)\n", [RetrodexInsurgence::MOVES[0]], "test")
+    assert_includes out, "opponent.pbCanConfuse?(attacker,false)"
+    shop = "pbPokemonMart([:POKEBALL,:SNOREBALL:,:POTION,:\nSUPERPOTION,:REVIVE\n,:REPEL,:ESCAPEROPE,\n"
+    def self.pbPokemonMart(list) list end
+    assert_equal %i[POKEBALL SNOREBALL POTION SUPERPOTION REVIVE REPEL ESCAPEROPE], eval(RetrodexInsurgence.event(shop))
+    assert_equal "pbWildBattle(PBSpecies::YVELTAL,100,1)", RetrodexInsurgence.event("pbWildBattle(PBSpecies::YVETAL,100,1)")
+    good = "pbPokemonMart([:POTION,\n"
+    assert_same good, RetrodexInsurgence.event(good)
   end
 
 end

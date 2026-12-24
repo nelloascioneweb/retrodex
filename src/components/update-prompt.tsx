@@ -128,28 +128,41 @@ function FixedBody(props: {
   const reported = problems.filter((p) => p.reported).length;
   // One row is always one kind, so "mixed" only happens with many.
   const kind = reported === 0 ? 'auto' : reported === problems.length ? 'report' : 'mixed';
+  // Something may not be fixed yet: never say "fixed", the notes tell what changed.
+  const news = problems.some((p) => p.partial);
+  const what = one ? (problems[0].game ?? unknownGame) : t('resolved.problems', { count: problems.length });
   return (
     <>
-      <Text style={styles.title}>{t(one ? 'resolved.titleOne' : 'resolved.titleMany')}</Text>
-      <Text style={styles.body}>
-        {one ? (
-          <>
-            {t(`resolved.${kind}OneBefore`)}
-            <Text style={styles.strong}>{problems[0].game ?? unknownGame}</Text>
-            {t(`resolved.${kind}OneAfter`)}
-          </>
-        ) : (
-          <>
-            {t(`resolved.${kind}ManyBefore`)}
-            <Text style={styles.strong}>
-              {t(kind === 'auto' ? 'resolved.errors' : 'resolved.problems', { count: problems.length })}
-            </Text>
-            {t(`resolved.${kind}ManyAfter`)}
-          </>
-        )}
+      <Text style={styles.title}>
+        {t(news ? (one ? 'resolved.newsTitleOne' : 'resolved.newsTitleMany') : one ? 'resolved.titleOne' : 'resolved.titleMany')}
       </Text>
+      {news ? (
+        <Text style={styles.body}>
+          {t('resolved.newsBefore')}
+          <Text style={styles.strong}>{what}</Text>
+          {t('resolved.newsAfter')}
+        </Text>
+      ) : (
+        <Text style={styles.body}>
+          {one ? (
+            <>
+              {t(`resolved.${kind}OneBefore`)}
+              <Text style={styles.strong}>{problems[0].game ?? unknownGame}</Text>
+              {t(`resolved.${kind}OneAfter`)}
+            </>
+          ) : (
+            <>
+              {t(`resolved.${kind}ManyBefore`)}
+              <Text style={styles.strong}>
+                {t(kind === 'auto' ? 'resolved.errors' : 'resolved.problems', { count: problems.length })}
+              </Text>
+              {t(`resolved.${kind}ManyAfter`)}
+            </>
+          )}
+        </Text>
+      )}
       <View style={styles.notes}>
-        <Text style={styles.notesTitle}>{t('resolved.whatWeFixed')}</Text>
+        <Text style={styles.notesTitle}>{t(news ? 'resolved.whatChanged' : 'resolved.whatWeFixed')}</Text>
         <ScrollView style={{ maxHeight: Math.round(height * 0.3) }} contentContainerStyle={styles.noteList}>
           {problems.map((p) => (
             <View key={p.ids.join(',')} style={styles.noteRow}>

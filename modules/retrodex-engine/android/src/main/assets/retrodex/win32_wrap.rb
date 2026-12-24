@@ -1136,6 +1136,16 @@ module RetrodexScriptNames
 		end
 	end
 
+	# Game.ini as readable text. RPG Maker XP saves it in Windows-1252: the title
+	# "Pokemon Solar Light & Lunar Dark" has an accented e that is not valid UTF-8,
+	# and looking anything up in it ended the game before it started.
+	def self.game_ini
+		text = File.binread('Game.ini')
+		fix_encoding(text) || text
+	rescue SystemCallError
+		''
+	end
+
 	# A game whose program is not called Game (Uranium.exe, with Uranium.ini and
 	# Uranium.rgssad): when it is added, the app gives those files the names that
 	# every other game has, and leaves the original .ini next to Game.ini. Here
@@ -1433,7 +1443,9 @@ module RetrodexRuby18
 	# Now it raises LocalJumpError (Opalo: PField_RoamingPokemon and 73 more,
 	# e.g. Cut, Surf, Fly, items in battle). Turn the ones that use return
 	# into lambdas, still accepting any number of arguments as 1.8 did.
-	PROC_OPEN = /(?<![\w.:@$])proc(\s*\{\s*)\|\s*(\w+(?:\s*,\s*\w+)*)\s*\|/
+	# Procs without arguments too: Solar Light's pause menu asks each entry
+	# with "proc{ return $Trainer.party.length > 0 }" and closed the game.
+	PROC_OPEN = /(?<![\w.:@$])proc(\s*\{\s*+)(?:\|\s*(\w+(?:\s*,\s*\w+)*)\s*\||(?!\|))/
 
 	def self.block_end(src, i)
 		depth = 1
@@ -1464,8 +1476,8 @@ module RetrodexRuby18
 			out << src[pos...m.begin(0)]
 			stop = block_end(src, m.end(0))
 			if stop && src[m.end(0)...stop] =~ /^[^#\n]*\breturn\b/
-				args = m[2].split(',').map { |x| "#{x.strip}=nil" }.join(',')
-				out << "lambda#{m[1]}|#{args},*|"
+				args = m[2].to_s.split(',').map { |x| "#{x.strip}=nil," }.join
+				out << "lambda#{m[1]}|#{args}*|#{' ' unless m[2]}"
 				count += 1
 			else
 				out << m[0]
@@ -1635,7 +1647,7 @@ end
 
 # Xenoverse is a Ruby 1.8 game too, but its scripts are files
 # (Data/Scripts/*.rb): RetrodexXeno fixes them as the game reads them.
-$RETRODEX_RUBY18_FILES = ((File.read('Game.ini') rescue '') =~ /^\s*Title\s*=\s*Xenoverse/i) ? true : false
+$RETRODEX_RUBY18_FILES = (RetrodexScriptNames.game_ini =~ /^\s*Title\s*=\s*Xenoverse/i) ? true : false
 
 # Methods that Ruby 1.8 had and current Ruby removed. Added only for games that
 # needed the 1.8 syntax fix above, so newer games see standard Ruby.
@@ -2238,17 +2250,26 @@ module RetrodexControls
 
 	# Replaces a game picture (by file name) with a page that Retrodex draws.
 	# pictures: { regexp => lambda { |bitmap| ... } } with the size to use.
-	module Pictures
-		def initialize(*args)
-			if args.length == 1 && args[0].is_a?(String)
-				RetrodexControls.pictures.each do |re, (w, h, draw)|
-					next unless args[0] =~ re
-					w ? super(w, h) : super
-					draw.call(self) rescue System.puts("[Retrodex] picture not drawn: #{$!.message}")
-					return
+	# Wrapped the RGSS way (alias + new method), not with prepend: a game that
+	# does "alias_method :mkxp_initialize, :initialize" on Bitmap (Pokemon
+	# Insurgence 2.0.3, 002:Platform) made the prepended super call the game's
+	# method again, without end (SystemStackError at the first picture).
+	def self.wrap_pictures(klass)
+		return if klass.private_method_defined?(:retrodex_picture_initialize)
+		klass.class_eval do
+			alias_method :retrodex_picture_initialize, :initialize
+			private :retrodex_picture_initialize
+			def initialize(*args)
+				if args.length == 1 && args[0].is_a?(String)
+					RetrodexControls.pictures.each do |re, (w, h, draw)|
+						next unless args[0] =~ re
+						w ? retrodex_picture_initialize(w, h) : retrodex_picture_initialize(*args)
+						draw.call(self) rescue System.puts("[Retrodex] picture not drawn: #{$!.message}")
+						return
+					end
 				end
+				retrodex_picture_initialize(*args)
 			end
-			super
 		end
 	end
 
@@ -2257,7 +2278,7 @@ module RetrodexControls
 	end
 
 	def self.replace_picture(re, w, h, &draw)
-		Bitmap.prepend(Pictures) unless Bitmap.ancestors.include?(Pictures)
+		wrap_pictures(Bitmap)
 		pictures[re] = [w, h, draw]
 	end
 
@@ -2296,7 +2317,7 @@ module RetrodexControls
 	end
 
 	def self.game_title
-		@game_title ||= (File.read('Game.ini') rescue '')[/^\s*Title\s*=(.*)$/i, 1].to_s.strip
+		@game_title ||= RetrodexScriptNames.game_ini[/^\s*Title\s*=(.*)$/i, 1].to_s.strip
 	end
 end
 
@@ -2660,6 +2681,74 @@ module RetrodexSource
 		false
 	end
 end
+# Names of the files inside the game's archive (Game.rgssad, .rgss2a, .rgss3a).
+# Windows' RGSS finds them ignoring case; load_data here does not. Essentials'
+# pbResolveBitmap checks archived pictures with load_data, so Solar Light's
+# "Graphics/windowskins/frlgtextskin" (folder: Windowskins) was "missing" and
+# its speech bubbles had no window. Read once, and only when a name is missing.
+module RetrodexArchive
+	MASK = 0xFFFFFFFF
+
+	def self.find(path)
+		return nil unless path.is_a?(String)
+		key = path.tr("\\", "/").sub(/\A(\.\/)+/, "")
+		names[key.downcase]
+	end
+
+	def self.names
+		@names ||= begin
+			file = Dir.children(".").find { |n| n =~ /\.(rgssad|rgss2a|rgss3a)\z/i }
+			list = file ? read(file) : []
+			RetrodexSource.log("archive #{file}: #{list.length} names") if file
+			list.each_with_object({}) { |n, h| h[n.downcase] ||= n }
+		rescue Exception => e
+			RetrodexSource.log("archive names not read: #{e.class}: #{e.message}")
+			{}
+		end
+	end
+
+	def self.read(file)
+		File.open(file, "rb") do |f|
+			head = f.read(8).to_s
+			next [] unless head.start_with?("RGSSAD\0".b)
+			(head.getbyte(7) == 3 ? read_v3(f) : read_v1(f)).map { |n| n.force_encoding(Encoding::UTF_8).tr("\\", "/") }
+		end
+	end
+
+	def self.read_v1(f)
+		key = 0xDEADCAFE
+		size = f.size
+		out = []
+		while f.pos + 4 <= size
+			len = f.read(4).unpack1("V") ^ key
+			key = (key * 7 + 3) & MASK
+			break if len <= 0 || len > 4096
+			name = f.read(len).bytes.map do |b|
+				c = b ^ (key & 255)
+				key = (key * 7 + 3) & MASK
+				c
+			end
+			out << name.pack("C*")
+			bytes = f.read(4).unpack1("V") ^ key
+			key = (key * 7 + 3) & MASK
+			f.seek(bytes, IO::SEEK_CUR)
+		end
+		out
+	end
+
+	def self.read_v3(f)
+		key = (f.read(4).unpack1("V") * 9 + 3) & MASK
+		pad = [key].pack("V").bytes
+		out = []
+		while (entry = f.read(16)) && entry.length == 16
+			offset, _size, _key, len = entry.unpack("V4").map { |n| n ^ key }
+			break if offset == 0 || len > 4096
+			out << f.read(len).bytes.each_with_index.map { |b, i| b ^ pad[i % 4] }.pack("C*")
+		end
+		out
+	end
+end
+
 # mkxp-z's load_data opens files without its path cache: names that differ
 # only in case (Desolation: "Data/tilesets.rxdata" for Tilesets.rxdata) are
 # missing here and found on Windows. Retry with the real name.
@@ -2668,6 +2757,7 @@ def load_data(file, *rest)
 		super
 	rescue Errno::ENOENT
 		real = file.is_a?(String) ? RetrodexPath.real(file) : file
+		real = RetrodexArchive.find(file) || file if real == file
 		raise if real == file
 		super(real, *rest)
 	end
@@ -5662,6 +5752,858 @@ module RetrodexAnil
 end
 # <<< retrodex-anil
 
+# >>> retrodex-insurgence (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Insurgence 2.0.3 (the authors' own version for mkxp-z). Its maps seen
+# from above in perspective (the flight over Torren and Holon, the prologue)
+# are drawn by a library made only for computers (hmode7.dll): without it the
+# game closed at "New Game". RetrodexHM7 draws them with the engine: the ground
+# in strips of sprites, one zoom for each line, with the game's own angles and
+# positions. Flat ground: the relief of the mountains is only in the library.
+module RetrodexHM7
+	CHUNK = 640
+	EXTRA = 64
+	STRIP = 2
+	KEEP = 24
+	LINES = (CHUNK + EXTRA) / 32
+
+	# What the game asks to the library, for the few answers it needs.
+	module Library
+		def available?; true; end
+		def last_error; ''; end
+		def func(*); raise HM7::Error, 'no library here'; end
+		def images; @retrodex_images ||= {}; end
+
+		def image_create(bitmap)
+			@retrodex_last = @retrodex_last.to_i + 1
+			images[@retrodex_last] = [bitmap, 255]
+			@retrodex_last
+		end
+
+		def image_update(id, bitmap, opacity)
+			images[id] = [bitmap, opacity.to_i]
+			0
+		end
+
+		def image_free(id)
+			images.delete(id)
+			0
+		end
+
+		%i[ctx_destroy set_option map_set_tileset map_set_autotile map_set_tiletable map_set_combos map_set_animated
+		   map_add_texture map_set_texture_auto map_build map_animate compute heightmap_get stats].each do |name|
+			define_method(name) { |*| 0 }
+		end
+		def ctx_create(*); 1; end
+		def row_zoom(_ctx, y); (4096 * RetrodexHM7.zoom_at(y.to_i)).to_i; end
+	end
+
+	# Zoom of a line of the screen (1 at the pivot), as the game computes it.
+	def self.zoom_at(y)
+		($game_temp.slope_value * y + $game_temp.corrective_value) * $game_temp.zoom_sprites
+	end
+
+	# Line of the screen -> pixels of the ground from the pivot's line.
+	def self.ground(line, cos, sin, distance, zoom)
+		below = distance * cos + line * sin
+		return nil if below <= 0
+		line * distance / below / zoom
+	end
+
+	# [y on the screen, ground line, lines of ground, zoom] from the top down.
+	def self.strips(height, pivot, cos, sin, distance, zoom)
+		out = []
+		0.step(height - 1, STRIP) do |y|
+			top = ground(y - pivot, cos, sin, distance, zoom)
+			low = ground(y + STRIP - pivot, cos, sin, distance, zoom)
+			next unless top && low
+			rows = [[(low - top).round, 1].max, EXTRA].min
+			middle = y + STRIP / 2.0 - pivot
+			out << [y, top.round, rows, (1 + middle * sin / (distance * cos)) * zoom]
+		end
+		out
+	end
+
+	# The map's ground in squares, made when they are needed.
+	class Ground
+		attr_reader :width, :height
+
+		def initialize(map, loop_x, loop_y)
+			@map = map
+			@width = map.width * 32
+			@height = map.height * 32
+			@loop_x = loop_x
+			@loop_y = loop_y
+			@columns = (@width + CHUNK - 1) / CHUNK
+			@lines = (@height + CHUNK - 1) / CHUNK
+			@squares = {}
+			set = RPG::Tileset.new
+			set.tileset_name = map.tileset_name
+			set.autotile_names = map.autotile_names
+			@tiles = TileDrawingHelper.fromTileset(set)
+		end
+
+		def line(y)
+			@loop_y ? y % @height : y
+		end
+
+		# The square of a column and line of squares, or nil outside the map.
+		def square(cx, cy)
+			cx %= @columns if @loop_x
+			return nil if cx < 0 || cy < 0 || cx >= @columns || cy >= @lines
+			key = [cx, cy]
+			found = @squares.delete(key) || finish(key)
+			@squares[key] = found
+		end
+
+		# Squares next to the view, made a little at every frame, the ones it is
+		# moving towards first: a whole square at once would stop the flight.
+		def prepare(first, last, top, low, dx, dy)
+			unless @making
+				around = []
+				(first - 1..last + 1).each do |cx|
+					(top - 1..low + 1).each do |cy|
+						next if cx.between?(first, last) && cy.between?(top, low)
+						kx = @loop_x ? cx % @columns : cx
+						ky = @loop_y ? cy % @lines : cy
+						next if kx < 0 || ky < 0 || kx >= @columns || ky >= @lines || @squares.key?([kx, ky])
+						ahead = (cx > last ? dx : cx < first ? -dx : 0) + (cy > low ? dy : cy < top ? -dy : 0)
+						around << [ahead, kx, ky] if ahead > 0
+					end
+				end
+				return if around.empty?
+				_, cx, cy = around.max_by(&:first)
+				start(cx, cy)
+			end
+			lines(1)
+			return if @making[2] < LINES
+			@squares[@making[0]] = @making[1]
+			@making = nil
+		end
+
+		def start(cx, cy)
+			@making = [[cx, cy], Bitmap.new(CHUNK, CHUNK + EXTRA), 0]
+		end
+
+		def finish(key)
+			waiting = @making && @making[0] != key ? @making : nil
+			@making = nil if waiting
+			start(*key) unless @making
+			lines(LINES)
+			made = @making[1]
+			@making = waiting
+			made
+		end
+
+		def trim
+			while @squares.length > KEEP
+				@squares.shift[1].dispose
+			end
+		end
+
+		# The next lines of tiles of the square being made.
+		def lines(count)
+			(cx, cy), b, from = @making
+			data = @map.data
+			across = CHUNK / 32
+			upto = [from + count, LINES].min
+			(from...upto).each do |j|
+				y = cy * across + j
+				y %= @map.height if @loop_y
+				next if y >= @map.height
+				across.times do |i|
+					x = cx * across + i
+					next if x >= @map.width
+					3.times do |k|
+						id = data[x, y, k]
+						@tiles.bltTile(b, i * 32, j * 32, id) if id && id > 0
+					end
+				end
+			end
+			@making[2] = upto
+		end
+
+		def dispose
+			@squares.each_value(&:dispose)
+			@squares.clear
+			@making[1].dispose if @making
+			@making = nil
+			@tiles.dispose
+		end
+	end
+
+	# Everything drawn for one Tilemap of the game.
+	class View
+		def initialize(viewport)
+			@viewport = viewport
+			@ground = Ground.new($game_map, $game_system.hm7_loop_x, $game_system.hm7_loop_y)
+			@strips = []
+			@people = []
+			@fade = nil
+		end
+
+		def sprite(list, i)
+			list[i] ||= Sprite.new(@viewport)
+		end
+
+		def shape
+			t = $game_temp
+			key = [t.cos_alpha, t.sin_alpha, t.zoom_sprites, t.pivot, t.distance_h]
+			return if key == @key
+			@key = key
+			@rows = RetrodexHM7.strips(Graphics.height, t.pivot, t.cos_alpha / 2048.0, t.sin_alpha / 2048.0, t.distance_h.to_f, t.zoom_sprites)
+			fade(t.sin_alpha / 2048.0)
+		end
+
+		# The game's blue of the distance.
+		def fade(sin)
+			@fade.dispose if @fade
+			@fade = nil
+			return if sin < 0.3
+			@fade = Sprite.new(@viewport)
+			@fade.bitmap = Bitmap.new(1, 128)
+			128.times { |i| @fade.bitmap.set_pixel(0, i, Color.new(40, 70, 255, (128 - i) * 0.7)) }
+			@fade.zoom_x = Graphics.width
+			@fade.blend_type = 1
+			@fade.z = -99_997
+		end
+
+		def draw(surfaces)
+			shape
+			middle = $game_map.display_x.to_i / 4 + 320
+			top = $game_map.display_y.to_i / 4 + $game_temp.pivot
+			seen = [[], []]
+			n = 0
+			@rows.each do |y, line, rows, zoom|
+				gy = @ground.line(top + line)
+				cy = gy.div(CHUNK)
+				first = (middle - 320 / zoom).floor.div(CHUNK)
+				last = (middle + (Graphics.width - 320) / zoom).ceil.div(CHUNK)
+				seen[0] << first << last
+				seen[1] << cy
+				(first..last).each do |cx|
+					square = @ground.square(cx, cy)
+					next unless square
+					s = sprite(@strips, n)
+					n += 1
+					s.bitmap = square unless s.bitmap.equal?(square)
+					s.src_rect.set(0, gy - cy * CHUNK, CHUNK, rows)
+					s.x = 320
+					s.y = y
+					# From the middle of the view: whole numbers, so squares touch exactly.
+					s.ox = middle - cx * CHUNK
+					s.zoom_x = zoom
+					s.zoom_y = STRIP / rows.to_f
+					s.z = -99_998
+					s.visible = true
+				end
+			end
+			@strips[n..-1].each { |s| s.visible = false }
+			people(surfaces)
+			@ground.trim
+			@before ||= [middle, top]
+			moved = [middle - @before[0], top - @before[1]]
+			@going = moved unless moved == [0, 0]
+			@before = [middle, top]
+			@seen = seen.map(&:minmax).flatten
+		end
+
+		# Called at every frame, also when nothing moves.
+		def prepare
+			@ground.prepare(*@seen, *@going) if @seen && @seen.all? && @going
+		end
+
+		def people(surfaces)
+			n = 0
+			up = $game_temp.sin_alpha / 2048.0
+			surfaces.each do |_type, x, y, id, altitude, blend|
+				bitmap, opacity = HM7.images[id]
+				next if !bitmap || bitmap.disposed?
+				zoom = RetrodexHM7.zoom_at(y)
+				s = sprite(@people, n)
+				s.bitmap = bitmap
+				s.src_rect.set(0, 0, bitmap.width, bitmap.height)
+				s.ox = bitmap.width / 2
+				s.oy = bitmap.height
+				s.x = x
+				s.y = y - (altitude.to_i / 8.0 * up * zoom).round
+				s.zoom_x = s.zoom_y = zoom
+				s.opacity = opacity
+				s.blend_type = blend.to_i
+				s.z = 1 + n
+				s.visible = true
+				n += 1
+			end
+			@people[n..-1].each do |s|
+				s.visible = false
+				s.bitmap = nil
+			end
+		end
+
+		def dispose
+			(@strips + @people).each do |s|
+				s.bitmap = nil
+				s.dispose
+			end
+			if @fade
+				@fade.bitmap.dispose
+				@fade.dispose
+			end
+			@ground.dispose
+		end
+	end
+
+	# The game's HM7::Tilemap keeps its angles, movements and people.
+	module Map
+		def self.included(klass)
+			klass.class_eval do
+				def initialize_map_data
+					@autotiles = []
+					@tiles_count = @basic_tiles_count = 0
+					$game_system.hm7_animated = false
+				end
+
+				def render_hm7
+					@retrodex_view ||= View.new(@viewport)
+					@retrodex_view.draw(@render_surfaces)
+					@target_y = 0
+				end
+
+				# Always seen from the south: strips cannot turn on themselves.
+				def theta=(_value)
+					@theta = 0
+				end
+
+				def to_theta(*); end
+
+				alias_method :retrodex_update, :update unless method_defined?(:retrodex_update)
+				def update
+					retrodex_update
+					@retrodex_view.prepare if @retrodex_view
+				end
+
+				alias_method :retrodex_dispose, :dispose unless method_defined?(:retrodex_dispose)
+				def dispose
+					@retrodex_view.dispose if @retrodex_view
+					@retrodex_view = nil
+					retrodex_dispose
+				end
+			end
+		end
+	end
+
+	def self.install
+		return if !defined?(HM7::Tilemap) || HM7.available?
+		HM7.extend(Library)
+		# extend goes behind the module's own methods.
+		Library.instance_methods(false).each do |name|
+			body = Library.instance_method(name)
+			HM7.define_singleton_method(name) { |*args| body.bind(self).call(*args) }
+		end
+		HM7::Tilemap.send(:include, Map)
+		RetrodexSource.log('Insurgence: maps in perspective drawn by the engine')
+	end
+end
+
+module RetrodexInsurgence
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Insurgence\z/i ? true : false
+	end
+
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: Mega'],
+			['Y', "Velocit\u00e0 del gioco (4 livelli)"],
+			['L', 'Oggetto registrato 1. Pagina su. In volo: allarga'],
+			['R', "Oggetto registrato 2. Pagina gi\u00f9. In volo: avvicina"],
+			['SELECT', "Corsa automatica. Borsa: ordina. Pok\u00e9dex: cerca"],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). In battle: Mega'],
+			['Y', 'Game speed (4 levels)'],
+			['L', 'Registered item 1. Page up. Flying: zoom out'],
+			['R', 'Registered item 2. Page down. Flying: zoom in'],
+			['SELECT', "Automatic running. Bag: sort. Pok\u00e9dex: search"],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: Mega"],
+			['Y', 'Velocidad del juego (4 niveles)'],
+			['L', "Objeto registrado 1. P\u00e1gina arriba. En vuelo: alejar"],
+			['R', "Objeto registrado 2. P\u00e1gina abajo. En vuelo: acercar"],
+			['SELECT', "Correr autom\u00e1tico. Mochila: ordenar. Pok\u00e9dex: buscar"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). Combat : M\u00e9ga"],
+			['Y', 'Vitesse du jeu (4 niveaux)'],
+			['L', "Objet enregistr\u00e9 1. Page pr\u00e9c. En vol : \u00e9loigner"],
+			['R', "Objet enregistr\u00e9 2. Page suiv. En vol : rapprocher"],
+			['SELECT', "Course automatique. Sac : trier. Pok\u00e9dex : chercher"],
+		],
+	}
+
+	# What the game asks for -> keys, as the phone's buttons send them. Fixed: a
+	# save from a computer can hold other keys, that a phone has no button for.
+	KEYS = {
+		2 => [0x28], 4 => [0x25], 6 => [0x27], 8 => [0x26],
+		13 => [0x43, 0x0D, 0x20], # C: phone A
+		12 => [0x58, 0x1B],       # B
+		11 => [0x5A, 0x10],       # A: phone X and START
+		17 => [0x51, 0x21],       # L
+		18 => [0x57, 0x22],       # R
+		35 => [0x51],             # Q, registered item 1: L
+		36 => [0x57],             # W, registered item 2: R
+		34 => [0x45], 40 => [0x54], 41 => [0x59], # registered items 3, 4, 5
+		39 => [0x44, 0x4D],       # I, speed: Y
+		25 => [0x41, 0x74],       # F5, sort: SELECT
+		15 => [0x41, 0x53],       # Y, automatic running: SELECT
+		30 => [0x56],             # V, quick save
+		43 => [],                 # D, DexNav: it is in the menu
+	}
+
+	# Letters typed on a keyboard changed the game's speed.
+	def self.keys(button)
+		button == 39 && @typing ? [] : KEYS[button]
+	end
+
+	def self.typing
+		@typing = true
+		yield
+	ensure
+		@typing = false
+	end
+
+	def self.run_key?
+		Input.press?(Input::B) || Input.pressex?(0x10)
+	end
+
+	def self.menu_key?
+		Input.triggerex?(0x5A) || Input.triggerex?(0x1B)
+	end
+
+	# The game's texts that name a computer's keys, wherever they come from.
+	TEXTS = [
+		[/You can also press V to quicksave, F to toggle autosave, and S to toggle autorun\./,
+		 'You can also press {SELECT} to turn autorun on and off.', 'You can also press V to quicksave, and S to toggle autorun.'],
+		[/\(Note: Use Shift or Z to rotate tiles by default\)/, '(Note: use {X} to rotate the tiles.)', nil],
+		[/You can press Q and W to turn the view, and T and Y to zoom in and out!/,
+		 'You can press {L} and {R} to zoom out and in!', 'You can press Q and W to zoom out and in!'],
+		[/\(Q and W to skip through list\)/, '({L} and {R} to skip through the list)', nil],
+		[/Press C on a square/, 'Press {A} on a square', nil],
+		[/\(Press C\)/, '(Press {A})', nil],
+		[/ Don't forget, you can press V to Quicksave!/, '', nil],
+	]
+
+	def self.text(message)
+		return message unless message.is_a?(String)
+		TEXTS.each do |re, phone, pc|
+			to = RetrodexControls.keyboard? ? pc : phone
+			message = message.sub(re) { RetrodexControls.keys(to) } if to && message.match?(re)
+		end
+		message
+	rescue Exception
+		message
+	end
+
+	READY = <<~'RUBY'
+		# A controller already sends the phone's keys.
+		Input::Pad::MAP.clear
+		module Input
+			class << self
+				alias_method :retrodex_button_keys, :buttonToKey
+				def buttonToKey(button)
+					RetrodexInsurgence.keys(button) || retrodex_button_keys(button)
+				end
+			end
+		end
+
+		def pbUseKeyboardTextEntry?
+			RetrodexControls.keyboard?
+		end
+		class PokemonEntryScene
+			alias_method :retrodex_entry, :pbEntry1
+			def pbEntry1
+				RetrodexInsurgence.typing { retrodex_entry }
+			end
+		end
+
+		class PokemonControls
+			def pbStartScreen
+				RetrodexKeysPage.show
+			end
+		end
+		alias retrodex_event_screen pbEventScreen
+		def pbEventScreen(scene)
+			scene == ButtonEventScene ? RetrodexKeysPage.show : retrodex_event_screen(scene)
+		end
+
+		module Kernel
+			class << self
+				alias_method :retrodex_message_display, :pbMessageDisplay
+				def pbMessageDisplay(window, message, *rest, &block)
+					retrodex_message_display(window, RetrodexInsurgence.text(message), *rest, &block)
+				end
+			end
+		end
+	RUBY
+
+	SCENE_MAP = [
+		["  if Input.trigger?(Input::B) && !$game_switches[136]\n", "  if RetrodexInsurgence.menu_key? && !$game_switches[136]\n"],
+		["  if Input.trigger?(Input::Y) && $PokemonGlobal.runningShoes\n", "  if Input.trigger?(Input::Y) && $PokemonGlobal.runningShoes && !pbMapInterpreterRunning? && !$game_system.hm7\n"],
+	]
+	RUN = [
+		["return ($game_switches[86] && !Input.press?(Input::A) ||\n       (!$game_switches[86] && Input.press?(Input::A))) &&\n",
+		 "return ($game_switches[86] ? !RetrodexInsurgence.run_key? : RetrodexInsurgence.run_key?) &&\n"],
+	]
+	RUN_PICTURE = [
+		["              if ($game_switches[86] && !Input.press?(Input::A)) ||\n                 (!$game_switches[86] && Input.press?(Input::A))\n",
+		 "              if $game_switches[86] ? !RetrodexInsurgence.run_key? : RetrodexInsurgence.run_key?\n"],
+	]
+	PAUSE_MENU = [
+		["      if Input.trigger?(Input::B)\n", "      if Input.trigger?(Input::B) || RetrodexInsurgence.menu_key?\n"],
+		['_INTL("Dexnav (d)")', '_INTL("DexNav")'],
+	]
+	# The flight: L and R (T and Y on a keyboard too) for the distance.
+	CAMERA = [
+		["      if Input.press?(Input::F5)\n        increase_alpha(1)\n      elsif Input.press?(Input::F6)\n        increase_alpha(-1)\n      elsif Input.press?(Input::L)\n        increase_theta(2)\n      elsif Input.press?(Input::R)\n        increase_theta(-2)\n      elsif Input.press?(Input::T) #f7\n        increase_zoom(-5)\n      elsif Input.press?(Input::U) #f8\n",
+		 "      if Input.press?(Input::L) || Input.press?(Input::T)\n        increase_zoom(-5) if $game_temp.zoom_sprites > 0.7\n      elsif Input.press?(Input::R) || Input.press?(Input::U)\n"],
+	]
+
+	# The DexNav listened to the mouse only. Left and right choose one of its
+	# four buttons, A presses it; a mouse or a finger that moves takes it back.
+	DEXNAV = [
+		["    mousepos=Mouse::getMousePos\n    prefix=", "    mousepos=RetrodexInsurgence.dexnav(@sprites[\"button0\"], Mouse::getMousePos)\n    prefix="],
+	] + [["        if Input.releaseex?(Input::LeftMouseKey)\n", "        if RetrodexInsurgence.dexnav_press?\n"]] * 4
+	DEXNAV_PLACES = [[231, 290], [378, 290], [430, 290], [482, 290]]
+
+	def self.dexnav(scan, mouse)
+		first = @dexnav_mouse.nil?
+		moved = mouse && @dexnav_mouse && mouse != @dexnav_mouse
+		@dexnav_mouse = mouse
+		@dexnav = nil if moved || Input.pressex?(Input::LeftMouseKey)
+		step = Input.trigger?(Input::RIGHT) ? 1 : Input.trigger?(Input::LEFT) ? -1 : 0
+		if step != 0
+			@dexnav = ((@dexnav || 0) + step) % DEXNAV_PLACES.length
+		elsif !moved && (mouse.nil? || first || Input.trigger?(Input::C))
+			@dexnav ||= 0
+		end
+		scan.tone = Tone.new(*(@dexnav == 0 ? [50, 50, 50] : [0, 0, 0])) if scan
+		@dexnav ? DEXNAV_PLACES[@dexnav] : mouse
+	end
+
+	def self.dexnav_press?
+		Input.releaseex?(Input::LeftMouseKey) || (@dexnav && Input.trigger?(Input::C))
+	end
+
+	def self.back(b)
+		RetrodexControls.symbol(b, 430, 2, 28, 28, 'B') if b.width == 512
+	end
+
+	PICTURES = {
+		'battleMegaEvo' => ->(b) { RetrodexUranium.letter(b, 52, 8, 28, 34, 'X', 32, RetrodexUranium::WHITE) if b.width == 96 },
+		'pokedexbg' => lambda do |b|
+			RetrodexControls.symbol(b, 146, 346, 28, 28, 'B')
+			RetrodexControls.pill(b, 243, 346, 49, 28, 'SELECT', RetrodexControls.keyboard? ? nil : 'SEL')
+		end,
+		'pokedexSearchbg' => ->(b) { back(b) },
+		'pokedexEntry' => ->(b) { back(b) },
+		'pokedexNest' => ->(b) { back(b) },
+		'pokedexForm' => lambda do |b|
+			back(b)
+			RetrodexControls.symbol(b, 440, 316, 28, 28, 'A')
+		end,
+		'dexnav_map' => ->(b) { RetrodexControls.symbol(b, 184, 12, 28, 28, 'A') },
+		'namingControls' => ->(b) { RetrodexGSVitro.draw_naming(b) },
+		'Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
+	}
+	TITLE_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]start(\.png)?\z}i
+
+	# The game looks for its eight "reached" files (the title's pictures) at every
+	# frame of every map: looked for once here, and again only when it writes one.
+	MARKERS = <<~'RUBY'
+		$retrodex_markers = {}
+		alias retrodex_marker_exists pbReachedMarkerExists?
+		def pbReachedMarkerExists?(n)
+			$retrodex_markers.fetch(n) { $retrodex_markers[n] = retrodex_marker_exists(n) }
+		end
+		alias retrodex_marker_path pbReachedMarker
+		def pbReachedMarker(n)
+			path = retrodex_marker_path(n)
+			$retrodex_markers.delete(n)
+			path
+		end
+	RUBY
+
+	# Mistakes of the game itself: names written wrong, which stopped the action
+	# with an error. In battle...
+	MOVES = [
+		["      if opponent.canConfuse?(false)\n", "      if opponent.pbCanConfuse?(attacker,false)\n"],
+		["      attacker.effects[PBEffects::Attract]=user.index\n      pbDisplay(", "      attacker.effects[PBEffects::Attract]=opponent.index\n      @battle.pbDisplay("],
+		["    return super(id,attacker,opponent,showanimation) # Environment-specific anim\n", "    return super(id,attacker,opponent) # Environment-specific anim\n"],
+		["      return super(getConst(PBMoves,:GRASSPLEDGE),attacker,opponent,hitnum,alltargets,showanimation)\n", "      return super(getConst(PBMoves,:GRASSPLEDGE),attacker,opponent)\n"],
+		# Angel Wings: the type it gives does not exist in the game's data.
+		["    attacker.type1=PBTypes::WEAK\n    attacker.type2=PBTypes::WEAK\n", "    attacker.type1=attacker.type2=PBTypes::WEAK if PBTypes.const_defined?(:WEAK)\n"],
+	]
+	CALL = [["      @battle.pbCommonAnimation(\"StatUp\",attacker,nil)\n      pbDisplay(_INTL(\"Its accuracy rose!\"))", "      pbCommonAnimation(\"StatUp\",@battlers[index],nil)\n      pbDisplay(_INTL(\"Its accuracy rose!\"))"]]
+	AI = [["      case atype\n", "      case movetype\n"]]
+	EGG = [["(\"{1} hatched from the Egg!\",speciesname)", "(\"{1} hatched from the Egg!\",PBSpecies.getName(pokemon.species))"]]
+
+	# ... and in the commands of the maps: the shop of map 601, the scroll that
+	# Meloetta's puzzle takes back, the legendary Pokemon of the clouds.
+	EVENTS = [
+		[':SNOREBALL:,', ':SNOREBALL,'],
+		[/:\s+(?=[A-Z])/, ':'],
+		[/\n(?=\s*,)/, ''],
+		[/\A(pbPokemonMart\(\[[^\]]*),\s*\z/m, '\\1])'],
+		['PBItems::MYSTERIOUSCROLL', 'PBItems::MYSTERIOUSSCROLL'],
+		['PBSpecies::YVETAL', 'PBSpecies::YVELTAL'],
+	]
+
+	# Conditions written as a script ("s:tsOn?("A")"): the game read them again
+	# from the text for each of the 338 events of the flight, at every frame.
+	CONDITION = [["      return eval($~.post_match)\n", "      return RetrodexInsurgence.condition(self, $~.post_match)\n"]]
+
+	def self.condition(owner, code)
+		read = ((@conditions ||= {})[owner.class] ||= {})
+		owner.instance_exec(&(read[code] ||= eval("proc { #{code}\n}", TOPLEVEL_BINDING)))
+	end
+
+	# In the flight an event asks at every frame to look at all the others again:
+	# every 10 frames is enough, what really changes asks for it by itself.
+	FLIGHT = /move_speed=\$game_player\.move_speed\s+\$game_map\.need_refresh=true/
+
+	def self.again?
+		@again = @again.to_i + 1
+		@again % 10 == 1
+	end
+
+	def self.event(script)
+		return script unless script.is_a?(String)
+		return script.sub('need_refresh=true', 'need_refresh=true if RetrodexInsurgence.again?') if script =~ FLIGHT
+		return script unless script =~ /SNOREBALL:|MYSTERIOUSCROLL|YVETAL/
+		EVENTS.inject(script) { |s, (from, to)| s.gsub(from, to) }
+	end
+
+	EVENT_SCRIPTS = <<~'RUBY'
+		class Interpreter
+			unless method_defined?(:retrodex_insurgence_script)
+				alias retrodex_insurgence_script pbExecuteScript
+				def pbExecuteScript(script)
+					retrodex_insurgence_script(RetrodexInsurgence.event(script))
+				end
+			end
+		end
+	RUBY
+
+	# When all the game's scripts are read, just before its start.
+	def self.ready
+		{ 'files looked for once' => MARKERS, 'commands of the maps' => EVENT_SCRIPTS, 'phone buttons' => READY }.each do |what, code|
+			eval(code, TOPLEVEL_BINDING)
+			RetrodexSource.log("Insurgence: #{what}: ready")
+		rescue Exception => e
+			RetrodexSource.log("Insurgence: #{what} not set: #{e.class}: #{e.message}")
+		end
+		RetrodexHM7.install
+	rescue Exception => e
+		RetrodexSource.log("Insurgence: maps in perspective not set: #{e.class}: #{e.message}")
+	end
+
+	def self.run
+		return unless game?
+		# The name of the place under the player, read from the disk at every frame
+		# of the flight (80 thousandths of a second each time on a fast computer).
+		RetrodexSource.patch_script('Scene_Map', 'Insurgence: names of the places kept', [
+			["        map = pbLoadRxData(\"Data/MapInfos\")\n        return \"\" if !map\n        $tempMap=", "        map = (@retrodex_places ||= pbLoadRxData(\"Data/MapInfos\"))\n        return \"\" if !map\n        $tempMap="],
+			["  if File::exists?(\".boob.txt\")\n    File.delete(\".boob.txt\")\n  end\n", ''],
+			["  if File::exists?(\"Graphics/Icons/icon10b.txt\")\n", "  if (@retrodex_mark ||= [File::exists?(\"Graphics/Icons/icon10b.txt\")])[0]\n"],
+		])
+		RetrodexSource.patch_script('Scene_Map', 'Insurgence: X/START menu', SCENE_MAP)
+		RetrodexSource.patch_script('Walk_Run', 'Insurgence: hold B to run', RUN)
+		RetrodexSource.patch_script('Sprite_Character', 'Insurgence: hold B to run (picture)', RUN_PICTURE)
+		RetrodexSource.patch_script('PokemonPauseMenu', 'Insurgence: X/START close the menu', PAUSE_MENU)
+		RetrodexSource.patch_script('DEMO : TEST CAMERA MOVES', 'Insurgence: L and R in the flight', CAMERA)
+		RetrodexSource.patch_script('DexNav', 'Insurgence: DexNav without a mouse', DEXNAV)
+		RetrodexSource.patch_script('PokeBattle_MoveEffects', 'Insurgence: moves that stopped with an error', MOVES)
+		RetrodexSource.patch_script('PokeBattle_Battle', 'Insurgence: calling the Pokemon', CALL)
+		RetrodexSource.patch_script('PokeBattle_AI', 'Insurgence: Ring Target', AI)
+		RetrodexSource.patch_script('PokemonDayCare', 'Insurgence: egg', EGG)
+		RetrodexSource.patch_script('Game_Event_', 'Insurgence: conditions of the events read once', CONDITION)
+		RetrodexSource.patch_script('Game_CommonEvent', 'Insurgence: conditions of the common events read once', CONDITION)
+		PICTURES.each do |name, draw|
+			RetrodexControls.modify_picture(%r{(\A|[/\\])Graphics[/\\]Pictures[/\\]#{name.split('/').join('[/\\\\]')}(\.png)?\z}i, &draw)
+		end
+		RetrodexControls.replace_picture(TITLE_PICTURE, 512, 20) { |b| RetrodexGSVitro.draw_title(b, true) }
+		RetrodexSource.patch_script('Main', 'Insurgence: start', [["def pbCallTitle #:nodoc:\n", "RetrodexInsurgence.ready\ndef pbCallTitle #:nodoc:\n"]])
+	rescue Exception => e
+		RetrodexSource.log("Insurgence changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-insurgence
+
+# >>> retrodex-solar (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Solar Light & Lunar Dark 1.0.1 (Essentials 17.2, scripts in
+# Game.rgssad). Its Input reads the keyboard itself, and three of the phone's
+# buttons sent keys it does not know or uses for something else (R was the menu
+# key again, Y did nothing, so registered items could not be used). Phone
+# buttons like the other games: X/START open the menu, B runs when held, Y and
+# SELECT use the registered items, L and R turn pages. The controls page, the
+# title, the letter grid, the pictures and the texts that name PC keys show the
+# phone buttons. Then the errors of the game itself. Game files untouched.
+module RetrodexSolar
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: Megaevoluzione'],
+			['Y', 'Usa gli oggetti registrati'],
+			['L', 'Pagina su negli elenchi. PC: Box precedente'],
+			['R', "Pagina gi\u00f9 negli elenchi. PC: Box successivo"],
+			['SELECT', 'Usa gli oggetti registrati'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). In battle: Mega Evolution'],
+			['Y', 'Use the registered items'],
+			['L', 'Page up in lists. PC: previous Box'],
+			['R', 'Page down in lists. PC: next Box'],
+			['SELECT', 'Use the registered items'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). En combate: Megaevoluci\u00f3n"],
+			['Y', 'Usa los objetos registrados'],
+			['L', "P\u00e1gina arriba en las listas. PC: Caja anterior"],
+			['R', "P\u00e1gina abajo en las listas. PC: Caja siguiente"],
+			['SELECT', 'Usa los objetos registrados'],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). En combat : M\u00e9ga-\u00e9volution"],
+			['Y', "Utilise les objets enregistr\u00e9s"],
+			['L', "Page pr\u00e9c\u00e9dente. PC : Bo\u00eete pr\u00e9c\u00e9dente"],
+			['R', "Page suivante. PC : Bo\u00eete suivante"],
+			['SELECT', "Utilise les objets enregistr\u00e9s"],
+		],
+	}
+	TITLE_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]pokestart(\.png)?\z}i
+	NAMING_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]Naming[/\\]overlay_controls(\.png)?\z}i
+	FLIP_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]Voltorb Flip[/\\]boardbg(\.png)?\z}i
+	# Letter grid: "F KEY" over the tabs, "X KEY" and "Z KEY" over BACK and OK.
+	NAMING_LABELS = [[28, 4, 196, 14, 'Y'], [294, 4, 80, 14, 'B'], [376, 4, 80, 14, 'X']]
+
+	# The keys the phone's buttons send: X is Z, Y is D, L is Q, R is W, SELECT is A.
+	KEYS = [
+		['when Input::A;     return [0x5A,0x57,0x59,0x10]', 'when Input::A;     return [0x5A,0x59,0x10]'],
+		['when Input::L;     return [0x41,0x51,0x21]', 'when Input::L;     return [0x51,0x21]'],
+		['when Input::R;     return [0x53,0x22]', 'when Input::R;     return [0x57,0x53,0x22]'],
+		['when Input::F5;    return [0x46,0x74,0x09]', 'when Input::F5;    return [0x46,0x74,0x09,0x44,0x41]'],
+	]
+	SCENE_MAP = [
+		["    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true",
+		 "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true"],
+		["    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1",
+		 "    if false\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1"],
+	]
+	RUN = [
+		['input = ($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::A)',
+		 'input = Input.press?(Input::B)'],
+	]
+	HELP = <<~'RUBY'
+		class ButtonEventScene < EventScene
+		  def initialize(viewport=nil)
+		    super
+		    Graphics.freeze
+		    addImage(0,0,"Graphics/Pictures/helpbg")
+		    pictureWait
+		    Graphics.transition(20)
+		    onCTrigger.set(method(:pbOnScreen1))
+		    onBTrigger.set(method(:pbOnScreen1))
+		  end
+
+		  def pbOnScreen1(scene,args)
+		    Graphics.freeze
+		    scene.dispose
+		    Graphics.transition(20)
+		  end
+		end
+	RUBY
+
+	# Errors of the game itself, on the PC too: each of these stopped the game
+	# or the battle's turn with an error message.
+	BUGS = [
+		# Guard Spec. used in battle.
+		['PItem_ItemEffects', [['if !scene.pbIsOpposing?(attacker.index)', 'if !battler.battle.pbIsOpposing?(battler.index)']]],
+		# Its own error window expects RPG Maker's names in the trace and failed
+		# here, hiding what went wrong: the engine's window shows it.
+		['Marin Scripting Utilities', [["  trace = ex.backtrace || caller\n  script_id =", "  raise ex\n  trace = ex.backtrace || caller\n  script_id ="]]],
+		# Deleting a Pokemon from the storage by box and place.
+		['Pokemon_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
+		# Summary of a Pokemon met in a place without a name.
+		['PScreen_Summary', [['mapname = INTL(', 'mapname = _INTL('], ['mapname = INTL(', 'mapname = _INTL(']]],
+	]
+	BERRY = [/\bWACCANBERRY\b/, 'WACANBERRY']
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Solar Light & Lunar Dark\b/i ? true : false
+	end
+
+	# The berry written with one C too many: picking it up stopped the event.
+	def self.fix_list(list)
+		list.each do |c|
+			c.parameters.each_with_index do |v, i|
+				c.parameters[i] = v.gsub(*BERRY) if v.is_a?(String) && v.b.include?('WACCANBERRY')
+			end
+		end
+	end
+
+	def self.draw_naming(b)
+		return unless b.width == 480 && b.height == 206
+		NAMING_LABELS.each do |x, y, w, h, label|
+			b.fill_rect(x, y, w, h, b.get_pixel(x + 1, y + 1))
+			b.font.bold = true rescue nil
+			b.font.size = 14
+			b.font.color = Color.new(248, 248, 240)
+			b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(label), 1)
+		end
+	end
+
+	def self.run
+		return unless game?
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('PSystem_Controls', 'Solar Light: phone buttons', KEYS)
+		patch.call('Scene_Map', 'Solar Light: X/START menu', SCENE_MAP)
+		patch.call('Game_Player_Visuals', 'Solar Light: hold B to run', RUN)
+		patch.call('Scene_Controls', 'Solar Light: phone controls page', replace: HELP)
+		BUGS.each { |name, changes| patch.call(name, "Solar Light: errors of #{name}", changes) }
+		RetrodexSource.on_load_data(/Map239\.rxdata\z/i) { |map| RetrodexSource.each_list(map) { |list| fix_list(list) } }
+		RetrodexControls.replace_picture(RetrodexPokeZ::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		RetrodexControls.replace_picture(TITLE_PICTURE, 178, 18) { |b| RetrodexGSVitro.draw_title(b) }
+		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
+		RetrodexControls.modify_picture(FLIP_PICTURE) { |b| RetrodexUranium::PICTURES['Voltorb Flip/boardbg'].call(b) }
+		RetrodexSource.log('Solar Light: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Solar Light changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-solar
+
 # >>> retrodex-africanvs (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Pokemon Africanvs Definitive Edition (Essentials 16 BES-T, Spanish and English).
 # Phone buttons like the other games: X/START menu (was B), B runs when held
@@ -5779,7 +6721,8 @@ module RetrodexAfricanvs
 		['PokeBattle_Battle', [['!pbIsOpposing?(idsPokemon)', '!pbIsOpposing?(idxPokemon)']]],
 		['PItem_ItemEffects', [['scene.pbIsOpposing?(attacker.index)', 'battler.battle.pbIsOpposing?(battler.index)']]],
 		['PScreen_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
-		# Flash: the badge it asks for has no number in this game.
+		# Flash: the badge it asks for has no number in this game, an error. The game
+		# has no dark maps, so the move always answers that it can't be used here.
 		['PField_HiddenMoves', [["   if !$DEBUG &&\n      !(HIDDENMOVESCOUNTBADGES ? $Trainer.numbadges>=BADGEFORFLASH : $Trainer.badges[BADGEFORFLASH])\n", "   if false\n"]]],
 		# Lines left from the tests of the game.
 		['PField_BerryPlants', [
@@ -5923,8 +6866,44 @@ module RetrodexSlotKeys
 		end
 	end
 
+	# Region map, Pokegear, jukebox, phone and badge case of the older
+	# Essentials: "X BACK" (and "C CALL") in white discs at the top right.
+	# Only a picture that has a disc right there is changed.
+	# "LLAMAR" (Opalo) is longer: its disc is further left.
+	TOP_PICTURES = {
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\](mapbg|jukeboxbg|pokegearbgf?|Pokegear[/\\]bg(_f)?)(\.png)?\z}i => [[410, 2, 'B']],
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]phonebg(\.png)?\z}i => [[290, 2, 'A'], [266, 2, 'A'], [410, 2, 'B']],
+		%r{(\A|[/\\])Graphics[/\\](Pictures|UI)[/\\]Pokegear[/\\]badgebg(\.png)?\z}i => [[402, 18, 'B']],
+	}
+
+	def self.white?(c)
+		c.red > 230 && c.green > 230 && c.blue > 230
+	end
+
+	# Left, right, top and bottom of the disc are white, the corners are not.
+	def self.disc?(b, x, y)
+		[[1, 12], [22, 12], [12, 1], [12, 22]].all? { |dx, dy| white?(b.get_pixel(x + dx, y + dy)) } &&
+			[[0, 0], [23, 0], [0, 23], [23, 23]].none? { |dx, dy| white?(b.get_pixel(x + dx, y + dy)) }
+	end
+
+	def self.draw_top(b, discs)
+		return if b.width != 512 || b.height != 384 || RetrodexControls.keyboard?
+		discs.each do |x, y, button|
+			next unless disc?(b, x, y)
+			white = b.get_pixel(x + 1, y + 12)
+			back = b.get_pixel(x - 2, y + 20)
+			b.fill_rect(x + 2, y + 6, 20, 12, white)
+			b.fill_rect(x + 4, y + 4, 16, 16, white)
+			b.fill_rect(x + 6, y + 2, 12, 20, white)
+			b.font.size = 22
+			b.font.color = back
+			b.draw_text(x, y + 1 + RetrodexControls.ink_offset(b, 22), 24, 22, button, 1)
+		end
+	end
+
 	def self.run
 		RetrodexControls.modify_picture(PICTURE) { |b| draw(b) }
+		TOP_PICTURES.each { |re, discs| RetrodexControls.modify_picture(re) { |b| draw_top(b, discs) } }
 	end
 end
 # <<< retrodex-slot-keys
@@ -6276,6 +7255,11 @@ module RetrodexKeyTexts
 			[/\AEn la carpeta del juego tienes un acceso directo.*\z/m, "Tu partida guardada est\u00e1 en los ajustes del juego, en Retrodex, por si quieres llevarla a otro dispositivo."],
 			[/\AIn the game folder you have a shortcut.*\z/m, "Your saved game is in the game's settings, in Retrodex, in case you want to take it to another device."],
 		],
+		'RetrodexSolar' => [
+			[/register a rod to the F5 key/, 'register a rod to the Y button'],
+			[/turn down and press enter!/, 'turn down and press A!'],
+			[/\bPress ESC to\b/, 'Press B to'],
+		],
 		# Who follows you on R, the minigames' C is A, achievements scroll with SELECT.
 		'RetrodexAfricanvs' => [
 			[/a la tecla CTRL(?=\s)/, "al bot\u00f3n R"],
@@ -6561,7 +7545,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexAfricanvs]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs]
 	end
 
 	def self.rows
@@ -6740,9 +7724,11 @@ RetrodexGSVitro.run
 RetrodexTGOM.run
 RetrodexTGOMRankUp.run
 RetrodexReunion.run
+RetrodexInsurgence.run
 RetrodexSlotKeys.run
 RetrodexUranium.run
 RetrodexAnil.run
+RetrodexSolar.run
 RetrodexAfricanvs.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
