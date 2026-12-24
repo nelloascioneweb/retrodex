@@ -67,6 +67,17 @@ try {
   await page.route(/^https:\/\/[^/]+\.supabase\.co\//, (r) => r.abort());
   let releases = [];
   await page.route(/^https:\/\/api\.github\.com\//, (r) => r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  // The app may have asked GitHub before the route above was in place: when
+  // a newer version is out (a correction for 0.2.18 after 0.2.19), its popup
+  // covers the first page: "Later" closes it.
+  await page.getByText(/^(Salta|Skip)$/).first().waitFor();
+  const offer = page.getByText(/^(Più tardi|Later)$/);
+  const offered = await offer.first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+  if (offered) {
+    await offer.first().click();
+    await offer.first().waitFor({ state: 'detached' });
+    console.log('A real new version was offered at start: closed.');
+  }
   await press(/^(Salta|Skip)$/);
 
   await page.getByText(/^(Riavvia ora|Restart now)$/).first().waitFor();
