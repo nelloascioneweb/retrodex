@@ -11,11 +11,14 @@ module QA
 				.grep(/\.(rxdata|bak)\z/i).reject { |n| n =~ /\AData/i }.sort.map { |n| "#{n} #{File.size(n)}" }
 		end
 
+		# The slot the game loads (Load.rb); pbSave with no name is the Battle Frontier only.
+		SLOT = "Partida_JessWishes1"
+
 		def part_gsave
 			setup_game
 			log('gsave', "before: #{gsave_files.inspect}")
-			log('gsave', "pbSave: #{pbSave.inspect}, after: #{gsave_files.inspect}")
-			saved = Dir.exist?('Guardar') && Dir.entries('Guardar').grep(/\A(Partida_JessWishes\d*|Respaldo)\.rxdata\z/i).first
+			log('gsave', "pbSave: #{pbSave(false, SLOT).inspect}, after: #{gsave_files.inspect}")
+			saved = File.exist?("Guardar/#{SLOT}.rxdata") && "#{SLOT}.rxdata"
 			log('gsave', "#{saved} matches RetrodexGadir::SAVE: #{(saved.to_s =~ RetrodexGadir::SAVE) ? 'yes' : 'NO (FAIL)'}")
 			return log('gsave', 'FAIL no save in Guardar') unless saved
 			to = "Guardar/#{saved}"
@@ -28,7 +31,7 @@ module QA
 			# the one that was there becomes a .bak.
 			$Trainer.money += 1
 			want = $Trainer.money
-			pbSave
+			pbSave(false, SLOT)
 			other = File.binread(to)
 			File.binwrite(saved, other)
 			File.binwrite(to, first)
