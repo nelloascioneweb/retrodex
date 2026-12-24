@@ -106,6 +106,14 @@ if [ $RESULT = 0 ]; then
     grep -i "ruby\|error\|crash\|\[QA\]" "$OUT/qa-app.log" | tail -300 > "$OUT/qa/app-log.txt" || true
     rm -f "$OUT/qa-app.log"
     echo "--- problems"; cat "$OUT/qa/problems.txt" 2>/dev/null || echo none
+    # What the artifact holds, also in the job log: errors, the flight speed.
+    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt; do
+      [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -60 "$f"; }
+    done
+    find "$OUT/qa" -name 'flight_*.png' | while read -r png; do
+      sips -s format jpeg -s formatOptions 50 -Z 480 "$png" --out /tmp/qa-shot.jpg >/dev/null 2>&1 && \
+        echo "picture $(basename "$png" .png): $(base64 < /tmp/qa-shot.jpg | tr -d '\n')"
+    done
     # What the screen showed when a part crashed or hung, and the end of its
     # log, also in the job log (the artifact needs a download to be seen).
     for png in "$OUT"/qa/*-HANG-*.png "$OUT"/qa/*-CRASH-*.png "$OUT"/qa/*-TIME-*.png; do
