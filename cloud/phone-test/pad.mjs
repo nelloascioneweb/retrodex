@@ -113,9 +113,10 @@ async function trial(kind, order, count, open) {
   await wait(800);
   shot(`${kind}-editor`);
 
-  // A new place for A: up and towards the middle, with a finger.
+  // A new place for A: up and towards the middle, with a finger. Upright, the
+  // letters must go all the way over L and R to have the room to grow.
   const a = home.A;
-  const to = [a.x - 0.6 * unit, a.y - 1.1 * unit];
+  const to = [a.x - 0.6 * unit, a.y - (kind === 'ds-portrait' ? 4.8 : 1.1) * unit];
   const drop = await drag([a.x, a.y], to);
   await drop(`${kind}-dragging`);
   await tap(words.pad_bigger);

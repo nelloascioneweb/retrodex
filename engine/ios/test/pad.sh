@@ -29,10 +29,11 @@ trial() {
     grep -Eq "pad test: $kind saved (.*;)?A:" "$log" || { echo "::error::$NAME $kind: the buttons were not moved"; FAILED=1; }
 }
 
-trial rpg TestGame.zip
+# The test game closes itself after 10 seconds: here it must stay.
+trial rpg TestGame.zip SIMCTL_CHILD_RETRODEX_TEST_FRAMES=6000
 # Another start: the buttons are where they were left, and the menu says so.
 xcrun simctl terminate "$DEVICE" $APP 2>/dev/null
-SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_MENU=9 xcrun simctl launch "$DEVICE" $APP
+SIMCTL_CHILD_RETRODEX_TEST_FRAMES=6000 SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_MENU=9 xcrun simctl launch "$DEVICE" $APP
 for i in 1 2 3 4 5; do sleep 3; shot "rpg-again-$i"; done
 trial gba hb/arm.gba
 if [ -f hb/RetrodexDS.nds ]; then
