@@ -29,7 +29,7 @@ esac
 # Outdoor map for the play part (as on Android; the others start from the
 # game's start map).
 case $NAME in
-  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; *) BMAP=nil;;
+  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; insurgence) BMAP=152;; *) BMAP=nil;;
 esac
 # Extra settings of the play part: wild species where the usual ones are
 # missing, the menu (direction and number of entries).
@@ -50,6 +50,7 @@ build_preload() { # $1 = parts
     case " $1 " in *" strip "*) cat "$QA/y_strip.rb";; esac
     [ $NAME = uranium ] && cat "$QA/uranium.rb"
     [ $NAME = solar ] && cat "$QA/solar.rb"
+    [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
     true
   } > "$PRE"
 }
@@ -111,5 +112,7 @@ run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
 run maps "names events maps" "" 150
 run play "play" "bmap: $BMAP, $WILD" 40
 run media "data audio images" "" 60
+# Insurgence: speed of the flight against a town (flight.txt).
+[ $NAME = insurgence ] && run flight "flight" "" 10
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]
