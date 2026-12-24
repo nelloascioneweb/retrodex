@@ -7162,7 +7162,8 @@ module RetrodexGadir
 	# "Guardar" with the same name. Dates are never looked at, clocks may be
 	# wrong. A different one that is there is copied first, with a name that the
 	# cloud does not count; if the copy fails nothing changes.
-	SAVE = /\A(Partida_JessWishes\d+|Respaldo)\.rxdata\z/i
+	# Without a number: written by the Battle Frontier (pbSave with no name).
+	SAVE = /\A(Partida_JessWishes\d*|Respaldo)\.rxdata\z/i
 	COPIES = 3
 
 	def self.bring_saves(game = Dir.pwd)

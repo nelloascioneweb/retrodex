@@ -1741,15 +1741,15 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
-  # Each save has its own copies: slot 1 is not slot 10.
+  # Each save has its own copies: slot 1 is not slot 10, nor the one without a number.
   def test_gadir_several_saves
     gadir_saves do |put, game, files, dir|
-      names = %w[Partida_JessWishes1 Partida_JessWishes10 Respaldo].map { |n| "#{n}.rxdata" }
+      names = %w[Partida_JessWishes Partida_JessWishes1 Partida_JessWishes10 Respaldo].map { |n| "#{n}.rxdata" }
       names.each { |n| game.("old #{n}", 0, n) }
       names.each { |n| IO.binwrite(File.join(dir, n), "new #{n}") }
       RetrodexGadir.bring_saves(dir)
       now = files.()
-      assert_equal 6, now.size
+      assert_equal 8, now.size
       names.each do |n|
         k = n.sub("Partida_JessWishes", "")
         assert_equal ["new #{n}", "old #{n}"], [now[k], now["#{k}.retrodex-1.bak"]]
