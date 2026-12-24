@@ -15,7 +15,8 @@ module QA
 			setup_game
 			log('gsave', "before: #{gsave_files.inspect}")
 			log('gsave', "pbSave: #{pbSave.inspect}, after: #{gsave_files.inspect}")
-			saved = Dir.exist?('Guardar') && Dir.entries('Guardar').grep(RetrodexGadir::SAVE).first
+			saved = Dir.exist?('Guardar') && Dir.entries('Guardar').grep(/\A(Partida_JessWishes\d*|Respaldo)\.rxdata\z/i).first
+			log('gsave', "#{saved} matches RetrodexGadir::SAVE: #{(saved.to_s =~ RetrodexGadir::SAVE) ? 'yes' : 'NO (FAIL)'}")
 			return log('gsave', 'FAIL no save in Guardar') unless saved
 			to = "Guardar/#{saved}"
 			first = File.binread(to)
