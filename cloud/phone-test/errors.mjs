@@ -49,6 +49,10 @@ for (const [name, code, message] of [...ERRORS, ...ERRORS, ...ERRORS]) {
     const log = adb('logcat', '-d', '-b', 'all').split('\n');
     const own = pid ?? / (\d+) +\d+ D mkxp/.exec(log.findLast((l) => / D mkxp/.test(l)) ?? '')?.[1];
     console.log(log.filter((l) => own && l.includes(` ${own} `)).slice(-90).join('\n'));
+    // Why the game is gone: an ANR, a kill, a crash or the message closed.
+    const why = /ANR in|am_anr|am_kill|am_proc_died|am_crash|am_finish_activity|am_focused_root_task|Force (finishing|stopping)|Killing \d+|has died|wm_task_removed|SDLActivity|messagebox/i;
+    const events = adb('logcat', '-d', '-b', 'events').split('\n');
+    console.log('-- why:\n' + [...log, ...events].filter((l) => why.test(l)).slice(-60).join('\n'));
   }
   shot(name);
 }
