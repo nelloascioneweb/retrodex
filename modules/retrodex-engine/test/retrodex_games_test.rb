@@ -21,7 +21,7 @@ class Color
   def initialize(r, g, b, a = 255) @red, @green, @blue = r, g, b end
 end
 module Input
-  A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; D = 31; E = 32; CTRL = 33
+  A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; ALT = 23; D = 31; E = 32; CTRL = 33
   def self.text_input; false; end
   @down = []
   @fresh = []
@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1624,6 +1624,224 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [241, 241, 355, 0], list.map(&:code)
     assert_equal "foo", list[2].parameters[0]
     assert_equal "pax-romana", m.bgm.name
+  end
+
+  # Gadir Deluxe closed at the start: "next" outside of a loop is refused by
+  # Ruby 3.1. The other "next", inside each_with_index, stays.
+  def test_gadir_battle_info_compiles
+    old = [
+      "class GadirInfo\n  def draw(stage, active, log)\n    if active\n",
+      "          [1, 0].each_with_index do |minus, i|\n          next if minus <= 0\n          log << :loop\n          end\n",
+      "          minus = 4 - (stage.abs)\n          next if minus <= 0\n          minus.times { log << :point }\n",
+      "    end\n    log << :types\n  end\nend\n",
+    ].join
+    assert_raises(SyntaxError) { RubyVM::InstructionSequence.compile(old) }
+    new = RetrodexSource.apply(old, RetrodexGadir::BUGS.assoc("Info Combate")[1], "test")
+    assert_includes new, "next if minus <= 0\n          log << :loop"
+    eval(new, TOPLEVEL_BINDING)
+    log = []
+    GadirInfo.new.draw(3, true, log)
+    assert_equal [:loop, :point, :types], log
+    # At 4 stages and over there are no points left, and the rest is drawn.
+    [4, -6].each do |stage|
+      log = []
+      GadirInfo.new.draw(stage, true, log)
+      assert_equal [:loop, :types], log
+    end
+  end
+
+  def test_gadir_menu
+    menu = "        if Input.trigger?(Input::F5)\n        if Input.trigger?(Input::F6)\n        if Input.trigger?(Input::F7)\n        if Input.trigger?(Input::F9)\n"
+    out = RetrodexSource.apply(menu, RetrodexGadir::MENU, "test")
+    assert_match(/F6\) \|\| Input\.trigger\?\(Input::L\)/, out)
+    assert_match(/F9\) \|\| Input\.trigger\?\(Input::Z\)/, out)
+    refute RetrodexGadir.game?
+    assert_equal %w[en es fr it], RetrodexGadir::ROWS.keys.sort
+    assert_equal [8], RetrodexGadir::ROWS.values.map(&:length).uniq
+  end
+
+  # Fly without the Med Kit: the text of the shortcuts starts from an empty one.
+  # A save from the cloud is put next to Game.ini; the game reads "Guardar".
+  # Runs the block with: put(name, text, seconds from now), which starts the
+  # game after it, and files: what is in Guardar.
+  def gadir_saves
+    require "tmpdir"
+    Dir.mktmpdir do |dir|
+      own = File.join(dir, "Guardar")
+      write = lambda do |file, text, age|
+        IO.binwrite(file, text)
+        File.utime(Time.now + age, Time.now + age, file)
+      end
+      put = lambda do |text, age = 0, name = "Partida_JessWishes1.rxdata"|
+        write.(File.join(dir, name), text, age)
+        RetrodexGadir.bring_saves(dir)
+        refute File.exist?(File.join(dir, name))
+      end
+      game = lambda do |text, age = 0, name = "Partida_JessWishes1.rxdata"|
+        Dir.mkdir(own) unless File.directory?(own)
+        write.(File.join(own, name), text, age)
+      end
+      files = lambda do
+        Dir.children(own).sort.to_h { |n| [n.sub("Partida_JessWishes", ""), IO.binread(File.join(own, n))] }
+      end
+      yield put, game, files, dir
+    end
+  end
+
+  def test_gadir_save_from_the_cloud_on_a_new_phone
+    gadir_saves do |put, _game, files, dir|
+      IO.binwrite(File.join(dir, "Other.rxdata"), "x")
+      put.("cloud")
+      assert_equal({ "1.rxdata" => "cloud" }, files.())
+      assert File.exist?(File.join(dir, "Other.rxdata"))
+      # The same one again.
+      put.("cloud")
+      assert_equal({ "1.rxdata" => "cloud" }, files.())
+    end
+  end
+
+  # Whatever the dates say (older, later, in the future), the one that arrives
+  # is used and the other one is kept.
+  def test_gadir_different_save_is_kept
+    [[-900, 0], [0, -900], [0, 90_000], [90_000, 0]].each do |mine, other|
+      gadir_saves do |put, game, files, _dir|
+        game.("game", mine)
+        put.("cloud", other)
+        assert_equal({ "1.rxdata" => "cloud", "1.rxdata.retrodex-1.bak" => "game" }, files.())
+      end
+    end
+  end
+
+  # Two devices in turn: the game writes, then the other one's save arrives.
+  def test_gadir_two_devices_in_turn
+    gadir_saves do |put, game, files, _dir|
+      (1..6).each do |n|
+        game.("here#{n}")
+        put.("there#{n}")
+        now = files.()
+        assert_equal "there#{n}", now["1.rxdata"]
+        assert_equal "here#{n}", now["1.rxdata.retrodex-#{n}.bak"]
+        assert_equal [n, 3].min + 1, now.size
+      end
+      assert_equal({ "1.rxdata" => "there6", "1.rxdata.retrodex-4.bak" => "here4",
+                     "1.rxdata.retrodex-5.bak" => "here5", "1.rxdata.retrodex-6.bak" => "here6" }, files.())
+    end
+  end
+
+  # From 9 to 10 the order is by number; the last copy is not made twice.
+  def test_gadir_copies_already_there
+    gadir_saves do |put, game, files, _dir|
+      [8, 9, 10].each { |n| game.("c#{n}", 0, "Partida_JessWishes1.rxdata.retrodex-#{n}.bak") }
+      game.("c10")
+      put.("a")
+      assert_equal ["a", "c8", "c9", "c10"], files.().values_at("1.rxdata", *[8, 9, 10].map { |n| "1.rxdata.retrodex-#{n}.bak" })
+      put.("b")
+      assert_equal({ "1.rxdata" => "b", "1.rxdata.retrodex-10.bak" => "c10", "1.rxdata.retrodex-11.bak" => "a",
+                     "1.rxdata.retrodex-9.bak" => "c9" }, files.())
+    end
+  end
+
+  # Each save has its own copies: slot 1 is not slot 10, nor the one without a number.
+  def test_gadir_several_saves
+    gadir_saves do |put, game, files, dir|
+      names = %w[Partida_JessWishes Partida_JessWishes1 Partida_JessWishes10 Respaldo].map { |n| "#{n}.rxdata" }
+      names.each { |n| game.("old #{n}", 0, n) }
+      names.each { |n| IO.binwrite(File.join(dir, n), "new #{n}") }
+      RetrodexGadir.bring_saves(dir)
+      now = files.()
+      assert_equal 8, now.size
+      names.each do |n|
+        k = n.sub("Partida_JessWishes", "")
+        assert_equal ["new #{n}", "old #{n}"], [now[k], now["#{k}.retrodex-1.bak"]]
+      end
+    end
+  end
+
+  # The copy can't be written: both saves stay where they are.
+  def test_gadir_save_stays_when_the_copy_fails
+    gadir_saves do |put, _game, files, dir|
+      put.("one")
+      top = File.join(dir, "Partida_JessWishes1.rxdata")
+      IO.binwrite(top, "two")
+      File.stub(:open, ->(*) { raise Errno::ENOSPC }) { RetrodexGadir.bring_saves(dir) }
+      assert_equal "two", IO.binread(top)
+      assert_equal({ "1.rxdata" => "one" }, files.())
+    end
+  end
+
+  # Y is the turbo while playing, not in the menus nor while typing.
+  def test_gadir_turbo
+    temp = Struct.new(:in_menu)
+    old = $game_temp
+    check = lambda do |keys, menu, typing|
+      $game_temp = temp.new(menu)
+      Input.stub(:trigger?, ->(k) { keys.include?(k) }) { Input.stub(:text_input, typing) { RetrodexGadir.turbo_key? } }
+    end
+    assert check.([Input::Z], false, false)
+    refute check.([Input::Z], true, false)
+    refute check.([Input::Z], false, true)
+    assert check.([Input::ALT], true, false)
+    refute check.([], false, false)
+  ensure
+    $game_temp = old
+  end
+
+  def test_gadir_select_is_f5
+    out = RetrodexSource.apply("if Input.trigger?(Input::F5) && x\n", RetrodexGadir::SELECT, "test")
+    assert_equal "if (Input.trigger?(Input::F5) || Input.trigger?(Input::X)) && x\n", out
+  end
+
+  def test_gadir_shortcuts_without_the_first
+    src = "    if $PokemonBag.pbHasItem?(674)\n      loctext = _INTL(\"{1}\", \"[F5]\")\n    end\n" \
+          "    if $PokemonBag.pbHasItem?(807)\n      loctext += _INTL(\"{1}\", \"[F6]\")\n    end\n" \
+          "    loctext += \"[F7]\"\n    loctext += \"[F9]\"\n    loctext += \"[Z]\"\n    loctext\n"
+    out = RetrodexSource.apply(src, RetrodexGadir::LABELS, "test")
+    old = $PokemonBag
+    $PokemonBag = Object.new
+    def $PokemonBag.pbHasItem?(n) n == 807 end
+    ctx = Object.new
+    def ctx._INTL(text, *args) args.each_with_index { |a, i| text = text.sub("{#{i + 1}}", a) }; text end
+    RetrodexControls.stub(:keyboard?, false) { assert_equal "[L][R][Y][X]", ctx.instance_eval(out) }
+    RetrodexControls.stub(:keyboard?, true) { assert_equal "[F6][F7][F9][Z]", ctx.instance_eval(out) }
+  ensure
+    $PokemonBag = old
+  end
+
+  # Errors of the game itself, on the lines as they are in its scripts.
+  def test_gadir_battle_errors
+    fix = lambda do |name, src|
+      rows = RetrodexGadir::BUGS.select { |n, _| n == name }.flat_map(&:last)
+      out = RetrodexSource.apply(src, rows.select { |old, _| src.include?(old) }, "test")
+      refute_equal src, out
+      out
+    end
+    run = fix.("PokeBattle_Battle", "    if pbIsOpposing?(idxPokemon)\n      return 0 if @opponent\n      @choices[i][0]=5 # run\n      @choices[i][1]=0 \n      @choices[i][2]=nil\n      return -1\n    end\n")
+    battle = Class.new { attr_reader :choices; def initialize() @choices = Array.new(4) { [0, 0, 0] } end; def pbIsOpposing?(i) i.odd? end }
+    battle.class_eval("def run(idxPokemon)\n#{run}end")
+    wild = battle.new
+    assert_equal(-1, wild.run(1))
+    assert_equal [5, 0, nil], wild.choices[1]
+    assert_equal "stones=[:A,:VINCULOSTARM,:B]", fix.("PItem_Items", "stones=[:A,VINCULOSTARM,:B]")
+    darts = fix.("PokeBattle_Battler", "    destinybond=false\n    for i in 0...numhits\n      seen << originalTarget\n    end\n    seen\n")
+    assert_equal [:foe, :foe], Object.new.instance_eval("target = :foe; numhits = 2; seen = []\n#{darts}")
+    refute_match(/ROLLOUT_UPDATED/, fix.("Info Combate", 'x if (effect != 0 && !ROLLOUT_UPDATED)' + "\n" + 'y if (effect != 0 && ROLLOUT_UPDATED)'))
+  end
+
+  # The texts of Gadir that name keys, and no change where the words differ.
+  def test_gadir_texts
+    rows = SRC[/^\t\t'RetrodexGadir' => \[\n.*?^\t\t\],\n/m]
+    table = eval("{#{rows}}")['RetrodexGadir']
+    fix = ->(s) { table.reduce(s) { |t, (re, to)| t.gsub(re, to) } }
+    assert_equal "Press the <b>B button</b> to run.", fix.("Press the <b>Z key</b> to run.")
+    assert_equal "Pulsa el <b>bot\u00f3n B</b> para correr.", fix.("Pulsa la <b>tecla Z</b> para correr.")
+    assert_equal "los puedes asignar al <b>bot\u00f3n SELECT</b> para", fix.("los puedes asignar a la <b>tecla F5</b> para")
+    assert_equal "A \u2013 Confirm, interact, talk, check.", fix.("C / Enter / Space \u2013 Confirm, interact, talk, check.")
+    assert_equal "B - Cancel. X - Open the main menu.", fix.("X - Cancel, open the main menu.")
+    assert_equal "SELECT - Use Key Item.", fix.("F5 - Use Key Item.")
+    assert_equal "If you press Y in the menu, you can", fix.("If you press the P key in the menu, you can")
+    assert_equal "press X to access the Pok\u00e9mon Ride", fix.("press Z to access the Pok\u00e9mon Ride")
+    assert_equal "Press Y to activate a x1.4", fix.("Press ALT to activate a x1.4")
+    assert_equal "Badges: Press A", fix.("Badges: Press C")
   end
 
   # The discs of the slot machine; a picture with a plain top stays as it is.
