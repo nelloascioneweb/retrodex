@@ -1662,29 +1662,110 @@ class RetrodexGamesTest < Minitest::Test
 
   # Fly without the Med Kit: the text of the shortcuts starts from an empty one.
   # A save from the cloud is put next to Game.ini; the game reads "Guardar".
-  def test_gadir_saves_from_the_cloud
+  # Runs the block with: put(name, text, seconds from now), which starts the
+  # game after it, and files: what is in Guardar (without Retrodex's list).
+  def gadir_saves
     require "tmpdir"
     Dir.mktmpdir do |dir|
-      one = "Partida_JessWishes1.rxdata"
-      top, own = File.join(dir, one), File.join(dir, "Guardar", one)
-      IO.binwrite(top, "cloud")
+      own = File.join(dir, "Guardar")
+      write = lambda do |file, text, age|
+        IO.binwrite(file, text)
+        File.utime(Time.now + age, Time.now + age, file)
+      end
+      put = lambda do |text, age = 0, name = "Partida_JessWishes1.rxdata"|
+        write.(File.join(dir, name), text, age)
+        RetrodexGadir.bring_saves(dir)
+        refute File.exist?(File.join(dir, name))
+      end
+      game = lambda do |text, age = 0, name = "Partida_JessWishes1.rxdata"|
+        Dir.mkdir(own) unless File.directory?(own)
+        write.(File.join(own, name), text, age)
+      end
+      files = lambda do
+        (Dir.children(own) - [RetrodexGadir::MOVED]).sort.to_h { |n| [n.sub("Partida_JessWishes", ""), IO.binread(File.join(own, n))] }
+      end
+      yield put, game, files, dir
+    end
+  end
+
+  def test_gadir_save_from_the_cloud_on_a_new_phone
+    gadir_saves do |put, _game, files, dir|
       IO.binwrite(File.join(dir, "Other.rxdata"), "x")
-      RetrodexGadir.bring_saves(dir)
-      assert_equal "cloud", IO.binread(own)
-      refute File.exist?(top)
+      put.("cloud")
+      assert_equal({ "1.rxdata" => "cloud" }, files.())
       assert File.exist?(File.join(dir, "Other.rxdata"))
-      # The game's own is later: nothing is touched.
-      IO.binwrite(top, "old")
-      File.utime(Time.now - 100, Time.now - 100, top)
-      RetrodexGadir.bring_saves(dir)
-      assert_equal ["cloud", "old"], [IO.binread(own), IO.binread(top)]
-      # The one just put there is later, then the same one twice.
-      File.utime(Time.now + 100, Time.now + 100, top)
-      RetrodexGadir.bring_saves(dir)
-      assert_equal "old", IO.binread(own)
-      IO.binwrite(top, "old")
-      RetrodexGadir.bring_saves(dir)
-      refute File.exist?(top)
+      # The same one again.
+      put.("cloud")
+      assert_equal({ "1.rxdata" => "cloud" }, files.())
+    end
+  end
+
+  # Whatever the dates say (older, later, in the future), what the game wrote
+  # stays in its slot and the other one is in a free slot.
+  def test_gadir_save_of_the_game_is_never_replaced
+    [[-900, 0], [0, -900], [0, 90_000], [90_000, 0]].each do |mine, other|
+      gadir_saves do |put, game, files, _dir|
+        game.("game", mine)
+        put.("other", other)
+        assert_equal({ "1.rxdata" => "game", "2.rxdata" => "other" }, files.())
+        put.("other", other)
+        assert_equal({ "1.rxdata" => "game", "2.rxdata" => "other" }, files.())
+      end
+    end
+  end
+
+  # A free slot is not one that is about to be filled.
+  def test_gadir_two_saves_from_the_cloud
+    gadir_saves do |put, game, files, dir|
+      game.("game")
+      IO.binwrite(File.join(dir, "Partida_JessWishes2.rxdata"), "c2")
+      put.("c1")
+      assert_equal({ "1.rxdata" => "game", "2.rxdata" => "c2", "3.rxdata" => "c1" }, files.())
+    end
+  end
+
+  # Moved here and never written by the game: the next one takes its place.
+  def test_gadir_second_save_from_the_cloud
+    [-900, 0, 90_000].each do |age|
+      gadir_saves do |put, game, files, _dir|
+        put.("one", 0)
+        put.("two", age)
+        assert_equal({ "1.rxdata" => "two", "1.rxdata.retrodex-1.bak" => "one" }, files.())
+        put.("three", age)
+        put.("two", age)
+        assert_equal({ "1.rxdata" => "two", "1.rxdata.retrodex-1.bak" => "one",
+                       "1.rxdata.retrodex-2.bak" => "two", "1.rxdata.retrodex-3.bak" => "three" }, files.())
+        # A copy that is already there is not made twice.
+        put.("one", age)
+        assert_equal 4, files.().size
+        game.("played")
+        put.("four", age)
+        assert_equal ["played", "four"], files.().values_at("1.rxdata", "2.rxdata")
+      end
+    end
+  end
+
+  def test_gadir_no_free_slot_and_emergency_save
+    gadir_saves do |put, game, files, _dir|
+      (1..10).each { |n| game.("g#{n}", 0, "Partida_JessWishes#{n}.rxdata") }
+      game.("r", 0, "Respaldo.rxdata")
+      put.("other")
+      put.("r2", 0, "Respaldo.rxdata")
+      now = files.()
+      assert_equal (1..10).map { |n| "g#{n}" }, (1..10).map { |n| now["#{n}.rxdata"] }
+      assert_equal ["other", "r", "r2"], now.values_at("1.rxdata.retrodex-1.bak", "Respaldo.rxdata", "Respaldo.rxdata.retrodex-1.bak")
+    end
+  end
+
+  # The copy can't be written: both saves stay where they are.
+  def test_gadir_save_stays_when_the_copy_fails
+    gadir_saves do |put, _game, files, dir|
+      put.("one")
+      top = File.join(dir, "Partida_JessWishes1.rxdata")
+      IO.binwrite(top, "two")
+      RetrodexGadir.stub(:keep, ->(*) { raise Errno::ENOSPC }) { RetrodexGadir.bring_saves(dir) }
+      assert_equal "two", IO.binread(top)
+      assert_equal({ "1.rxdata" => "one" }, files.())
     end
   end
 

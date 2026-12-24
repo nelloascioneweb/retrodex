@@ -7157,24 +7157,84 @@ module RetrodexGadir
 	end
 
 	# Saves are read only in the game's own folder "Guardar", but Retrodex puts
-	# the ones from the cloud, or chosen by the player, next to Game.ini: they
-	# are moved there, unless the game has a later one (then nothing changes).
+	# the ones from the cloud, or chosen by the player, next to Game.ini. When
+	# the game has written its own, Retrodex writes over that too (after a safety
+	# copy) and the two are the same. Dates are never looked at, clocks may be
+	# wrong, and no save is lost. The one in "Guardar" is different:
+	# - it was moved here and the game never wrote it (MOVED): the new one takes
+	#   its place, the old one stays as a .bak, which the cloud does not count;
+	# - the game wrote it: it stays, and the other one goes to a free slot, where
+	#   the player sees it (no free slot: a .bak).
 	SAVE = /\A(Partida_JessWishes\d+|Respaldo)\.rxdata\z/i
+	SLOTS = 10
+	MOVED = 'retrodex-moved.txt'
+
 	def self.bring_saves(game = Dir.pwd)
 		folder = File.join(game, 'Guardar')
-		Dir.entries(game).grep(SAVE).each do |name|
-			from, to = File.join(game, name), File.join(folder, name)
-			next unless File.file?(from) && File.size(from) > 0
-			if File.file?(to)
-				next File.delete(from) if IO.binread(from) == IO.binread(to)
-				next if File.mtime(to) >= File.mtime(from)
+		Dir.entries(game).grep(SAVE).sort.each do |name|
+			begin
+				from = File.join(game, name)
+				bring_save(from, folder, name) if File.file?(from) && File.size(from) > 0
+			rescue SystemCallError, IOError => e
+				RetrodexSource.log("Gadir: #{name} not moved: #{e.class}")
 			end
-			Dir.mkdir(folder) unless File.directory?(folder)
-			File.rename(from, to)
-			RetrodexSource.log("Gadir: #{name} moved to Guardar")
 		end
 	rescue SystemCallError => e
 		RetrodexSource.log("Gadir: saves not moved: #{e.class}")
+	end
+
+	def self.bring_save(from, folder, name)
+		Dir.mkdir(folder) unless File.directory?(folder)
+		data = IO.binread(from)
+		to = File.join(folder, name)
+		if there?(to)
+			now = IO.binread(to)
+			return File.delete(from) if now == data
+			if moved?(folder, now)
+				keep(to, now)
+			else
+				slots = (1..SLOTS).map { |n| File.join(folder, "Partida_JessWishes#{n}.rxdata") }
+				return File.delete(from) if slots.any? { |f| there?(f) && IO.binread(f) == data }
+				to = name =~ /\APartida/i ? slots.find { |f| !there?(f) && !there?(File.join(File.dirname(from), File.basename(f))) } : nil
+				unless to
+					keep(File.join(folder, name), data)
+					return File.delete(from)
+				end
+			end
+		end
+		File.open(File.join(folder, MOVED), 'ab') { |f| f.write(mark(data) + "\n") }
+		File.rename(from, to)
+		RetrodexSource.log("Gadir: #{name} moved to Guardar/#{File.basename(to)}")
+	end
+
+	def self.there?(file)
+		File.file?(file) && File.size(file) > 0
+	end
+
+	def self.mark(data)
+		require 'zlib' unless defined?(Zlib)
+		"#{data.bytesize} #{Zlib.crc32(data)}"
+	end
+
+	def self.moved?(folder, data)
+		file = File.join(folder, MOVED)
+		File.file?(file) && IO.binread(file).split("\n").include?(mark(data))
+	end
+
+	# A copy beside the save, complete or not there; never over another one.
+	def self.keep(file, data)
+		n = 1
+		while File.exist?(copy = "#{file}.retrodex-#{n}.bak")
+			return if IO.binread(copy) == data
+			n += 1
+		end
+		part = "#{copy}.part"
+		File.open(part, 'wb') do |f|
+			f.write(data)
+			f.flush
+			f.fsync rescue nil
+		end
+		File.rename(part, copy)
 	end
 
 	def self.run
