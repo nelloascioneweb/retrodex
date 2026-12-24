@@ -7,6 +7,9 @@ name: Correction for Windows and Mac
 on:
   push:
     branches: ["ota/**"]
+  # By hand, on an ota/<version> branch: a push whose last commit says
+  # "[skip ci]" (a squash-merge title, 23/12) starts no workflow.
+  workflow_dispatch:
 
 permissions:
   contents: write
