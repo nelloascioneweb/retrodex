@@ -45,6 +45,24 @@ rescue Exception
 end
 # <<< retrodex-reload
 
+# >>> retrodex-no-trace (tested by modules/retrodex-engine/test/retrodex_no_trace_test.rb)
+# When an error stops the game, the engine shows its message with the first line
+# of its backtrace. NoMemoryError has no backtrace, and sometimes
+# SystemStackError does not either: the engine then crashed instead of showing
+# "failed to allocate memory" (engine patch 0016 corrects it). Here these errors
+# answer with an invented line, but only to the engine, which asks when no Ruby
+# code is running any more: Ruby itself (which records the real backtrace only if
+# there is none yet) and a game that rescues the error see what they always saw.
+# (caller_locations, not caller: from the engine Ruby 3.1 answers caller(1) with
+# this very method.)
+module RetrodexNoTrace
+	def backtrace
+		super || ((caller_locations(1) || []).empty? ? ["(unknown):0:in `(unknown)'"] : nil)
+	end
+end
+[NoMemoryError, SystemStackError].each { |k| k.prepend(RetrodexNoTrace) }
+# <<< retrodex-no-trace
+
 # ---- win32_wrap.rb ----
 # win32_wrap.rb
 # Author: Ancurio (2014)
