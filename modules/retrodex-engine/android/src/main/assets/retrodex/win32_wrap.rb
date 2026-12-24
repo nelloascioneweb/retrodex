@@ -7237,6 +7237,146 @@ module RetrodexGadir
 end
 # <<< retrodex-gadir
 
+# >>> retrodex-copper (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Copper 2.0 (Game.ini title "Pokemon Copper", Essentials 21.1, English
+# only). It starts and plays as it is: here are the phone's buttons. Its keys
+# are Essentials' own, except the page down of lists, Boxes and summaries
+# (JUMPDOWN, key S), which no phone button sends: R does it. The four pages of
+# keyboard keys of the intro become ours, and texts and pictures name the
+# phone's buttons.
+module RetrodexCopper
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Menu (anche START). In lotta: Mega. Mappa: vola'],
+			['Y', "Menu rapido. Borsa: cerca. Squadra: Box del PC"],
+			['L', "Velocit\u00e0 del gioco (1x, 1,5x, 2x)"],
+			['R', "Pagina gi\u00f9 negli elenchi. Box successivo"],
+			['SELECT', 'Pagina su negli elenchi. Box precedente'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Menu (START too). In battle: Mega. Map: fly'],
+			['Y', 'Ready menu. Bag: search. Party: PC Boxes'],
+			['L', 'Game speed (1x, 1.5x, 2x)'],
+			['R', 'Page down in lists. Next Box'],
+			['SELECT', 'Page up in lists. Previous Box'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Men\u00fa (tambi\u00e9n START). En combate: Mega. Mapa: volar"],
+			['Y', "Men\u00fa r\u00e1pido. Mochila: buscar. Equipo: Cajas del PC"],
+			['L', 'Velocidad del juego (1x, 1,5x, 2x)'],
+			['R', "P\u00e1gina abajo en las listas. Caja siguiente"],
+			['SELECT', "P\u00e1gina arriba en las listas. Caja anterior"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Menu (START aussi). En combat : M\u00e9ga. Carte : voler"],
+			['Y', "Menu rapide. Sac : chercher. \u00c9quipe : Bo\u00eetes du PC"],
+			['L', 'Vitesse du jeu (1x, 1,5x, 2x)'],
+			['R', "Page suivante des listes. Bo\u00eete suivante"],
+			['SELECT', "Page pr\u00e9c\u00e9dente des listes. Bo\u00eete pr\u00e9c\u00e9dente"],
+		],
+	}
+
+	OPTIONS = [
+		["  \"name\"        => _INTL(\"Text Entry\"),\n", "  \"name\"        => _INTL(\"Text Entry\"),\n  \"condition\"   => proc { next RetrodexControls.keyboard? },\n"],
+		# The window's size is the app's.
+		["  \"name\"        => _INTL(\"Screen Size\"),\n", "  \"name\"        => _INTL(\"Screen Size\"),\n  \"condition\"   => proc { next false },\n"],
+	]
+	# The game saves every 500 steps since 2.0.0: its text still said 100.
+	AUTOSAVE = [["the game auto\u2010saves every 100 steps.", "the game auto\u2010saves every 500 steps."]]
+	TEXT_ENTRY = [['  if ($PokemonSystem.textinput == 1 rescue false)   # Keyboard', '  if RetrodexControls.keyboard? && ($PokemonSystem.textinput == 1 rescue false)   # Keyboard']]
+	READY = [['pbMessage(_INTL("An item in the Bag can be registered to this key for instant use."))',
+	          'pbMessage(RetrodexControls.pick(RetrodexTGOMRankUp::EMPTY_READY))']]
+	REGION_MAP = [['(@mode == 0) ? _INTL("ACTION: Fly") : _INTL("ACTION: Cancel Fly")',
+	               '(@mode == 0) ? _INTL("ACTION: Fly").sub("ACTION") { RetrodexControls.label("X") } : _INTL("ACTION: Cancel Fly").sub("ACTION") { RetrodexControls.label("X") }']]
+	PARTY = [['_INTL("[Special]: To Boxes")', '_INTL("[Special]: To Boxes").sub("Special") { RetrodexControls.label("Y") }']]
+	PLUGINS = [['Copper: phone button in the Bag', [['[["[D] Search / Sort", 6,', '[["[#{RetrodexControls.label("Y")}] Search / Sort", 6,']]],
+	           # The slot's box hid the line of the Pokedex: both fit 16 lower.
+	           ['Copper: Pokedex in the save window', [['@sprites["slotinfo"].y = 160', '@sprites["slotinfo"].y = (@sprites["locwindow"].height > 160) ? 176 : 160']]]]
+	# The intro's four pages of keys become one, drawn by Retrodex.
+	CONTROLS = RetrodexTGOMRankUp::CONTROLS.gsub('Graphics/Pictures/Controls help/help_bg', 'Graphics/UI/Controls help/bg')
+	HELP_PICTURE = %r{(\A|[/\\])UI[/\\]Controls help[/\\]bg(\.png)?\z}i
+	WHITE = Color.new(248, 248, 248)
+
+	# The word ACTION or SPECIAL of a button of the battle, on its own colours.
+	def self.draw_word(b, x, y, w, h, from, name)
+		RetrodexAnil.cover(b, x, y, w, h, from)
+		RetrodexControls.symbol(b, x, y, w, h, name)
+	end
+
+	PICTURES = {
+		'Titles/start' => ->(b) { RetrodexTGOM.draw_strip(b) },
+		'UI/Naming/overlay_controls' => lambda do |b|
+			[[112, 78, 'Y'], [296, 76, 'B'], [378, 76, 'X']].each do |x, w, name|
+				b.fill_rect(x, 5, w, 12, b.get_pixel(x + 1, 8))
+				b.font.bold = true rescue nil
+				b.font.size = 14
+				b.font.color = Color.new(248, 248, 240)
+				b.draw_text(x, 5 + RetrodexControls.ink_offset(b, 12), w, 12, RetrodexControls.label(name), 1)
+			end
+		end,
+		'UI/Battle/cursor_mega' => ->(b) { [12, 58].each { |y| draw_word(b, 58, y, 76, 28, 54, 'X') } },
+		'UI/Battle/cursor_shift' => ->(b) { draw_word(b, 92, 12, 88, 28, 88, 'Y') },
+		'UI/Voltorb Flip/Voltorb Flip bg' => lambda do |b|
+			b.fill_rect(39, 218, 50, 12, Color.new(66, 66, 66))
+			RetrodexControls.fit_text(b, 39, 217, 50, 14, RetrodexControls.label('X'), WHITE, 16, 1)
+		end,
+	}
+
+	def self.add_buttons(input)
+		input.singleton_class.class_eval do
+			%i[trigger? press? repeat? release?].each do |m|
+				old = :"retrodex_copper_#{m}"
+				next if method_defined?(old) || private_method_defined?(old)
+				alias_method old, m
+				define_method(m) do |b, *rest|
+					hit = send(old, b, *rest)
+					hit || (b == Input::Y ? send(old, Input::R, *rest) : hit)
+				end
+			end
+		end
+	end
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Copper\z/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		add_buttons(Input)
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('UI_Options', 'Copper: no PC options', OPTIONS)
+		patch.call('UI_Options', 'Copper: steps of the autosave', AUTOSAVE)
+		patch.call('UI_TextEntry', 'Copper: names with the letters on screen', TEXT_ENTRY)
+		patch.call('UI_ReadyMenu', 'Copper: Ready menu on Y', READY)
+		patch.call('UI_Party', 'Copper: Boxes with Y', PARTY)
+		patch.call('UI_RegionMap', 'Copper: fly with X', REGION_MAP)
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		if patch.call('UI_Controls', 'Copper: phone controls page', replace: CONTROLS)
+			RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		end
+		PICTURES.each do |name, draw|
+			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
+			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+		end
+		RetrodexSource.log('Copper: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Copper controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-copper
+
 # >>> retrodex-slot-keys (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # The slot machine of nearly every Essentials game says "C STOP" and "X EXIT"
 # at the top of its picture (Reborn: Z), the PC's keys. On the phone the discs
@@ -7682,6 +7822,13 @@ module RetrodexKeyTexts
 			[/\ABadges: Press C\z/, 'Badges: Press A'],
 			[/\AMedallas: Pulsar C\z/, 'Medallas: Pulsar A'],
 		],
+		# Speed on L, the menu and Mega Evolution on X, the Boxes from the party on Y.
+		'RetrodexCopper' => [
+			[/you can click 'Q' to speed/, 'you can press L to speed'],
+			[/(?<=[Pp]ress |[Cc]lick )SHIFT(?=(?:,|\s+to)\s)/, 'X'],
+			[/press D to access your(\s+)PC/, 'press Y to access your\1PC'],
+			[/(?<=hold )ESC\b|\bESC(?=\s+to close)/, 'B'],
+		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
 		],
@@ -7956,7 +8103,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper]
 	end
 
 	def self.rows
@@ -8142,6 +8289,7 @@ RetrodexAnil.run
 RetrodexSolar.run
 RetrodexAfricanvs.run
 RetrodexGadir.run
+RetrodexCopper.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run
