@@ -7156,8 +7156,30 @@ module RetrodexGadir
 		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Gadir\b/i ? true : false
 	end
 
+	# Saves are read only in the game's own folder "Guardar", but Retrodex puts
+	# the ones from the cloud, or chosen by the player, next to Game.ini: they
+	# are moved there, unless the game has a later one (then nothing changes).
+	SAVE = /\A(Partida_JessWishes\d+|Respaldo)\.rxdata\z/i
+	def self.bring_saves(game = Dir.pwd)
+		folder = File.join(game, 'Guardar')
+		Dir.entries(game).grep(SAVE).each do |name|
+			from, to = File.join(game, name), File.join(folder, name)
+			next unless File.file?(from) && File.size(from) > 0
+			if File.file?(to)
+				next File.delete(from) if IO.binread(from) == IO.binread(to)
+				next if File.mtime(to) >= File.mtime(from)
+			end
+			Dir.mkdir(folder) unless File.directory?(folder)
+			File.rename(from, to)
+			RetrodexSource.log("Gadir: #{name} moved to Guardar")
+		end
+	rescue SystemCallError => e
+		RetrodexSource.log("Gadir: saves not moved: #{e.class}")
+	end
+
 	def self.run
 		return unless game?
+		bring_saves
 		patch = RetrodexSource.method(:patch_script)
 		BUGS.each { |name, changes| patch.call(name, "Gadir: errors of #{name}", changes) }
 		SELECT_SCRIPTS.each { |name| patch.call(name, 'Gadir: SELECT is F5', SELECT) }

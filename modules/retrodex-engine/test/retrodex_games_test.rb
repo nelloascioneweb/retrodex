@@ -1661,6 +1661,33 @@ class RetrodexGamesTest < Minitest::Test
   end
 
   # Fly without the Med Kit: the text of the shortcuts starts from an empty one.
+  # A save from the cloud is put next to Game.ini; the game reads "Guardar".
+  def test_gadir_saves_from_the_cloud
+    require "tmpdir"
+    Dir.mktmpdir do |dir|
+      one = "Partida_JessWishes1.rxdata"
+      top, own = File.join(dir, one), File.join(dir, "Guardar", one)
+      IO.binwrite(top, "cloud")
+      IO.binwrite(File.join(dir, "Other.rxdata"), "x")
+      RetrodexGadir.bring_saves(dir)
+      assert_equal "cloud", IO.binread(own)
+      refute File.exist?(top)
+      assert File.exist?(File.join(dir, "Other.rxdata"))
+      # The game's own is later: nothing is touched.
+      IO.binwrite(top, "old")
+      File.utime(Time.now - 100, Time.now - 100, top)
+      RetrodexGadir.bring_saves(dir)
+      assert_equal ["cloud", "old"], [IO.binread(own), IO.binread(top)]
+      # The one just put there is later, then the same one twice.
+      File.utime(Time.now + 100, Time.now + 100, top)
+      RetrodexGadir.bring_saves(dir)
+      assert_equal "old", IO.binread(own)
+      IO.binwrite(top, "old")
+      RetrodexGadir.bring_saves(dir)
+      refute File.exist?(top)
+    end
+  end
+
   # Y is the turbo while playing, not in the menus nor while typing.
   def test_gadir_turbo
     temp = Struct.new(:in_menu)
