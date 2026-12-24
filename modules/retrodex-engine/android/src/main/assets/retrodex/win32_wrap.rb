@@ -7213,7 +7213,7 @@ module RetrodexGadir
 			f.fsync rescue nil
 		end
 		File.rename("#{copy}.part", copy)
-		old.first([old.size + 1 - COPIES, 0].max).each { |n| File.delete(name.(n)) rescue nil }
+		old[0, [old.size + 1 - COPIES, 0].max].each { |n| File.delete(name.(n)) rescue nil }
 	end
 
 	def self.run
