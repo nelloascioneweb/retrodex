@@ -73,17 +73,31 @@ try {
   // install", is closed with its own "Later": the correction's popup is the test.
   const install = page.getByText(/^(Scarica e installa|Download and install)$/);
   const laterAtStart = page.getByText(/^(Più tardi|Later)$/);
+  // The correction's own popup can also come first and cover the guide (as a
+  // player sees it then: "Restart now" first, the guide after): Skip comes later.
+  const restart = page.getByText(/^(Riavvia ora|Restart now)$/);
+  let skipAfterRestart = false;
   for (let tries = 0; ; tries++) {
+    if (await restart.first().isVisible().catch(() => false)) {
+      skipAfterRestart = true;
+      console.log('The correction was offered before the guide was closed.');
+      break;
+    }
     if (await install.first().isVisible().catch(() => false)) {
       await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();
       await install.first().waitFor({ state: 'detached' });
       console.log('A real new version was offered at start: closed.');
     }
     try {
-      await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 10 ? 3000 : 30_000 });
+      await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
       break;
     } catch (e) {
-      if (tries >= 10) throw e;
+      if (tries >= 20) {
+        // What covers the first page, for the log.
+        console.log('Covering Skip:\n' + (await page.locator('body').innerText().catch(() => '?')));
+        await picture('skip-covered').catch(() => {});
+        throw e;
+      }
     }
   }
 
@@ -91,6 +105,7 @@ try {
   await picture('update-1-correction');
   await press(/^(Riavvia ora|Restart now)$/);
   await until('the correction in use', good(1));
+  if (skipAfterRestart) await press(/^(Salta|Skip)$/);
   await page.getByText(/^(Impostazioni|Settings)$/).first().click();
   await page.getByText(/c0ffee1/).first().waitFor();
   await picture('update-2-settings');
