@@ -42,4 +42,37 @@
     <string name="emu_full_again">Try again</string>
     <string name="emu_full_leave">Leave without saving</string>
     <string name="emu_error_start">This game could not be started</string>
+
+    <!-- Moving the on-screen buttons (PadEditor); the iPhone has the same words in RetrodexPadEditor.mm -->
+    <string name="pad_title">Button layout</string>
+    <string name="pad_restore_menu">Restore original buttons</string>
+    <string name="pad_restore_ask">Put the buttons back as they were?</string>
+    <string name="pad_restore">Restore</string>
+    <string name="pad_restore_all">Restore all</string>
+    <string name="pad_restored">All buttons are back in their original places</string>
+    <string name="pad_hint">Drag the buttons. Tap to select.</string>
+    <string name="pad_all">All buttons</string>
+    <string name="pad_cross">D-pad</string>
+    <string name="pad_menu_button">the menu button</string>
+    <string name="pad_smaller">Smaller</string>
+    <string name="pad_bigger">Bigger</string>
+    <string name="pad_guides">Guide lines</string>
+    <string name="pad_snap">Snapping</string>
+    <string name="pad_mirror">Mirror</string>
+    <string name="pad_group">%1$s together</string>
+    <string name="pad_on">on</string>
+    <string name="pad_off">off</string>
+    <string name="pad_undo">Undo</string>
+    <string name="pad_quit">Exit</string>
+    <string name="pad_save">Save</string>
+    <string name="pad_less">Minimize</string>
+    <string name="pad_more">Options</string>
+    <string name="pad_save_ask">Save your changes?</string>
+    <string name="pad_discard">Don\'t save</string>
+    <string name="pad_go_on">Keep editing</string>
+    <string name="pad_covered">It covered %1$s: moved back to the last free spot.</string>
+    <string name="pad_over_touch">This button covers the touch screen.</string>
+    <string name="pad_no_room">No room between %1$s and %2$s: move them apart first.</string>
+    <string name="pad_taken">Another button is there now: move it, or use “Restore all”.</string>
+    <string name="pad_not_saved">Storage full: layout not saved.</string>
 </resources>

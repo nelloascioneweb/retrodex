@@ -44,7 +44,7 @@ main = <<~'RUBY'
     box.y = 330
     frames = 0
     t0 = Time.now
-    600.times do |i|
+    (ENV['RETRODEX_TEST_FRAMES'] || 600).to_i.times do |i|
       box.x = 40 + (i * 4) % 560
       Graphics.update
       Input.update

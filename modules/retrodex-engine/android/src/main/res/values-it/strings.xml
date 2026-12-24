@@ -38,4 +38,37 @@
     <string name="emu_full_again">Riprova</string>
     <string name="emu_full_leave">Esci senza salvare</string>
     <string name="emu_error_start">Non è stato possibile avviare questo gioco</string>
+
+    <!-- Moving the on-screen buttons (PadEditor); the iPhone has the same words in RetrodexPadEditor.mm -->
+    <string name="pad_title">Posizione dei tasti</string>
+    <string name="pad_restore_menu">Ripristina i tasti originali</string>
+    <string name="pad_restore_ask">Rimettere i tasti come in origine?</string>
+    <string name="pad_restore">Ripristina</string>
+    <string name="pad_restore_all">Ripristina tutto</string>
+    <string name="pad_restored">Tutti i tasti sono tornati come in origine</string>
+    <string name="pad_hint">Trascina i tasti. Tocca per scegliere.</string>
+    <string name="pad_all">Tutti i tasti</string>
+    <string name="pad_cross">Croce</string>
+    <string name="pad_menu_button">il tasto del menu</string>
+    <string name="pad_smaller">Più piccolo</string>
+    <string name="pad_bigger">Più grande</string>
+    <string name="pad_guides">Linee guida</string>
+    <string name="pad_snap">Aggancio</string>
+    <string name="pad_mirror">Specchio</string>
+    <string name="pad_group">%1$s uniti</string>
+    <string name="pad_on">acceso</string>
+    <string name="pad_off">spento</string>
+    <string name="pad_undo">Annulla</string>
+    <string name="pad_quit">Esci</string>
+    <string name="pad_save">Salva</string>
+    <string name="pad_less">Riduci</string>
+    <string name="pad_more">Opzioni</string>
+    <string name="pad_save_ask">Salvare le modifiche?</string>
+    <string name="pad_discard">Non salvare</string>
+    <string name="pad_go_on">Continua</string>
+    <string name="pad_covered">Copriva %1$s: rimesso nell\'ultimo punto libero.</string>
+    <string name="pad_over_touch">Questo tasto copre lo schermo da toccare.</string>
+    <string name="pad_no_room">Non c\'è spazio tra %1$s e %2$s: prima allontanali.</string>
+    <string name="pad_taken">Lì ora c\'è un altro tasto: spostalo o usa «Ripristina tutto».</string>
+    <string name="pad_not_saved">Memoria piena: posizione non salvata.</string>
 </resources>

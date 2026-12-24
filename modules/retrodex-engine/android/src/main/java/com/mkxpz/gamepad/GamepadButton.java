@@ -115,6 +115,13 @@ public class GamepadButton extends ImageView
         initBitmap();
     }
 
+    /** Retrodex: a button the player made bigger has a bigger letter too. */
+    public void setTextScale(float scale)
+    {
+        this.mTextSize = Math.round(36 * scale);
+        initBitmap();
+    }
+
     public void initBitmap()
     {
         if (this.getWidth() < 1 || this.getHeight() < 1)

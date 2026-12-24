@@ -161,6 +161,63 @@ function miniGame(x, a, b, w, h, k, t, moving) {
   x.restore();
 }
 
+/** A meadow with a path, seen from above. */
+function meadow(x, w, h, t) {
+  px(x, '#1c4f5c', 0, 0, w, h); px(x, '#7566ad', 0, 58, w, 26);
+  for (let i = 0; i < 26; i++) px(x, i % 2 ? '#226970' : '#17475a', (i * 47) % w, (i * 31) % 52 + (i % 3 ? 0 : 50), 3, 1);
+  for (let i = 0; i < 11; i++) drawTree(x, i * 16 - 6, 4 + (i % 2) * 5);
+  for (let i = 0; i < 10; i++) drawGrass(x, i * 17 - 2, 88, Math.sin(t / 400 + i));
+}
+const LETTERS = { Z: ['#####', '...#.', '..#..', '.#...', '#####'], A: ['.###.', '#...#', '#####', '#...#', '#...#'], '!': ['#', '#', '#', '.', '#'], x: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'] };
+const letter = (x, name, a, b, color, z = 1) => LETTERS[name].forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') px(x, color, a + i * z, b + j * z, z, z); }));
+function bubble(x, a, b, c, d) { px(x, '#160B3A', a, b, c, d); px(x, '#fff', a + 2, b + 2, c - 4, d - 4); }
+
+/** One of the bugs of the page, as it was and corrected. Both screens share the clock. */
+function bug(x, w, h, t, kind, fixed) {
+  const T = t % 6000;
+  if (kind === 'crash') {
+    if (!fixed && T > 2300) {
+      px(x, '#05030d', 0, 0, w, h);
+      bubble(x, 44, 32, 72, 40); px(x, '#D9688F', 46, 34, 68, 8); letter(x, 'x', 72, 48, '#D9688F', 3);
+      return;
+    }
+    px(x, '#432893', 0, 0, w, 56); px(x, '#7a4ab0', 0, 44, w, 12); px(x, '#1c4f5c', 0, 56, w, h); px(x, '#226970', 88, 50, 60, 10); px(x, '#226970', 8, 82, 66, 12);
+    x.imageSmoothingEnabled = false;
+    const double = (name, a, foot) => { const s = sprite(name); x.drawImage(s, a, foot - s.height * 2, s.width * 2, s.height * 2); };
+    const hit = T > 1700 && T < 2500, blink = hit && Math.floor(T / 90) % 2, lunge = T > 1500 && T < 1900 ? 10 : 0;
+    if (!blink) double('tizzolo', 102, 53);
+    double('drake', 26 + lunge, 88 - lunge / 2);
+    if (hit) for (let i = 0; i < 6; i++) px(x, '#ffe08a', 118 + Math.cos(i) * (T - 1700) / 26, 36 + Math.sin(i) * (T - 1700) / 26, 4, 4);
+    const life = T < 1900 ? 1 : 1 - Math.min(1, (T - 1900) / 900) * .62;
+    bubble(x, 8, 24, 68, 16); px(x, '#cfc4f5', 13, 29, 58, 6); px(x, life > .5 ? '#3FB98A' : '#ff8a4c', 13, 29, 58 * life, 6);
+    bubble(x, 88, 74, 66, 16); px(x, '#cfc4f5', 93, 79, 56, 6); px(x, '#3FB98A', 93, 79, 50, 6);
+    return;
+  }
+  meadow(x, w, h, t);
+  if (kind === 'stuck') {
+    const open = T < 1700, go = T > 2200;
+    const k = fixed && go ? (T - 2200) / 3800 : 0;
+    drawHero(x, 34 + k * 84, 62, 'right', fixed && go, t);
+    if (open) { bubble(x, 104, 8, 50, 62); for (let i = 0; i < 4; i++) px(x, '#8279AD', 118, 17 + i * 13, 26, 4); px(x, '#5B3FD9', 110, 16 + 39, 4, 6); }
+    // The visitor keeps pressing right.
+    const press = go && Math.floor(T / 260) % 2;
+    px(x, '#160B3A', 8, 84, 22, 8); px(x, '#160B3A', 15, 77, 8, 22); if (go) px(x, press ? '#7CFFC4' : '#3FB98A', 23, 85, 6, 6);
+    if (!fixed && go) { bubble(x, 34, 42, 20, 14); for (let i = 0; i < 3; i++) if (Math.floor(T / 300) % 4 > i) px(x, '#160B3A', 39 + i * 4, 48, 2, 2); }
+  }
+  if (kind === 'ghost') {
+    drawHero(x, 60, 62, 'right', false, t);
+    if (fixed) { px(x, 'rgba(10,5,35,.35)', 93, 77, 10, 2); x.drawImage(sprite('folk'), 92, 62); px(x, '#160B3A', 94, 75, 3, 4); px(x, '#160B3A', 99, 75, 3, 4); } else px(x, 'rgba(10,5,35,.35)', 93, 77, 10, 2);
+    if (T > 700) { bubble(x, 82, 34, 54, 22); const n = Math.min(12, (T - 700) / 110 | 0); for (let i = 0; i < n; i++) if (i !== 4 && i !== 9) px(x, '#160B3A', 88 + (i % 7) * 6, 41 + (i > 6 ? 6 : 0), 5, 2); }
+  }
+  if (kind === 'keys') {
+    drawHero(x, 74, 58, 'down', false, t);
+    bubble(x, 6, 72, 148, 28); for (let i = 0; i < 5; i++) px(x, '#160B3A', 16 + i * 10, 85, 8, 3);
+    const d = Math.floor(t / 450) % 2;
+    if (fixed) { px(x, '#160B3A', 74, 77 + d, 18, 18); px(x, '#7CFFC4', 76, 78 + d, 14, 16); px(x, '#7CFFC4', 75, 79 + d, 16, 14); letter(x, 'A', 78, 81 + d, '#160B3A', 2); } else { px(x, '#160B3A', 74, 77, 18, 19); px(x, '#cfc4f5', 75, 78, 16, 14); px(x, '#8279AD', 75, 92, 16, 3); letter(x, 'Z', 78, 80, '#160B3A', 2); }
+    for (let i = 0; i < 4; i++) px(x, '#160B3A', 100 + i * 10, 85, 8, 3);
+  }
+}
+
 const SCENES = {
   // 1. The game and, if there is one, its patch.
   files(x, w, h, t) {
@@ -221,6 +278,43 @@ const SCENES = {
     }
 
   },
+  // One save, three devices. canvas.dataset.on says where the visitor plays.
+  sync(x, w, h, t, state) {
+    const on = state.canvas.dataset.on || 'play';
+    if (!state.at) Object.assign(state, { at: on, from: on, left: -1e9, walked: 0, last: t });
+    if (on !== state.at) { state.from = state.at; state.at = on; state.left = t; }
+    const q = calm.matches ? 1 : Math.min(1, (t - state.left) / 1900), arrived = q >= 1;
+    if (arrived) state.walked += Math.min(66, t - state.last);
+    state.last = t;
+    const screen = (id, a, b, c, d) => {
+      px(x, '#160B3A', a - 5, b - 5, c + 10, d + 10); px(x, arrived && state.at === id ? '#ffe08a' : '#a897ff', a - 4, b - 4, c + 8, d + 8); px(x, '#160B3A', a - 1, b - 1, c + 2, d + 2);
+      if (arrived && state.at === id) miniGame(x, a, b, c, d, state.walked / 5000, t, true);
+      else { px(x, '#1B1340', a, b, c, d); px(x, '#5B3FD9', a + (c >> 1) - 4, b + (d >> 1) - 4, 8, 8); }
+    };
+    // Phone, lying on its side.
+    screen('play', 14, 116, 68, 40);
+    // Windows computer, on a stand.
+    px(x, '#160B3A', 151, 154, 18, 14); px(x, '#7A62F0', 152, 154, 16, 12); px(x, '#160B3A', 138, 165, 44, 6); px(x, '#c4b6ff', 139, 166, 42, 3);
+    screen('win', 114, 88, 92, 60);
+    // Mac laptop.
+    screen('mac', 236, 108, 68, 48); px(x, '#160B3A', 222, 161, 96, 8); px(x, '#f3efff', 223, 162, 94, 4); px(x, '#a897ff', 223, 166, 94, 2); px(x, '#a897ff', 260, 162, 20, 2);
+    // Cloud.
+    const y = 14 + (calm.matches ? 0 : Math.round(Math.sin(t / 700) * 2)), parts = [[122, 18, 76, 18], [132, 8, 30, 16], [154, 0, 32, 22]];
+    for (const [a, b, c, d] of parts) px(x, '#160B3A', a - 1, y + b - 1, c + 2, d + 2);
+    for (const [a, b, c, d] of parts) px(x, '#f3efff', a, y + b, c, d);
+    px(x, '#cfc4f5', 122, y + 32, 76, 4);
+    const disk = (a, b) => { px(x, '#160B3A', a - 1, b - 1, 14, 14); px(x, '#5B3FD9', a, b, 12, 12); px(x, '#a897ff', a + 3, b, 6, 4); px(x, '#fff', a + 2, b + 7, 8, 5); };
+    // Dotted ways up to the cloud.
+    const spot = { play: [42, 98], win: [154, 70], mac: [264, 90] };
+    for (const id of Object.keys(spot)) for (let i = 1; i < 9; i++) px(x, '#160B3A', 160 + (spot[id][0] + 6 - 160) * i / 9 - 1, y + 36 + (spot[id][1] - y - 34) * i / 9, 2, 2);
+    if (arrived) disk(154, y + 15);
+    else {
+      const up = q < .5, m = up ? q * 2 : 2 - q * 2, [a, b] = spot[up ? state.from : state.at];
+      disk(a + (154 - a) * m, b + (y + 15 - b) * m);
+    }
+  },
+  fixOff(x, w, h, t, state) { bug(x, w, h, t, state.canvas.dataset.case, false); },
+  fixOn(x, w, h, t, state) { bug(x, w, h, t, state.canvas.dataset.case, true); },
   // Camp at night, above the footer.
   camp(x, w, h, t, state) {
     if (!state.bg || state.w !== w) {
@@ -255,7 +349,7 @@ const SCENES = {
 };
 
 export function mountScene(canvas) {
-  const name = canvas.dataset.scene, state = {}, x = canvas.getContext('2d');
+  const name = canvas.dataset.scene, state = { canvas }, x = canvas.getContext('2d');
   if (name === 'camp') {
     const fit = () => { const b = canvas.getBoundingClientRect(), s = b.width < 700 ? 2 : 3; canvas.width = Math.ceil(b.width / s); canvas.height = Math.ceil(b.height / s); };
     fit();
@@ -264,5 +358,10 @@ export function mountScene(canvas) {
     const stop = animate(canvas, (t) => SCENES.camp(x, canvas.width, canvas.height, t, state));
     return () => { stop(); ro.disconnect(); };
   }
-  return animate(canvas, (t) => { if (name !== 'lost') x.clearRect(0, 0, canvas.width, canvas.height); SCENES[name](x, canvas.width, canvas.height, t, state); });
+  const draw = (t) => { if (name !== 'lost') x.clearRect(0, 0, canvas.width, canvas.height); SCENES[name](x, canvas.width, canvas.height, t, state); };
+  // A choice of the visitor shows at once, also when nothing moves by itself.
+  const chosen = () => { if (calm.matches) draw(4000); };
+  canvas.addEventListener('chosen', chosen);
+  const stop = animate(canvas, draw);
+  return () => { stop(); canvas.removeEventListener('chosen', chosen); };
 }

@@ -33,4 +33,37 @@
     <string name="emu_full_again">Réessayer</string>
     <string name="emu_full_leave">Quitter sans sauvegarder</string>
     <string name="emu_error_start">Impossible de lancer ce jeu</string>
+
+    <!-- Moving the on-screen buttons (PadEditor); the iPhone has the same words in RetrodexPadEditor.mm -->
+    <string name="pad_title">Position des boutons</string>
+    <string name="pad_restore_menu">Rétablir les boutons d\'origine</string>
+    <string name="pad_restore_ask">Remettre les boutons comme à l\'origine ?</string>
+    <string name="pad_restore">Rétablir</string>
+    <string name="pad_restore_all">Tout rétablir</string>
+    <string name="pad_restored">Tous les boutons ont repris leur place d\'origine</string>
+    <string name="pad_hint">Fais glisser les boutons. Touche pour choisir.</string>
+    <string name="pad_all">Tous</string>
+    <string name="pad_cross">Croix</string>
+    <string name="pad_menu_button">le bouton du menu</string>
+    <string name="pad_smaller">Plus petit</string>
+    <string name="pad_bigger">Plus grand</string>
+    <string name="pad_guides">Repères</string>
+    <string name="pad_snap">Aimant</string>
+    <string name="pad_mirror">Miroir</string>
+    <string name="pad_group">%1$s ensemble</string>
+    <string name="pad_on">activé</string>
+    <string name="pad_off">désactivé</string>
+    <string name="pad_undo">Annuler</string>
+    <string name="pad_quit">Quitter</string>
+    <string name="pad_save">Enregistrer</string>
+    <string name="pad_less">Réduire</string>
+    <string name="pad_more">Options</string>
+    <string name="pad_save_ask">Enregistrer les changements ?</string>
+    <string name="pad_discard">Ne pas enregistrer</string>
+    <string name="pad_go_on">Continuer</string>
+    <string name="pad_covered">Il couvrait %1$s : remis au dernier endroit libre.</string>
+    <string name="pad_over_touch">Ce bouton couvre l\'écran tactile.</string>
+    <string name="pad_no_room">Pas de place entre %1$s et %2$s : éloigne-les d\'abord.</string>
+    <string name="pad_taken">Un autre bouton est là maintenant : déplace-le ou utilise « Tout rétablir ».</string>
+    <string name="pad_not_saved">Mémoire pleine : position non enregistrée.</string>
 </resources>

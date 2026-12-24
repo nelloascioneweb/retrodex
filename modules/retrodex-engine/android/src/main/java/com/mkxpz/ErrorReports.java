@@ -151,9 +151,23 @@ public final class ErrorReports {
             String all = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             // Ruby warnings and GL shader notes fill the file in every game:
             // left out, so the tail keeps what came before the exit.
+            // A Ruby crash ([BUG]) ends with the loaded files and the whole
+            // memory map: 8 KB of map alone came in reports 95 and 98, and the
+            // reason above it was cut. Those two lists are left out.
             StringBuilder sb = new StringBuilder();
+            boolean list = false;
             for (String line : all.split("\n")) {
                 if (line.contains("warning:") || line.contains("bLocation"))
+                    continue;
+                if (line.startsWith("* Process memory map") || line.startsWith("* Loaded features")) {
+                    list = true;
+                    sb.append(line).append(" (left out)\n");
+                    continue;
+                }
+                if (list && (line.startsWith(" ") || line.matches("^[0-9a-f]+-[0-9a-f]+ .*") || line.trim().isEmpty()))
+                    continue;
+                list = false;
+                if (line.matches("^[0-9a-f]{6,}-[0-9a-f]{6,} [-rwxps]{4} .*"))
                     continue;
                 sb.append(line).append('\n');
             }
