@@ -81,6 +81,13 @@ if grep -q "import ok" "$SHOTS/stdout.txt"; then
   for i in $(seq -w 1 30); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
 fi
 kill $LOGPID 2>/dev/null || true
+# Pictures of the game in the job log (the artifact needs a download): the
+# first 30 seconds (how long the screen stays black), then later on.
+for n in 01 02 03 04 05 06 08 12 20 30; do
+  [ -f "$SHOTS/play-$n.png" ] || continue
+  sips -s format jpeg -s formatOptions 45 -Z 420 "$SHOTS/play-$n.png" --out /tmp/play-shot.jpg >/dev/null 2>&1 && \
+    echo "picture $GAME-play-$n: $(base64 < /tmp/play-shot.jpg | tr -d '\n')"
+done
 GAMES="$DATA/Library/Application Support/retrodex/games"
 echo "--- imported"; ls "$GAMES"; find "$GAMES" -maxdepth 3 -name retrodex.json -exec cat {} \; ; echo
 echo "--- stdout"; tail -150 "$SHOTS/stdout.txt" || true
@@ -107,7 +114,7 @@ if [ $RESULT = 0 ]; then
     rm -f "$OUT/qa-app.log"
     echo "--- problems"; cat "$OUT/qa/problems.txt" 2>/dev/null || echo none
     # What the artifact holds, also in the job log: errors, the flight speed.
-    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt; do
+    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt; do
       [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -60 "$f"; }
     done
     find "$OUT/qa" -name 'flight_*.png' | while read -r png; do
