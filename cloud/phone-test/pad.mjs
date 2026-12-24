@@ -8,7 +8,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP, adb, find, screen, sh, shot, tap, wait } from './phone.mjs';
+import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
 
 const { scripts } = await import('../../desktop/test/zip.mjs');
 const [apk, gba, nds] = process.argv.slice(2);
@@ -173,16 +173,8 @@ const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B'];
 
 let failed;
 try {
-  try { adb('root'); } catch {}
-  adb('wait-for-device');
-  sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0');
-  sh('settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');
-  await wait(15_000);
-  adb('install', '-r', '--abi', 'arm64-v8a', apk);
-  // Each start makes the app's folders; then the games are put in by hand.
-  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
-  await wait(20_000);
-  await kill();
+  // The first start makes the app's folders; then the games are put in by hand.
+  await install(apk);
   const dir = mkdtempSync(join(tmpdir(), 'pad-'));
   mkdirSync(join(dir, 'PadTest/Data'), { recursive: true });
   writeFileSync(join(dir, 'PadTest/Game.ini'), '[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Pad Test\r\n');

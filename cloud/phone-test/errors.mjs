@@ -2,12 +2,12 @@
  * What the engine shows when a game stops with an error: always its message,
  * also when Ruby gives no backtrace (the memory is full). Before engine 0.1.17
  * the whole game closed without a word.
- *   node cloud/phone-test/errors.mjs   (after pad.mjs, which installs the app)
+ *   node cloud/phone-test/errors.mjs app.apk
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP, adb, find, sh, shot, wait } from './phone.mjs';
+import { APP, adb, find, install, sh, shot, wait } from './phone.mjs';
 
 const { scripts } = await import('../../desktop/test/zip.mjs');
 const GAMES = `/data/data/${APP}/files/games`;
@@ -19,6 +19,8 @@ const ERRORS = [
 ];
 
 let failed = 0;
+await install(process.argv[2]);
+sh(`mkdir -p ${GAMES}`);
 const dir = mkdtempSync(join(tmpdir(), 'errors-'));
 const owner = sh(`stat -c %U /data/data/${APP}/files`).trim();
 for (const [name, code, message] of ERRORS) {
@@ -30,6 +32,7 @@ for (const [name, code, message] of ERRORS) {
   sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}`);
   sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath ${GAMES}/${name}`);
   await wait(20_000);
+  const pid = /^\d+/m.exec(sh(`pidof ${APP}:engine || true`))?.[0];
   // The page of the controls, at the first start.
   const [, w, h] = /cur=(\d+)x(\d+)/.exec(sh('dumpsys window displays')).map(Number);
   for (let i = 0; i < 3; i++) {
@@ -42,7 +45,9 @@ for (const [name, code, message] of ERRORS) {
   } catch (e) {
     failed++;
     console.log(`FAILED ${name}: ${e.message}`);
-    console.log(adb('logcat', '-d', '-b', 'all').split('\n').filter((l) => /mkxp|DEBUG  |\[BUG\]|libc  /.test(l)).slice(-60).join('\n'));
+    const log = adb('logcat', '-d', '-b', 'all').split('\n');
+    const own = pid ?? / (\d+) +\d+ D mkxp/.exec(log.findLast((l) => / D mkxp/.test(l)) ?? '')?.[1];
+    console.log(log.filter((l) => own && l.includes(` ${own} `)).slice(-90).join('\n'));
   }
   shot(name);
 }

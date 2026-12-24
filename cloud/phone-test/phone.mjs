@@ -23,6 +23,20 @@ export function shot(name) {
   }
 }
 
+/** Installs the app and opens it once, which makes its folders. */
+export async function install(apk) {
+  try { adb('root'); } catch {}
+  adb('wait-for-device');
+  sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0');
+  sh('settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');
+  await wait(15_000);
+  adb('install', '-r', '--abi', 'arm64-v8a', apk);
+  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+  await wait(20_000);
+  sh(`am force-stop ${APP}`);
+  await wait(2500);
+}
+
 /** What is on the screen: [text, x, y] of every node, top to bottom. */
 export function screen() {
   let xml = '';
