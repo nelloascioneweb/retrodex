@@ -1,0 +1,20 @@
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index eddf1b3..47fe1d1 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -1123,7 +1123,14 @@ static void runRMXPScripts(BacktraceData &btData) {
+ 
+ static void showExc(VALUE exc, const BacktraceData &btData) {
+     VALUE bt = rb_funcall2(exc, rb_intern("backtrace"), 0, NULL);
+-    VALUE msg = rb_funcall2(exc, rb_intern("message"), 0, NULL);
++    VALUE msg = rb_obj_as_string(rb_funcall2(exc, rb_intern("message"), 0, NULL));
++    /* Retrodex: an exception can have no backtrace: Ruby raises NoMemoryError
++     * without one, and sometimes SystemStackError. Reading its first line then
++     * crashed the engine before the message could be shown. */
++    if (!RB_TYPE_P(bt, T_ARRAY) || !RB_TYPE_P(rb_ary_entry(bt, 0), T_STRING)) {
++        bt = rb_ary_new();
++        rb_ary_push(bt, rb_str_new_cstr("(unknown):0:in `(unknown)'"));
++    }
+     VALUE bt0 = rb_ary_entry(bt, 0);
+     VALUE name = rb_class_path(rb_obj_class(exc));
+     
