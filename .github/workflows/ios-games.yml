@@ -48,9 +48,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             WANTED=$(gh api "repos/$GITHUB_REPOSITORY/contents/engine/ios/test/GAMES?ref=$GITHUB_SHA" --jq .content | base64 -d | grep -v '^#' | tr '\n' ' ')
           fi
-          # Game slugs = the encrypted zips that are not patches.
+          # Game slugs = the encrypted zips (or rars) that are not patches.
           GH_TOKEN=$GAMES_TOKEN gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[].name' > names.txt
-          ALL=$(sed -nE 's/^(.+)\.zip\.enc(\.part00)?$/\1/p' names.txt | grep -v -- '-patch$' | sort -u)
+          ALL=$(sed -nE 's/^(.+)\.(zip|rar)\.enc(\.part00)?$/\1/p' names.txt | grep -v -- '-patch$' | sort -u)
           if [ -n "$WANTED" ]; then ALL=$(for g in $WANTED; do echo "$ALL" | grep -qx "$g" && echo "$g"; done); fi
           echo "games: $ALL"
           echo "games=$(echo "$ALL" | jq -R . | jq -sc 'map(select(length>0))')" >> "$GITHUB_OUTPUT"
