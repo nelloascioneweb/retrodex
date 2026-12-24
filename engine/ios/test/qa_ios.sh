@@ -76,7 +76,11 @@ launch() { # $1 = cfg options
 }
 
 # Runs one group of parts until done.txt, restarting after a crash or a hang.
+# engine/ios/test/QA_ONLY (optional): only these parts, e.g. "gsave gsave2"
+# to check again only the saves after a change.
+ONLY=$(grep -v '^#' "$HERE/QA_ONLY" 2>/dev/null | tr '\n' ' ')
 run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
+  if [ -n "${ONLY// /}" ] && [[ " $ONLY " != *" $1 "* ]]; then echo "== $SLUG $1: skipped (QA_ONLY)"; return 0; fi
   TAG=$1; local parts=$2 extra=$3 limit=$(( $4 * 60 )) start=$SECONDS tries=0
   local p; local list=$(for p in $parts; do printf ':%s,' $p; done)
   rm -rf "$QDIR/$NAME"
