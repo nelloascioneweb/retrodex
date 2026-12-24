@@ -6864,6 +6864,212 @@ module RetrodexAfricanvs
 end
 # <<< retrodex-africanvs
 
+# >>> retrodex-gadir (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Gadir Deluxe (Essentials 16, English and Spanish). It closed as soon as
+# it started: one line today's Ruby refuses in the battle's statistics.
+# Phone buttons like the other games: X/START menu (was B), B runs when held
+# (was Z), SELECT registered item (was F5), Y turbo (was Alt). The pause menu has
+# its own shortcuts on F5, F6, F7, F9 and Z: SELECT, L, R, Y and X, and says so.
+# Game files untouched.
+module RetrodexGadir
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Menu (anche START). In lotta: Mega, info'],
+			['Y', 'Turbo. Nel menu: Agenda'],
+			['L', 'Pagina su. Nel menu: Volo'],
+			['R', "Pagina gi\u00f9. Nel menu: Medaglie"],
+			['SELECT', 'Strumento registrato. Nel menu: Med Kit'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Menu (START too). In battle: Mega, info'],
+			['Y', 'Turbo. In the menu: Agenda'],
+			['L', 'Page up. In the menu: Fly'],
+			['R', 'Page down. In the menu: Medals'],
+			['SELECT', 'Registered item. In the menu: Med Kit'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Men\u00fa (tambi\u00e9n START). Combate: Mega, info"],
+			['Y', "Turbo. En el men\u00fa: Agenda"],
+			['L', "P\u00e1gina arriba. En el men\u00fa: Vuelo"],
+			['R', "P\u00e1gina abajo. En el men\u00fa: Medallas"],
+			['SELECT', "Objeto registrado. En el men\u00fa: Med Kit"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Menu (START aussi). Combat : M\u00e9ga, infos"],
+			['Y', 'Turbo. Dans le menu : Agenda'],
+			['L', "Page pr\u00e9c\u00e9dente. Dans le menu : Vol"],
+			['R', "Page suivante. Dans le menu : M\u00e9dailles"],
+			['SELECT', "Objet enregistr\u00e9. Dans le menu : Med Kit"],
+		],
+	}
+
+	CONTROLS = [["      return [0x74] # F5\n", "      return [0x74,0x41] # F5, phone SELECT\n"]]
+	# Phone Y is the turbo, but in the menus it is the Agenda and the Pokedex's search.
+	TURBO_KEY = [['if $CanToggle && Input.trigger?(Input::ALT)', 'if $CanToggle && Input.trigger?(Input::ALT) && !RetrodexGadir.menu_key?']]
+	MENU = [
+		['if Input.trigger?(Input::F6)', 'if Input.trigger?(Input::F6) || Input.trigger?(Input::L)'],
+		['if Input.trigger?(Input::F7)', 'if Input.trigger?(Input::F7) || Input.trigger?(Input::R)'],
+		['if Input.trigger?(Input::F9)', 'if Input.trigger?(Input::F9) || Input.trigger?(Input::Z)'],
+	]
+	# The list of the shortcuts. Fly without the Med Kit stopped the game: the text
+	# was added to one that did not exist yet.
+	LABELS = [
+		["    if $PokemonBag.pbHasItem?(674)\n      loctext = _INTL(", "    loctext = \"\"\n    if $PokemonBag.pbHasItem?(674)\n      loctext = _INTL("],
+		['"[F5]"', "RetrodexControls.keys_or('[SELECT]', '[F5]')"],
+		['"[F6]"', "RetrodexControls.keys_or('[L]', '[F6]')"],
+		['"[F7]"', "RetrodexControls.keys_or('[R]', '[F7]')"],
+		['"[F9]"', "RetrodexControls.keys_or('[Y]', '[F9]')"],
+		['"[Z]"', "RetrodexControls.keys_or('[X]', '[Z]')"],
+	]
+
+	BUGS = [
+		# "next" outside of a loop: Ruby refuses the whole script and the game ends
+		# at the start. The points are drawn "minus" times: none when it is 0 or
+		# less, so without this line the page goes on with the types.
+		['Info Combate', [["          minus = 4 - (stage.abs)\n          next if minus <= 0\n", "          minus = 4 - (stage.abs)\n"]]],
+		# Ruby 1.8's size of a text was in bytes: today's is in letters.
+		['LUKA UTILITIES', [["  def bytesize\n    return self.size\n  end\n", '']]],
+		# Battle: each of these stopped the turn with an error message, on the PC too.
+		# Curious Medicine and Cotton Down (a notice the game does not have), Water
+		# Bubble curing a burn, Dragon Darts in a double battle.
+		['PokeBattle_Battler', [
+			["        showAbilityMessage(self)\n", ''],
+			["          showAbilityMessage(target)\n", ''],
+			['PBAbilities.getName(user.ability))) if showMessages', 'PBAbilities.getName(user.ability)))'],
+			["    destinybond=false\n    for i in 0...numhits\n", "    destinybond=false\n    originalTarget=target\n    for i in 0...numhits\n"],
+		]],
+		# Minior's shell against its own sleep; Contrary.
+		['PokeBattle_BattlerEffects', [
+			["  def pbSleepSelf(duration=-1)\n", "  def pbSleepSelf(duration=-1)\n    showMessages=true\n"],
+			["  def pbReduceStatWithCause(stat,increment,attacker,cause,showanim=true,showmessage=true,moldbreaker=false,ignoreContrary=false,ignoremirror=false)\n", "  def pbReduceStatWithCause(stat,increment,attacker,cause,showanim=true,showmessage=true,moldbreaker=false,ignoreContrary=false,ignoremirror=false)\n    downanim=true\n"],
+		]],
+		# Wake-Up Slap on a Komala; Power Shift.
+		['PokeBattle_MoveEffects', [
+			['isConst(opponent.species,PBSpecies,:KOMALA)', 'isConst?(opponent.species,PBSpecies,:KOMALA)'],
+			["    attacker.effects[PBEffects::PowerShift]=!attacker.effects[PBEffects::PowerShift]\n", ''],
+		]],
+		# Switching while held by Octolock, running where it is not allowed, a wild
+		# Pokemon that runs away by itself (Wimp Out, Emergency Exit).
+		['PokeBattle_Battle', [
+			['no puede ser cambiado!",thispkmn.pbThis,movename)', 'no puede ser cambiado!",thispkmn.pbThis)'],
+			['!pbIsOpposing?(idsPokemon)', '!pbIsOpposing?(idxPokemon)'],
+			["      return 0 if @opponent\n      @choices[i][0]=5 # run\n      @choices[i][1]=0 \n      @choices[i][2]=nil\n",
+			 "      return 0 if @opponent\n      @choices[idxPokemon][0]=5 # run\n      @choices[idxPokemon][1]=0\n      @choices[idxPokemon][2]=nil\n"],
+		]],
+		# The list of the Mega stones: a name without its colon stopped Fling.
+		['PItem_Items', [[',VINCULOSTARM,', ',:VINCULOSTARM,']]],
+		# Battle info of a Pokemon using Rollout.
+		['Info Combate', [
+			['if (effect != 0 && !ROLLOUT_UPDATED)', 'if effect != 0'],
+			['if (effect != 0 && ROLLOUT_UPDATED)', 'if effect != 0'],
+		]],
+		['PScreen_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
+		# Hall of fame: a Pokemon from nowhere.
+		['Hall de la fama', [['mapname = INTL(', 'mapname = _INTL(']] * 2],
+		# Triple Triad: the opponent without a move. Mystery Gift: deleting a card.
+		['PMinigame_TripleTriad', [["          playerTurn=!playerTurn\n          continue\n", "          playerTurn=!playerTurn\n          next\n"]]],
+		['REGALO MISTERIO2', [['Kernel.pbConfirmMessageSystem(1,false,', 'Kernel.pbConfirmMessage(']]],
+		# Flash: the badge it asks for has no number in this game, an error. It works
+		# where the map is dark, without a badge.
+		['PField_HiddenMoves', [["   if !$DEBUG &&\n      !(HIDDENMOVESCOUNTBADGES ? $Trainer.numbadges>=BADGEFORFLASH : $Trainer.badges[BADGEFORFLASH])\n", "   if false\n"]]],
+		# Lines left from the tests of the game.
+		['PField_BerryPlants', [
+			["p \"here\",berryData,@oldstage if Input.trigger?(Input::CTRL)\n", "\n"],
+			["p berryData if Input.trigger?(Input::CTRL)\n", "\n"],
+		]],
+	]
+
+	def self.menu_key?
+		$game_temp && $game_temp.in_menu && Input.press?(Input::Z) ? true : false
+	rescue StandardError
+		false
+	end
+
+	# "Z:INFO" in battle: each line takes the colour at its left, which is half
+	# transparent, so it is written over and not on top.
+	def self.draw_info(b)
+		(12...35).each { |y| b.fill_rect(11, y, 14, 1, b.get_pixel(9, y)) }
+		letter(b, 11, 12, 14, 22, 'X', 26, Color.new(248, 248, 248), Color.new(0, 0, 0))
+	end
+
+	# Medals: "X: EXIT - C: REWARDS".
+	def self.draw_medals(b)
+		{ 140 => 'B', 242 => 'A' }.each do |x, name|
+			b.fill_rect(x, 2, 16, 23, b.get_pixel(60, 8))
+			letter(b, x, 2, 16, 23, name, 26, Color.new(0, 0, 0))
+		end
+	end
+
+	def self.letter(b, x, y, w, h, button, size, ink, edge = nil)
+		b.font.name = 'Power Red and Green' rescue nil
+		b.font.bold = true rescue nil
+		b.font.size = size
+		text = RetrodexControls.label(button)
+		ty = y + RetrodexControls.ink_offset(b, h)
+		if edge
+			b.font.color = edge
+			[[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [1, -1], [-1, 1]].each { |dx, dy| b.draw_text(x - 4 + dx * 2, ty + dy * 2, w + 8, h, text, 1) }
+		end
+		b.font.color = ink
+		b.draw_text(x - 4, ty, w + 8, h, text, 1)
+	end
+
+	def self.draw_start(b)
+		b.font.name = 'Power Red and Green' rescue nil
+		b.font.bold = true rescue nil
+		b.font.size = 24
+		y = RetrodexControls.ink_offset(b, b.height)
+		b.font.color = Color.new(24, 40, 88)
+		[[-2, 0], [2, 0], [0, -2], [0, 2]].each { |dx, dy| b.draw_text(dx, y + dy, b.width, b.height, RetrodexControls.press, 1) }
+		b.font.color = Color.new(248, 248, 248)
+		b.draw_text(0, y, b.width, b.height, RetrodexControls.press, 1)
+	end
+
+	PICTURES = {
+		'Pictures/battleMegaEvo' => RetrodexAfricanvs::PICTURES['Pictures/battleMegaEvo'],
+		'Pictures/Battle Stats/infoStats' => ->(b) { draw_info(b) },
+		'Pictures/Logros/fondo' => ->(b) { draw_medals(b) },
+		'Pictures/Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
+		'Pictures/mapbg' => ->(b) { RetrodexAfricanvs.draw_map(b) },
+		'Pictures/namingControls' => ->(b) { RetrodexGSVitro.draw_naming(b) },
+	}
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Gadir\b/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		$RETRODEX_Y_IS_ALT = true
+		patch = RetrodexSource.method(:patch_script)
+		BUGS.each { |name, changes| patch.call(name, "Gadir: errors of #{name}", changes) }
+		patch.call('PSystem_Controls', 'Gadir: phone buttons', CONTROLS)
+		patch.call('Scene_Map', 'Gadir: X/START menu', RetrodexAfricanvs::SCENE_MAP)
+		patch.call('Walk_Run', 'Gadir: hold B to run', RetrodexAfricanvs::RUN)
+		patch.call('MOD Regional', 'Gadir: Y turbo, not in the menus', TURBO_KEY)
+		patch.call('PScreen_PauseMenu', 'Gadir: menu shortcuts on phone buttons', MENU)
+		patch.call('PScreen_PauseMenu', 'Gadir: names of the menu shortcuts', LABELS)
+		PICTURES.each { |name, draw| RetrodexControls.modify_picture(RetrodexAfricanvs.picture(name)) { |b| draw.call(b) unless RetrodexControls.keyboard? } }
+		RetrodexControls.replace_picture(RetrodexAfricanvs.picture('Titles/pokestart'), 300, 28) { |b| draw_start(b) }
+		RetrodexSource.log('Gadir: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Gadir changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-gadir
+
 # >>> retrodex-slot-keys (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # The slot machine of nearly every Essentials game says "C STOP" and "X EXIT"
 # at the top of its picture (Reborn: Z), the PC's keys. On the phone the discs
@@ -7289,6 +7495,24 @@ module RetrodexKeyTexts
 			[/PULSA A(?=\s+PARA VOLVER)/, 'PULSA SELECT'],
 			[/PRESS A(?=\s+TO RETURN)/, 'PRESS SELECT'],
 		],
+		# The pause menu's shortcuts: Mounts on X, Agenda on Y. B runs, Y turbo.
+		'RetrodexGadir' => [
+			[/the <b>Z key<\/b> to run/, 'the <b>B button</b> to run'],
+			[/la <b>tecla Z<\/b> para correr/, "el <b>bot\u00f3n B</b> para correr"],
+			[/press the P key in the menu/, 'press Y in the menu'],
+			[/pulsas la tecla P en el men\u00fa/, "pulsas Y en el men\u00fa"],
+			[/the <b>F5 key<\/b>/, 'the <b>SELECT button</b>'],
+			[/a la <b>tecla F5<\/b>/, "al <b>bot\u00f3n SELECT</b>"],
+			[/press Z to access/, 'press X to access'],
+			[/pulsando la Z puedes/, 'pulsando la X puedes'],
+			[/Press ALT to activate/, 'Press Y to activate'],
+			[%r{C / Enter / Space(?= [-\u2013] Confirm)}, 'A'],
+			[/\bX ([-\u2013]) Cancel, open the main menu\./, 'B \1 Cancel. X \1 Open the main menu.'],
+			[/\bZ(?= [-\u2013] Run\.)/, 'B'],
+			[/\bF5(?= [-\u2013] Use Key Item)/, 'SELECT'],
+			[/\ABadges: Press C\z/, 'Badges: Press A'],
+			[/\AMedallas: Pulsar C\z/, 'Medallas: Pulsar A'],
+		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
 		],
@@ -7563,7 +7787,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir]
 	end
 
 	def self.rows
@@ -7748,6 +7972,7 @@ RetrodexUranium.run
 RetrodexAnil.run
 RetrodexSolar.run
 RetrodexAfricanvs.run
+RetrodexGadir.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run

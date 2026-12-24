@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1624,6 +1624,94 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [241, 241, 355, 0], list.map(&:code)
     assert_equal "foo", list[2].parameters[0]
     assert_equal "pax-romana", m.bgm.name
+  end
+
+  # Gadir Deluxe closed at the start: "next" outside of a loop is refused by
+  # Ruby 3.1. The other "next", inside each_with_index, stays.
+  def test_gadir_battle_info_compiles
+    old = [
+      "class GadirInfo\n  def draw(stage, active, log)\n    if active\n",
+      "          [1, 0].each_with_index do |minus, i|\n          next if minus <= 0\n          log << :loop\n          end\n",
+      "          minus = 4 - (stage.abs)\n          next if minus <= 0\n          minus.times { log << :point }\n",
+      "    end\n    log << :types\n  end\nend\n",
+    ].join
+    assert_raises(SyntaxError) { RubyVM::InstructionSequence.compile(old) }
+    new = RetrodexSource.apply(old, RetrodexGadir::BUGS.assoc("Info Combate")[1], "test")
+    assert_includes new, "next if minus <= 0\n          log << :loop"
+    eval(new, TOPLEVEL_BINDING)
+    log = []
+    GadirInfo.new.draw(3, true, log)
+    assert_equal [:loop, :point, :types], log
+    # At 4 stages and over there are no points left, and the rest is drawn.
+    [4, -6].each do |stage|
+      log = []
+      GadirInfo.new.draw(stage, true, log)
+      assert_equal [:loop, :types], log
+    end
+  end
+
+  def test_gadir_menu
+    menu = "        if Input.trigger?(Input::F5)\n        if Input.trigger?(Input::F6)\n        if Input.trigger?(Input::F7)\n        if Input.trigger?(Input::F9)\n"
+    out = RetrodexSource.apply(menu, RetrodexGadir::MENU, "test")
+    assert_match(/F6\) \|\| Input\.trigger\?\(Input::L\)/, out)
+    assert_match(/F9\) \|\| Input\.trigger\?\(Input::Z\)/, out)
+    refute RetrodexGadir.game?
+    assert_equal %w[en es fr it], RetrodexGadir::ROWS.keys.sort
+    assert_equal [8], RetrodexGadir::ROWS.values.map(&:length).uniq
+  end
+
+  # Fly without the Med Kit: the text of the shortcuts starts from an empty one.
+  def test_gadir_shortcuts_without_the_first
+    src = "    if $PokemonBag.pbHasItem?(674)\n      loctext = _INTL(\"{1}\", \"[F5]\")\n    end\n" \
+          "    if $PokemonBag.pbHasItem?(807)\n      loctext += _INTL(\"{1}\", \"[F6]\")\n    end\n" \
+          "    loctext += \"[F7]\"\n    loctext += \"[F9]\"\n    loctext += \"[Z]\"\n    loctext\n"
+    out = RetrodexSource.apply(src, RetrodexGadir::LABELS, "test")
+    old = $PokemonBag
+    $PokemonBag = Object.new
+    def $PokemonBag.pbHasItem?(n) n == 807 end
+    ctx = Object.new
+    def ctx._INTL(text, *args) args.each_with_index { |a, i| text = text.sub("{#{i + 1}}", a) }; text end
+    RetrodexControls.stub(:keyboard?, false) { assert_equal "[L][R][Y][X]", ctx.instance_eval(out) }
+    RetrodexControls.stub(:keyboard?, true) { assert_equal "[F6][F7][F9][Z]", ctx.instance_eval(out) }
+  ensure
+    $PokemonBag = old
+  end
+
+  # Errors of the game itself, on the lines as they are in its scripts.
+  def test_gadir_battle_errors
+    fix = lambda do |name, src|
+      rows = RetrodexGadir::BUGS.select { |n, _| n == name }.flat_map(&:last)
+      out = RetrodexSource.apply(src, rows.select { |old, _| src.include?(old) }, "test")
+      refute_equal src, out
+      out
+    end
+    run = fix.("PokeBattle_Battle", "    if pbIsOpposing?(idxPokemon)\n      return 0 if @opponent\n      @choices[i][0]=5 # run\n      @choices[i][1]=0 \n      @choices[i][2]=nil\n      return -1\n    end\n")
+    battle = Class.new { attr_reader :choices; def initialize() @choices = Array.new(4) { [0, 0, 0] } end; def pbIsOpposing?(i) i.odd? end }
+    battle.class_eval("def run(idxPokemon)\n#{run}end")
+    wild = battle.new
+    assert_equal(-1, wild.run(1))
+    assert_equal [5, 0, nil], wild.choices[1]
+    assert_equal "stones=[:A,:VINCULOSTARM,:B]", fix.("PItem_Items", "stones=[:A,VINCULOSTARM,:B]")
+    darts = fix.("PokeBattle_Battler", "    destinybond=false\n    for i in 0...numhits\n      seen << originalTarget\n    end\n    seen\n")
+    assert_equal [:foe, :foe], Object.new.instance_eval("target = :foe; numhits = 2; seen = []\n#{darts}")
+    refute_match(/ROLLOUT_UPDATED/, fix.("Info Combate", 'x if (effect != 0 && !ROLLOUT_UPDATED)' + "\n" + 'y if (effect != 0 && ROLLOUT_UPDATED)'))
+  end
+
+  # The texts of Gadir that name keys, and no change where the words differ.
+  def test_gadir_texts
+    rows = SRC[/^\t\t'RetrodexGadir' => \[\n.*?^\t\t\],\n/m]
+    table = eval("{#{rows}}")['RetrodexGadir']
+    fix = ->(s) { table.reduce(s) { |t, (re, to)| t.gsub(re, to) } }
+    assert_equal "Press the <b>B button</b> to run.", fix.("Press the <b>Z key</b> to run.")
+    assert_equal "Pulsa el <b>bot\u00f3n B</b> para correr.", fix.("Pulsa la <b>tecla Z</b> para correr.")
+    assert_equal "los puedes asignar al <b>bot\u00f3n SELECT</b> para", fix.("los puedes asignar a la <b>tecla F5</b> para")
+    assert_equal "A \u2013 Confirm, interact, talk, check.", fix.("C / Enter / Space \u2013 Confirm, interact, talk, check.")
+    assert_equal "B - Cancel. X - Open the main menu.", fix.("X - Cancel, open the main menu.")
+    assert_equal "SELECT - Use Key Item.", fix.("F5 - Use Key Item.")
+    assert_equal "If you press Y in the menu, you can", fix.("If you press the P key in the menu, you can")
+    assert_equal "press X to access the Pok\u00e9mon Ride", fix.("press Z to access the Pok\u00e9mon Ride")
+    assert_equal "Press Y to activate a x1.4", fix.("Press ALT to activate a x1.4")
+    assert_equal "Badges: Press A", fix.("Badges: Press C")
   end
 
   # The discs of the slot machine; a picture with a plain top stays as it is.
