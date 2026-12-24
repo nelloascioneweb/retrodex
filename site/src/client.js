@@ -187,5 +187,6 @@ document.addEventListener('input', (e) => {
   const words = plain(e.target.value).split(/\s+/).filter(Boolean);
   let left = 0;
   $$('#faq details').forEach((d) => { const ok = words.every((w) => plain(d.textContent).includes(w)); d.hidden = !ok; left += ok; });
+  $$('#faq section').forEach((x) => { x.hidden = !$('details:not([hidden])', x); });
   $('#none').hidden = left > 0;
 });

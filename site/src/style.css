@@ -167,3 +167,4 @@ body:has(.hero.played) #suggest{display:none}.played #world:focus-visible{outlin
 @media(max-width:350px){.intro .online{font-size:13.5px}}
 @media(max-width:900px){.fixes{grid-template-columns:minmax(0,1fr)}.screens{grid-template-columns:1fr 1fr;gap:12px}}
 @media(max-width:640px){.facts3{grid-template-columns:minmax(0,1fr);margin-top:32px}.pick{padding-inline:12px;font-size:15px}.screens figcaption{font-size:12px;padding:5px 7px 6px;position:static;text-align:left}}
+#faq section+section{margin-top:44px}#faq h2{font-size:28px}

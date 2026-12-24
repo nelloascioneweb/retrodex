@@ -29,7 +29,7 @@ export function site({ lang, release, link, asset }) {
   const phone = (img, alt) => `<div class="phone"><img src="${asset(`/img/${img}-${lang}.webp`)}" width="547" height="970" alt="${alt}" loading="lazy" decoding="async"></div>`;
   const steps = (p) => `<ol class="steps">${text['install' + cap(p)].map((s) => `<li>${s}</li>`).join('')}</ol>`;
   const notes = (n) => `<ul class="ticks">${n.items[i].map((s) => `<li>${s}</li>`).join('')}</ul>`;
-  const questions = FAQ.filter((q) => !(q.next && waiting)).map((q) => q.text[i]);
+  const questions = FAQ.map((q) => q.text[i]);
   const faq = (list) => list.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('');
   const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const crumbs = (name) => `<nav class="crumbs" aria-label="${t('crumbs')}"><a href="${to('home')}">Retrodex</a> <span aria-hidden="true">›</span> <span aria-current="page">${name}</span></nav>`;
@@ -99,7 +99,7 @@ export function site({ lang, release, link, asset }) {
       </div></section>
       <section class="band pale"><div class="wrap duo top">
         <div><h2>${t('newsLast', { v: version })}</h2>${notes(last)}<a class="more" href="${to('novita')}">${t('newsAll')}</a></div>
-        <div><h2>${t('faqTitle')}</h2>${faq(questions.slice(0, 5))}<a class="more" href="${to('aiuto')}">${t('faqAll')}</a></div>
+        <div><h2>${t('faqTitle')}</h2>${faq(FAQ.filter((q) => q.top).map((q) => q.text[i]))}<a class="more" href="${to('aiuto')}">${t('faqAll')}</a></div>
       </div></section>`,
 
     scarica: () => `
@@ -136,7 +136,7 @@ export function site({ lang, release, link, asset }) {
       <section class="band pale first"><div class="wrap narrow">${crumbs(t('navHelp'))}
         <h1>${t('helpTitle')}</h1>
         <input id="search" type="search" placeholder="${t('search')}" aria-label="${t('search')}" autocomplete="off">
-        <div id="faq">${faq(questions)}</div><p id="none" hidden>${t('searchNone')}</p>
+        <div id="faq">${[...new Set(FAQ.map((q) => q.group))].map((g) => `<section><h2>${t('faq' + g)}</h2>${faq(FAQ.filter((q) => q.group === g).map((q) => q.text[i]))}</section>`).join('')}</div><p id="none" hidden>${t('searchNone')}</p>
       </div></section>
       <section class="band violet"><div class="wrap duo top">
         <div>${soonTag}<h2>${t('reportTitle')}</h2><p class="lead">${t('reportText')}</p></div>
