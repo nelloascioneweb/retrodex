@@ -6,6 +6,8 @@ name: Build mkxp-z engine (Mac)
 on:
   workflow_dispatch:
   push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
     paths:
       - ".github/workflows/engine-macos.yml"
       - "engine/patches/**"
@@ -26,9 +28,10 @@ concurrency:
 
 jobs:
   mac:
-    # An Apple Mac: it also builds the Intel half.
-    runs-on: macos-15
-    timeout-minutes: 180
+    # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
+    # Either kind of Mac builds both halves.
+    runs-on: macos-15-intel
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Clone engine
