@@ -195,7 +195,7 @@ class HandheldActivity : Activity() {
       game = SessionConfig.GameSource.Path(rom),
       systemDirectory = File(filesDir, "emu/system").apply { mkdirs() }.absolutePath,
       savesDirectory = saveDir.absolutePath,
-      variables = coreVariables(),
+      variables = coreVariables() + trialVariables(),
       shader = ShaderConfig.Default,
       viewportAlignment = if (system == "nds") ViewportAlignment.TOP else ViewportAlignment.CENTER,
       rumbleEventsEnabled = false,
@@ -280,6 +280,11 @@ class HandheldActivity : Activity() {
       Variable("mgba_allow_opposing_directions", "no"),
     )
   }
+
+  /** Core options from cloud/phone-test only ("key=value;…"); no other app can start this screen. */
+  private fun trialVariables(): Array<Variable> =
+    intent.getStringExtra(EXTRA_VARIABLES).orEmpty().split(';').filter { '=' in it }
+      .map { Variable(it.substringBefore('='), it.substringAfter('=')) }.toTypedArray()
 
   private fun currentMode(): Mode {
     if (system != "nds") return Mode.GBA
@@ -1090,6 +1095,7 @@ class HandheldActivity : Activity() {
     const val EXTRA_SYSTEM = "system"
     const val EXTRA_ROM = "rom"
     const val EXTRA_TITLE = "title"
+    const val EXTRA_VARIABLES = "variables"
     /** Cartridge save in files/saves/<game>/ (raw SRAM, the same as a .sav on PC). */
     const val SRAM_FILE = "game.sav"
     /** Where the player left, kept when leaving the game. */

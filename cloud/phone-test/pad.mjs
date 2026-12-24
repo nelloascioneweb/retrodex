@@ -19,6 +19,9 @@ const words = Object.fromEntries(
     .matchAll(/<string name="(pad_\w+)">(.*)<\/string>/g)].map(([, k, v]) => [k, v.replace(/\\'/g, "'")]),
 );
 
+// The DS core writes ARM code as it runs: a computer that only imitates an ARM phone closes the app.
+const NO_JIT = " --es variables 'melonds_jit_enable=disabled'";
+
 const check = (ok, what) => {
   if (!ok) throw new Error(what);
   console.log('ok:', what);
@@ -203,7 +206,7 @@ try {
     }
   };
   const rom = (folder, file, system) => async () => {
-    sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath ${GAMES}/${folder} --es rom ${GAMES}/${folder}/${file} --es system ${system} --es title Test`);
+    sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath ${GAMES}/${folder} --es rom ${GAMES}/${folder}/${file} --es system ${system} --es title Test${system === 'nds' ? NO_JIT : ''}`);
     await wait(15_000);
   };
 
