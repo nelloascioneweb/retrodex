@@ -15,8 +15,13 @@ import { AppState } from 'react-native';
 import { installedVersion, isNewerVersion } from './app-updates';
 import { installId, isReportingEnabled, SUPABASE_KEY, SUPABASE_URL } from './error-report';
 
-/** Short description of the fix per language: { it, en, es, fr }. */
-export type FixNote = Partial<Record<string, string>>;
+/**
+ * Short description of the fix per language: { it, en, es, fr }. With
+ * "partial": true it is news on the report, not a fix: something was
+ * corrected but the problem itself may still be there (e.g. a closing we
+ * could not reproduce), so the notice must not say "fixed".
+ */
+export type FixNote = Partial<Record<string, string>> & { partial?: boolean };
 
 /** One fixed problem as shown in the notice (same game + same fix = one row). */
 export type FixedProblem = {
@@ -25,6 +30,8 @@ export type FixedProblem = {
   note?: FixNote;
   /** The player wrote the report ("Report a problem"); otherwise Retrodex sent it by itself. */
   reported: boolean;
+  /** News on the report, not a fix (note.partial). */
+  partial: boolean;
 };
 
 type ServerItem = {
@@ -113,7 +120,7 @@ export function groupProblems(items: ServerItem[]): FixedProblem[] {
     const key = `${reported ? 'r' : 'a'}\u0000${game ?? ''}\u0000${JSON.stringify(note ?? null)}`;
     const group = groups.get(key);
     if (group) group.ids.push(item.id);
-    else groups.set(key, { ids: [item.id], game, note, reported });
+    else groups.set(key, { ids: [item.id], game, note, reported, partial: note?.partial === true });
   }
   return [...groups.values()];
 }
@@ -127,7 +134,9 @@ export async function checkFixedProblems(force = false): Promise<void> {
     if (!(await isReportingEnabled())) return;
     const unsent = await readIds(UNSENT_KEY);
     void sendSeen(unsent);
-    const res = await rpc('retrodex_resolved', { install_id: await installId() });
+    // news: this version can say "news on your report" instead of "fixed",
+    // so the server may also send those (older apps never get them).
+    const res = await rpc('retrodex_resolved', { install_id: await installId(), news: true });
     if (!res.ok) return;
     const items: unknown = await res.json();
     if (!Array.isArray(items)) return;

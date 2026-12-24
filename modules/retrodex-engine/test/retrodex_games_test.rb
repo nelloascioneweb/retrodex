@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-solar retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1456,6 +1456,133 @@ class RetrodexGamesTest < Minitest::Test
     list = [cmd.(101, "a"), cmd.(231, 1), cmd.(101, "Es recomendable"), cmd.(401, "la opci\u00f3n VSYNC"), cmd.(235, 1), cmd.(101, "b"), cmd.(0)]
     RetrodexAnil.no_vsync_notice(on.(list))
     assert_equal [["a"], ["b"], []], list.map(&:parameters)
+  end
+
+  # Game.ini as RPG Maker XP saves it: an accent in the title is Windows-1252.
+  def test_game_ini_with_an_accented_title
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        assert_equal "", RetrodexScriptNames.game_ini
+        File.binwrite("Game.ini", "[Game]\r\nTitle=Pok\xE9mon Solar Light & Lunar Dark\r\n".b)
+        ini = RetrodexScriptNames.game_ini
+        assert ini.valid_encoding?
+        assert_nil ini =~ /^\s*Title\s*=\s*Xenoverse/i
+        assert_equal "Pok\u00e9mon Solar Light & Lunar Dark", ini[/^Title=(.*)$/, 1].strip
+        File.binwrite("Game.ini", "[Game]\nTitle=Pok\u00e9mon X\n")
+        assert_includes RetrodexScriptNames.game_ini, "Pok\u00e9mon X"
+      end
+    end
+    refute_includes SRC, "File.read('Game.ini')"
+  end
+
+  def solar_v1(files)
+    key = 0xDEADCAFE
+    step = -> { k = key; key = (key * 7 + 3) & 0xFFFFFFFF; k }
+    files.reduce("RGSSAD\0\x01".b) do |out, (name, data)|
+      out << [name.bytesize ^ step.call].pack("V")
+      name.each_byte { |c| out << (c ^ (step.call & 255)).chr }
+      out << [data.bytesize ^ step.call].pack("V") << data.b
+    end
+  end
+
+  def solar_v3(files)
+    key = (7 * 9 + 3) & 0xFFFFFFFF
+    pad = [key].pack("V").bytes
+    out = "RGSSAD\0\x03".b + [7].pack("V")
+    files.each do |name, data|
+      out << [100, data.bytesize, 5, name.bytesize].map { |n| n ^ key }.pack("V4")
+      out << name.bytes.each_with_index.map { |c, i| c ^ pad[i % 4] }.pack("C*")
+    end
+    out << [0, 0, 0, 0].map { |n| n ^ key }.pack("V4")
+  end
+
+  # Solar Light asks for Graphics/windowskins, its archive has Windowskins.
+  def test_archived_files_ignore_case
+    files = [["Graphics\\Windowskins\\frlgtextskin.png", "abcde"], ["Data\\Map001.rxdata", ""], ["Graphics\\Pok\u00e9.png", "x"]]
+    { "Game.rgssad" => solar_v1(files), "Game.rgss3a" => solar_v3(files) }.each do |name, data|
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) do
+          File.binwrite(name, data)
+          RetrodexArchive.instance_variable_set(:@names, nil)
+          assert_equal "Graphics/Windowskins/frlgtextskin.png", RetrodexArchive.find("./Graphics\\windowskins/frlgtextskin.png")
+          assert_equal "Graphics/Pok\u00e9.png", RetrodexArchive.find("graphics/pok\u00e9.PNG")
+          assert_nil RetrodexArchive.find("Graphics/windowskins/other.png")
+          assert_nil RetrodexArchive.find(nil)
+        end
+      end
+    end
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        ["", "RGSSAD\0\x01\x01\x02", "not an archive"].each do |bad|
+          File.binwrite("Game.rgssad", bad)
+          RetrodexArchive.instance_variable_set(:@names, nil)
+          assert_nil RetrodexArchive.find("Data/x.rxdata")
+        end
+      end
+    end
+  ensure
+    RetrodexArchive.instance_variable_set(:@names, nil)
+  end
+
+  def test_solar_changes
+    keys = RetrodexSolar::KEYS.map(&:first).join("\n")
+    out = RetrodexSource.apply(keys, RetrodexSolar::KEYS, "test")
+    # X/START (Z) is only the menu, R (W) only turns pages, SELECT (A) and Y (D) use the items.
+    assert_equal 1, out.scan("0x5A").length
+    assert_match(/Input::R;.*0x57/, out)
+    assert_match(/Input::F5;.*0x44,0x41/, out)
+    map = RetrodexSolar::SCENE_MAP.map(&:first).join("\n")
+    out = RetrodexSource.apply(map, RetrodexSolar::SCENE_MAP, "test")
+    assert_includes out, "if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning?"
+    refute_includes out, "Input::B"
+    assert_includes RetrodexSource.apply(RetrodexSolar::RUN[0][0], RetrodexSolar::RUN, "test"), "Input.press?(Input::B)"
+    summary = "x\n mapname = INTL(\"a\")\n mapname = INTL(\"b\")\n"
+    bugs = RetrodexSolar::BUGS.to_h
+    refute_match(/= INTL\(/, RetrodexSource.apply(summary, bugs["PScreen_Summary"], "test"))
+    assert_includes RetrodexSource.apply("  trace = ex.backtrace || caller\n  script_id = 1", bugs["Marin Scripting Utilities"], "test"), "raise ex\n"
+    assert_includes RetrodexSource.apply("getCurrentStorage.pbDelete(pkmn)", bugs["Pokemon_Storage"], "test"), "(box,index)"
+    assert_includes RetrodexSource.apply("if !scene.pbIsOpposing?(attacker.index)", bugs["PItem_ItemEffects"], "test"), "battler.battle"
+    refute RetrodexSolar.game?
+  end
+
+  def test_solar_berry
+    list = [Struct.new(:parameters).new(["Kernel.pbItemBall(:WACCANBERRY)", 3]), Struct.new(:parameters).new([])]
+    RetrodexSolar.fix_list(list)
+    assert_equal ["Kernel.pbItemBall(:WACANBERRY)", 3], list[0].parameters
+  end
+
+  # "X BACK" on the region map and Pokegear pages, only where the disc is.
+  def test_top_right_back_label
+    keys = RetrodexSlotKeys::TOP_PICTURES
+    hit = ->(path) { keys.select { |re, _| path =~ re }.values }
+    assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/mapbg")
+    assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/Pokegear/bg_f.png")
+    assert_equal [[[410, 2, "B"]]], hit.("Graphics/Pictures/pokegearbgf")
+    assert_equal [[[402, 18, "B"]]], hit.("Graphics/Pictures/Pokegear/badgebg")
+    assert_equal %w[A A B], hit.("Graphics/Pictures/phonebg")[0].map(&:last)
+    assert_empty hit.("Graphics/Pictures/Bag/bg")
+    pic = Class.new do
+      attr_reader :rects, :texts
+      def initialize(on) @on = on; @rects = []; @texts = []; end
+      def font; @font ||= Struct.new(:size, :color).new; end
+      def draw_text(*a) @texts << a[4]; end
+      def width; 512; end
+      def height; 384; end
+      def get_pixel(x, y)
+        inside = (x - 421.5)**2 + (y - 13.5)**2 <= 144
+        @on && inside ? Color.new(248, 248, 248) : Color.new(32, 48, 152)
+      end
+      def fill_rect(*r) @rects << r; end
+    end
+    RetrodexControls.stub(:ink_offset, 0) do
+      off = pic.new(false)
+      RetrodexSlotKeys.draw_top(off, [[410, 2, "B"]])
+      assert_empty off.texts
+      on = pic.new(true)
+      RetrodexSlotKeys.draw_top(on, [[410, 2, "B"], [290, 2, "A"]])
+      assert_equal ["B"], on.texts
+      assert_equal 3, on.rects.length
+    end
   end
 
   # The discs of the slot machine; a picture with a plain top stays as it is.

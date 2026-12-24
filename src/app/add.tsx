@@ -148,7 +148,11 @@ export default function AddGameScreen() {
     // A file taken out of a patch (its "INSTALLA ITALIANO.bat", an .exe)
     // instead of the patch's archive: say so before reading it.
     if (INSTALL_FILE.test(zip.name ?? '')) {
-      Alert.alert(t('add.pickedScriptTitle'), t('add.pickedScript', { name: zip.name }));
+      const setup = which === 'game' && /\.exe$/i.test(zip.name ?? '');
+      Alert.alert(
+        t('add.pickedScriptTitle'),
+        setup ? t('add.errorGameInstaller') : t('add.pickedScript', { name: zip.name })
+      );
       releaseZip(zip);
       return;
     }
@@ -203,8 +207,10 @@ export default function AddGameScreen() {
   const receive = async (files: PickedZip[]) => {
     for (const zip of files) {
       setChecking('game');
-      const kind = await inspectZip(zip).then((i) => i.kind).catch(() => 'game');
-      await read(['files', 'rompatch', 'installer'].includes(kind) ? 'patch' : 'game', zip);
+      const { kind, size } = await inspectZip(zip).catch(() => ({ kind: 'game', size: 0 }));
+      // The installer of a whole game is big, the one of a patch is not.
+      const isPatch = kind === 'installer' ? size < 100e6 : ['files', 'rompatch'].includes(kind);
+      await read(isPatch ? 'patch' : 'game', zip);
     }
   };
   const received = useRef('');
@@ -228,9 +234,11 @@ export default function AddGameScreen() {
         ? t('add.errorRomPatchInGame')
         : gameKind === 'rom' && !roms
           ? t('add.errorRomNeedsUpdate')
-          : gameKind === 'files'
-            ? t(roms ? 'add.errorNotGameRom' : 'add.errorNotGame')
-            : null;
+          : gameKind === 'installer'
+            ? t('add.errorGameInstaller')
+            : gameKind === 'files'
+              ? t(roms ? 'add.errorNotGameRom' : 'add.errorNotGame')
+              : null;
   const patchProblem =
     patchKind === 'mvmz'
       ? t('add.errorMvMz')
