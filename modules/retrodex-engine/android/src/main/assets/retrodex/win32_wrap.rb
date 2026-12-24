@@ -7016,6 +7016,36 @@ module RetrodexGadir
 		end
 	end
 
+	# A round key, 24 pixels wide: its inside again, then the phone's button.
+	def self.draw_disc(b, x, y, button, disc = Color.new(248, 248, 248), ink = Color.new(32, 48, 152))
+		b.fill_rect(x + 4, y + 3, 16, 18, disc)
+		b.fill_rect(x + 2, y + 6, 20, 12, disc)
+		letter(b, x + 1, y, 22, 24, button, 24, ink)
+	end
+
+	# Pokedex: "X EXIT, D SEARCH, PG UP, PG DOWN" along the bottom.
+	def self.draw_dex(b)
+		black = Color.new(0, 0, 0)
+		light = Color.new(232, 240, 248)
+		draw_disc(b, 14, 346, 'B', black, light)
+		{ [122, 38] => 'Y', [274, 72] => 'L', [398, 72] => 'R' }.each do |(x, w), button|
+			b.fill_rect(x + 8, 348, w - 16, 20, black)
+			letter(b, x + 8, 346, w - 16, 24, button, 24, light)
+		end
+	end
+
+	def self.draw_phone(b)
+		draw_disc(b, 266, 2, 'A')
+		draw_disc(b, 410, 2, 'B')
+	end
+
+	def self.draw_slots(b)
+		draw_disc(b, 286, 4, 'A')
+		draw_disc(b, 414, 4, 'B')
+	end
+
+	CLOSE = ->(b) { draw_disc(b, 410, 2, 'B') }
+
 	def self.letter(b, x, y, w, h, button, size, ink, edge = nil)
 		b.font.name = 'Power Red and Green' rescue nil
 		b.font.bold = true rescue nil
@@ -7046,6 +7076,16 @@ module RetrodexGadir
 		'Pictures/Battle Stats/infoStats' => ->(b) { draw_info(b) },
 		'Pictures/Logros/fondo' => ->(b) { draw_medals(b) },
 		'Pictures/Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
+		'Pictures/pokedexbg' => ->(b) { draw_dex(b) },
+		'Pictures/pokedexSearchbg' => CLOSE,
+		'Pictures/pokedexEntry' => CLOSE,
+		'Pictures/pokedexNest' => CLOSE,
+		'Pictures/pokedexForm' => CLOSE,
+		'Pictures/jukeboxbg' => CLOSE,
+		'Pictures/pokegearbg' => CLOSE,
+		'Pictures/pokegearbgf' => CLOSE,
+		'Pictures/phonebg' => ->(b) { draw_phone(b) },
+		'Pictures/Slot Machine/bg' => ->(b) { draw_slots(b) },
 		'Pictures/mapbg' => ->(b) { RetrodexAfricanvs.draw_map(b) },
 		'Pictures/namingControls' => ->(b) { RetrodexGSVitro.draw_naming(b) },
 	}
