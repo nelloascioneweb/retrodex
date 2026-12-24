@@ -117,6 +117,8 @@ run media "data audio images" "" 60
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
 # Gadir: saving in Guardar, and a save next to Game.ini moved there (gsave.txt).
-[ $NAME = gadir ] && run gsave "gsave" "" 10
+[ $NAME = gadir ] && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
+# A save check that found something wrong fails the game too.
+cat "$OUT"/gsave*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]
