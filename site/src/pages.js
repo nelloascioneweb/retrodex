@@ -54,7 +54,7 @@ export function site({ lang, release, link, asset }) {
       <div class="abx">${['X', 'A', 'B'].map((k) => `<button data-pad="${k}" class="k${k}">${k}</button>`).join('')}</div></div>
       <p class="say" aria-live="polite">${t('padStart')}</p></div>`;
 
-  const last = NEWS.find((n) => n.v === version);
+  const last = NEWS.find((n) => n.v === version) ?? NEWS[0];
   const PAGES = {
     home: () => `
       <section class="hero">
