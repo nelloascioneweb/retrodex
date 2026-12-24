@@ -223,6 +223,28 @@ class RetrodexRuby18Test < Minitest::Test
     assert_nil RetrodexRuby18.fix_event_script("pbMessage(\"a\")\n(1)\n")
   end
 
+  # Africanvs: a shop's list cut inside a symbol (map 174), 080 for a map
+  # (common event 6), "enable_random ()" (random mode: nil as an argument).
+  def test_event_script_slips_africanvs
+    out = RetrodexRuby18.fix_event_script("pbPokemonMart([\n:POKEBALL,:MA\nSTERBALL\n])\n")
+    assert_equal "pbPokemonMart([\n:POKEBALL,:MASTERBALL\n])\n", out
+    assert_equal "$game_map.map_id==80", RetrodexRuby18.fix_event_script("$game_map.map_id==080")
+    assert_nil RetrodexRuby18.fix_event_script("x = 1.08")
+    assert_nil RetrodexRuby18.fix_event_script("x = '#089'")
+    assert_equal "enable_random()\n", RetrodexRuby18.fix_event_script("enable_random ()\n")
+    assert_equal "x = foo()\n", RetrodexRuby18.fix_event_script("x = foo ()\n")
+    assert_nil RetrodexRuby18.fix_event_script("return ()\n")
+    assert_nil RetrodexRuby18.fix_event_script("pbMessage(\"ciao ()\")\n")
+  end
+
+  # Africanvs' quests: a call with a space as another call's argument.
+  def test_space_before_call_parentheses_in_arguments
+    fixed = fix("def q(*a); a; end\nq(1, _INTL (\"Ruta XII\"), 2)\n")
+    assert_includes fixed.to_s, "q(1, _INTL(\"Ruta XII\"), 2)"
+    assert_nil RetrodexRuby18.fix_paren_arg("foo(a, not (b))\n")
+    assert_nil RetrodexRuby18.fix_paren_arg("# foo(a, b (c))\n")
+  end
+
   def test_event_script_hook_on_interpreter
     RetrodexEventScript18.watch
     eval(<<~'RUBY', TOPLEVEL_BINDING)
