@@ -116,12 +116,20 @@ export default function AddGameScreen() {
     // App versions before 0.2.16 report a lost permission on the first read
     // as an unexpected error: the same plain message as ERR_FILE_ACCESS.
     const lostAccess = /SecurityException|Permission Denial/.test(raw);
-    const code = lostAccess ? 'ERR_FILE_ACCESS' : (e as { code?: string }).code;
+    // Android refuses a file that is still downloading or sits in the trash
+    // ("Only owner is able to interact with pending/trashed item").
+    const pending = /pending\/trashed item/.test(raw);
+    const code = pending
+      ? 'ERR_FILE_PENDING'
+      : lostAccess
+        ? 'ERR_FILE_ACCESS'
+        : (e as { code?: string }).code;
     const messages: Record<string, string> = {
       ERR_ZIP_INCOMPLETE: t('add.errorIncomplete'),
       ERR_ZIP_PASSWORD: t('add.errorPassword'),
       ERR_ZIP_UNSUPPORTED: t('add.errorUnsupported'),
       ERR_FILE_ACCESS: t('add.errorFileAccess'),
+      ERR_FILE_PENDING: t('add.errorFilePending'),
       ERR_NO_GAME: t('add.errorFileAccess'),
       ERR_CLOUD_READ: t('add.errorCloud'),
       ERR_NOT_A_GAME: t('add.errorNotGame'),

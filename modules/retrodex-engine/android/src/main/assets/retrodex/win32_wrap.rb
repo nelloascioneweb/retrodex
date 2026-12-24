@@ -1593,6 +1593,69 @@ end
 
 RetrodexRuby18.run
 
+# >>> retrodex-nil-self (tested by modules/retrodex-engine/test/retrodex_nil_self_test.rb)
+# The engine runs the game's scripts with self = nil, where RPG Maker XP had
+# its "main" object. A method defined outside any class and called from there
+# (a handler, another such method) runs on nil too, and nil is frozen since
+# Ruby 2.2: writing an @variable stops the game. Opalo's Fly (KleinStudio's
+# animation, "@initialy = ..." in pbFlyAnimation) closed the game with
+# "can't modify frozen NilClass". Those methods, when they write @variables,
+# run on one shared object instead of nil, as they all shared main on RPG
+# Maker XP. Called on a real object (from inside a class) nothing changes.
+module RetrodexNilSelf
+	MAIN = Object.new
+	def MAIN.to_s; 'main'; end
+	def MAIN.inspect; 'main'; end
+	WRITE = /(?<![@\w])@[A-Za-z_]\w*[ \t]*(?:\*\*|<<|>>|\|\||&&|[-+*\/%|&^])?=(?![=~>])/
+	TOP_DEF = /^def[ \t]+([A-Za-z_]\w*[?!]?)(?=[ \t(;\r\n])(.*?)^end\b/m
+	@wrapped = {}
+
+	# Methods defined at the left margin whose body writes an @variable.
+	# Read as bytes: a script with a broken letter must not stop the search.
+	def self.names(src)
+		src = src.b
+		return [] unless src.include?('@') && src.include?('def')
+		src.scan(TOP_DEF).select { |_, body| body =~ WRITE }.map { |n, _| n.force_encoding('UTF-8') }.uniq
+	end
+
+	def self.wrap(*names)
+		names.each do |name|
+			sym = name.to_sym
+			hidden = Object.private_method_defined?(sym)
+			next unless hidden || Object.method_defined?(sym)
+			current = Object.instance_method(sym)
+			next if current.owner != Object || @wrapped[sym] == current
+			old = :"retrodex_nil_self_#{name.to_s.sub(/[?!]\z/) { |c| c == '?' ? '_p' : '_b' }}"
+			Object.send(:alias_method, old, sym)
+			Object.send(:define_method, sym) do |*args, &block|
+				(nil.equal?(self) ? MAIN : self).__send__(old, *args, &block)
+			end
+			Object.send(:ruby2_keywords, sym)
+			Object.send(:private, old)
+			Object.send(:private, sym) if hidden
+			@wrapped[sym] = Object.instance_method(sym)
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] nil self fix skipped: #{e.class}: #{e.message}") rescue nil
+	end
+
+	# Each script wraps its own methods right after defining them.
+	def self.run
+		return unless $RGSS_SCRIPTS.is_a?(Array)
+		$RGSS_SCRIPTS.each_with_index do |s, idx|
+			next unless s.is_a?(Array) && s[3].is_a?(String)
+			found = names(s[3])
+			next if found.empty?
+			s[3] = "#{s[3]}\nRetrodexNilSelf.wrap(#{found.map(&:inspect).join(', ')})\n"
+			System.puts(format('[Retrodex] %03d:%s: %s run on main, not nil', idx, s[1].to_s, found.join(', '))) rescue nil
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] nil self fix skipped: #{e.class}: #{e.message}") rescue nil
+	end
+end
+RetrodexNilSelf.run
+# <<< retrodex-nil-self
+
 # Ruby 1.8: String#[] with one index returned the byte as an Integer; since
 # 1.9 it returns a one-character String. Old Essentials reads its binary data
 # (dexdata.dat: growth rate, base stats...) through its own StringInput class,
