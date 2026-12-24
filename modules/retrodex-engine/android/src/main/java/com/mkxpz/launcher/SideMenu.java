@@ -1,6 +1,7 @@
 package com.mkxpz.launcher;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -49,6 +50,15 @@ public class SideMenu
         void onControls();
     }
 
+    /** Retrodex: the player moves the on-screen buttons, or puts them back. */
+    public interface PadListener
+    {
+        void onMoveButtons();
+        void onRestoreButtons();
+        /** False while the buttons are where the app puts them. */
+        boolean canRestore();
+    }
+
     public interface OnReportProblemListener
     {
         void onReportProblem();
@@ -81,6 +91,9 @@ public class SideMenu
     private OnExportSavesListener mOnExportSavesListener = () -> {};
     private OnFpsOverlayToggleListener mOnFpsOverlayToggleListener = enabled -> {};
     private OnReportProblemListener mOnReportProblemListener;
+    private PadListener mPadListener;
+    private Button mMoveButtons;
+    private Button mRestoreButtons;
 
     private boolean mOpen = false;
     private boolean mDidDrag = false;
@@ -123,6 +136,11 @@ public class SideMenu
     public void setOnExportSavesListener(OnExportSavesListener listener)
     {
         mOnExportSavesListener = listener;
+    }
+
+    public void setPadListener(PadListener listener)
+    {
+        mPadListener = listener;
     }
 
     public void setOnReportProblemListener(OnReportProblemListener listener)
@@ -223,6 +241,9 @@ public class SideMenu
         });
         mContent.addView(controls);
 
+        mMoveButtons = addButton(R.string.pad_title, () -> mPadListener.onMoveButtons());
+        mRestoreButtons = addButton(R.string.pad_restore_menu, () -> mPadListener.onRestoreButtons());
+
         Button importSaves = new Button(mContext);
         importSaves.setText(R.string.import_saves);
         importSaves.setAllCaps(true);
@@ -291,6 +312,32 @@ public class SideMenu
         mHandle.setAlpha(0f);
     }
 
+    private Button addButton(int text, Runnable action)
+    {
+        Button b = new Button(mContext);
+        b.setText(text);
+        b.setAllCaps(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(12), 0, 0);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(v -> {
+            close();
+            action.run();
+        });
+        mContent.addView(b);
+        return b;
+    }
+
+    /** The two entries for the on-screen buttons: only with a touch screen, the second only when they were moved. */
+    private void updatePadEntries()
+    {
+        boolean pad = mPadListener != null
+            && mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+        mMoveButtons.setVisibility(pad ? View.VISIBLE : View.GONE);
+        mRestoreButtons.setVisibility(pad && mPadListener.canRestore() ? View.VISIBLE : View.GONE);
+    }
+
     private GradientDrawable makeHandleDrawable()
     {
         GradientDrawable d = new GradientDrawable();
@@ -333,6 +380,7 @@ public class SideMenu
         {
             case MotionEvent.ACTION_DOWN:
                 mDidDrag = false;
+                updatePadEntries();
                 mPanel.animate().cancel();
                 mDragStartRawX = ev.getRawX();
                 mDragStartOffset = mOffset;
@@ -387,6 +435,7 @@ public class SideMenu
     public void open()
     {
         mOpen = true;
+        updatePadEntries();
         hideHandle();
         mPanel.setVisibility(View.VISIBLE);
         mScrim.setVisibility(View.VISIBLE);

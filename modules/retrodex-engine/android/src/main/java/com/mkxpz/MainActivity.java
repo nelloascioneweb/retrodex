@@ -3,6 +3,7 @@ package com.mkxpz;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.app.ProgressDialog;
 import android.content.Context;
@@ -16,6 +17,7 @@ import android.view.MotionEvent;
 import android.view.ViewGroup.LayoutParams;
 import android.widget.TextView;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.Toast;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -45,6 +47,8 @@ import java.util.regex.Pattern;
 import org.libsdl.app.SDLActivity;
 import com.mkxpz.gamepad.Gamepad;
 import com.mkxpz.gamepad.GamepadConfig;
+import com.mkxpz.gamepad.PadEditor;
+import com.mkxpz.gamepad.PadStore;
 import com.mkxpz.launcher.SideMenu;
 import com.mkxpz.launcher.ArchiveExtractor;
 import com.mkxpz.launcher.SaveTransfer;
@@ -91,6 +95,8 @@ public class MainActivity extends SDLActivity
     // In-screen gamepad
     private final Gamepad mGamepad = new Gamepad();
     private boolean mGamepadInvisible = false;
+    // Open while the player moves the on-screen buttons.
+    private PadEditor mPadEditor;
 
     // Slide-out launcher menu
     private SideMenu mSideMenu;
@@ -266,6 +272,11 @@ public class MainActivity extends SDLActivity
         mSideMenu.setOnImportSavesListener(this::pickImportSaves);
         mSideMenu.setOnExportSavesListener(this::pickExportSaves);
         mSideMenu.setOnReportProblemListener(this::reportProblem);
+        mSideMenu.setPadListener(new SideMenu.PadListener() {
+            @Override public void onMoveButtons() { openPadEditor(); }
+            @Override public void onRestoreButtons() { askRestoreButtons(); }
+            @Override public boolean canRestore() { return new PadStore(MainActivity.this).isChanged(PadStore.RPG); }
+        });
 
         // Briefly hint at the grab handle on first launch.
         mSideMenu.revealHandle();
@@ -287,8 +298,44 @@ public class MainActivity extends SDLActivity
         mMainHandler.postDelayed(() -> onNativeKeyUp(KeyEvent.KEYCODE_F1), 100);
     }
 
+    private void openPadEditor()
+    {
+        if (mPadEditor != null || mGamepad.homeLayout() == null)
+            return;
+        mGamepad.setEditing(true);
+        mPadEditor = new PadEditor(this, () -> {
+            mPadEditor = null;
+            mGamepad.setOnHomeChanged(() -> {});
+            mGamepad.setEditing(false);
+            mGamepad.update();
+            mGamepad.showView();
+            mGamepadInvisible = false;
+        });
+        mLayout.addView(mPadEditor, new RelativeLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        mPadEditor.show(PadStore.RPG, mGamepad.homeLayout(), null);
+        // Another screen size (a foldable phone): the same buttons on the new one.
+        mGamepad.setOnHomeChanged(() -> mPadEditor.show(PadStore.RPG, mGamepad.homeLayout(), null));
+    }
+
+    private void askRestoreButtons()
+    {
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.pad_restore_ask)
+            .setPositiveButton(R.string.pad_restore, (d, w) -> {
+                new PadStore(this).save(PadStore.RPG, "");
+                mGamepad.update();
+                Toast.makeText(this, R.string.pad_restored, Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton(R.string.emu_cancel, null)
+            .show();
+    }
+
     private void toggleSideMenu()
     {
+        if (mPadEditor != null) {
+            mPadEditor.back();
+            return;
+        }
         if (mSideMenu == null)
             return;
         if (mSideMenu.isOpen())
@@ -511,6 +558,10 @@ public class MainActivity extends SDLActivity
     @Override
     public boolean dispatchTouchEvent(MotionEvent evt)
     {
+        // Retrodex: every touch is for the buttons being moved.
+        if (mPadEditor != null)
+            return super.dispatchTouchEvent(evt);
+
         // Slide-out menu: a swipe right from the left screen edge opens it.
         handleEdgeSwipe(evt);
 
@@ -1039,7 +1090,7 @@ public class MainActivity extends SDLActivity
         float slop = 24f * density;
 
         if (action == MotionEvent.ACTION_DOWN) {
-            if (!mSideMenu.isOpen() && evt.getX() < edgeWidth) {
+            if (!mSideMenu.isOpen() && evt.getX() < edgeWidth && !mGamepad.isMovedButtonAt(evt.getX(), evt.getY())) {
                 mEdgeTracking = true;
                 mEdgeStartRawX = evt.getRawX();
                 mSideMenu.revealHandle();

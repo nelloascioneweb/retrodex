@@ -8,86 +8,20 @@
  * EXPO_PUBLIC_SOUND_URL=http://10.0.2.2:8798/bank.sf2
  * (.github/workflows/cloud-android.yml). The login is the test one: no account.
  */
-import { execFileSync } from 'node:child_process';
-import { createReadStream, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APP, adb, find, go, has, screen, sh, shot, tap, wait } from './phone.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const { Miniflare } = createRequire(join(root, 'cloud/server/package.json'))('miniflare');
 const { scripts, zip } = await import('../../desktop/test/zip.mjs');
-const APP = 'io.github.nelloascioneweb.retrodex';
-const pictures = join(root, 'cloud/phone-test/pictures');
-mkdirSync(pictures, { recursive: true });
 const en = JSON.parse(readFileSync(join(root, 'src/i18n/locales/en.json'), 'utf8'));
 const tmp = mkdtempSync(join(tmpdir(), 'retrodex-phone-'));
 
-const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1 << 26 });
-const sh = (command) => adb('shell', command);
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-let shots = 0;
-function shot(name) {
-  const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 });
-  const file = join(pictures, `${String(++shots).padStart(2, '0')}-${name}`);
-  writeFileSync(file + '.png', png);
-  // Also in the log: small, for whoever cannot open the artifacts.
-  if (process.env.CI) {
-    const jpg = execFileSync('convert', ['-', '-resize', '360x', '-quality', '55', 'jpg:-'], { input: png, maxBuffer: 1 << 26 });
-    console.log(`picture ${String(shots).padStart(2, '0')}-${name}: ${jpg.toString('base64')}`);
-  }
-}
-
-/** What is on the screen: [text, x, y] of every node, top to bottom. */
-function screen() {
-  let xml = '';
-  try {
-    sh('uiautomator dump /sdcard/ui.xml');
-    xml = sh('cat /sdcard/ui.xml');
-  } catch {
-    return [];
-  }
-  const plain = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  return [...xml.matchAll(/<node [^>]*>/g)].flatMap(([n]) => {
-    const at = (k) => plain(new RegExp(` ${k}="([^"]*)"`).exec(n)?.[1] ?? '');
-    const b = /\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(at('bounds'))?.slice(1).map(Number);
-    if (!b || b[2] <= b[0] || b[3] <= b[1]) return [];
-    return [at('text'), at('content-desc')].filter(Boolean).map((t) => [t.trim(), (b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
-  });
-}
-const has = (t, what) => (typeof what === 'string' ? t.toLowerCase() === what.toLowerCase() : what.test(t));
-async function find(what, seconds = 40) {
-  for (const end = Date.now() + seconds * 1000; ; ) {
-    const seen = screen();
-    const hit = seen.findLast(([t]) => has(t, what));
-    if (hit) return hit;
-    if (seen.some(([t]) => /isn.t responding/.test(t))) {
-      const w = seen.find(([t]) => t === 'Wait');
-      if (w) sh(`input tap ${w[1]} ${w[2]}`);
-    }
-    if (Date.now() > end) throw new Error(`Not on the screen: ${what}. There is: ${seen.map(([t]) => t).join(' | ')}`);
-    await wait(700);
-  }
-}
-async function tap(what, seconds) {
-  const [t, x, y] = await find(what, seconds);
-  console.log('tap', t.slice(0, 60));
-  sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
-  await wait(900);
-}
-/** Taps until the next screen comes: right after a rotation a tap can get lost. */
-async function go(what, next) {
-  for (let i = 0; ; i++) {
-    await tap(what);
-    try {
-      return await find(next, 12);
-    } catch (e) {
-      if (i === 3) throw e;
-    }
-  }
-}
 const FILES = `/data/data/${APP}/files`;
 const save = () => sh(`cat "${FILES}/saves/Phone Test/Game.rxdata" 2>/dev/null || true`).trim();
 /** The spare sound bank is there, whole, and the engine was told where. */

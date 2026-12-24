@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       # Each step gets only the secrets it uses: the packages installed below never see them.
@@ -93,7 +93,7 @@ jobs:
         run: |
           # Each run on a fresh runner makes a new development certificate;
           # revoke the ones left by earlier runs (only "Created via API").
-          python3 -m pip install --quiet --break-system-packages pyjwt==2.15.1 cryptography==51.0.1
+          python3 -m pip install --quiet --break-system-packages --ignore-installed pyjwt==2.15.1 cryptography==51.0.1
           python3 engine/ios/ci/revoke_ci_dev_certs.py
       - name: Archive
         working-directory: ios

@@ -1,0 +1,56 @@
+/**
+ * What the engine shows when a game stops with an error: always its message,
+ * also when Ruby gives no backtrace (the memory is full). Before engine 0.1.17
+ * the whole game closed without a word.
+ *   node cloud/phone-test/errors.mjs app.apk
+ */
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { APP, adb, find, install, sh, shot, wait } from './phone.mjs';
+
+const { scripts } = await import('../../desktop/test/zip.mjs');
+const GAMES = `/data/data/${APP}/files/games`;
+const START = 'Graphics.resize_screen(512, 384)\n60.times { Graphics.update }\n';
+const ERRORS = [
+  ['ErrPlain', 'raise "an ordinary error"', /RuntimeError occurred[^]*an ordinary error/],
+  ['ErrMemory', '"a" * (1 << 46)', /NoMemoryError occurred[^]*failed to allocate memory/],
+  ['ErrNoTrace', 'class Bare < StandardError\n  def backtrace; nil; end\nend\nraise Bare, "no trace"', /Bare occurred[^]*no trace/],
+];
+
+let failed = 0;
+await install(process.argv[2]);
+sh(`mkdir -p ${GAMES}`);
+const dir = mkdtempSync(join(tmpdir(), 'errors-'));
+const owner = sh(`stat -c %U /data/data/${APP}/files`).trim();
+// More than once: the message used to close by itself, one time in four.
+for (const [name, code, message] of [...ERRORS, ...ERRORS, ...ERRORS]) {
+  sh(`am force-stop ${APP}; logcat -c -b all`);
+  mkdirSync(join(dir, name, 'Data'), { recursive: true });
+  writeFileSync(join(dir, name, 'Game.ini'), `[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=${name}\r\n`);
+  writeFileSync(join(dir, name, 'Data/Scripts.rxdata'), scripts(START + code + '\n'));
+  adb('push', join(dir, name), `${GAMES}/`);
+  sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}`);
+  sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath ${GAMES}/${name}`);
+  await wait(20_000);
+  const pid = /^\d+/m.exec(sh(`pidof ${APP}:engine || true`))?.[0];
+  // The page of the controls, at the first start.
+  const [, w, h] = /cur=(\d+)x(\d+)/.exec(sh('dumpsys window displays')).map(Number);
+  for (let i = 0; i < 3; i++) {
+    sh(`input swipe ${w / 2} ${h / 2} ${w / 2} ${h / 2} 200`);
+    await wait(2000);
+  }
+  try {
+    const [text] = await find(message, 60);
+    console.log(`ok: ${name}: ${text.replace(/\s+/g, ' ')}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAILED ${name}: ${e.message}`);
+    const log = adb('logcat', '-d', '-b', 'all').split('\n');
+    const own = pid ?? / (\d+) +\d+ D mkxp/.exec(log.findLast((l) => / D mkxp/.test(l)) ?? '')?.[1];
+    console.log(log.filter((l) => own && l.includes(` ${own} `)).slice(-90).join('\n'));
+  }
+  shot(name);
+}
+sh(`am force-stop ${APP}`);
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,13 @@
+// Windows stops at 260 letters: the C++ build of every module goes to a folder
+// with a short name (RDX_CXX_DIR). Used by build-android.ps1 with -I.
+def cxx = System.getenv('RDX_CXX_DIR')
+allprojects { p ->
+  ['com.android.application', 'com.android.library'].each { id ->
+    p.plugins.withId(id) {
+      p.android.externalNativeBuild.cmake.buildStagingDirectory = new File(cxx, p.name)
+      if (id == 'com.android.application') {
+        p.android.defaultConfig.externalNativeBuild.cmake.arguments '-DCMAKE_OBJECT_PATH_MAX=240'
+      }
+    }
+  }
+}

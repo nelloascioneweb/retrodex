@@ -6,6 +6,8 @@ name: Build mkxp-z engine (Mac)
 on:
   workflow_dispatch:
   push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
     paths:
       - ".github/workflows/engine-macos.yml"
       - "engine/patches/**"
@@ -20,15 +22,16 @@ env:
   ENGINE_REF: main
 
 concurrency:
-  group: engine-macos-${{ github.ref }}
+  group: engine-macos-${{ github.sha }}
   # The first build takes long: let it save its dependencies for the next one.
   cancel-in-progress: false
 
 jobs:
   mac:
-    # An Apple Mac: it also builds the Intel half.
-    runs-on: macos-15
-    timeout-minutes: 180
+    # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
+    # Either kind of Mac builds both halves.
+    runs-on: macos-15-intel
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Clone engine
@@ -62,8 +65,11 @@ jobs:
           if [ -f build-macosx-universal/lib/libruby.3.1.dylib ]; then echo "Already built"; exit 0; fi
           # The libraries of Homebrew would be found before the ones built here.
           brew remove --force --ignore-dependencies $(brew list --formula) >/dev/null 2>&1 || true
-          brew bundle
-          export PATH="/usr/bin:$PATH"
+          # Homebrew would compile CMake for half an hour on an Intel Mac.
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install autoconf automake libtool pkgconf
+          curl -fsSL --retry 5 https://github.com/Kitware/CMake/releases/download/v3.31.10/cmake-3.31.10-macos-universal.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          export PATH="/usr/bin:$RUNNER_TEMP/cmake-3.31.10-macos-universal/CMake.app/Contents/bin:$PATH"
+          cmake --version
           ./setup.sh > deps.log 2>&1 || { tail -150 deps.log; exit 1; }
           tail -5 deps.log
           ls -la build-macosx-universal/lib
