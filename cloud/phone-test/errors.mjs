@@ -23,7 +23,8 @@ await install(process.argv[2]);
 sh(`mkdir -p ${GAMES}`);
 const dir = mkdtempSync(join(tmpdir(), 'errors-'));
 const owner = sh(`stat -c %U /data/data/${APP}/files`).trim();
-for (const [name, code, message] of ERRORS) {
+// More than once: the message used to close by itself, one time in four.
+for (const [name, code, message] of [...ERRORS, ...ERRORS, ...ERRORS]) {
   sh(`am force-stop ${APP}; logcat -c -b all`);
   mkdirSync(join(dir, name, 'Data'), { recursive: true });
   writeFileSync(join(dir, name, 'Game.ini'), `[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=${name}\r\n`);
