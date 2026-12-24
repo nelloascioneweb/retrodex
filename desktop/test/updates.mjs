@@ -69,19 +69,23 @@ try {
   await page.route(/^https:\/\/api\.github\.com\//, (r) => r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } }));
   // The app may have asked GitHub before the route above was in place: when
   // a newer version is out (a correction for 0.2.18 after 0.2.19), its popup
-  // covers the first page: its "Later" closes it. Only that popup, the one
-  // with "Download and install": the correction's own popup is the test.
-  await page.getByText(/^(Salta|Skip)$/).first().waitFor();
+  // covers the first page. Only that popup, the one with "Download and
+  // install", is closed with its own "Later": the correction's popup is the test.
   const install = page.getByText(/^(Scarica e installa|Download and install)$/);
-  const offered = await install.first().waitFor({ timeout: 5000 }).then(() => true, () => false);
-  if (offered) {
-    const later = page.getByText(/^(Più tardi|Later)$/);
-    // The smallest box holding both buttons: that popup's own "Later".
-    await page.locator('div').filter({ has: install }).filter({ has: later }).last().getByText(/^(Più tardi|Later)$/).first().click();
-    await install.first().waitFor({ state: 'detached' });
-    console.log('A real new version was offered at start: closed.');
+  const laterAtStart = page.getByText(/^(Più tardi|Later)$/);
+  for (let tries = 0; ; tries++) {
+    if (await install.first().isVisible().catch(() => false)) {
+      await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();
+      await install.first().waitFor({ state: 'detached' });
+      console.log('A real new version was offered at start: closed.');
+    }
+    try {
+      await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 10 ? 3000 : 30_000 });
+      break;
+    } catch (e) {
+      if (tries >= 10) throw e;
+    }
   }
-  await press(/^(Salta|Skip)$/);
 
   await page.getByText(/^(Riavvia ora|Restart now)$/).first().waitFor();
   await picture('update-1-correction');
