@@ -69,7 +69,16 @@ function Build([string]$Task, [bool]$Play) {
   Push-Location android
   try {
     # R8 needs more room than the default.
-    Run $Task { .\gradlew.bat $Task -I $PSScriptRoot\short-paths.gradle --max-workers=3 '-PreactNativeArchitectures=arm64-v8a' '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' --no-daemon }
+    # On a computer short of memory a step can fail; what is done is kept, and it goes on from there.
+    for ($try = 1; ; $try++) {
+      try {
+        Run $Task { .\gradlew.bat $Task -I $PSScriptRoot\short-paths.gradle --max-workers=2 '-PreactNativeArchitectures=arm64-v8a' '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' --no-daemon }
+        break
+      } catch {
+        if ($try -eq 3) { throw }
+        Write-Host "$Task stopped (try $try of 3): $_"
+      }
+    }
   } finally { Pop-Location }
 }
 
