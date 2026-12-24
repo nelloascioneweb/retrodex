@@ -143,6 +143,7 @@
     "errorPassword": "El archivo está protegido con contraseña y Retrodex no puede abrirlo. Extráelo en un PC y vuelve a comprimirlo como .zip sin contraseña.",
     "errorUnsupported": "Este archivo usa un tipo de compresión que Retrodex no conoce. Extráelo en un PC y vuelve a comprimirlo como un .zip normal.",
     "errorFileAccess": "Retrodex ya no tiene permiso para leer este archivo. Elígelo de nuevo y vuelve a intentarlo.",
+    "errorFilePending": "Este archivo aún no está listo: o todavía se está descargando o está en la papelera. Espera a que termine la descarga (o restáuralo de la papelera) y vuelve a elegirlo.",
     "errorGameInstaller": "Este es el programa que instala el juego en Windows, no el juego: el teléfono no puede abrirlo. Vuelve a la página de donde lo descargaste y elige la versión sin instalador, que suele llamarse \"Zip Version\". Si no existe, instala el juego en un PC con Windows, comprime en un .zip la carpeta instalada y elige ese archivo.",
     "errorInstaller": "Este parche es un instalador para Windows (archivos .bat, .ps1 o .exe), no un conjunto de archivos para copiar: por ahora no se puede aplicar desde el teléfono.",
     "errorPatchAlready": "Este juego ya está traducido con este parche: no hace falta aplicarlo otra vez.",
