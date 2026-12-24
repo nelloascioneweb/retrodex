@@ -72,9 +72,23 @@ export function site({ lang, release, link, asset }) {
         <h2>${t('howTitle')}</h2>
         <ol class="how">${[['files', 1], ['machine', 2], ['play', 3]].map(([s, n]) => `<li>${scene(s, 120, 96)}<h3>${t('how' + n)}</h3><p>${t(`how${n}t`)}</p></li>`).join('')}</ol>
       </div></section>
-      <section class="band mint"><div class="wrap duo">
-        <div>${soonTag}<h2>${t('cloudTitle')}</h2><p class="lead">${t('cloudText')}</p><ul class="plain">${[1, 2, 3].map((n) => `<li>${t('cloud' + n)}</li>`).join('')}</ul></div>
-        ${scene('cloud', 290, 128)}
+      <section class="band mint" id="cloud"><div class="wrap">
+        <div class="duo">
+          <div>${soonTag}<h2>${t('cloudTitle')}</h2><p class="lead">${t('cloudText')}</p><ul class="plain">${[4, 1, 2, 3].map((n) => `<li>${t('cloud' + n)}</li>`).join('')}</ul></div>
+          <div class="sync">${scene('sync', 320, 176)}<p id="syncask">${t('syncAsk')}</p>
+            <div class="row" role="group" aria-labelledby="syncask">${[['play', 'Android'], ['win', 'Windows'], ['mac', 'Mac']].map(([p, name], n) => `<button class="pick" data-sync="${p}" aria-pressed="${!n}">${icon(p)}${name}</button>`).join('')}</div></div>
+        </div>
+        <ol class="facts3 count">${[1, 2, 3].map((n) => `<li><h3>${t('sync' + n)}</h3><p>${t(`sync${n}t`)}</p></li>`).join('')}</ol>
+      </div></section>
+      <section class="band violet" id="fix"><div class="wrap">
+        <h2>${t('fixTitle')}</h2><p class="lead">${t('fixText')}</p>
+        <h3 class="ask" id="fixask">${t('fixAsk')}</h3>
+        <div class="fixes">
+          <div class="screens">${['Off', 'On'].map((k) => `<figure class="${k.toLowerCase()}"><canvas class="scene" data-scene="fix${k}" data-case="crash" width="160" height="104" aria-hidden="true"></canvas><figcaption>${t('fix' + k)}</figcaption></figure>`).join('')}</div>
+          <div class="cases" role="group" aria-labelledby="fixask">${['crash', 'stuck', 'ghost', 'keys'].map((k, n) => `<button data-fix="${k}" aria-pressed="${!n}"><b>${t('fix' + k)}</b><span>${t(`fix${k}t`)}</span></button>`).join('')}</div>
+        </div>
+        <ul class="facts3">${[1, 2, 3].map((n) => `<li><h3>${t('fact' + n)}</h3><p>${t(`fact${n}t`)}</p></li>`).join('')}</ul>
+        <p class="fine">${t('fixNote')}</p>
       </div></section>
       <section class="band night"><div class="wrap duo bag">
         <figure>${phone('library', t('screenAlt'))}<figcaption>${t('screenNote')}</figcaption></figure>
