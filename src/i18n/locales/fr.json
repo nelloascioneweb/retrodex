@@ -16,6 +16,8 @@
     "waitingVersion": "Version {{version}}",
     "play": "Jouer",
     "launchError": "Impossible de lancer le jeu : {{message}}",
+    "archiveTitle": "Retrodex ne peut pas ouvrir ce jeu",
+    "archiveText": "Les fichiers du jeu sont dans une archive que Retrodex ne sait pas lire. En général, c'est l'auteur qui les a protégés avec son propre système, et tant que c'est le cas le jeu ne peut pas démarrer ici. Il peut aussi s'agir d'un téléchargement abîmé : pour en être sûr, télécharge-le à nouveau.",
     "opening": "Ouverture du jeu…",
     "openingHint": "La première fois, l'antivirus peut le vérifier avant de le laisser démarrer : cela prend environ une demi-minute. Si une fenêtre noire apparaît, n'y touche pas : le jeu s'ouvrira tout seul.",
     "noGraphics": "Le jeu ne peut pas démarrer sur ce PC",

@@ -16,6 +16,8 @@
     "waitingVersion": "Version {{version}}",
     "play": "Play",
     "launchError": "Could not start the game: {{message}}",
+    "archiveTitle": "Retrodex cannot open this game",
+    "archiveText": "The game's files are in an archive Retrodex cannot read. Usually the author has protected them with their own system, and as long as that is so the game cannot start here. It can also be a damaged download: to be sure, download it again.",
     "opening": "Opening the game…",
     "openingHint": "The first time, your antivirus may check it before letting it start: it takes about half a minute. If a black window shows up, leave it alone: the game will open by itself.",
     "noGraphics": "The game cannot start on this PC",
