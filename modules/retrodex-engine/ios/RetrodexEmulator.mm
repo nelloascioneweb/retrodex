@@ -1255,18 +1255,22 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 @end
 
 static __weak RetrodexEmuViewController *gScreen;
+#if TARGET_OS_SIMULATOR
+static UIInterfaceOrientationMask gTestTurn; // 0 = as always
+#endif
 
 @implementation RetrodexEmuViewController {
   CALayer *_screen;
+  CALayer *_lower;            // DS: the touch screen; _screen is then the upper one
   UIView *_controls;
   UIButton *_menuButton;
   RetrodexEmuMode _mode;
-  BOOL _swapped;
   __weak RetrodexEmuButton *_speedButton;
   BOOL _menuOpen;
   BOOL _exiting;
-  CGRect _gameRect;   // where the picture may go
-  CGRect _imageRect;  // where it is
+  CGRect _gameRect;             // GBA: where the picture may go
+  retrodex::DsScreens _dsHome;  // DS: the screens where the app puts them, in _area
+  retrodex::DsScreens _ds;      // and where they are
   CADisplayLink *_link;
   NSTimer *_autosave;
   RetrodexEmuAudio *_audio;
@@ -1285,6 +1289,7 @@ static __weak RetrodexEmuViewController *gScreen;
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
 #if TARGET_OS_SIMULATOR
+  if (gTestTurn) return gTestTurn;
   if (getenv("RETRODEX_TEST_TURN")) return UIInterfaceOrientationMaskLandscape;
 #endif
   // GBA in landscape (either way); DS turns freely, like on Android.
@@ -1304,9 +1309,12 @@ static __weak RetrodexEmuViewController *gScreen;
   self.view.backgroundColor = UIColor.blackColor;
   self.view.multipleTouchEnabled = YES;
   _screen = [CALayer layer];
-  _screen.magnificationFilter = kCAFilterNearest;
-  _screen.minificationFilter = kCAFilterLinear;
-  [self.view.layer addSublayer:_screen];
+  _lower = [CALayer layer];
+  for (CALayer *screen in @[_screen, _lower]) {
+    screen.magnificationFilter = kCAFilterNearest;
+    screen.minificationFilter = kCAFilterLinear;
+    [self.view.layer addSublayer:screen];
+  }
   _controls = [[UIView alloc] initWithFrame:self.view.bounds];
   _controls.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   _controls.multipleTouchEnabled = YES;
@@ -1371,13 +1379,6 @@ static __weak RetrodexEmuViewController *gScreen;
   return s.height >= s.width ? RetrodexEmuModeDSPortrait : RetrodexEmuModeDSLandscape;
 }
 
-- (NSString *)dsLayout
-{
-  if ([self currentMode] == RetrodexEmuModeDSLandscape)
-    return _swapped ? @"flipped-largescreen-bottom" : @"flipped-largescreen-top";
-  return @"top-bottom";
-}
-
 - (void)viewDidLayoutSubviews
 {
   [super viewDidLayoutSubviews];
@@ -1397,16 +1398,8 @@ static __weak RetrodexEmuViewController *gScreen;
   if (w <= 0 || h <= 0)
     return;
   RetrodexEmuMode mode = [self currentMode];
-  if (self.isDS && mode != _mode) {
-    NSString *layout = [self dsLayout];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-      RunOnCore(^{
-        gVars["melonds_screen_layout1"] = layout.UTF8String;
-        gVarsChanged = true;
-      });
-    });
-  }
   _mode = mode;
+  _area = safe;
   for (UIView *v in _controls.subviews.copy)
     [v removeFromSuperview];
   BOOL controller = RetrodexEmuControllerConnected();
@@ -1439,7 +1432,10 @@ static __weak RetrodexEmuViewController *gScreen;
       auto right = ^CGFloat(CGFloat x, CGFloat size) { return ox + w - (x + size) * s; };
       // The two screens fill the width, above the buttons.
       CGFloat bottom = controller ? oy + h : y(574);
-      _gameRect = CGRectMake(ox, oy, w, MAX(bottom - oy, h * 0.4));
+      CGFloat wide = MIN(w, MAX(bottom - oy, h * 0.4) / 1.5);
+      _dsHome = retrodex::DsScreens(w, h, s, 0);
+      _dsHome.setHome(retrodex::DsScreens::kUpper, (w - wide) / 2, 0, wide);
+      _dsHome.setHome(retrodex::DsScreens::kTouch, (w - wide) / 2, wide * 0.75, wide);
       [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, y(584), 84 * s, 30 * s) round:NO];
       [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 84), y(584), 84 * s, 30 * s) round:NO];
       [self dpad:CGRectMake(ox + 24 * s, y(626), 120 * s, 120 * s)];
@@ -1463,7 +1459,10 @@ static __weak RetrodexEmuViewController *gScreen;
       // On a screen less wide than usual (iPad) the picture is lower, and so
       // is the touch screen: L, SELECT and the swap button need room above it.
       CGFloat top = controller ? 0 : MIN(MAX(0, 112 * s - fh / 3), MAX(0, h - fh));
-      _gameRect = CGRectMake(ox, oy + top, frame, fh);
+      // The big screen, and the touch screen in the middle of the column at its left.
+      _dsHome = retrodex::DsScreens(w, h, s, 0);
+      _dsHome.setHome(retrodex::DsScreens::kUpper, frame / 4, top, frame * 0.75);
+      _dsHome.setHome(retrodex::DsScreens::kTouch, 0, top + fh / 3, frame / 4);
       auto right = ^CGFloat(CGFloat x, CGFloat size) { return ox + w - (x + size) * s; };
       CGFloat column = frame / 4;
       [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, oy + 12 * s, 96 * s, 30 * s) round:NO];
@@ -1486,6 +1485,11 @@ static __weak RetrodexEmuViewController *gScreen;
       break;
     }
   }
+  if (self.isDS) {
+    _ds = _dsHome;
+    _ds.load(RetrodexPadSaved(RetrodexPadScreens([self padKind])));
+    [self placeScreens];
+  }
   _shownW = 0; // place the picture again
   [self placeImage];
   [self putButtonsIn:safe unit:(mode == RetrodexEmuModeDSPortrait ? w : h) / 380 controller:controller];
@@ -1503,7 +1507,6 @@ static __weak RetrodexEmuViewController *gScreen;
 // The buttons are where relayout put them: moves those the player moved.
 - (void)putButtonsIn:(CGRect)area unit:(CGFloat)unit controller:(BOOL)controller
 {
-  _area = area;
   _home = retrodex::PadLayout(area.size.width, area.size.height, unit);
   NSArray<UIView *> *views = _controls.subviews;
   for (UIView *v in views) {
@@ -1531,21 +1534,30 @@ static __weak RetrodexEmuViewController *gScreen;
   }
   if (_editor) {
     _controls.hidden = YES;
-    [_editor showKind:[self padKind] layout:_home area:_area touch:[self touchScreen]];
+    [self showEditor];
   }
 }
 
-// Where the DS touch screen is.
-- (CGRect)touchScreen
+- (void)showEditor
 {
-  CGRect r = _imageRect;
-  if (_mode == RetrodexEmuModeGBA || CGRectIsEmpty(r))
-    return CGRectNull;
-  if (_mode == RetrodexEmuModeDSPortrait)
-    return CGRectMake(r.origin.x, CGRectGetMidY(r), r.size.width, r.size.height / 2);
-  CGFloat column = r.size.width / 4, third = r.size.height / 3;
-  return _swapped ? CGRectMake(r.origin.x + column, r.origin.y, r.size.width - column, r.size.height)
-                  : CGRectMake(r.origin.x, r.origin.y + third, column, third);
+  [_editor showKind:[self padKind] layout:_home area:_area screens:self.isDS ? &_dsHome : nullptr];
+}
+
+// The two screens of a DS game, each in its place.
+- (void)placeScreens
+{
+  // On whole pixels: sharper, and no line between two screens that touch.
+  CGFloat scale = UIScreen.mainScreen.scale;
+  auto pixel = ^CGFloat(CGFloat v) { return round(v * scale) / scale; };
+  auto rect = ^CGRect(const retrodex::DsRect &r) {
+    CGFloat x = pixel(self->_area.origin.x + r.x), y = pixel(self->_area.origin.y + r.y);
+    return CGRectMake(x, y, pixel(self->_area.origin.x + r.right()) - x, pixel(self->_area.origin.y + r.bottom()) - y);
+  };
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _screen.frame = rect(_ds.get(retrodex::DsScreens::kUpper));
+  _lower.frame = rect(_ds.get(retrodex::DsScreens::kTouch));
+  [CATransaction commit];
 }
 
 // From the menu: the game stays paused until the page closes.
@@ -1562,10 +1574,16 @@ static __weak RetrodexEmuViewController *gScreen;
     [me relayout];
     [me closeMenu];
   }];
+  _editor.onScreens = ^(const retrodex::DsScreens &screens) {
+    RetrodexEmuViewController *me = weak;
+    if (!me) return;
+    me->_ds = screens;
+    [me placeScreens];
+  };
   _controls.hidden = YES;
   _menuButton.enabled = NO;
   [self.view addSubview:_editor];
-  [_editor showKind:[self padKind] layout:_home area:_area touch:[self touchScreen]];
+  [self showEditor];
 }
 
 - (void)restoreButtons
@@ -1574,7 +1592,7 @@ static __weak RetrodexEmuViewController *gScreen;
   UIAlertController *ask = RetrodexPadRestoreAlert([self padKind], ^{
     [weak relayout];
     [weak closeMenu];
-    [weak toast:RetrodexPadText(@"restored")];
+    [weak toast:RetrodexPadText(weak.isDS ? @"screens_all_restored" : @"restored")];
   }, ^{ [weak closeMenu]; });
   [self presentViewController:ask animated:YES completion:nil];
 }
@@ -1637,9 +1655,11 @@ static __weak RetrodexEmuViewController *gScreen;
   [_controls addSubview:d];
 }
 
-// Fits the core's picture in _gameRect: centred, or at the top for the DS.
+// GBA: fits the core's picture in _gameRect, centred.
 - (void)placeImage
 {
+  if (self.isDS)
+    return; // placeScreens
   unsigned fw, fh;
   float aspect;
   {
@@ -1667,11 +1687,10 @@ static __weak RetrodexEmuViewController *gScreen;
   iw = floor(iw * scale) / scale;
   ih = floor(ih * scale) / scale;
   CGFloat x = g.origin.x + floor((g.size.width - iw) / 2 * scale) / scale;
-  CGFloat y = self.isDS ? g.origin.y : g.origin.y + floor((g.size.height - ih) / 2 * scale) / scale;
-  _imageRect = CGRectMake(x, y, iw, ih);
+  CGFloat y = g.origin.y + floor((g.size.height - ih) / 2 * scale) / scale;
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  _screen.frame = _imageRect;
+  _screen.frame = CGRectMake(x, y, iw, ih);
   [CATransaction commit];
 }
 
@@ -1692,7 +1711,18 @@ static __weak RetrodexEmuViewController *gScreen;
   CGImageRef image = [self imageFrom:pixels width:w height:h];
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  _screen.contents = (__bridge id)image;
+  if (self.isDS) {
+    // The core draws one screen above the other. Cut, not contentsRect: that
+    // blends in a line of the other screen at the edge.
+    CGImageRef upper = CGImageCreateWithImageInRect(image, CGRectMake(0, 0, w, h / 2));
+    CGImageRef lower = CGImageCreateWithImageInRect(image, CGRectMake(0, h / 2, w, h / 2));
+    _screen.contents = (__bridge id)upper;
+    _lower.contents = (__bridge id)lower;
+    CGImageRelease(upper);
+    CGImageRelease(lower);
+  } else {
+    _screen.contents = (__bridge id)image;
+  }
   [CATransaction commit];
   CGImageRelease(image);
 }
@@ -1738,20 +1768,30 @@ static __weak RetrodexEmuViewController *gScreen;
   [self touchesEnded:touches withEvent:event];
 }
 
-// libretro pointer: -0x7fff..0x7fff across the picture; the core finds
-// where its touch screen is in the layout.
+// libretro pointer: -0x7fff..0x7fff across the core's picture, whose lower
+// half is the touch screen, wherever that is drawn here.
+- (BOOL)pointer:(CGPoint)p x:(int *)x y:(int *)y
+{
+  const retrodex::DsRect &r = _ds.get(retrodex::DsScreens::kTouch);
+  if (r.w <= 0)
+    return NO;
+  double across = (p.x - _area.origin.x - r.x) / r.w, down = (p.y - _area.origin.y - r.y) / r.h();
+  if (across < 0 || across > 1 || down < 0 || down > 1)
+    return NO;
+  *x = (int)lround((across * 2 - 1) * 0x7fff);
+  *y = (int)lround(MAX(down, 0.002) * 0x7fff); // 0 is the edge with the upper screen
+  return YES;
+}
+
 - (void)trackPointer
 {
-  CGPoint p = [_pointerTouch locationInView:self.view];
-  CGRect r = _imageRect;
-  if (r.size.width <= 0 || !CGRectContainsPoint(r, p)) {
+  int x, y;
+  if (![self pointer:[_pointerTouch locationInView:self.view] x:&x y:&y]) {
     gPointerDown.store(false);
     return;
   }
-  double x = (p.x - r.origin.x) / r.size.width * 2 - 1;
-  double y = (p.y - r.origin.y) / r.size.height * 2 - 1;
-  gPointerX.store((int)lround(x * 0x7fff));
-  gPointerY.store((int)lround(y * 0x7fff));
+  gPointerX.store(x);
+  gPointerY.store(y);
   gPointerDown.store(true);
 }
 
@@ -1849,11 +1889,11 @@ static __weak RetrodexEmuViewController *gScreen;
       [weak closeMenu];
     }]];
   }
-  [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(@"title") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+  [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(self.isDS ? @"screens_title" : @"title") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak moveButtons];
   }]];
-  if (!RetrodexPadSaved([self padKind]).empty()) {
-    [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(@"restore_menu") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+  if (!RetrodexPadSaved([self padKind]).empty() || (self.isDS && !RetrodexPadSaved(RetrodexPadScreens([self padKind])).empty())) {
+    [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(self.isDS ? @"screens_restore_menu" : @"restore_menu") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
       [weak restoreButtons];
     }]];
   }
@@ -1882,7 +1922,7 @@ static __weak RetrodexEmuViewController *gScreen;
     @"rom_name": gRomName ?: @"",
     @"rom_size": @(gRomBytes),
     @"layout": _mode == RetrodexEmuModeGBA ? @"GBA" : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
-    @"screens_swapped": @(_swapped),
+    @"screens": [self isDS] ? @(_ds.save().c_str()) : @"",
     @"speed": @(gSpeed.load()),
     @"orientation": b.size.width > b.size.height ? @"landscape" : @"portrait",
     @"screen": [NSString stringWithFormat:@"%.0fx%.0f", b.size.width, b.size.height],
@@ -1944,16 +1984,12 @@ static __weak RetrodexEmuViewController *gScreen;
   [self presentViewController:ask animated:YES completion:nil];
 }
 
+// Kept, like any other place the player gives them.
 - (void)swapScreens
 {
-  _swapped = !_swapped;
-  NSString *layout = [self dsLayout];
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    RunOnCore(^{
-      gVars["melonds_screen_layout1"] = layout.UTF8String;
-      gVarsChanged = true;
-    });
-  });
+  _ds.flip();
+  RetrodexPadSave(RetrodexPadScreens([self padKind]), _ds.save());
+  [self placeScreens];
 }
 
 - (NSData *)thumbnailPNG
@@ -2180,7 +2216,89 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_SPEED = seconds after the start: the speed button, twice (3x);
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
 //   RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
-//   RETRODEX_TEST_TURN = 1: a DS game on its side.
+//   RETRODEX_TEST_TURN = 1: a DS game on its side;
+//   RETRODEX_TEST_TURNS = 1: a DS game turned again and again, from the start
+//     and with "Button and screen layout" open.
+- (void)testTurn:(BOOL)side
+{
+  gTestTurn = side ? UIInterfaceOrientationMaskLandscapeRight : UIInterfaceOrientationMaskPortrait;
+  if (@available(iOS 16.0, *)) {
+    [self setNeedsUpdateOfSupportedInterfaceOrientations];
+    [self.view.window.windowScene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:gTestTurn]
+                                                          errorHandler:^(NSError *e) { printf("turn test: refused, %s\n", e.localizedDescription.UTF8String); }];
+  }
+}
+
+// The phone is that way up, the screens are where they were saved, apart and
+// inside the phone, and the touch screen answers where it is.
+- (void)testCheck:(const char *)what side:(BOOL)side
+{
+  using retrodex::DsScreens;
+  CGRect b = self.view.bounds;
+  BOOL turned = (b.size.width > b.size.height) == side;
+  DsScreens at = _dsHome;
+  at.load(RetrodexPadSaved(RetrodexPadScreens([self padKind])));
+  BOOL placed = YES;
+  for (int id = 0; id < 2; id++) {
+    CGRect f = (id ? _lower : _screen).frame;
+    const retrodex::DsRect &r = at.get(id);
+    placed = placed && fabs(f.origin.x - _area.origin.x - r.x) < 1 && fabs(f.origin.y - _area.origin.y - r.y) < 1 &&
+             fabs(f.size.width - r.w) < 1 && CGRectContainsRect(CGRectInset(b, -1, -1), f);
+  }
+  CGRect both = CGRectIntersection(_screen.frame, _lower.frame);
+  BOOL apart = CGRectIsNull(both) || both.size.width < 2 || both.size.height < 2;
+  int x = -1, y = -1, no;
+  CGRect t = _lower.frame, u = _screen.frame;
+  BOOL touch = [self pointer:CGPointMake(CGRectGetMidX(t), CGRectGetMidY(t)) x:&x y:&y] && abs(x) < 400 && abs(y - 0x4000) < 400 &&
+               ![self pointer:CGPointMake(CGRectGetMidX(u), CGRectGetMidY(u)) x:&no y:&no];
+  printf("turn test: %s %s turned %d placed %d apart %d touch %d (%s)\n", what, turned && placed && apart && touch ? "ok" : "WRONG",
+         turned, placed, apart, touch, at.save().c_str());
+  fflush(stdout);
+}
+
+- (void)testTurns
+{
+  __weak RetrodexEmuViewController *weak = self;
+  __block int step = 0;
+  __block std::string up, side;
+  [self testTurn:YES]; // while the game starts
+  [NSTimer scheduledTimerWithTimeInterval:3 repeats:YES block:^(NSTimer *timer) {
+    RetrodexEmuViewController *me = weak;
+    if (!me) { [timer invalidate]; return; }
+    auto same = [&](const char *what, const std::string &was) {
+      printf("turn test: %s %s (%s)\n", what, me->_editor && [me->_editor testPlaces] == was ? "ok" : "WRONG", was.c_str());
+    };
+    switch (step++) {
+      case 0: [me testCheck:"start" side:YES]; [me testTurn:NO]; break;
+      case 1:
+        [me testCheck:"upright" side:NO];
+        me->_menuOpen = YES;
+        [me setGamePaused:YES];
+        [me moveButtons];
+        up = [me->_editor testScreens];
+        [me testTurn:YES]; // with the page open
+        break;
+      case 2: side = [me->_editor testScreens]; [me testTurn:NO]; break;
+      case 3: same("upright kept", up); [me testTurn:YES]; break;
+      case 4: same("sideways kept", side); [me->_editor testSave]; break;
+      case 5: [me testCheck:"saved sideways" side:YES]; [me testTurn:NO]; break;
+      case 6: [me testCheck:"saved upright" side:NO]; [me swapScreens]; break;
+      case 7:
+        [me testCheck:"swapped" side:NO];
+        for (int i = 0; i < 5; i++) // faster than a turn takes
+          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, i * 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [weak testTurn:i % 2 == 0]; });
+        break;
+      case 8: break;
+      case 9:
+        [me testCheck:"many turns" side:YES];
+        printf("turn test: done\n");
+        fflush(stdout);
+        [timer invalidate];
+        break;
+    }
+  }];
+}
+
 - (void)startTestScript
 {
   NSDictionary *env = NSProcessInfo.processInfo.environment;
@@ -2196,6 +2314,7 @@ static void WarnNotSaved(void)
       gTouchButtons.store(n % 2 ? (1u << key) : 0);
     }];
   }
+  if (env[@"RETRODEX_TEST_TURNS"]) [self testTurns];
   if (double pad = [env[@"RETRODEX_TEST_PAD"] doubleValue]) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(pad * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       RetrodexEmuViewController *me = weak;
@@ -2261,6 +2380,7 @@ static void CoreOptions(NSString *system)
     gVars["melonds_touch_mode"] = "touch";
     gVars["melonds_show_cursor"] = "disabled";
     gVars["melonds_number_of_screen_layouts"] = "1";
+    // Always so: the app itself puts each screen in its place.
     gVars["melonds_screen_layout1"] = "top-bottom";
     gVars["melonds_hybrid_ratio"] = "3";
     gVars["melonds_hybrid_small_screen"] = "one";

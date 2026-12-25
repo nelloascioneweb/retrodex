@@ -1,7 +1,8 @@
 # The Android app with the cloud saves, on an emulator, against the real server
 # code running on the same machine: sign-in, copy, a second phone that goes on
 # from the save. No account and no online service is used.
-# The same app is then used to move the on-screen buttons (pad.mjs).
+# The same app is then used to move the on-screen buttons (pad.mjs) and the
+# two screens of a DS game (screens.mjs).
 name: Cloud saves on Android
 
 on:
@@ -180,6 +181,46 @@ jobs:
         if: always()
         with:
           name: buttons-pictures
+          path: cloud/phone-test/pictures
+          if-no-files-found: ignore
+  # The two screens of a DS game, moved, swapped and turned.
+  screens:
+    needs: [app, ds-rom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      PICTURE_SIZE: 600x600
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: phone-test-apk
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ds-rom
+      - name: Hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          command -v convert || (sudo apt-get update && sudo apt-get install -y imagemagick)
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-snapshot -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none -dns-server 127.0.0.1
+          script: node cloud/phone-test/screens.mjs phone-test.apk RetrodexDS.nds
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: screens-pictures
           path: cloud/phone-test/pictures
           if-no-files-found: ignore
   # What a game shows when it stops with an error.

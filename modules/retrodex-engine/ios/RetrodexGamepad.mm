@@ -455,7 +455,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     [me setNeedsLayout];
   }];
   [self addSubview:_editor];
-  [_editor showKind:RetrodexPadRPG layout:_home area:_area touch:CGRectNull];
+  [_editor showKind:RetrodexPadRPG layout:_home area:_area screens:nullptr];
 }
 
 - (void)restoreButtons
@@ -556,7 +556,7 @@ static CGFloat RetrodexGameScale(CGSize size)
       keys[i].frame = CGRectMake(left + k.x - k.w / 2, top + k.y - k.h / 2, k.w, k.h);
     }
   }
-  [_editor showKind:RetrodexPadRPG layout:_home area:_area touch:CGRectNull];
+  [_editor showKind:RetrodexPadRPG layout:_home area:_area screens:nullptr];
 }
 
 @end
