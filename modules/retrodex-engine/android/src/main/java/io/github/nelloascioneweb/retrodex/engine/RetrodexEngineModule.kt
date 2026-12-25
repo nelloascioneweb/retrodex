@@ -1292,10 +1292,11 @@ class RetrodexEngineModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RetrodexEngine")
 
-    Events("onExtractProgress", "onPlayUpdate", "onSavesChanged", "onLoginReturn")
+    Events("onExtractProgress", "onPlayUpdate", "onSavesChanged", "onLoginReturn", "onNotification")
 
     OnCreate {
       LoginReturnActivity.listener = { sendEvent("onLoginReturn", mapOf<String, Any>()) }
+      Notifications.onArrived = { what -> sendEvent("onNotification", mapOf("what" to what)) }
       // Copies left by an import that did not finish (the app was closed).
       try {
         appContext.reactContext?.cacheDir?.let { File(it, "import").deleteRecursively() }
@@ -1854,6 +1855,11 @@ class RetrodexEngineModule : Module() {
         throw java.io.IOException("cannot write $out")
       }
     }
+
+    // --- Notifications (src/lib/notifications.ts) ---------------------------
+    Function("notificationsAvailable") { Notifications.available(context) }
+
+    Function("takeOpenedNotification") { Notifications.takeOpened() }
 
     // --- App updates (src/lib/app-updates.ts) ------------------------------
     Function("apkUpdatesAllowed") { AppUpdater.isAllowed(context) }

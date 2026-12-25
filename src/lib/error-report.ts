@@ -32,7 +32,8 @@ import {
 // Public by design: it can only call retrodex_report(), which adds a row,
 // and the online counter functions (online-players.ts).
 // Reading reports needs the project's secret key (never in the app).
-export const SUPABASE_URL = 'https://ycwtscqmegwdqnyuhpvk.supabase.co';
+// EXPO_PUBLIC_REPORTS_URL is for tests.
+export const SUPABASE_URL = process.env.EXPO_PUBLIC_REPORTS_URL || 'https://ycwtscqmegwdqnyuhpvk.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_EEne7_2f4HuOAM813AmDdA_LvNPrCsx';
 
 const INSTALL_ID_KEY = 'retrodex.installId';

@@ -6,7 +6,7 @@
  *
  * The phone only sends its random installation id (the same one that goes
  * with error reports), so it stays anonymous. Nothing is asked when the user
- * turned error reports off.
+ * turned error reports off, unless the player asked to be told about their own.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
@@ -14,6 +14,7 @@ import { AppState } from 'react-native';
 
 import { installedVersion, isNewerVersion } from './app-updates';
 import { installId, isReportingEnabled, SUPABASE_KEY, SUPABASE_URL } from './error-report';
+import { clearNotifications, notifyChoices } from './notifications';
 
 /**
  * Short description of the fix per language: { it, en, es, fr }. With
@@ -131,7 +132,7 @@ export async function checkFixedProblems(force = false): Promise<void> {
   checking = true;
   lastCheck = Date.now();
   try {
-    if (!(await isReportingEnabled())) return;
+    if (!(await isReportingEnabled()) && !(await notifyChoices()).reports) return;
     const unsent = await readIds(UNSENT_KEY);
     void sendSeen(unsent);
     // news: this version can say "news on your report" instead of "fixed",
@@ -161,6 +162,7 @@ export async function checkFixedProblems(force = false): Promise<void> {
 export async function markProblemsSeen(): Promise<void> {
   const ids = problems.flatMap((p) => p.ids);
   setProblems([]);
+  clearNotifications();
   if (ids.length === 0) return;
   try {
     const seen = await readIds(SEEN_KEY);

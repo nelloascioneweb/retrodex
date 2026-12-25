@@ -227,10 +227,13 @@ export type NativeEngine = {
   playUpdateCheck?(): Promise<PlayUpdateInfo | null>;
   startPlayUpdate?(immediate: boolean): Promise<boolean>;
   completePlayUpdate?(): void;
+  notificationsAvailable?(): boolean;
+  takeOpenedNotification?(): string | null;
   addListener(event: 'onExtractProgress', listener: (e: ExtractProgress) => void): EventSubscription;
   addListener(event: 'onPlayUpdate', listener: (e: PlayUpdateState) => void): EventSubscription;
   addListener(event: 'onSavesChanged', listener: (e: { path: string }) => void): EventSubscription;
   addListener(event: 'onLoginReturn', listener: () => void): EventSubscription;
+  addListener(event: 'onNotification', listener: (e: { what: string }) => void): EventSubscription;
   addListener(event: 'onGameEnded', listener: (e: { path: string; reason?: string }) => void): EventSubscription;
   addListener(event: 'onGameOpened', listener: (e: { path: string }) => void): EventSubscription;
   addListener(event: 'onPageUpdate', listener: (e: PagePack | null) => void): EventSubscription;
@@ -581,6 +584,25 @@ export function setOnlineSession(json: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Android: Google's services, which deliver the notifications, are on this phone and in this build. */
+export function notificationsAvailable(): boolean {
+  try {
+    return native?.notificationsAvailable?.() ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Android: what the notification just tapped is about ("reports" or "versions"), once. */
+export function takeOpenedNotification(): string | null {
+  return native?.takeOpenedNotification?.() ?? null;
+}
+
+/** Android: a notification arrived with the app on screen (Android shows nothing then). */
+export function addNotificationListener(listener: (what: string) => void): { remove(): void } | null {
+  return native?.notificationsAvailable ? native.addListener('onNotification', (e) => listener(e.what)) : null;
 }
 
 /** True when this build can store cover art for games. */

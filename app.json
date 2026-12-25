@@ -27,6 +27,7 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
+      "blockedPermissions": ["android.permission.RECEIVE_BOOT_COMPLETED"],
       "predictiveBackGestureEnabled": false,
       "versionCode": 219
     },
@@ -57,6 +58,14 @@
           "android": {
             "useLegacyPackaging": true
           }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification.png",
+          "color": "#7A62F0",
+          "defaultChannel": "reports"
         }
       ],
       "./plugins/with-resumable-game"

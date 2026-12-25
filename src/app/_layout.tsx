@@ -16,10 +16,11 @@ import { UpdatePrompt } from '@/components/update-prompt';
 import { WelcomeGuide } from '@/components/welcome-guide';
 import { Colors } from '@/constants/theme';
 import { LanguageProvider } from '@/i18n/language-context';
-import { startUpdateChecks } from '@/lib/app-updates';
+import { showNewVersion, startUpdateChecks } from '@/lib/app-updates';
 import { startErrorReporting } from '@/lib/error-report';
+import { startNotifications } from '@/lib/notifications';
 import { startOnlinePresence } from '@/lib/online-players';
-import { startFixedProblemChecks } from '@/lib/resolved-reports';
+import { checkFixedProblems, startFixedProblemChecks } from '@/lib/resolved-reports';
 
 const theme = {
   ...DarkTheme,
@@ -46,6 +47,11 @@ export default function RootLayout() {
   useEffect(() => startOnlinePresence(), []);
   // "Problem fixed" notice for errors this phone reported.
   useEffect(() => startFixedProblemChecks(), []);
+  // The same on the phone's screen, for who asked for it: a tap opens the notice above.
+  useEffect(
+    () => startNotifications((kind) => void (kind === 'reports' ? checkFixedProblems(true) : showNewVersion())),
+    [],
+  );
 
   // Cloud saves: only for players who signed in.
   useEffect(() => startCloud(), []);
