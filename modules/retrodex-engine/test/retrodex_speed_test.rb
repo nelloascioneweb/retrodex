@@ -1,0 +1,210 @@
+# Tests the retrodex-speed section of the preload: RPG Maker games at 2x and 3x.
+# A small engine with its own clock: drawing waits for the next frame, as the
+# real one does, and the game's code takes the time that the test says.
+# Run: ruby modules/retrodex-engine/test/retrodex_speed_test.rb
+require 'minitest/autorun'
+
+$clock = 1000.0
+$drawing = 0.002
+$retrodex_frames_without_input = 0
+
+module Graphics
+  class << self
+    attr_accessor :frame_rate, :frame_count, :drawn, :waited, :next_frame
+
+    def update
+      @started = $clock
+      $clock += $drawing
+      $clock = next_frame if next_frame > $clock
+      self.next_frame = [$clock, next_frame].max + 1.0 / frame_rate
+      self.frame_count += 1
+      self.drawn += 1
+    end
+
+    def delta = $clock - @started.to_f
+    def transition(duration = 8, *) = self.waited = duration
+    def wait(duration) = self.waited = duration
+  end
+end
+
+module System
+  class << self
+    def uptime = $clock
+    def delta = $clock
+    def puts(text) = (raise text if text =~ /not ready/)
+  end
+end
+
+module Input
+  LEFT = 4
+  class << self
+    attr_accessor :down, :fresh, :count, :text_input
+    def update = nil
+    def press?(b) = down.include?(b)
+    def trigger?(b) = fresh.include?(b)
+    def repeat?(_) = :engine
+    def pressex?(b) = down.include?(b)
+  end
+end
+RETRODEX_NATIVE_PRESS = Input.method(:press?)
+
+module RetrodexXeno
+  def self.game? = $game == :xeno
+end
+module RetrodexFireAsh
+  def self.game? = $game == :fireash
+end
+module RetrodexKeysPage
+  KEY = Input.method(:pressex?)
+  def self.games = [RetrodexXeno, RetrodexFireAsh]
+end
+
+SOURCE = File.read(File.expand_path('../android/src/main/assets/retrodex/win32_wrap.rb', __dir__), encoding: 'UTF-8')
+SECTION = SOURCE[/# >>> retrodex-speed.*?# <<< retrodex-speed/m] or abort 'section not found'
+eval(SECTION) # rubocop:disable all
+def RetrodexSpeed.now = $clock
+RetrodexSpeed.run
+
+class SpeedTest < Minitest::Test
+  def setup
+    $game = :xeno
+    $drawing = 0.002
+    $RETRODEX_DESKTOP = false
+    $RGSS_SCRIPTS = []
+    Input.down = []
+    Input.fresh = []
+    Input.text_input = false
+    Graphics.frame_rate = 40
+    Graphics.frame_count = 0
+    Graphics.drawn = 0
+    Graphics.next_frame = $clock
+    RetrodexSpeed.instance_variable_set(:@available, nil)
+    RetrodexSpeed.speed = 1
+    RetrodexSpeed.instance_variable_set(:@available, nil)
+  end
+
+  # The game runs for some seconds; its code takes "work" seconds a frame.
+  # Returns how fast frames, clock and pictures went.
+  def play(seconds, work: 0.002)
+    from = [$clock, Graphics.frame_count, System.uptime, Graphics.drawn]
+    while $clock < from[0] + seconds
+      Graphics.update
+      yield if block_given?
+      Input.update
+      $clock += work
+    end
+    time = $clock - from[0]
+    [(Graphics.frame_count - from[1]) / time / Graphics.frame_rate, (System.uptime - from[2]) / time, (Graphics.drawn - from[3]) / time]
+  end
+
+  def test_normal_until_asked
+    frames, clock, drawn = play(5)
+    assert_in_delta 1, frames, 0.02
+    assert_in_delta 1, clock, 0.0001
+    assert_in_delta 40, drawn, 1
+    assert_equal :engine, Input.repeat?(4)
+  end
+
+  def test_frames_and_clocks_go_together_and_the_engine_draws_as_before
+    [2, 3].each do |n|
+      [40, 60].each do |rate|
+        Graphics.frame_rate = rate
+        RetrodexSpeed.speed = n
+        frames, clock, drawn = play(5)
+        assert_in_delta n, frames, 0.05
+        assert_in_delta n, clock, 0.05
+        assert_in_delta rate, drawn, 1
+      end
+    end
+  end
+
+  def test_the_clock_never_goes_back
+    last = 0
+    [1, 3, 2, 1, 3].each do |n|
+      RetrodexSpeed.speed = n
+      play(0.5) do
+        assert_operator System.uptime, :>=, last
+        last = System.uptime
+      end
+    end
+  end
+
+  def test_the_time_of_a_frame
+    RetrodexSpeed.speed = 3
+    sum = 0
+    from = $clock
+    play(2) { sum += Graphics.delta }
+    assert_in_delta 3, sum / ($clock - from), 0.3
+  end
+
+  def test_a_slow_phone_still_shows_the_game
+    RetrodexSpeed.speed = 3
+    $drawing = 0.02
+    frames, _, drawn = play(5, work: 0.03)
+    assert_operator drawn, :>, 12
+    assert_operator frames, :>, 0.6
+  end
+
+  def test_one_tap_is_one_step_and_a_held_arrow_goes_as_at_1x
+    RetrodexSpeed.speed = 3
+    steps = 0
+    first = true
+    Input.down = [4]
+    play(0.3) do
+      Input.fresh = first ? [4] : []
+      first = false
+      steps += 1 if Input.repeat?(4)
+    end
+    assert_equal 1, steps
+    play(1) { steps += 1 if Input.repeat?(4) }
+    assert_includes 9..11, steps
+    Input.down = []
+    play(0.2) { refute Input.repeat?(4) }
+  end
+
+  def test_the_effects_drawn_by_the_engine
+    RetrodexSpeed.speed = 2
+    Graphics.transition(20)
+    assert_equal 10, Graphics.waited
+    Graphics.transition(0)
+    assert_equal 0, Graphics.waited
+    Graphics.wait(1)
+    assert_equal 1, Graphics.waited
+  end
+
+  def test_a_game_with_its_own_speed_keeps_that_one
+    $game = :fireash
+    RetrodexSpeed.step
+    assert_equal 1, RetrodexSpeed.speed
+    $game = nil
+    RetrodexSpeed.instance_variable_set(:@available, nil)
+    $RGSS_SCRIPTS = [[1, 'Turbo', '', '$GameSpeed = 0']]
+    refute RetrodexSpeed.available?
+    RetrodexSpeed.instance_variable_set(:@available, nil)
+    $RGSS_SCRIPTS = [[1, 'Main', '', "caf\xe9"]]
+    assert RetrodexSpeed.available?
+  end
+
+  def test_the_keys
+    Input.down = [:SCROLLLOCK]
+    3.times { Graphics.update }
+    assert_equal 2, RetrodexSpeed.speed, 'once until released'
+    Input.down = [:F]
+    3.times { Graphics.update }
+    assert_equal 2, RetrodexSpeed.speed, 'on a phone F is only a letter'
+    $RETRODEX_DESKTOP = true
+    Input.text_input = true
+    2.times { Graphics.update }
+    assert_equal 2, RetrodexSpeed.speed, 'a letter of a name'
+    Input.text_input = false
+    2.times { Graphics.update }
+    assert_equal 3, RetrodexSpeed.speed
+  end
+
+  def test_the_list_of_games_is_real
+    names = SOURCE.scan(/^module (Retrodex\w+)/).flatten
+    assert_empty RetrodexSpeed::OWN - names
+    speed = names.select { |n| SOURCE[/^module #{n}\n.*?^end$/m] =~ /\['[LY]', ['"](Turbo|Game speed)/ }
+    assert_equal speed.sort, RetrodexSpeed::OWN.sort
+  end
+end

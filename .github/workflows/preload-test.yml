@@ -45,6 +45,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_reload_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_pc_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_keys_page_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_speed_test.rb
       - run: modules/retrodex-engine/test/pad/run.sh
       - name: The sound of a faster GBA or DS game
         run: c++ -std=c++17 -Wall modules/retrodex-engine/test/speed/speed_test.cpp -o "$RUNNER_TEMP/speed" && "$RUNNER_TEMP/speed"

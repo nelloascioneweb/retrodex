@@ -55,8 +55,10 @@ end
 
 module Input
   MOUSELEFT = 38
+  LEFT = 4
+  RIGHT = 6
   class << self
-    attr_accessor :hands, :held, :seen
+    attr_accessor :hands, :held, :seen, :mouse_y
     def retrodex_native_update = self.held = hands
     def update = retrodex_native_update
     def pressex?(key) = held.include?(key)
@@ -84,6 +86,15 @@ GAMES[/def self\.games\n(.*?)\n\tend/m, 1].scan(/Retrodex\w+/) do |name|
 end
 eval(GAMES) # rubocop:disable all
 
+# The speed has its own test: here only whether the game has it, and which.
+module RetrodexSpeed
+  class << self
+    attr_accessor :speed, :free
+    def available? = free
+    def step(by) = self.speed = (speed - 1 + by) % 3 + 1
+  end
+end
+
 # A game that puts its own code on top of the engine's, as Essentials does.
 $RETRODEX_DESKTOP = true
 System.window_title = 'Opalo'
@@ -103,6 +114,9 @@ class KeysPageTest < Minitest::Test
     Input.held = Input.hands = []
     Sprite::LIVE.clear
     @drawn = []
+    RetrodexSpeed.speed = 1
+    RetrodexSpeed.free = false
+    Input.mouse_y = 0
   end
 
   # The game's loop, with what the player holds in each frame.
@@ -153,6 +167,31 @@ class KeysPageTest < Minitest::Test
     assert_equal 1, @drawn.size
   end
 
+  def test_the_speed_with_the_arrows
+    RetrodexSpeed.free = true
+    play([:F1], [:F1], [], [6], [6], [], [6], [], [4], [], [:C], [], [])
+    assert_equal 2, RetrodexSpeed.speed
+    assert_equal 4, @drawn.size, 'drawn again at each change'
+    assert_equal :speed, @drawn[0][0].last[0]
+  end
+
+  def test_the_speed_with_a_finger_which_elsewhere_closes_the_page
+    RetrodexSpeed.free = true
+    # 9 rows of 31 from 60, twice as big: the last from 616 to 678.
+    Input.mouse_y = 640
+    play([:F1], [:F1], [], [38], [38], [38], [], [38], [], [:C], [], [])
+    assert_equal 3, RetrodexSpeed.speed
+    Input.mouse_y = 200
+    play([:F1], [:F1], [], [], [38], [], [])
+    assert_equal 3, RetrodexSpeed.speed
+  end
+
+  def test_a_game_with_its_own_speed_has_no_row_and_no_arrows
+    play([:F1], [], [6], [], [:C], [], [])
+    assert_equal 1, RetrodexSpeed.speed
+    refute_includes @drawn[0][0].map(&:first), :speed
+  end
+
   def test_a_game_that_nobody_knows
     $game = nil
     play([:F1], [:F1], [], [], [:C], [], [])
@@ -182,7 +221,7 @@ class KeysPageTest < Minitest::Test
   def test_every_language_has_every_text
     tables = [RetrodexKeysPage::GENERIC, RetrodexXeno::ROWS]
     tables.each { |t| assert_equal [t['en'].map(&:first)], t.values.map { |rows| rows.map(&:first) }.uniq }
-    (tables + [RetrodexKeysPage::FIRST, RetrodexKeysPage::TITLE, RetrodexControls::PC_COLUMNS, RetrodexControls::PC_LONG]).each do |t|
+    (tables + [RetrodexKeysPage::FIRST, RetrodexKeysPage::TITLE, RetrodexKeysPage::SPEED, RetrodexControls::PC_COLUMNS, RetrodexControls::PC_LONG]).each do |t|
       assert_equal %w[it en es fr], t.keys
     end
     assert_equal [%i[pc pad android ios]], RetrodexKeysPage::FIRST.values.map(&:keys).uniq
