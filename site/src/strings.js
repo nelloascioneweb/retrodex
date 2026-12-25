@@ -242,6 +242,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
+  { v: '0.2.20', d: '2026-12-25', items: [
+    ['Se segnali un problema, una notifica ti avvisa quando è risolto', 'Una notifica anche quando esce una nuova versione, su Android', 'Le notifiche arrivano solo se dici di sì', 'Nuovi fan game compatibili'],
+    ['If you report a problem, a notification tells you when it’s fixed', 'A notification when a new version is out too, on Android', 'Notifications only arrive if you say yes', 'More fan games supported'],
+    ['Si avisas de un problema, una notificación te dice cuándo está resuelto', 'También una notificación cuando sale una nueva versión, en Android', 'Las notificaciones solo llegan si dices que sí', 'Nuevos fan games compatibles'],
+    ['Si tu signales un problème, une notification te prévient quand il est résolu', 'Une notification aussi quand une nouvelle version sort, sur Android', 'Les notifications n’arrivent que si tu dis oui', 'De nouveaux fan games compatibles']] },
   { v: '0.2.19', d: '2026-12-24', items: [
     ['Sposti e ingrandisci i tasti sullo schermo del telefono', 'Nuovi fan game compatibili', 'I giochi DS più grandi occupano molta meno memoria', 'Se la memoria finisce vedi il motivo, invece di una chiusura improvvisa'],
     ['Move and enlarge the on-screen buttons on your phone', 'More fan games supported', 'The biggest DS games use much less memory', 'If memory runs out you see why, instead of a sudden close'],
