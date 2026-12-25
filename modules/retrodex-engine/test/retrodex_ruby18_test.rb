@@ -258,6 +258,25 @@ class RetrodexRuby18Test < Minitest::Test
     assert_nil RetrodexRuby18.fix_paren_arg("# foo(a, b (c))\n")
   end
 
+  # HGSS Sevii Islands' Cable Club: Ruby 1.8 ran the else part after the rest.
+  def test_else_without_rescue
+    src = "def f(log)\n  begin\n    if log\n      log << 1\n    else\n      return\n    end\n  else\n    log << 2\n  ensure\n    log << 3\n  end\nend\n"
+    out = fix(src)
+    assert compiles?(out)
+    assert_equal src.lines.length, out.lines.length
+    assert_equal src.sub("  end\n  else\n", "  end\n  \n"), out
+    log = []
+    Object.new.instance_eval("#{out}\nf(log)", __FILE__, __LINE__)
+    assert_equal [1, 2, 3], log
+    assert_nil fix("begin\n  a\nrescue\n  b\nelse\n  c\nend\n")
+  end
+
+  def test_else_without_rescue_twice
+    out = fix("begin\n  a\nelse\n  b\nend\nx = begin\n  c\nelse d\nend\n")
+    assert compiles?(out)
+    assert_equal "begin\n  a\n\n  b\nend\nx = begin\n  c\n d\nend\n", out
+  end
+
   def test_event_script_hook_on_interpreter
     RetrodexEventScript18.watch
     eval(<<~'RUBY', TOPLEVEL_BINDING)

@@ -1331,6 +1331,19 @@ module RetrodexRuby18
 		out == line ? nil : out
 	end
 
+	# Ruby 1.8 only warned about "begin ... else ... end" without a rescue, and
+	# ran the else part after the rest; current Ruby rejects the script (the
+	# online battles, "Cable Club", of HGSS Sevii Islands). Without the word
+	# "else" the same lines run in the same order.
+	ELSE_ALONE = /:(\d+): else without rescue is useless/
+	BEGIN_WORD = /(?<![\w.:@$])begin(?![\w?!:])/
+	ELSE_LINE = /^[ \t]*else(?![\w?!:])/
+
+	def self.fix_else(line)
+		out = line.to_s.sub(/\A([ \t]*)else(?![\w?!:])/, '\\1')
+		out == line.to_s ? nil : out
+	end
+
 	def self.error_at(src, name)
 		RubyVM::InstructionSequence.compile(src, name)
 		nil
@@ -1341,7 +1354,7 @@ module RetrodexRuby18
 	SUSPECT = /^\s*(?:when|if|elsif|unless)\s[^\n#]*[^:\s]\s*:(?!:)(?=\s|$)|(?<![\w.])retry(?![\w?!])|\\x[89a-fA-F][0-9a-fA-F]|[a-z_]\w*[?!]?[ \t]+\([^()\n]*,|[,(][ \t]*[a-z_]\w*[?!]?[ \t]+\(/
 
 	def self.fix_script(src, name)
-		return nil unless src =~ SUSPECT
+		return nil unless src =~ SUSPECT || (src =~ BEGIN_WORD && src =~ ELSE_LINE)
 		err = error_at(src, name)
 		return nil if err.nil?
 		lines = src.split("\n", -1)
@@ -1350,7 +1363,9 @@ module RetrodexRuby18
 			break if err.nil? || err[0] < 1
 			n, msg = err
 			new_line = nil
-			if msg.include?('Invalid retry')
+			if (at = msg[ELSE_ALONE, 1]) && lines[at.to_i - 1] && (new_line = fix_else(lines[at.to_i - 1]))
+				n = at.to_i
+			elsif msg.include?('Invalid retry')
 				new_line = fix_retry(lines, n)
 			elsif msg.include?('invalid multibyte escape')
 				new_line = lines[n - 1] && fix_hex(lines[n - 1])
