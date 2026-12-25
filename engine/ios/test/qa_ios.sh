@@ -54,6 +54,7 @@ build_preload() { # $1 = parts
     [ $NAME = africanvs ] && cat "$QA/africanvs.rb"
     [ $NAME = gadir ] && cat "$QA/gadir.rb"
     [ $NAME = copper ] && cat "$QA/copper.rb"
+    [ $NAME = sevii ] && cat "$QA/sevii.rb"
     true
   } > "$PRE"
 }
@@ -122,7 +123,7 @@ run media "data audio images" "" 60
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
 # Saving, where the game's file has a check of its own (gsave.txt): Gadir
-# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back).
+# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back), Sevii Islands.
 grep -qs "def part_gsave$" "$QA/$NAME.rb" && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
 # A save check that found something wrong fails the game too.
 cat "$OUT"/gsave*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
