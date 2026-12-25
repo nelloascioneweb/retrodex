@@ -1,7 +1,7 @@
 import XCTest
 
-/// The notifications on an iPhone simulator: the question to who has an open
-/// report, the phone's permission, a notification that arrives with the app
+/// The notifications on an iPhone simulator: a notice about an error, the
+/// question after it, the phone's permission, a notification that arrives with the app
 /// closed and one with the app on screen. Started by run.mjs, which stands in
 /// for our server and hands the notifications to the simulator.
 final class NotifyTests: XCTestCase {
@@ -53,8 +53,11 @@ final class NotifyTests: XCTestCase {
     app.launch()
     button(text["skip"]!, seconds: 120).tap()
 
-    // Who has a report still open is asked once.
-    _ = find(text["askOld"]!)
+    // A notice about an error nobody wrote about: closed, the question comes in its place.
+    _ = find("An-error-nobody-wrote-about")
+    button(text["back"]!).tap()
+    try ask("seen")
+    _ = find(text["askError"]!)
     try picture("question")
     try ask("nothing-sent")
     button(text["yes"]!).tap()

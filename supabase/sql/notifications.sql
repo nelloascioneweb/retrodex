@@ -1,5 +1,6 @@
--- Notifications on the phone (0.2.20): "the problem you reported is fixed"
--- and "a new version is out". On the live project since 25/12/2026, sender still off.
+-- Notifications on the phone (from 0.2.20): every notice of the app about a
+-- problem of this player, written by them or sent by the app by itself
+-- (resolved.sql), and "a new version is out". On the live project since 25/12/2026.
 --
 -- Who gets them: only phones whose player said yes in the app. The phone is
 -- known by its random installation id, the same one of its reports.
@@ -19,7 +20,7 @@ create table if not exists retrodex.push_devices (
   store text not null check (store in ('github', 'play', 'ios')),
   wants_reports boolean not null,
   wants_versions boolean not null,
-  -- Problems fixed before the player said yes are only shown in the app.
+  -- No longer read: notices that were ready before the yes are told too.
   reports_since timestamptz not null default now(),
   created_at timestamptz not null default now(),
   seen_at timestamptz not null default now()
@@ -111,13 +112,31 @@ begin
   on conflict on constraint push_devices_pkey do update
     set token = excluded.token, language = excluded.language, utc_offset = excluded.utc_offset,
         app_version = excluded.app_version, store = excluded.store,
-        reports_since = case when excluded.wants_reports and not d.wants_reports then now() else d.reports_since end,
         wants_reports = excluded.wants_reports, wants_versions = excluded.wants_versions, seen_at = now();
 end;
 $$;
 
--- Is a report written by this player still open? Players who wrote one before
--- 0.2.20 are asked once whether they want the notification.
+-- What this phone may hear about: 'report' (the player wrote one, still open),
+-- 'error' (sent by the app by itself, still open, or a notice not read yet) or
+-- null. The app then asks once whether the player wants the notification.
+create or replace function public.retrodex_waiting(install_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when bool_or(r.kind = 'user_report' and r.resolved_at is null) then 'report'
+              when count(*) > 0 then 'error' end
+    from retrodex.reports r
+   where r.install_id = retrodex_waiting.install_id
+     -- Sign-in and update troubles are not about a game.
+     and r.kind !~ '^(cloud|updates)'
+     and (r.resolved_at is null
+          or (r.notified_at is null and r.resolved_note is not null and r.resolved_at > now() - interval '60 days'));
+$$;
+
+-- The same question of 0.2.20 and 0.2.21 as they were published: only reports written by the player.
 create or replace function public.retrodex_has_open_report(install_id uuid)
 returns boolean
 language sql
@@ -131,8 +150,8 @@ as $$
        and r.kind = 'user_report' and r.resolved_at is null);
 $$;
 
-revoke execute on function public.retrodex_push_set(uuid, jsonb), public.retrodex_has_open_report(uuid) from public;
-grant execute on function public.retrodex_push_set(uuid, jsonb), public.retrodex_has_open_report(uuid) to anon, authenticated;
+revoke execute on function public.retrodex_push_set(uuid, jsonb), public.retrodex_has_open_report(uuid), public.retrodex_waiting(uuid) from public;
+grant execute on function public.retrodex_push_set(uuid, jsonb), public.retrodex_has_open_report(uuid), public.retrodex_waiting(uuid) to anon, authenticated;
 
 -- ---------- For the developers ----------
 
@@ -174,6 +193,7 @@ $$;
 
 -- Title and text of a notification. The game's name is not in it: it can be
 -- read on a locked phone and goes through Expo, Google and Apple.
+-- The "error" ones are for problems the player did not write about.
 create or replace function retrodex.push_text(what text, language text)
 returns jsonb
 language sql
@@ -196,6 +216,21 @@ as $$
       "en": ["Problem fixed!", "The problem you reported is fixed in the new version. Tap to update."],
       "es": ["¡Problema resuelto!", "El problema del que nos avisaste está resuelto en la nueva versión. Toca para actualizar."],
       "fr": ["Problème résolu !", "Le problème que tu nous avais signalé est corrigé dans la nouvelle version. Touche pour mettre à jour."]},
+    "error fixed": {
+      "it": ["Problema risolto!", "Abbiamo sistemato un problema che hai avuto in Retrodex. Tocca per vedere cosa è cambiato."],
+      "en": ["Problem fixed!", "We fixed a problem you had in Retrodex. Tap to see what changed."],
+      "es": ["¡Problema resuelto!", "Hemos arreglado un problema que tuviste en Retrodex. Toca para ver qué ha cambiado."],
+      "fr": ["Problème résolu !", "Nous avons corrigé un problème que tu as eu dans Retrodex. Touche pour voir ce qui a changé."]},
+    "error news": {
+      "it": ["Novità da Retrodex", "Ci sono novità su un problema che hai avuto. Tocca per leggere."],
+      "en": ["News from Retrodex", "There is news on a problem you had. Tap to read."],
+      "es": ["Novedades de Retrodex", "Hay novedades sobre un problema que tuviste. Toca para leerlas."],
+      "fr": ["Du nouveau dans Retrodex", "Il y a du nouveau sur un problème que tu as eu. Touche pour lire."]},
+    "error update": {
+      "it": ["Problema risolto!", "Un problema che hai avuto in Retrodex è risolto nella nuova versione. Tocca per aggiornare."],
+      "en": ["Problem fixed!", "A problem you had in Retrodex is fixed in the new version. Tap to update."],
+      "es": ["¡Problema resuelto!", "Un problema que tuviste en Retrodex está resuelto en la nueva versión. Toca para actualizar."],
+      "fr": ["Problème résolu !", "Un problème que tu as eu dans Retrodex est corrigé dans la nouvelle version. Touche pour mettre à jour."]},
     "version": {
       "it": ["È uscita Retrodex {v}", ""],
       "en": ["Retrodex {v} is out", ""],
@@ -284,6 +319,7 @@ as $$
 begin
   with due as (
     select d.install_id, d.token, d.language, array_agg(r.id order by r.id) as ids,
+           case when bool_or(r.kind = 'user_report') then '' else 'error ' end ||
            case
              when bool_or(r.resolved_note->>'partial' = 'true') then 'news'
              when bool_or(retrodex.version_number(r.fixed_in_version) > retrodex.version_number(d.app_version)) then 'update'
@@ -293,9 +329,10 @@ begin
       join retrodex.reports r on r.install_id = d.install_id
      where d.wants_reports
        and extract(hour from (now() at time zone 'utc') + d.utc_offset * interval '1 minute') between 9 and 20
-       and r.kind = 'user_report'
+       -- What the app itself would show (retrodex_resolved). Closed without a note: nobody is told.
+       and r.resolved_note is not null
        and r.notified_at is null and r.pushed_at is null
-       and r.resolved_at > greatest(d.reports_since, now() - interval '7 days')
+       and r.resolved_at > now() - interval '60 days'
        -- Ten minutes to correct a note, or to close a report without telling anyone.
        and r.resolved_at < now() - interval '10 minutes'
      group by d.install_id, d.token, d.language
