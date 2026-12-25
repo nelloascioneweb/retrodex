@@ -47,6 +47,13 @@ module Input
   end
 end
 RETRODEX_NATIVE_PRESS = Input.method(:press?)
+# What most games' sections do before the speed is ready: X answers to L too.
+module Buttons
+  %i[trigger? press? repeat?].each do |m|
+    define_method(m) { |b, *rest| b == 12 ? super(b, *rest) || super(11, *rest) : super(b, *rest) }
+  end
+end
+Input.singleton_class.prepend(Buttons)
 
 module RetrodexXeno
   ROWS = { 'en' => [['L', 'Use the registered item']] }
@@ -65,6 +72,10 @@ SOURCE = File.read(File.expand_path('../android/src/main/assets/retrodex/win32_w
 SECTION = SOURCE[/# >>> retrodex-speed.*?# <<< retrodex-speed/m] or abort 'section not found'
 eval(SECTION) # rubocop:disable all
 def RetrodexSpeed.now = $clock
+$game = :fireash
+RetrodexSpeed.run
+abort 'a game with its own speed was changed' if RetrodexSpeed.const_defined?(:REPEAT)
+$game = :xeno
 RetrodexSpeed.run
 
 class SpeedTest < Minitest::Test
@@ -162,6 +173,16 @@ class SpeedTest < Minitest::Test
     assert_includes 9..11, steps
     Input.down = []
     play(0.2) { refute Input.repeat?(4) }
+  end
+
+  # A module of the game's section, prepended to Input, passes on to the speed.
+  def test_the_buttons_of_a_games_section_still_count
+    assert_equal :engine, Input.repeat?(12)
+    RetrodexSpeed.speed = 3
+    refute Input.repeat?(12)
+    Input.down = Input.fresh = [11]
+    Graphics.update
+    assert Input.repeat?(12), 'X answers to L too'
   end
 
   def test_the_effects_drawn_by_the_engine

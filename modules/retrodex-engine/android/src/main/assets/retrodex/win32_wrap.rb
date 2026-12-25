@@ -8506,9 +8506,15 @@ module RetrodexSpeed
 			@available = @ready && !own? ? true : false
 		end
 
-		def own?
+		# A game that Retrodex knows: whether it has a speed of its own. Else nil.
+		def known_own?
 			game = RetrodexKeysPage.games.find { |m| m.game? }
-			return game::ROWS['en'].any? { |_, text| text =~ OWN_ROW } if game
+			game && game::ROWS['en'].any? { |_, text| text =~ OWN_ROW }
+		end
+
+		def own?
+			known = known_own?
+			return known unless known.nil?
 			return true if Object.const_defined?(:SPEEDUP_STAGES)
 			$RGSS_SCRIPTS.is_a?(Array) && $RGSS_SCRIPTS.any? { |s| s.is_a?(Array) && s[3].is_a?(String) && s[3].b =~ OWN_CODE }
 		end
@@ -8591,13 +8597,23 @@ module RetrodexSpeed
 			frames.is_a?(Integer) && frames > 0 ? [frames / @speed, 1].max : frames
 		end
 
+		# The method of the engine's module itself. Many games have a module of
+		# Retrodex prepended to Input, for their buttons: it passes on to the method
+		# defined here, which must not call that module again (without end).
+		def beneath(object, name)
+			m = object.method(name)
+			m = m.super_method while m.owner != object.singleton_class
+			m
+		end
+
 		def run
 			ENV.delete(SHOWN) # the game before, on iPhone
+			return if known_own?
 			const_set(:RATE, Graphics.method(:frame_rate))
 			const_set(:COUNT, Graphics.method(:frame_count))
 			const_set(:SET_COUNT, Graphics.method(:frame_count=))
-			const_set(:REPEAT, Input.method(:repeat?))
-			const_set(:TRIGGER, Input.method(:trigger?))
+			const_set(:REPEAT, beneath(Input, :repeat?))
+			const_set(:TRIGGER, beneath(Input, :trigger?))
 			Graphics.singleton_class.class_eval do
 				alias_method(:retrodex_update_before_speed, :update)
 				def update
