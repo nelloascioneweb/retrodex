@@ -87,7 +87,7 @@ python3 - "$s/resume.state" now <<<"$clock" || fail "the DS clock is still the o
 
 # F: two, then three times faster, and back. A DS game goes as far as the computer lets it.
 fast() { # name system rom least-fps
-  play "$1" "$2" "$3" "wait 60;key F;key F;wait 1500;shot $work/$1.png;key F;wait 400;quit"
+  play "$1" "$2" "$3" "wait 60;key F;key F;wait 1500;shot $work/$1.png;key F;wait 1000;quit"
   fps=$(sed -n 's/.*fps=\([0-9]*\).* speed=3x.*/\1/p' "$work/$1.log" | sort -n | tail -n 1)
   echo "$1: ${fps:-no} frames a second at 3x"
   [ "${fps:-0}" -ge "$4" ] || fail "$1: the 3x speed does not work"

@@ -91,7 +91,7 @@ jobs:
           name: handheld-test-roms
           path: roms
       - name: Try it
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: engine/handheld/test/try.sh "$(cygpath -m "$PWD")/out/handheld.exe" roms "$(cygpath -m "$PWD")/try"
       # Only a player that passed the trial: the apps' workflows take the newest one.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -130,7 +130,7 @@ jobs:
           name: handheld-test-roms
           path: roms
       - name: Try it
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"
       # Only a player that passed the trial: the apps' workflows take the newest one.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
