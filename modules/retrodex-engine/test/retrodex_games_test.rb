@@ -1509,6 +1509,15 @@ class RetrodexGamesTest < Minitest::Test
     refute pad.press?(Input::R)
   end
 
+  # The PC zip's page to set the keys is off on the phone; the Android zip,
+  # where it is off already, stays as it is.
+  def test_copper_pc_zip
+    source = ->(on) { "module SetControls\n  ENABLED = #{on}\n\n  AUTO_SORT = true\nend\n" }
+    assert_equal source.(false), RetrodexSource.apply(source.(true), RetrodexCopper::SET_CONTROLS, "test")
+    assert_includes [nil, source.(false)], RetrodexSource.apply(source.(false), RetrodexCopper::SET_CONTROLS, "test")
+    assert_match(/SET_CONTROLS\) unless \$RETRODEX_DESKTOP$/, SRC)
+  end
+
   # The texts of Copper that name keys, and no change where the words differ.
   def test_copper_key_texts
     rows = SRC[/^\t\t'RetrodexCopper' => \[\n.*?^\t\t\],\n/m]

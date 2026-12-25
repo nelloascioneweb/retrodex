@@ -7316,6 +7316,10 @@ module RetrodexCopper
 	PLUGINS = [['Copper: phone button in the Bag', [['[["[D] Search / Sort", 6,', '[["[#{RetrodexControls.label("Y")}] Search / Sort", 6,']]],
 	           # The slot's box hid the line of the Pokedex: both fit 16 lower.
 	           ['Copper: Pokedex in the save window', [['@sprites["slotinfo"].y = 160', '@sprites["slotinfo"].y = (@sprites["locwindow"].height > 160) ? 176 : 160']]]]
+	# The author's PC zip differs from the Android one in this switch only: the
+	# game's own page to set the keys, which reads the keyboard and not the phone's
+	# buttons (R would do nothing). Off on the phone, as in the Android zip.
+	SET_CONTROLS = [["  ENABLED = true\n", "  ENABLED = false\n"]]
 	# The intro's four pages of keys become one, drawn by Retrodex.
 	CONTROLS = RetrodexTGOMRankUp::CONTROLS.gsub('Graphics/Pictures/Controls help/help_bg', 'Graphics/UI/Controls help/bg')
 	HELP_PICTURE = %r{(\A|[/\\])UI[/\\]Controls help[/\\]bg(\.png)?\z}i
@@ -7374,6 +7378,7 @@ module RetrodexCopper
 		patch.call('UI_ReadyMenu', 'Copper: Ready menu on Y', READY)
 		patch.call('UI_Party', 'Copper: Boxes with Y', PARTY)
 		patch.call('UI_RegionMap', 'Copper: fly with X', REGION_MAP)
+		patch.call('Essentials-SetControls', 'Copper: phone buttons with the PC zip', SET_CONTROLS) unless $RETRODEX_DESKTOP
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
 		if patch.call('UI_Controls', 'Copper: phone controls page', replace: CONTROLS)
 			RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
