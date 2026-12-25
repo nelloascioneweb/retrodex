@@ -7558,12 +7558,22 @@ module RetrodexSevii
 		@credits = nil
 	end
 
+	# The credits widen the screen to 1024x384: the engine keeps the shape of the
+	# old one until the setting is written again, and the picture was squeezed.
+	def self.shape
+		Graphics.fixed_aspect_ratio = Graphics.fixed_aspect_ratio
+	rescue StandardError, NotImplementedError
+		nil
+	end
+
 	# A text the game does not pass to its translations, where the keys are named.
 	TILES = [["Kernel.pbMessage(\"Controls: 'Z' - rotate; arrows - move around; 'Enter' - lock onto tile/finish; 'Esc' - give up.\")",
 	          "Kernel.pbMessage(RetrodexKeyTexts.fix(\"Controls: 'Z' - rotate; arrows - move around; 'Enter' - lock onto tile/finish; 'Esc' - give up.\"))"]]
 
 	CREDITS = [['Bitmap.new("Graphics/Pictures/Credits/', 'RetrodexSevii.credits("']] * 49 +
-	          [["      @sprites[\"End2\"].dispose\n      pbWait(40)\n      if $MKXP\n",
+	          [["      Graphics.resize_screen(512+512,384)\n", "      Graphics.resize_screen(512+512,384)\n      RetrodexSevii.shape\n"],
+	           ["        Graphics.resize_screen(512,384)\n", "        Graphics.resize_screen(512,384)\n        RetrodexSevii.shape\n"],
+	           ["      @sprites[\"End2\"].dispose\n      pbWait(40)\n      if $MKXP\n",
 	            "      @sprites[\"End2\"].dispose\n      RetrodexSevii.free_credits\n      pbWait(40)\n      if $MKXP\n"]]
 
 	# Errors of the game itself, on the PC too: each stopped the game or the turn.

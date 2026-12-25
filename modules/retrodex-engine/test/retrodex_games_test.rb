@@ -1586,10 +1586,13 @@ class RetrodexGamesTest < Minitest::Test
   def test_sevii_credits
     line = %(@sprites["overlay"].bitmap = Bitmap.new("Graphics/Pictures/Credits/overlay1_"+n.to_s)\n)
     ending = RetrodexSevii::CREDITS.last[0]
-    out = RetrodexSource.apply(line * 49 + ending, RetrodexSevii::CREDITS, "test")
+    sizes = "      Graphics.resize_screen(512+512,384)\n        Graphics.resize_screen(512,384)\n"
+    out = RetrodexSource.apply(sizes + line * 49 + ending, RetrodexSevii::CREDITS, "test")
     assert_equal 49, out.scan('RetrodexSevii.credits("overlay1_"+n.to_s)').length
     refute_includes out, "Bitmap.new"
     assert_includes out, "RetrodexSevii.free_credits"
+    # The wide screen, and the normal one after it, keep their shape.
+    assert_equal 2, out.scan(/resize_screen\(.*\)\n +RetrodexSevii\.shape\n/).length
   end
 
   # Every change to a script expects a text that is there once per change.
