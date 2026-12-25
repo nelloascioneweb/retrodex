@@ -7503,6 +7503,23 @@ module RetrodexSevii
 		 "    pbDisplay(_INTL(\"The online server is down at the moment.\"))\n    return false\n    begin\n      msg = _ISPRINTF(\"What's the ID of the Trainer"],
 	]
 
+	# The credits make a new picture of the whole screen for every step of their
+	# drawings, thousands in all, and never free one: each is loaded once.
+	def self.credits(name)
+		@credits ||= {}
+		@credits[name] = Bitmap.new("Graphics/Pictures/Credits/#{name}") if !@credits[name] || @credits[name].disposed?
+		@credits[name]
+	end
+
+	def self.free_credits
+		(@credits || {}).each_value { |b| b.dispose unless b.disposed? }
+		@credits = nil
+	end
+
+	CREDITS = [['Bitmap.new("Graphics/Pictures/Credits/', 'RetrodexSevii.credits("']] * 49 +
+	          [["      @sprites[\"End2\"].dispose\n      pbWait(40)\n      if $MKXP\n",
+	            "      @sprites[\"End2\"].dispose\n      RetrodexSevii.free_credits\n      pbWait(40)\n      if $MKXP\n"]]
+
 	# Errors of the game itself, on the PC too: each stopped the game or the turn.
 	BUGS = [
 		# Its own error window hides what went wrong: the engine's shows it.
@@ -7633,6 +7650,7 @@ module RetrodexSevii
 		patch.call('Scene_Controls', 'Sevii Islands: phone controls page', replace: RetrodexSolar::HELP)
 		patch.call('Transfer Save Files to MKXP', 'Sevii Islands: no Windows program at the start', TRANSFER)
 		patch.call('Cable Club #3', 'Sevii Islands: no online server', ONLINE)
+		patch.call('HGSS Credits Scene', 'Sevii Islands: credits', CREDITS)
 		BUGS.each { |name, changes| patch.call(name, "Sevii Islands: errors of #{name}", changes) }
 		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| fix_map(map) }
 		RetrodexControls.replace_picture(RetrodexPokeZ::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }

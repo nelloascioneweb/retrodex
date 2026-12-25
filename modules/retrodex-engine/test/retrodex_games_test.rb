@@ -1573,6 +1573,16 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal ["S - Islands 6_7", "S - Islands 6 & 7"], page.list.map { |c| c.parameters[0].name }
   end
 
+  # Credits: every picture is loaded once, then all are freed.
+  def test_sevii_credits
+    line = %(@sprites["overlay"].bitmap = Bitmap.new("Graphics/Pictures/Credits/overlay1_"+n.to_s)\n)
+    ending = RetrodexSevii::CREDITS.last[0]
+    out = RetrodexSource.apply(line * 49 + ending, RetrodexSevii::CREDITS, "test")
+    assert_equal 49, out.scan('RetrodexSevii.credits("overlay1_"+n.to_s)').length
+    refute_includes out, "Bitmap.new"
+    assert_includes out, "RetrodexSevii.free_credits"
+  end
+
   # Every change to a script expects a text that is there once per change.
   def test_sevii_errors
     contrary = RetrodexSevii::BUGS.assoc("PokeBattle_BattlerEffects")[1]
