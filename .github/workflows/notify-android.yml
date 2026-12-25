@@ -94,7 +94,8 @@ jobs:
       fail-fast: false
       matrix:
         # Before and after Android asks for the permission (13). Not 30: its
-        # emulator stops on an ARM instruction it cannot translate (SIGILL in libndk_translation).
+        # emulator stops on an ARM instruction it cannot translate (SIGILL in
+        # libndk_translation), with the published 0.2.19 too.
         api: [32, 34]
     timeout-minutes: 45
     env:
