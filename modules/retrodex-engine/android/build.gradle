@@ -86,8 +86,8 @@ if (!rbconfigFile.exists()) {
 // (emulators/RELEASE). They ship inside the app: Google Play does not allow
 // downloading executable code later.
 // ---------------------------------------------------------------------------
-def emuTag = 'emu-0.1.6'
-def emuSha256 = 'e5d00d6051c06325e8e8d0c326d83d64f22f3b5895c4e34d331b74e5cf1d380d'
+def emuTag = 'emu-build' // until emu-0.1.7
+def emuSha256 = 'b1dfb36d4f7cb377d693b7a3f16cb34dc589ffc68a69bd2e2e0f3379f7e2e3ea'
 def emuAsset = 'emu-jnilibs-arm64-v8a.tar.gz'
 def emuUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${emuTag}/${emuAsset}"
 def emuLibsDir = new File(buildDir, "emu/${emuTag}")
