@@ -24,6 +24,7 @@ public class PadLayout
 {
     public static final String DPAD = "+";
     public static final String SWAP = "SWAP";
+    public static final String SPEED = "SPEED";
     /** Stands for the menu button in the answers of {@link #end} and {@link #resize}. */
     public static final String MENU = "MENU";
     public static final int MIN_SIZE = 60, MAX_SIZE = 180;

@@ -149,10 +149,51 @@ class HandheldActivity : Activity() {
     return ranMs
   }
 
+  /** 1, 2 or 3 times the console's speed: the player's choice, 1 at every start. */
+  private var speed = 1
+  private var speedView: GamepadButton? = null
+
+  private fun changeSpeed(to: Int) {
+    if (leaving || to == speed) return
+    // The time so far went by at the old speed.
+    ran()
+    logSpeed()
+    speed = to
+    LibretroDroidSession.frameSpeed = to
+    showSpeed()
+  }
+
+  private fun showSpeed() {
+    val b = speedView ?: return
+    b.setBackgroundResource(if (speed > 1) R.drawable.gamepad_button_lit else R.drawable.gamepad_button_square)
+    b.setForegroundText("${speed}x")
+    (b.parent as? View)?.alpha = if (speed > 1) 0.9f else BUTTON_ALPHA
+  }
+
+  /** The speed really reached: a slow phone does not get to the one asked for. */
+  private var speedFrom = 0L
+  private var speedSteps = 0
+  private var reached = 1.0
+  private fun logSpeed() {
+    val now = SystemClock.elapsedRealtime()
+    val steps = LibretroDroidSession.steps
+    if (speed > 1 && speedFrom > 0 && now - speedFrom > 1000) {
+      reached = (steps - speedSteps) * speed * 1000.0 / 60 / (now - speedFrom)
+      Log.i(TAG, "speed ${speed}x, reached %.2fx".format(java.util.Locale.ROOT, reached))
+    }
+    speedFrom = if (runningFrom != null) now else 0L
+    speedSteps = steps
+  }
+
   private fun setRunning(on: Boolean) {
+    if (!on) {
+      logSpeed()
+      speedFrom = 0L
+    }
     ran()
     stepsFrom = LibretroDroidSession.steps
     runningFrom = if (on) SystemClock.elapsedRealtime() else null
+    if (on) logSpeed()
     if (on) LibretroDroidSession.start() else LibretroDroidSession.stop()
   }
 
@@ -458,6 +499,12 @@ class HandheldActivity : Activity() {
         button("B", KeyEvent.KEYCODE_BUTTON_B, right(52f, 40f), dy + 84 * s, 40 * s, 40 * s)
       }
     }
+    // Away from the buttons pressed all the time.
+    when (mode) {
+      Mode.GBA -> speedButton(w - 92 * h / 380f, 60 * h / 380f, h / 380f, 60f)
+      Mode.DS_PORTRAIT -> speedButton(162 * w / 380f, h - 140 * w / 380f, w / 380f, 56f)
+      Mode.DS_LANDSCAPE -> speedButton(w - 105 * h / 380f, 136 * h / 380f, h / 380f, 60f)
+    }
     putButtons(w, h, if (mode == Mode.DS_PORTRAIT) w / 380f else h / 380f)
   }
 
@@ -479,7 +526,11 @@ class HandheldActivity : Activity() {
     padHome = home
     val saved = padStore.load(padKind())
     home.load(saved)
+    // Where the player had moved another button before there was this one: the
+    // menu has the speed too, and "Button layout" shows both to part them.
+    val hidden = saved.isNotEmpty() && home.clashes().any { PadLayout.SPEED in it.split('|') }
     for (b in placed) {
+      if (hidden && b.id == PadLayout.SPEED) continue
       val k = home.key(b.id)
       if (saved.isEmpty()) {
         put(b.view, b.x, b.y, b.width, b.height)
@@ -488,6 +539,7 @@ class HandheldActivity : Activity() {
         put(b.view, (k.x - k.w / 2).toFloat(), (k.y - k.h / 2).toFloat(), k.w.toFloat(), k.h.toFloat())
       }
     }
+    showSpeed()
     overlay.visibility = if (padEditor == null) View.VISIBLE else View.INVISIBLE
   }
 
@@ -568,6 +620,13 @@ class HandheldActivity : Activity() {
     placed.add(Placed(PadLayout.SWAP, b, x, y, width, height))
   }
 
+  private fun speedButton(x: Float, y: Float, s: Float, width: Float) {
+    val b = GamepadButton(this)
+    b.setOnKeyUpListener { changeSpeed(speed % MAX_SPEED + 1) }
+    speedView = b
+    placed.add(Placed(PadLayout.SPEED, b, x, y, width * s, 26 * s))
+  }
+
   private fun swapScreens() {
     val at = screens ?: return
     at.flip()
@@ -644,6 +703,7 @@ class HandheldActivity : Activity() {
         if ((1..SLOTS).any { stateFile(it).isFile }) showSlots(saving = false) else toast(getString(R.string.emu_no_state))
       },
     )
+    items.add(getString(R.string.emu_speed, speed) to { pickSpeed() })
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
       val ds = system == "nds"
@@ -659,6 +719,19 @@ class HandheldActivity : Activity() {
       AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle(intent.getStringExtra(EXTRA_TITLE) ?: "")
         .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() },
+    )
+  }
+
+  private fun pickSpeed() {
+    val names = (1..MAX_SPEED).map { if (it == 1) getString(R.string.emu_speed_normal, it) else "${it}x" }
+    show(
+      AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle(R.string.emu_speed_title)
+        .setSingleChoiceItems(names.toTypedArray(), speed - 1) { d, which ->
+          changeSpeed(which + 1)
+          d.dismiss()
+        }
+        .setNegativeButton(R.string.emu_cancel, null),
     )
   }
 
@@ -851,6 +924,8 @@ class HandheldActivity : Activity() {
       put("orientation", if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape")
       put("screen", "${root.width}x${root.height}")
       put("played_ms", ran())
+      put("speed", speed)
+      if (speed > 1) put("speed_reached", Math.round(reached * 100) / 100.0)
     }
     scope.launch(Dispatchers.IO) {
       ErrorReports.saveUserReport(this@HandheldActivity, gamePath, more)
@@ -1151,6 +1226,7 @@ class HandheldActivity : Activity() {
     private const val AUTOSAVE_MS = 3_000L
     private const val SAVING_MAX_MS = 30_000L
     private const val SLOTS = 3
+    private const val MAX_SPEED = 3
     /** Largest side of a slot's picture, in pixels. */
     private const val THUMB_MAX = 320
     /** The picture of the layout page: two DS screens, twice their size. */

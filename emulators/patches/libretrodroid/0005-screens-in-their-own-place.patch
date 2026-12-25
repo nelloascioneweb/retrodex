@@ -1,0 +1,238 @@
+diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
+index 12475e5..07e97df 100644
+--- a/libretrodroid/src/main/cpp/libretrodroid.cpp
++++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
+@@ -207,6 +207,7 @@ void LibretroDroid::onContextCreated() {
+     );
+ 
+     video = std::unique_ptr<Video>(newVideo);
++    video->updateScreens(screens);
+ 
+     SharedContext::Scope context(sharedContext.get(), SharedContext::Target::Core);
+     if (Environment::getInstance().getHwContextReset() != nullptr) {
+@@ -669,4 +670,12 @@ void LibretroDroid::setViewportAlignment(unsigned int viewportAlignment) {
+     }
+ }
+ 
++void LibretroDroid::setScreens(std::vector<Rect> screens) {
++    this->screens = screens;
++
++    if (video) {
++        video->updateScreens(std::move(screens));
++    }
++}
++
+ } //namespace libretrodroid
+diff --git a/libretrodroid/src/main/cpp/libretrodroid.h b/libretrodroid/src/main/cpp/libretrodroid.h
+index 1eccad2..c48b103 100644
+--- a/libretrodroid/src/main/cpp/libretrodroid.h
++++ b/libretrodroid/src/main/cpp/libretrodroid.h
+@@ -113,6 +113,7 @@ public:
+ 
+     void setViewport(Rect viewportRect);
+     void setViewportAlignment(unsigned int viewportAlignment);
++    void setScreens(std::vector<Rect> screens);
+ 
+     void setShaderConfig(ShaderManager::Config shaderConfig);
+ 
+@@ -164,6 +165,7 @@ private:
+ 
+     Rect viewportRect = Rect(0.0F, 0.0F, 1.0F, 1.0F);
+     unsigned int viewportAlignment = V_ALIGN_CENTER;
++    std::vector<Rect> screens;
+     float screenRefreshRate = 60.0;
+     int openglESVersion = 2;
+     bool immersiveModeEnabled = false;
+diff --git a/libretrodroid/src/main/cpp/libretrodroidjni.cpp b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+index a57de3e..846cd62 100644
+--- a/libretrodroid/src/main/cpp/libretrodroidjni.cpp
++++ b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+@@ -592,6 +592,20 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setViewpor
+     LibretroDroid::getInstance().setViewportAlignment(viewportAlignment);
+ }
+ 
++JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setScreens(
++    JNIEnv* env,
++    jclass obj,
++    jfloatArray rects
++) {
++    std::vector<jfloat> values(env->GetArrayLength(rects));
++    env->GetFloatArrayRegion(rects, 0, (jsize) values.size(), values.data());
++    std::vector<Rect> screens;
++    for (size_t i = 0; i + 3 < values.size(); i += 4) {
++        screens.emplace_back(values[i], values[i + 1], values[i + 2], values[i + 3]);
++    }
++    LibretroDroid::getInstance().setScreens(std::move(screens));
++}
++
+ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_refreshAspectRatio(
+     JNIEnv* env,
+     jclass obj
+diff --git a/libretrodroid/src/main/cpp/video.cpp b/libretrodroid/src/main/cpp/video.cpp
+index 28bd2f9..41c4b3f 100644
+--- a/libretrodroid/src/main/cpp/video.cpp
++++ b/libretrodroid/src/main/cpp/video.cpp
+@@ -176,12 +176,10 @@ void Video::renderFrame(GLuint targetFramebuffer, bool showBackground) {
+ 
+         glUseProgram(shader.gProgram);
+ 
+-        auto vertices = isLastPass ? videoLayout.getForegroundVertices() : videoLayout.getFramebufferVertices();
+-        glVertexAttribPointer(shader.gvPositionHandle, 2, GL_FLOAT, GL_FALSE, 0, vertices.data());
++        auto quads = isLastPass
++            ? videoLayout.getForegroundQuads(getTextureHeight())
++            : std::vector<VideoLayout::Quad> { { videoLayout.getFramebufferVertices(), videoLayout.getTextureCoordinates() } };
+         glEnableVertexAttribArray(shader.gvPositionHandle);
+-
+-        auto coordinates = videoLayout.getTextureCoordinates();
+-        glVertexAttribPointer(shader.gvCoordinateHandle, 2, GL_FLOAT, GL_FALSE, 0, coordinates.data());
+         glEnableVertexAttribArray(shader.gvCoordinateHandle);
+ 
+         glActiveTexture(GL_TEXTURE0);
+@@ -198,7 +196,11 @@ void Video::renderFrame(GLuint targetFramebuffer, bool showBackground) {
+ 
+         glUniform1f(shader.gScreenDensityHandle, getScreenDensity());
+ 
+-        glDrawArrays(GL_TRIANGLES, 0, 6);
++        for (const auto& quad : quads) {
++            glVertexAttribPointer(shader.gvPositionHandle, 2, GL_FLOAT, GL_FALSE, 0, quad.vertices.data());
++            glVertexAttribPointer(shader.gvCoordinateHandle, 2, GL_FLOAT, GL_FALSE, 0, quad.coordinates.data());
++            glDrawArrays(GL_TRIANGLES, 0, 6);
++        }
+ 
+         glDisableVertexAttribArray(shader.gvPositionHandle);
+         glDisableVertexAttribArray(shader.gvCoordinateHandle);
+@@ -217,6 +219,7 @@ void Video::renderFrame(GLuint targetFramebuffer, bool showBackground) {
+ void Video::renderScreenshot(GLuint framebuffer, unsigned width, unsigned height) {
+     auto previousLayout = videoLayout;
+     videoLayout.updateViewportSize(Rect(0, 0, 1, 1));
++    videoLayout.updateScreens({});
+     videoLayout.updateScreenSize(width, height);
+     renderFrame(framebuffer, false);
+     videoLayout = previousLayout;
+@@ -252,6 +255,10 @@ void Video::updateViewportAlignment(unsigned int viewportAlignment) {
+     videoLayout.updateViewportAlignment(viewportAlignment);
+ }
+ 
++void Video::updateScreens(std::vector<Rect> screens) {
++    videoLayout.updateScreens(std::move(screens));
++}
++
+ void Video::updateRendererSize(unsigned int width, unsigned int height) {
+     LOGD("Updating renderer size: %d x %d", width, height);
+     renderer->updateRenderedResolution(width, height);
+diff --git a/libretrodroid/src/main/cpp/video.h b/libretrodroid/src/main/cpp/video.h
+index 8c522f9..c42e992 100644
+--- a/libretrodroid/src/main/cpp/video.h
++++ b/libretrodroid/src/main/cpp/video.h
+@@ -73,6 +73,7 @@ public:
+     void updateScreenSize(unsigned screenWidth, unsigned screenHeight);
+     void updateViewportSize(Rect viewportRect);
+     void updateViewportAlignment(unsigned int viewportAlignment);
++    void updateScreens(std::vector<Rect> screens);
+     void updateRendererSize(unsigned width, unsigned height);
+     void updateRotation(float rotation);
+     void updateShaderType(ShaderManager::Config shaderConfig);
+diff --git a/libretrodroid/src/main/cpp/videolayout.cpp b/libretrodroid/src/main/cpp/videolayout.cpp
+index 8b89326..a08b8f5 100644
+--- a/libretrodroid/src/main/cpp/videolayout.cpp
++++ b/libretrodroid/src/main/cpp/videolayout.cpp
+@@ -197,6 +197,39 @@ void VideoLayout::updateViewportAlignment(unsigned int viewportAlignment) {
+     updateBuffers();
+ }
+ 
++void VideoLayout::updateScreens(std::vector<Rect> screens) {
++    this->screens = std::move(screens);
++}
++
++std::vector<VideoLayout::Quad> VideoLayout::getForegroundQuads(float textureHeight) {
++    if (screens.empty()) return { Quad { foregroundVertices, textureCoordinates } };
++
++    std::vector<Quad> quads;
++    size_t count = screens.size();
++    for (size_t i = 0; i < count; i++) {
++        float left = screens[i].getX() * 2.0F - 1.0F;
++        float right = left + screens[i].getWidth() * 2.0F;
++        float top = 1.0F - screens[i].getY() * 2.0F;
++        float bottom = top - screens[i].getHeight() * 2.0F;
++
++        // Where two screens meet, half a pixel less: the smoothing between
++        // pixels would bring in a line of the other screen.
++        float half = textureHeight > 0.0F ? 0.5F / textureHeight : 0.0F;
++        float first = (float) i / count + (i > 0 ? half : 0.0F);
++        float last = (float) (i + 1) / count - (i + 1 < count ? half : 0.0F);
++        if (bottomLeftOrigin) {
++            first = 1.0F - first;
++            last = 1.0F - last;
++        }
++
++        quads.push_back(Quad {
++            { left, top, left, bottom, right, top, right, top, left, bottom, right, bottom },
++            { 0.0F, first, 0.0F, last, 1.0F, first, 1.0F, first, 0.0F, last, 1.0F, last }
++        });
++    }
++    return quads;
++}
++
+ void VideoLayout::updateRotation(float rotation) {
+     LOGD("Updated rotation to : %f", rotation);
+ 
+@@ -205,6 +238,19 @@ void VideoLayout::updateRotation(float rotation) {
+ }
+ 
+ std::pair<float, float> VideoLayout::getRelativePosition(float touchX, float touchY) {
++    if (!screens.empty()) {
++        float x = (touchX + 1.0F) / 2.0F;
++        float y = (touchY + 1.0F) / 2.0F;
++        for (size_t i = screens.size(); i-- > 0;) {
++            float inX = (x - screens[i].getX()) / screens[i].getWidth();
++            float inY = (y - screens[i].getY()) / screens[i].getHeight();
++            if (inX >= 0.0F && inX <= 1.0F && inY >= 0.0F && inY < 1.0F) {
++                return { inX, ((float) i + inY) / screens.size() };
++            }
++        }
++        return { -10.0F, -10.0F };
++    }
++
+     float xMin = std::numeric_limits<float>::max();
+     float xMax = std::numeric_limits<float>::lowest();
+     float yMin = std::numeric_limits<float>::max();
+diff --git a/libretrodroid/src/main/cpp/videolayout.h b/libretrodroid/src/main/cpp/videolayout.h
+index e567388..5141bc4 100644
+--- a/libretrodroid/src/main/cpp/videolayout.h
++++ b/libretrodroid/src/main/cpp/videolayout.h
+@@ -19,6 +19,7 @@
+ #define LIBRETRODROID_VIDEOLAYOUT_H
+ 
+ #include <array>
++#include <vector>
+ 
+ #include "utils/rect.h"
+ 
+@@ -42,6 +43,18 @@ public:
+ 
+     void updateRotation(float rotation);
+ 
++    // Retrodex: a core that stacks several screens in one picture (DS). Each
++    // one, from the top, is drawn in its own rectangle (parts of the display,
++    // from its top left corner). None: the whole picture, in the viewport.
++    void updateScreens(std::vector<Rect> screens);
++
++    struct Quad {
++        std::array<float, 12> vertices;
++        std::array<float, 12> coordinates;
++    };
++    // What to draw last: one rectangle per screen, or the whole picture.
++    std::vector<Quad> getForegroundQuads(float textureHeight);
++
+     std::array<float, 12>& getForegroundVertices() { return foregroundVertices; }
+     std::array<float, 12>& getBackgroundVertices() { return backgroundVertices; }
+     std::array<float, 12>& getFramebufferVertices() { return framebufferVertices; }
+@@ -160,6 +173,8 @@ private:
+     unsigned screenHeight = 0;
+ 
+     unsigned viewportAlignment = V_ALIGN_CENTER;
++
++    std::vector<Rect> screens;
+ };
+ 
+ } // namespace libretrodroid

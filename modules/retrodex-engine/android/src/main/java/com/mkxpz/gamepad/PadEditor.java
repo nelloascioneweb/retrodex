@@ -257,6 +257,8 @@ public class PadEditor extends FrameLayout
             return getContext().getString(R.string.pad_cross);
         if (id.equals(PadLayout.MENU))
             return getContext().getString(R.string.pad_menu_button);
+        if (id.equals(PadLayout.SPEED))
+            return "1x";
         return id.equals(PadLayout.SWAP) ? "⇄" : id;
     }
 

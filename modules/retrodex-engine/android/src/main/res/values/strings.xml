@@ -17,6 +17,9 @@
     <string name="emu_continue">Continue</string>
     <string name="emu_save_state">Save state</string>
     <string name="emu_load_state">Load state</string>
+    <string name="emu_speed">Speed: %1$dx</string>
+    <string name="emu_speed_title">Game speed</string>
+    <string name="emu_speed_normal">%1$dx (normal)</string>
     <string name="emu_swap_screens">Swap screens</string>
     <string name="emu_state_saved">State saved in slot %1$d</string>
     <string name="emu_state_loaded">Slot %1$d loaded</string>
