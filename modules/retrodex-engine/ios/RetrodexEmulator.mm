@@ -12,6 +12,7 @@
 // and shown by a CADisplayLink on the main thread; sound goes through a ring
 // buffer to AVAudioEngine, whose fill level also paces the core.
 #import "RetrodexEmulator.h"
+#import "RetrodexEmuSpeed.h"
 #import "RetrodexPadEditor.h"
 
 #import <AVFoundation/AVFoundation.h>
@@ -70,6 +71,7 @@ static NSString *T(NSString *key)
   dispatch_once(&once, ^{
     table = @{
       @"it": @{
+        @"speed": @"Velocità: %dx", @"speedTitle": @"Velocità di gioco", @"speedNormal": @"%dx (normale)",
         @"report": @"Segnala un problema", @"reported": @"Segnalazione salvata: verrà inviata quando torni alla Libreria.",
         @"continue": @"Continua", @"save": @"Salva stato", @"load": @"Carica stato",
         @"swap": @"Scambia schermi", @"library": @"Torna alla libreria",
@@ -89,6 +91,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria è piena. Vai alla schermata Home senza chiudere Retrodex, elimina qualcosa, poi torna qui e tocca Riprova.", @"menu": @"Menu",
       },
       @"en": @{
+        @"speed": @"Speed: %dx", @"speedTitle": @"Game speed", @"speedNormal": @"%dx (normal)",
         @"report": @"Report a problem", @"reported": @"Report saved: it will be sent when you go back to the Library.",
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
         @"swap": @"Swap screens", @"library": @"Back to library",
@@ -108,6 +111,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"The storage is full. Go to the Home screen without closing Retrodex, delete something, then come back here and tap Try again.", @"menu": @"Menu",
       },
       @"es": @{
+        @"speed": @"Velocidad: %dx", @"speedTitle": @"Velocidad del juego", @"speedNormal": @"%dx (normal)",
         @"report": @"Informar de un problema", @"reported": @"Informe guardado: se enviará cuando vuelvas a la Biblioteca.",
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
         @"swap": @"Intercambiar pantallas", @"library": @"Volver a la biblioteca",
@@ -127,6 +131,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria está llena. Ve a la pantalla de inicio sin cerrar Retrodex, elimina algo, vuelve aquí y toca Reintentar.", @"menu": @"Menú",
       },
       @"fr": @{
+        @"speed": @"Vitesse : %dx", @"speedTitle": @"Vitesse du jeu", @"speedNormal": @"%dx (normale)",
         @"report": @"Signaler un problème", @"reported": @"Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque.",
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
         @"swap": @"Inverser les écrans", @"library": @"Retour à la bibliothèque",
@@ -226,6 +231,8 @@ static int16_t gRing[kRing * 2];
 static std::atomic<size_t> gRingWrite{0}, gRingRead{0};
 static double gSampleRate = 32768;
 static double gFps = 60;
+// 1, 2 or 3 times the console's speed: the player's choice, 1 at every start.
+static std::atomic<int> gSpeed{1};
 
 // Input.
 static std::atomic<uint32_t> gTouchButtons{0}, gPadButtons{0};
@@ -812,13 +819,10 @@ static void SaveResumeOnCore(void)
       gCore.run();
       gFramesRun++;
       frames++;
-      // Paced by the clock at the core's frame rate, corrected by the sound
-      // ring: a little faster when it runs low, slower when it fills up, so
-      // the sound never stops or lags behind.
-      double frameNs = 1e9 / (gFps > 1 ? gFps : 60);
-      double fill = (double)RingFill() / gSampleRate; // seconds of sound waiting
-      if (fill < 0.03) frameNs *= 0.98;
-      else if (fill > 0.12) frameNs *= 1.05;
+      // Paced by the clock at the chosen speed, corrected by the sound that waits.
+      const int speed = gSpeed.load();
+      const size_t fill = RingFill();
+      const double frameNs = 1e9 * retrodex::frameSeconds(gFps > 1 ? gFps : 60, speed, true, fill, gSampleRate);
       next += (uint64_t)(frameNs * tb.denom / tb.numer);
       uint64_t now = mach_absolute_time();
       if (next > now) {
@@ -828,7 +832,8 @@ static void SaveResumeOnCore(void)
       }
       CFTimeInterval t = CACurrentMediaTime();
       if (t - lastReport >= 10) {
-        EmuLog(@"fps=%.1f sound=%.0f ms", (frames - lastFrames) / (t - lastReport), fill * 1000);
+        EmuLog(@"fps=%.1f speed=%dx sound=%.0f ms", (frames - lastFrames) / (t - lastReport), speed,
+               retrodex::soundWaiting(fill, gSampleRate, speed) * 1000);
         lastFrames = frames;
         lastReport = t;
       }
@@ -856,23 +861,18 @@ static void SaveResumeOnCore(void)
   [session setActive:YES error:nil];
   AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:gSampleRate channels:2];
   _engine = [AVAudioEngine new];
+  __block retrodex::SpeedSound sound;
   _source = [[AVAudioSourceNode alloc] initWithFormat:format renderBlock:^OSStatus(
       BOOL *isSilence, const AudioTimeStamp *ts, AVAudioFrameCount count, AudioBufferList *out) {
     float *l = (float *)out->mBuffers[0].mData;
     float *r = out->mNumberBuffers > 1 ? (float *)out->mBuffers[1].mData : nullptr;
     size_t rd = gRingRead.load(std::memory_order_relaxed);
     size_t avail = gRingWrite.load(std::memory_order_acquire) - rd;
-    size_t n = MIN((size_t)count, avail);
-    for (size_t i = 0; i < n; i++) {
-      size_t at = ((rd + i) & (kRing - 1)) * 2;
-      l[i] = gRing[at] / 32768.0f;
-      if (r) r[i] = gRing[at + 1] / 32768.0f;
-    }
-    for (size_t i = n; i < count; i++) {
-      l[i] = 0;
-      if (r) r[i] = 0;
-    }
-    gRingRead.store(rd + n, std::memory_order_release);
+    size_t used = sound.read(gRing, kRing, rd, avail, gSampleRate, gSpeed.load(), count, [l, r](size_t i, int16_t left, int16_t right) {
+      l[i] = left / 32768.0f;
+      if (r) r[i] = right / 32768.0f;
+    });
+    gRingRead.store(rd + used, std::memory_order_release);
     return noErr;
   }];
   [_engine attachNode:_source];
@@ -913,6 +913,7 @@ static void SaveResumeOnCore(void)
 @property (nonatomic) int retroId; // -1 = action button
 @property (nonatomic, copy, nullable) void (^action)(void);
 @property (nonatomic) BOOL pressed;
+@property (nonatomic) BOOL lit; // the speed button while the game goes faster
 @end
 
 @implementation RetrodexEmuButton
@@ -945,20 +946,35 @@ static void SaveResumeOnCore(void)
   [self setNeedsDisplay];
 }
 
+- (void)setLabel:(NSString *)label
+{
+  _label = [label copy];
+  [self setNeedsDisplay];
+}
+
+- (void)setLit:(BOOL)lit
+{
+  _lit = lit;
+  self.alpha = lit ? 0.9 : kButtonAlpha;
+  [self setNeedsDisplay];
+}
+
 - (void)drawRect:(CGRect)rect
 {
   CGRect r = CGRectInset(self.bounds, 1.5, 1.5);
+  UIColor *mint = [UIColor colorWithRed:0x7C / 255.0 green:0xFF / 255.0 blue:0xC4 / 255.0 alpha:1];
+  UIColor *violet = [UIColor colorWithRed:0x5B / 255.0 green:0x3F / 255.0 blue:0xD9 / 255.0 alpha:1];
   UIBezierPath *shape = _round ? [UIBezierPath bezierPathWithOvalInRect:r]
                                : [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:r.size.height / 2];
-  [[UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
+  [_lit && !_pressed ? violet : [UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
   [shape fill];
-  [[UIColor colorWithWhite:1 alpha:0.9] setStroke];
+  [_lit ? mint : [UIColor colorWithWhite:1 alpha:0.9] setStroke];
   shape.lineWidth = 2;
   [shape stroke];
   CGFloat size = _round ? r.size.height * 0.42 : MIN(r.size.height * 0.5, r.size.width / MAX(3.0, _label.length * 0.75));
   NSDictionary *attrs = @{
     NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold],
-    NSForegroundColorAttributeName: UIColor.whiteColor,
+    NSForegroundColorAttributeName: _lit ? mint : UIColor.whiteColor,
   };
   CGSize text = [_label sizeWithAttributes:attrs];
   [_label drawAtPoint:CGPointMake(CGRectGetMidX(r) - text.width / 2, CGRectGetMidY(r) - text.height / 2) withAttributes:attrs];
@@ -1246,6 +1262,7 @@ static __weak RetrodexEmuViewController *gScreen;
   UIButton *_menuButton;
   RetrodexEmuMode _mode;
   BOOL _swapped;
+  __weak RetrodexEmuButton *_speedButton;
   BOOL _menuOpen;
   BOOL _exiting;
   CGRect _gameRect;   // where the picture may go
@@ -1411,6 +1428,7 @@ static __weak RetrodexEmuViewController *gScreen;
       [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(64, 54), oy + 250 * s, 54 * s, 54 * s) round:YES];
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 332 * s, 90 * s, 28 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 332 * s, 90 * s, 28 * s) round:NO];
+      [self speedButton:CGRectMake(right(32, 60), oy + 60 * s, 60 * s, 26 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = CGRectMake(ox + w / 2 - m / 2, oy + 4 * s, m, m);
       break;
@@ -1431,6 +1449,7 @@ static __weak RetrodexEmuViewController *gScreen;
       [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(62, 44), y(708), 44 * s, 44 * s) round:YES];
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 132 * s, y(722), 54 * s, 24 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(ox + 194 * s, y(722), 54 * s, 24 * s) round:NO];
+      [self speedButton:CGRectMake(ox + 162 * s, y(640), 56 * s, 26 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = controller ? CGRectMake(ox + w - m - 6, oy + 6, m, m)
                                      : CGRectMake(ox + w / 2 - m / 2, y(584), m, m);
@@ -1461,6 +1480,7 @@ static __weak RetrodexEmuViewController *gScreen;
       [self button:@"Y" key:RETRO_DEVICE_ID_JOYPAD_Y frame:CGRectMake(right(96, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
       [self button:@"A" key:RETRO_DEVICE_ID_JOYPAD_A frame:CGRectMake(right(8, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
       [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(52, 40), dy + 84 * s, 40 * s, 40 * s) round:YES];
+      [self speedButton:CGRectMake(right(45, 60), oy + 136 * s, 60 * s, 26 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), oy + 92 * s, m, m);
       break;
@@ -1489,7 +1509,7 @@ static __weak RetrodexEmuViewController *gScreen;
   for (UIView *v in views) {
     RetrodexEmuButton *b = [v isKindOfClass:RetrodexEmuButton.class] ? (RetrodexEmuButton *)v : nil;
     CGRect r = CGRectOffset(v.frame, -area.origin.x, -area.origin.y);
-    _home.add(!b ? "+" : b.retroId < 0 ? "SWAP" : b.label.UTF8String, r.origin.x, r.origin.y, r.size.width, r.size.height, b.round);
+    _home.add(!b ? "+" : b == _speedButton ? "SPEED" : b.retroId < 0 ? "SWAP" : b.label.UTF8String, r.origin.x, r.origin.y, r.size.width, r.size.height, b.round);
   }
   // With a controller the menu button is elsewhere, and the buttons are not there.
   if (!controller) {
@@ -1504,6 +1524,10 @@ static __weak RetrodexEmuViewController *gScreen;
       const retrodex::PadKey &k = now.keys[i];
       views[i].frame = CGRectMake(area.origin.x + k.x - k.w / 2, area.origin.y + k.y - k.h / 2, k.w, k.h);
     }
+    // Where the player had moved another button before there was this one: the
+    // menu has the speed too, and "Button layout" shows both to part them.
+    for (const std::string &pair : now.clashes())
+      if (("|" + pair + "|").find("|SPEED|") != std::string::npos) _speedButton.hidden = YES;
   }
   if (_editor) {
     _controls.hidden = YES;
@@ -1561,6 +1585,49 @@ static __weak RetrodexEmuViewController *gScreen;
   b.frame = frame;
   [_controls addSubview:b];
   return b;
+}
+
+- (void)speedButton:(CGRect)frame
+{
+  RetrodexEmuButton *b = [self button:@"1x" key:-1 frame:frame round:NO];
+  __weak RetrodexEmuViewController *weak = self;
+  b.action = ^{ [weak changeSpeed:retrodex::nextSpeed(gSpeed.load())]; };
+  _speedButton = b;
+  [self showSpeed];
+}
+
+- (void)showSpeed
+{
+  int speed = gSpeed.load();
+  _speedButton.label = [NSString stringWithFormat:@"%dx", speed];
+  _speedButton.lit = speed > 1;
+}
+
+- (void)changeSpeed:(int)speed
+{
+  gSpeed.store(speed);
+  EmuLog(@"speed %dx", speed);
+  [self showSpeed];
+}
+
+- (void)pickSpeed
+{
+  UIAlertController *ask = [UIAlertController alertControllerWithTitle:T(@"speedTitle") message:nil
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+  __weak RetrodexEmuViewController *weak = self;
+  for (int speed = 1; speed <= retrodex::kMaxSpeed; speed++) {
+    NSString *name = [NSString stringWithFormat:speed == 1 ? T(@"speedNormal") : @"%dx", speed];
+    UIAlertAction *a = [UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+      [weak changeSpeed:speed];
+      [weak closeMenu];
+    }];
+    [ask addAction:a];
+    if (speed == gSpeed.load()) ask.preferredAction = a;
+  }
+  [ask addAction:[UIAlertAction actionWithTitle:T(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) {
+    [weak closeMenu];
+  }]];
+  [self presentViewController:ask animated:YES completion:nil];
 }
 
 - (void)dpad:(CGRect)frame
@@ -1773,6 +1840,9 @@ static __weak RetrodexEmuViewController *gScreen;
   [menu addAction:[UIAlertAction actionWithTitle:T(@"load") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak showSlots:NO];
   }]];
+  [menu addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:T(@"speed"), gSpeed.load()] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [weak pickSpeed];
+  }]];
   if ([self currentMode] == RetrodexEmuModeDSLandscape) {
     [menu addAction:[UIAlertAction actionWithTitle:T(@"swap") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
       [weak swapScreens];
@@ -1813,6 +1883,7 @@ static __weak RetrodexEmuViewController *gScreen;
     @"rom_size": @(gRomBytes),
     @"layout": _mode == RetrodexEmuModeGBA ? @"GBA" : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
     @"screens_swapped": @(_swapped),
+    @"speed": @(gSpeed.load()),
     @"orientation": b.size.width > b.size.height ? @"landscape" : @"portrait",
     @"screen": [NSString stringWithFormat:@"%.0fx%.0f", b.size.width, b.size.height],
     @"fps": @(gFps),
@@ -2106,6 +2177,7 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_PRESS = seconds during which START and A are pressed in
 //     turn every 2 s (gets past the title screens);
 //   RETRODEX_TEST_EMU_STATES = seconds after the start: save state 3, load it;
+//   RETRODEX_TEST_EMU_SPEED = seconds after the start: the speed button, twice (3x);
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
 //   RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
 //   RETRODEX_TEST_TURN = 1: a DS game on its side.
@@ -2132,6 +2204,13 @@ static void WarnNotSaved(void)
       [me setGamePaused:YES];
       [me moveButtons];
       [me->_editor runTest];
+    });
+  }
+  if (double fast = [env[@"RETRODEX_TEST_EMU_SPEED"] doubleValue]) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(fast * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      RetrodexEmuViewController *me = weak;
+      if (!me) return;
+      for (int i = 0; i < 2; i++) [me changeSpeed:retrodex::nextSpeed(gSpeed.load())];
     });
   }
   if (states > 0) {
@@ -2228,6 +2307,7 @@ static void CoreOptions(NSString *system)
   gTouchButtons.store(0);
   gPadButtons.store(0);
   gPointerDown.store(false);
+  gSpeed.store(1);
   gRingRead.store(0);
   gRingWrite.store(0);
   {

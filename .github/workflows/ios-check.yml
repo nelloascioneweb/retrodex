@@ -199,15 +199,24 @@ jobs:
             xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
             SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/$ROM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
             SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=8 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=12 \
-            SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=20 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
+            SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=18 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=32 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
               xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-$NAME.txt" --stderr="$PWD/shots/emu-$NAME-err.txt" \
               "$DEVICE" io.github.nelloascioneweb.retrodex
-            for i in $(seq -w 1 18); do sleep 3; xcrun simctl io "$DEVICE" screenshot "shots/emu-$NAME-$i.png" >/dev/null 2>&1 || true; done
+            for i in $(seq -w 1 26); do sleep 3; xcrun simctl io "$DEVICE" screenshot "shots/emu-$NAME-$i.png" >/dev/null 2>&1 || true; done
             echo "--- $ROM"; cat "shots/emu-$NAME.txt" || true; tail -30 "shots/emu-$NAME-err.txt" || true
           done
           GAMES="$DATA/Library/Application Support/retrodex"
           echo "--- files"; ls -lR "$GAMES/games" "$GAMES/saves" 2>/dev/null | grep -v "^$" | head -80 || true
           grep -q "retrodex-emu.*fps" shots/emu-*.txt || { echo "::error::no emulator frames"; exit 1; }
+          # Three times faster: a GBA game gets there on any Mac, a DS one (no JIT) as far as it can.
+          fast() { # log least-fps
+            [ -f "$1" ] || return 0
+            FPS=$(sed -n 's/.*fps=\([0-9]*\).* speed=3x.*/\1/p' "$1" | sort -n | tail -1)
+            echo "$1: ${FPS:-no} frames a second at 3x"
+            [ "${FPS:-0}" -gt "$2" ] || { echo "::error::the 3x speed does not work"; exit 1; }
+          }
+          fast shots/emu-GBATests.txt 120
+          fast shots/emu-RetrodexDS.txt 0
           # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
           cp hb/slow-save.gba "$DATA/tmp/slow-save.gba"
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
