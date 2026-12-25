@@ -1,6 +1,5 @@
-0.2.20
+0.2.21
 
-- Hai segnalato un problema? Se vuoi, una notifica sul telefono ti avvisa quando è risolto.
-- Puoi ricevere una notifica anche quando esce una nuova versione (Android).
-- Le notifiche arrivano solo se dici di sì, e si spengono in Impostazioni.
-- Nuovi fan game compatibili.
+- Giochi DS sul telefono: sposta, ingrandisci e inverti i due schermi. Apri il menu e tocca "Posizione tasti e schermo".
+- In verticale gli schermi DS partono più in basso, sotto la fotocamera.
+- Giochi GBA e DS: gioca a velocità 2x o 3x.

@@ -79,6 +79,27 @@ class RetrodexWholeSaveTest < Minitest::Test
     assert_equal "saved", File.binread("Game.rxdata")
   end
 
+  # OneShot: The Pancake Episode saves in at_exit, when the app closes it.
+  def test_saves_while_the_game_closes
+    require "rbconfig"
+    sections = %w[retrodex-path retrodex-whole-save].map { |name| File.read(PRELOAD)[/^# >>> #{name}.*?^# <<< #{name}$/m] }
+    File.write("game.rb", <<~RUBY)
+      module System; def self.puts(_) end; end
+      #{sections.join("\n")}
+      at_exit do
+        File.open("Game.rxdata", "wb") { |f| f.write("saved on closing") }
+        File.open("Other.rxdata", "wb") { |f| f.write("this too") }
+      end
+      begin
+        raise SystemExit
+      rescue IOError
+      end
+    RUBY
+    assert system(RbConfig.ruby, "game.rb")
+    assert_equal ["saved on closing", "this too"], [File.binread("Game.rxdata"), File.binread("Other.rxdata")]
+    assert_equal %w[Game.rxdata Other.rxdata game.rb], files
+  end
+
   def test_closed_by_the_game
     File.open("Game.rxdata", "wb") { |f| f.write("closed"); f.close }
     assert_equal "closed", File.binread("Game.rxdata")

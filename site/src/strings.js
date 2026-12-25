@@ -242,6 +242,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
+  { v: '0.2.21', d: '2026-12-25', items: [
+    ['Nei giochi DS sposti, ingrandisci e inverti i due schermi, su telefono e tablet', 'In verticale gli schermi DS partono più in basso, sotto la fotocamera', 'Giochi GBA e DS a velocità 2x e 3x'],
+    ['In DS games you can move, resize and swap the two screens, on phones and tablets', 'Held upright, the DS screens start lower, below the camera', 'GBA and DS games at 2x and 3x speed'],
+    ['En los juegos de DS mueves, agrandas e inviertes las dos pantallas, en móvil y tableta', 'En vertical, las pantallas de DS empiezan más abajo, debajo de la cámara', 'Juegos de GBA y DS a velocidad 2x y 3x'],
+    ['Dans les jeux DS, tu déplaces, agrandis et inverses les deux écrans, sur téléphone et tablette', 'À la verticale, les écrans DS commencent plus bas, sous la caméra', 'Jeux GBA et DS en vitesse 2x et 3x']] },
   { v: '0.2.20', d: '2026-12-25', items: [
     ['Se segnali un problema, una notifica ti avvisa quando è risolto', 'Una notifica anche quando esce una nuova versione, su Android', 'Le notifiche arrivano solo se dici di sì', 'Nuovi fan game compatibili'],
     ['If you report a problem, a notification tells you when it’s fixed', 'A notification when a new version is out too, on Android', 'Notifications only arrive if you say yes', 'More fan games supported'],

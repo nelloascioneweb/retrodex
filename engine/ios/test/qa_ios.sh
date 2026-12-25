@@ -55,6 +55,7 @@ build_preload() { # $1 = parts
     [ $NAME = gadir ] && cat "$QA/gadir.rb"
     [ $NAME = copper ] && cat "$QA/copper.rb"
     [ $NAME = sevii ] && cat "$QA/sevii.rb"
+    [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
   } > "$PRE"
 }
@@ -70,6 +71,7 @@ launch() { # $1 = cfg options
   local i
   for i in 1 2 3 4 5 6; do
     SIMCTL_CHILD_RETRODEX_TEST_PRELOAD="$PRE" SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME" SIMCTL_CHILD_RETRODEX_TEST_PRESS_A=30 \
+    SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=${TIMES:-1} \
       xcrun simctl launch --stdout="$OUT/stdout-$TAG.txt" --stderr="$OUT/stderr-$TAG.txt" \
       "$DEVICE" $APP >/dev/null && return 0
     echo "launch refused, retry $i"; sleep 5
@@ -119,13 +121,19 @@ run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
 
 run maps "names events maps" "" 150
 run play "play" "bmap: $BMAP, $WILD" 40
-run media "data audio images" "" 60
+# OneShot is not a Pokemon game: no species, trainers and items to look at.
+if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "data audio images" "" 60; fi
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
 # Saving, where the game's file has a check of its own (gsave.txt): Gadir
 # (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back), Sevii Islands.
 grep -qs "def part_gsave$" "$QA/$NAME.rb" && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
-# A save check that found something wrong fails the game too.
-cat "$OUT"/gsave*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
+# The game closes itself as when the player goes back to the Library, and starts
+# again in the same app: on iPhone the same Ruby runs both.
+grep -qs "def part_gclose$" "$QA/$NAME.rb" && TIMES=2 run gclose "gclose" "append: true," 5
+# OneShot: an error that stopped a part.
+[ $NAME = oneshot ] && cat "$OUT"/*/fatal.txt 2>/dev/null | sed 's/^/oneshot fatal: /' >> "$OUT/problems.txt"
+# A check that found something wrong fails the game too.
+cat "$OUT"/*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]

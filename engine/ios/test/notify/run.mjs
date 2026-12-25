@@ -21,7 +21,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Stands in for Supabase (/rest/v1/rpc/…) and answers the test (/test/…). */
 const calls = [];
-let fixed = [];
+// An error the app sent by itself, fixed before the player was ever asked.
+let fixed = [{ id: 1, kind: 'ruby', game_title: 'Notify Test', note: { en: 'An-error-nobody-wrote-about' }, resolved_at: new Date().toISOString() }];
 const last = (name) => calls.findLast(([n]) => n === name)?.[1];
 async function until(test) {
   for (let i = 0; i < 40; i++, await wait(500)) if (test()) return;
@@ -29,7 +30,7 @@ async function until(test) {
 }
 const texts = {
   skip: en.guide.skip,
-  askOld: en.notify.reportsAskOld,
+  askError: en.notify.reportsAskError,
   yes: en.notify.yes,
   on: en.notify.reportsOn,
   ok: en.notify.ok,
@@ -77,7 +78,7 @@ const server = createServer((q, res) => {
       calls.push([name, sent]);
       if (/^\w+$/.test(name)) console.log('app:', name);
       if (name === 'retrodex_resolved_seen') fixed = fixed.filter((r) => !sent.ids.includes(r.id));
-      answer = { retrodex_resolved: fixed, retrodex_has_open_report: true }[name] ?? null;
+      answer = { retrodex_resolved: fixed, retrodex_waiting: 'error' }[name] ?? null;
     }
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
   });

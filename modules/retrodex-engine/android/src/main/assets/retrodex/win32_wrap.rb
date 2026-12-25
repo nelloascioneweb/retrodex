@@ -999,12 +999,16 @@ module RetrodexWholeSave
 	# Calls the block with the name to write to, then puts the file in its place.
 	def self.write(to)
 		part = "#{to}.part"
-		error = $!
+		failed = false
 		begin
 			yield part
+		rescue Exception
+			failed = true
+			raise
 		ensure
 			# Also after a "return" or "break" in the game's block: only an error leaves the old save.
-			$!.equal?(error) ? put(part, to) : (File.delete(part) rescue nil)
+			# Not told from $!: it changes by itself in a game that saves while it closes (at_exit).
+			failed ? (File.delete(part) rescue nil) : put(part, to)
 		end
 	end
 
@@ -1137,6 +1141,80 @@ module RetrodexExit
 end
 [Kernel.singleton_class, Process.singleton_class, Object].each { |k| k.prepend(RetrodexExit) }
 # <<< retrodex-exit
+
+# >>> retrodex-hidden-scripts (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# OneShot: The Pancake Episode keeps its scripts in Data/xScripts.rxdata, a name
+# written in its own engine: the Scripts.rxdata that Game.ini names holds one
+# empty script, so the game ended at once without a word. Here the real scripts
+# take the place of the empty ones. The engine has already counted those and
+# runs only the first: a loader is put there, which runs all the others. The
+# array is the engine's own and must stay the same object.
+module RetrodexHiddenScripts
+	FILE = 'Data/xScripts.rxdata'
+	LOADER = ['', 'Retrodex loader', '', 'RetrodexHiddenScripts.play']
+
+	def self.active?
+		@active ? true : false
+	end
+
+	def self.empty?(scripts)
+		scripts.is_a?(Array) && !scripts.empty? && scripts.all? { |s| s.is_a?(Array) && s[3].to_s.strip.empty? }
+	end
+
+	def self.read(file)
+		require 'zlib' unless defined?(Zlib)
+		File.open(file, 'rb') { |f| Marshal.load(f) }.map do |id, name, code|
+			[id, name.to_s, code, Zlib::Inflate.inflate(code).force_encoding(Encoding::UTF_8)]
+		end
+	end
+
+	def self.run(file = FILE)
+		return unless empty?($RGSS_SCRIPTS) && File.file?(file)
+		$RGSS_SCRIPTS.replace([LOADER] + read(file))
+		@active = true
+		System.puts("[Retrodex] #{$RGSS_SCRIPTS.length - 1} scripts read from #{file}")
+	rescue StandardError => e
+		System.puts("[Retrodex] #{file} not read: #{e.class}: #{e.message}") rescue nil
+	end
+
+	# Each script has its own local variables, as in the engine. Errors go through
+	# with the script's name; after a reset (F12) the engine calls this again.
+	def self.play
+		keep_at_exit if one_ruby?
+		$RGSS_SCRIPTS.drop(1).each_with_index do |s, i|
+			eval(s[3], TOPLEVEL_BINDING.dup, format('%03d:%s', i, s[1]), 1)
+		end
+	ensure
+		run_at_exit
+	end
+
+	# On iPhone every game runs in the same Ruby (engine patch 0102), which does
+	# not end with the game: what the game leaves for at_exit (its save on
+	# closing) would never run. There it runs when the scripts end.
+	def self.one_ruby?
+		RUBY_PLATFORM =~ /darwin/ && !$RETRODEX_DESKTOP ? true : false
+	end
+
+	def self.keep_at_exit
+		@at_exit = []
+		kept = @at_exit
+		Kernel.send(:define_method, :at_exit) { |&block| kept << block; block }
+		Kernel.send(:private, :at_exit)
+	end
+
+	# The last one first, as Ruby does; one that fails does not stop the others.
+	def self.run_at_exit
+		while (block = @at_exit&.pop)
+			begin
+				block.call
+			rescue Exception => e
+				System.puts("[Retrodex] on closing: #{e.class}: #{e.message}") rescue nil
+			end
+		end
+	end
+end
+RetrodexHiddenScripts.run
+# <<< retrodex-hidden-scripts
 
 # >>> retrodex-script-names (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Two things RPG Maker XP let a game do that the engine and Retrodex do not
@@ -7727,6 +7805,332 @@ module RetrodexSevii
 end
 # <<< retrodex-sevii
 
+# >>> retrodex-oneshot (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# OneShot: The Pancake Episode (free, by Future Cat). Its engine is a fork of mkxp
+# with modules that ours does not have: here is what the game's scripts use of
+# them (the values are those of the fork, github.com/elizagamedev/mkxp-oneshot).
+# The rest is the phone's buttons and the save that the game promises.
+module RetrodexOneShot
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri i menu'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Menu: istruzioni e impostazioni (anche START)'],
+			['Y', 'Inventario'],
+			['R', 'Salta i testi, se attivo nelle impostazioni'],
+			['SELECT', "Metti via l'oggetto scelto"],
+		],
+		'en' => [
+			[:dpad, 'Move and go through the menus'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Menu: notes and settings (START too)'],
+			['Y', 'Inventory'],
+			['R', 'Skip text, if turned on in the settings'],
+			['SELECT', 'Put away the chosen item'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre los men\u00fas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Men\u00fa: notas y ajustes (tambi\u00e9n START)"],
+			['Y', 'Inventario'],
+			['R', "Omite el texto, si lo activas en los ajustes"],
+			['SELECT', 'Guarda el objeto elegido'],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les menus"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Menu : notes et param\u00e8tres (START aussi)"],
+			['Y', 'Inventaire'],
+			['R', "Passe le texte, si activ\u00e9 dans les param\u00e8tres"],
+			['SELECT', "Range l'objet choisi"],
+		],
+	}
+
+	# The languages the game has, by the app's code; English for the others.
+	LANGUAGES = { 'es' => 'es', 'fr' => 'fr', 'ja' => 'ja', 'ko' => 'ko', 'tr' => 'tr', 'zh' => 'zh_CN' }
+
+	def self.language
+		LANGUAGES.fetch($RETRODEX_LANG.to_s.downcase, 'en')
+	end
+
+	# SELECT is A on a keyboard: "Deactivate", as the Back button in the original.
+	KEYS = { ACTION: :C, CANCEL: :B, MENU: :A, ITEMS: :Z, RUN: :B, DEACTIVATE: :X }
+
+	def self.add_input(input)
+		KEYS.each { |name, key| input.const_set(name, input.const_get(key)) unless input.const_defined?(name, false) }
+		# Closing is the app's business: the engine ends the game by itself.
+		input.define_singleton_method(:quit?) { false } unless input.respond_to?(:quit?)
+	end
+
+	# Two volumes, 0 to 100: one for the music (BGM and ME), one for the sounds
+	# (BGS and SE). Kept here as whole numbers: the engine's own bgm_volume loses
+	# one now and then (29 comes back as 28) and the setting would not go up.
+	module Volume
+		# The old methods are held here and not under another name: on iPhone the
+		# next game finds the same Audio, with its own methods put back.
+		def self.add(audio)
+			volumes = { bgm: 100, sfx: 100 }
+			playing = nil
+			%i[me bgs se].each do |kind|
+				old = audio.method(:"#{kind}_play")
+				audio.define_singleton_method(:"#{kind}_play") do |file, volume = 100, *rest|
+					playing = [file, volume, *rest] if kind == :bgs
+					old.call(file, (volume * volumes[kind == :me ? :bgm : :sfx] / 100).to_i, *rest)
+				end
+			end
+			%i[bgs_stop bgs_fade].each do |name|
+				old = audio.method(name)
+				audio.define_singleton_method(name) do |*args|
+					playing = nil
+					old.call(*args)
+				end
+			end
+			audio.define_singleton_method(:bgm_volume) { volumes[:bgm] }
+			audio.define_singleton_method(:sfx_volume) { volumes[:sfx] }
+			audio.define_singleton_method(:bgm_volume=) do |value|
+				volumes[:bgm] = value.to_i.clamp(0, 100)
+				bgm_set_volume(volumes[:bgm])
+			end
+			# Also the sound that is playing: the same file goes on, at the new volume.
+			audio.define_singleton_method(:sfx_volume=) do |value|
+				volumes[:sfx] = value.to_i.clamp(0, 100)
+				bgs_play(*playing) if playing
+			end
+		end
+	end
+
+	module Engine
+		module Msg
+			INFO, YESNO, WARN, ERR = 0, 1, 2, 3
+		end
+		OS = 'retrodex'
+		DE = ''
+		JOURNAL = ''
+		# The scripts want a name; this episode never shows it. Not the one of the
+		# phone or of the account.
+		USER_NAME = 'Player'
+
+		class << self
+			def crc32(text)
+				Zlib.crc32(text)
+			end
+
+			# Only damaged saves ask for it in this episode.
+			def msgbox(_type, text = '', *)
+				RetrodexSource.log("OneShot: #{text}")
+				RetrodexSaveCheck.show.call(text.to_s.strip)
+				true
+			end
+
+			# Buttons of the original's windows, its close button, its puzzles.
+			%i[set_yes_no allow_exit exiting shake reset_obscured].each { |m| define_method(m) { |*| nil } }
+
+			def obscured_cleared?
+				false
+			end
+
+			def textinput(*)
+				''
+			end
+		end
+	end
+
+	# "Enabled" only makes the game take LANG: without Steam it is always English.
+	module SteamStub
+		LANG = nil
+
+		def self.enabled?
+			true
+		end
+
+		def self.unlock(*) end
+		def self.lock(*) end
+
+		def self.unlocked?(*)
+			false
+		end
+	end
+
+	# A second program and the computer's wallpaper: nothing here.
+	module JournalStub
+		def self.active?
+			false
+		end
+
+		def self.set(*) end
+		def self.setLang(*) end
+	end
+
+	module WallpaperStub
+		def self.set(*) end
+		def self.reset(*) end
+	end
+
+	def self.save_folder
+		dir = ENV['RETRODEX_SAVE_DIR'].to_s
+		dir = System.data_directory.to_s if dir.empty?
+		dir.sub(%r{[/\\]+\z}, '')
+	end
+
+	def self.add_modules
+		require 'zlib' unless defined?(Zlib)
+		%i[SAVE_PATH GAME_PATH DOCS_PATH].each { |name| Engine.const_set(name, save_folder) unless Engine.const_defined?(name, false) }
+		Engine.const_set(:LANG, language) unless Engine.const_defined?(:LANG, false)
+		{ Oneshot: Engine, Steam: SteamStub, Journal: JournalStub, Wallpaper: WallpaperStub }.each do |name, mod|
+			Object.const_set(name, mod) unless Object.const_defined?(name)
+		end
+		add_input(Input)
+		Volume.add(Audio)
+		# Maps that go round: none in this episode.
+		Tilemap.send(:attr_accessor, :wrapping) unless Tilemap.method_defined?(:wrapping=)
+		# A puzzle of OneShot with the window's position, not in this episode.
+		Sprite.send(:attr_accessor, :obscured) unless Sprite.method_defined?(:obscured=)
+		add_texts(Bitmap)
+	end
+
+	# The game's translated texts are objects of its own that turn into strings when
+	# asked (to_str), as its engine did: ours wants the string.
+	def self.add_texts(bitmap)
+		%i[draw_text text_size].each do |name|
+			old = bitmap.instance_method(name)
+			bitmap.send(:define_method, name) do |*args|
+				old.bind_call(self, *args.map { |a| !a.is_a?(String) && a.respond_to?(:to_str) ? a.to_str : a })
+			end
+		end
+	end
+
+	# The save. "Closing the game will save your progress. This game also autosaves
+	# after some key events", its instructions say, but a variable that the story of
+	# OneShot sets, and this episode never does, stopped every save. It saves when
+	# an event ends (and on closing, as it already tried to), from the end of the
+	# introduction. The names end in .rxdata, the saves that the app exports and
+	# keeps in the cloud.
+	UNSET = '  if ($game_variables[3] == 0)'
+	SAVES = [
+		["Oneshot::SAVE_PATH + '/save.dat'", "Oneshot::SAVE_PATH + '/save.rxdata'"],
+		["Oneshot::SAVE_PATH + '/p-settings.dat'", "Oneshot::SAVE_PATH + '/p-settings.rxdata'"],
+		*([[UNSET, '  if ($game_map.map_id == $data_system.start_map_id)']] * 2),
+		# Every copy damaged too: the save is put aside, not deleted.
+		["\t\t  File.delete(SAVE_FILE_NAME)\n", "\t\t  File.rename(SAVE_FILE_NAME, SAVE_FILE_NAME + '.damaged')\n"],
+		["All save backups corrupt!  Deleting corrupt save and shutting down.", "All the copies of the save are damaged. It was put aside: open the game again to start over."],
+		# A copy is missing when the app was closed while it moved them: the search
+		# stopped there, with good ones after it.
+		*%w[save p-settings].map { |name|
+			line = "\t    if !File.exists?(Oneshot::SAVE_PATH + \"/save_backups/#{name}\" + (i).to_s + \".bk\")\n"
+			[line, line.sub("if ", "next if i < 6 && ") + line]
+		},
+		["  return FileTest.exist?(SAVE_FILE_NAME)\n", "  return RetrodexOneShot.save?(SAVE_FILE_NAME)\n"],
+		["def quit_game_no_save\n", "def quit_game_no_save\n  RetrodexOneShot.finish(SAVE_FILE_NAME)\n"],
+		["  File.open(filename, 'wb') do |file|\n    # Wrire", "  retrodex_player = RetrodexOneShot::Trainer.of($game_oneshot)\n  File.open(filename, 'wb') do |file|\n    # Wrire"],
+		["    Marshal.dump($game_temp.footstep_sfx , file)\n  end\nend\n\ndef write_perma_flags", "    Marshal.dump($game_temp.footstep_sfx , file)\n    Marshal.dump(retrodex_player, file)\n  end\nend\n\ndef write_perma_flags"],
+	]
+
+	# The app's cloud tells two playthroughs apart by the number that Pokemon games
+	# give the player (src/cloud/core/match.ts), and this game has none. It gets
+	# one with the first save of a new game. It stays in an object that the game
+	# saves, as a plain number, and is written again after everything the game
+	# reads: the save also opens where this class does not exist.
+	class Trainer
+		def self.of(game)
+			id = game.instance_variable_get(:@retrodex_id) || game.instance_variable_set(:@retrodex_id, rand(1..0xfffffffe))
+			new.tap { |t| t.instance_variable_set(:@id, id) }
+		end
+	end
+	FRAME = [["      # Frame update\n      update\n", "      # Frame update\n      update\n      RetrodexOneShot.autosave\n"]]
+	# A damaged file of the settings stopped the game at every start.
+	SETTINGS_FILE = [['$persistent = Marshal.load(file)', '$persistent = (Marshal.load(file) rescue Persistent.new)']]
+
+	def self.autosave
+		busy = $game_system.map_interpreter.running? || $game_temp.player_transferring || !$scene.is_a?(Scene_Map)
+		ended = @busy && !busy
+		@busy = busy
+		TOPLEVEL_BINDING.receiver.send(:save) if ended
+	rescue SystemCallError, IOError => e
+		RetrodexSource.log("OneShot: not saved: #{e.class}: #{e.message}")
+	end
+
+	# The story is over: the next time it starts from the title. The file stays,
+	# nearly empty: if it were deleted the cloud would bring the old one back.
+	def self.finish(file)
+		File.open(file, 'wb') { |f| Marshal.dump(nil, f) } if File.exist?(file)
+	rescue SystemCallError => e
+		RetrodexSource.log("OneShot: end not noted: #{e.class}")
+	end
+
+	def self.save?(file)
+		File.file?(file) && File.size(file) > 16
+	end
+
+	# The settings: "Configure Controls (Press F1)" is the original's window, and
+	# a phone has no windows to leave the full screen for.
+	def self.hidden
+		$RETRODEX_DESKTOP ? [8] : [2, 8]
+	end
+
+	def self.step(index, by, size)
+		loop do
+			index = (index + by) % size
+			return index unless hidden.include?(index)
+		end
+	end
+
+	def self.row(index)
+		index - hidden.count { |i| i < index }
+	end
+
+	def self.setting(text)
+		text.to_s.sub('(R)') { "(#{RetrodexControls.label('R')})" }
+	end
+
+	NAME = 'spr.bitmap.draw_text(0, 0, spr.bitmap.width, spr.bitmap.height, @data[i])'
+	SETTINGS = [
+		['ITEM_SPACING * i', 'ITEM_SPACING * RetrodexOneShot.row(i)'],
+		['if @visible == false', 'if @visible == false || RetrodexOneShot.hidden.include?(i)'],
+		*([[NAME, NAME.sub('@data[i]', 'RetrodexOneShot.setting(@data[i])')]] * 2),
+		['@index = (@index - 1) % @data.size', '@index = RetrodexOneShot.step(@index, -1, @data.size)'],
+		['@index = (@index + 1) % @data.size', '@index = RetrodexOneShot.step(@index, 1, @data.size)'],
+	]
+
+	CONTROLS_PICTURE = %r{[/\\]Pictures[/\\](\w+[/\\])?instruction1(\.png)?\z}i
+	OTHER_PICTURE = %r{[/\\]Pictures[/\\](\w+[/\\])?instruction4(\.png)?\z}i
+
+	def self.draw_controls(b)
+		page = Bitmap.new(512, 384)
+		RetrodexControls.draw_page(page, RetrodexControls.pick(ROWS), :continue)
+		b.stretch_blt(b.rect, page, page.rect)
+		page.dispose
+	end
+
+	# "Although fullscreen is an option, the game is best in windowed mode": the
+	# first lines of the page, at the same height in every language.
+	def self.draw_other(b)
+		b.fill_rect(12, 48, 296, 74, b.get_pixel(14, 44))
+	end
+
+	def self.game?
+		RetrodexHiddenScripts.active? && $RGSS_SCRIPTS.any? { |s| s[1] == 'Game_Oneshot' }
+	end
+
+	def self.run
+		return unless game?
+		add_modules
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('SaveLoad', 'OneShot: the promised save', SAVES) && patch.call('Scene_Map', 'OneShot: autosave', FRAME)
+		patch.call('Persistent', 'OneShot: damaged settings', SETTINGS_FILE)
+		patch.call('Window_Settings', 'OneShot: no PC settings', SETTINGS)
+		RetrodexControls.replace_picture(CONTROLS_PICTURE, 640, 480) { |b| draw_controls(b) }
+		RetrodexControls.modify_picture(OTHER_PICTURE) { |b| draw_other(b) } unless $RETRODEX_DESKTOP
+		RetrodexSource.log('OneShot: ready')
+	rescue Exception => e
+		RetrodexSource.log("OneShot changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-oneshot
+
 # >>> retrodex-slot-keys (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # The slot machine of nearly every Essentials game says "C STOP" and "X EXIT"
 # at the top of its picture (Reborn: Z), the PC's keys. On the phone the discs
@@ -8458,7 +8862,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexSevii]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexSevii, RetrodexOneShot]
 	end
 
 	def self.rows
@@ -8646,6 +9050,7 @@ RetrodexAfricanvs.run
 RetrodexGadir.run
 RetrodexCopper.run
 RetrodexSevii.run
+RetrodexOneShot.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run

@@ -91,14 +91,14 @@ behalf. It is used only to give you your saves back, and is never sold or shared
 
 ### 6. Notifications on the phone (only if you say yes)
 
-Retrodex can send you a notification when a problem you reported is fixed and,
-separately, when a new version is out (Android only). It asks you first, and
+Retrodex can send you a notification when there is news on a problem you had (one you
+reported, or an error that Retrodex sent us by itself) and, separately, when a new version is out (Android only). It asks you first, and
 nothing in this section is kept before you say yes. If you do, our database at
 Supabase keeps:
 
 - the **notification code** of the app on your phone, which is needed to deliver
   the notification;
-- the installation ID of error reports, to know which reports are yours;
+- the installation ID of error reports, to know which reports came from your phone;
 - the language, the time zone difference (so nothing arrives at night), the
   version of the app and where it comes from (GitHub, Google Play or App Store);
 - which of the two notifications you want.
@@ -120,7 +120,7 @@ stored together with error reports or with your account.
 ## Permissions
 
 - **Internet**: error reports, players online counter, cover art, updates and, if you sign in, cloud saves.
-- **Notifications**: asked only if you want to know when a problem you reported is fixed or a new version is out.
+- **Notifications**: asked only if you want to know when a problem you had is fixed or a new version is out.
 - **Vibration**: feedback of the on-screen buttons.
 - Games, patches and covers are chosen by you with Android's file picker; the app
   has no access to your other files.
@@ -261,13 +261,13 @@ conto. Servono solo a ridarti i tuoi salvataggi e non vengono mai venduti né co
 
 ### 6. Notifiche sul telefono (solo se dici di sì)
 
-Retrodex può mandarti una notifica quando un problema che hai segnalato è risolto e,
-separatamente, quando esce una nuova versione (solo su Android). Te lo chiede prima, e
+Retrodex può mandarti una notifica quando ci sono novità su un problema che hai avuto
+(segnalato da te, o un errore che Retrodex ci ha inviato da solo) e, separatamente, quando esce una nuova versione (solo su Android). Te lo chiede prima, e
 finché non dici di sì non viene conservato niente di quanto scritto qui. Se accetti, il nostro
 database su Supabase conserva:
 
 - il **codice per le notifiche** dell'app sul tuo telefono, necessario per consegnarle;
-- il codice di installazione dei rapporti di errore, per sapere quali segnalazioni sono tue;
+- il codice di installazione dei rapporti di errore, per sapere quali rapporti arrivano dal tuo telefono;
 - la lingua, la differenza di fuso orario (così non arriva niente di notte), la
   versione dell'app e da dove arriva (GitHub, Google Play o App Store);
 - quali delle due notifiche vuoi.
@@ -289,7 +289,7 @@ viene salvato insieme ai rapporti di errore né all'account.
 ## Permessi
 
 - **Internet**: rapporti di errore, contatore dei giocatori online, copertine, aggiornamenti e, se accedi, salvataggi nel cloud.
-- **Notifiche**: chieste solo se vuoi sapere quando un problema segnalato è risolto o esce una nuova versione.
+- **Notifiche**: chieste solo se vuoi sapere quando un problema che hai avuto è risolto o esce una nuova versione.
 - **Vibrazione**: risposta dei tasti sullo schermo.
 - Giochi, patch e copertine li scegli tu con il selettore file di Android; l'app
   non accede agli altri tuoi file.
