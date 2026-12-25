@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Image } from 'expo-image';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useWideWindow } from '@/hooks/use-wide-window';
@@ -15,11 +15,17 @@ type Props = {
   footer?: ReactNode;
 };
 
+const EDGES: Edge[] = ['top', 'left', 'right'];
+// On iPhone and iPad the page goes on behind the tab bar: iOS moves the end of
+// a scrolling page above it by itself, not the footer. On Android and on the
+// computer the page already ends above the bar.
+const FOOTER_EDGES: Edge[] = Platform.OS === 'ios' ? [...EDGES, 'bottom'] : EDGES;
+
 /** Common page frame: safe area, dark background, big title. */
 export function Screen({ title, headerRight, children, footer }: Props) {
   const wide = useWideWindow();
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.safeArea} edges={footer ? FOOTER_EDGES : EDGES}>
       {/* Scrolls only when the content is taller than the screen, with no bounce or glow. */}
       {/* "handled": without it, the first tap on a button of a box with a text field only closed the keyboard. */}
       <ScrollView

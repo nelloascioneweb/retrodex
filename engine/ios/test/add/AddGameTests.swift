@@ -1,0 +1,168 @@
+import XCTest
+
+/// The app touched as a player does. First "Add game": "Import" is in sight
+/// above the tab bar, a tap on it brings the game to the Library; then the
+/// file picker, a game's menu, Settings, the account and the buttons drawn
+/// over a game. Started by run.sh, which gives the files.
+final class AddGameTests: XCTestCase {
+  let app = XCUIApplication(bundleIdentifier: "io.github.nelloascioneweb.retrodex")
+  let env = ProcessInfo.processInfo.environment
+
+  override func setUp() { continueAfterFailure = false }
+
+  func picture(_ name: String) throws {
+    let file = "\(env["ADD_PICTURES"]!)/\(env["ADD_NAME"]!)-\(name).png"
+    try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: file))
+  }
+
+  func add(_ files: String, _ name: String) throws {
+    app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
+    app.launch()
+    let library = app.tabBars.buttons["Libreria"].firstMatch
+    // The guide of the first start.
+    let skip = app.buttons["Salta"].firstMatch
+    for _ in 0..<60 where !skip.exists && !library.isHittable { sleep(1) }
+    if skip.waitForExistence(timeout: 5) { skip.tap() }
+
+    var link = URLComponents(string: "retrodex:///add")!
+    link.queryItems = [URLQueryItem(name: "dropped", value: env[files]!), URLQueryItem(name: "at", value: name)]
+    app.open(link.url!)
+
+    let button = app.buttons["Importa"].firstMatch
+    let there = button.waitForExistence(timeout: 60)
+    sleep(2)
+    try picture(name)
+    XCTAssertTrue(there, "No import button\n\(app.debugDescription)")
+    let bar = app.tabBars.firstMatch
+    print("add test: \(name) button \(button.frame) bar \(bar.exists ? "\(bar.frame)" : "none") window \(app.windows.firstMatch.frame)")
+    XCTAssertTrue(button.isHittable, "The import button is covered")
+    if bar.exists { XCTAssertFalse(button.frame.intersects(bar.frame), "The import button is behind the tab bar") }
+    XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame), "The import button is off the screen")
+    button.tap()
+    XCTAssertTrue(button.waitForNonExistence(timeout: 60), "Still on the page")
+    sleep(2)
+    try picture("\(name)-done")
+  }
+
+  func test1Game() throws { try add("ADD_GAME", "game") }
+  func test2GameAndPatch() throws { try add("ADD_GAME_PATCH", "patch") }
+
+  /// The app on its Library, with the guide out of the way.
+  func open() {
+    app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
+    app.launch()
+    let skip = app.buttons["Salta"].firstMatch
+    let library = app.tabBars.buttons["Libreria"].firstMatch
+    for _ in 0..<60 where !skip.exists && !library.isHittable { sleep(1) }
+    if skip.waitForExistence(timeout: 3) { skip.tap() }
+  }
+
+  /// In sight and not under something else, after scrolling to it if needed.
+  @discardableResult
+  func reach(_ element: XCUIElement, _ what: String, scroll: Bool = false) -> XCUIElement {
+    XCTAssertTrue(element.waitForExistence(timeout: 30), "Not on the screen: \(what)\n\(app.debugDescription)")
+    if scroll { for _ in 0..<12 where !element.isHittable { app.swipeUp() } }
+    XCTAssertTrue(element.isHittable, "Covered: \(what) \(element.frame)")
+    let bar = app.tabBars.firstMatch
+    if bar.exists && bar.isHittable && bar.frame.minY > app.frame.midY {
+      XCTAssertLessThanOrEqual(element.frame.minY, bar.frame.minY - 20, "Behind the tab bar: \(what)")
+    }
+    print("add test: reached \(what) \(element.frame)")
+    return element
+  }
+
+  /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
+  func test3FilePicker() throws {
+    open()
+    app.tabBars.buttons["Aggiungi"].firstMatch.tap()
+    reach(app.buttons["Scegli file"].firstMatch, "choose a file").tap()
+    let file = app.cells.matching(NSPredicate(format: "label CONTAINS 'Picked'")).firstMatch
+    if !file.waitForExistence(timeout: 15) {
+      try picture("picker")
+      app.buttons.matching(NSPredicate(format: "label IN {'Sfoglia', 'Browse'}")).allElementsBoundByIndex.last?.tap()
+      let phone = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Su iPhone' OR label BEGINSWITH 'Su iPad' OR label BEGINSWITH 'On My' OR label CONTAINS[c] 'mio iP'")).firstMatch
+      if phone.waitForExistence(timeout: 10) { phone.tap() }
+    }
+    try picture("picker-files")
+    XCTAssertTrue(file.waitForExistence(timeout: 20), "The zip is not in the picker\n\(app.debugDescription)")
+    file.tap()
+    reach(app.buttons["Importa"].firstMatch, "import after picking")
+    try picture("picked")
+  }
+
+  /// Every action of a game's menu, and the way out of it.
+  func test4GameMenu() throws {
+    open()
+    app.tabBars.buttons["Libreria"].firstMatch.tap()
+    reach(app.buttons["Opzioni"].firstMatch, "options of the game").tap()
+    reach(app.buttons["Rinomina"].firstMatch, "rename")
+    let delete = app.buttons["Elimina gioco"].firstMatch
+    reach(app.buttons["Annulla"].firstMatch, "close the menu")
+    try picture("menu")
+    for _ in 0..<5 where !delete.isHittable { app.buttons["Rinomina"].firstMatch.swipeUp() }
+    reach(delete, "delete the game")
+    app.buttons["Annulla"].firstMatch.tap()
+    XCTAssertTrue(delete.waitForNonExistence(timeout: 10), "The menu stays open")
+  }
+
+  /// Settings down to its last line, and the page of the account.
+  func test5Settings() throws {
+    open()
+    app.tabBars.buttons["Impostazioni"].firstMatch.tap()
+    try picture("settings")
+    let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Account'")).firstMatch
+    if account.waitForExistence(timeout: 10) {
+      reach(account, "account").tap()
+      reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Google'")).firstMatch, "sign in with Google")
+      reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Apple'")).firstMatch, "sign in with Apple")
+      try picture("account")
+      reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Indietro'")).firstMatch, "back").tap()
+    } else { print("add test: no account in this build") }
+    reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rivedi la guida'")).firstMatch, "guide", scroll: true)
+    reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Per esperti'")).firstMatch, "for experts", scroll: true)
+    for _ in 0..<15 { app.swipeUp(velocity: .fast) }
+    sleep(1)
+    try picture("settings-end")
+  }
+
+  /// The buttons drawn over a game, with real touches. The game writes down
+  /// the keys it gets (touch_game.rb) and run.sh reads them.
+  func test6Pad() throws {
+    try add("ADD_TOUCH", "touch")
+    app.tabBars.buttons["Libreria"].firstMatch.tap()
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Touch Test'")).firstMatch
+    reach(game, "the game", scroll: true).tap()
+    let menu = app.buttons["Menu"].firstMatch
+    XCTAssertTrue(menu.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    sleep(4)
+    try picture("pad")
+    // They have no names for accessibility: they are drawn before the menu button, in this order.
+    guard let keys = try siblings(of: "Menu", in: app.snapshot()), keys.count >= 9 else {
+      return XCTFail("The buttons of the pad are not there\n\(app.debugDescription)")
+    }
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    func press(_ r: CGRect, _ x: CGFloat, _ y: CGFloat) {
+      origin.withOffset(CGVector(dx: r.minX + r.width * x, dy: r.minY + r.height * y)).press(forDuration: 0.3)
+    }
+    let pad = keys[0]
+    for (x, y) in [(0.5, 0.15), (0.5, 0.85), (0.15, 0.5), (0.85, 0.5)] { press(pad, x, y) }
+    for r in keys[1..<9] { press(r, 0.5, 0.5) }
+    print("add test: pad \(keys[0..<9]) window \(app.frame)")
+    menu.tap()
+    reach(app.buttons["Segnala un problema"].firstMatch, "report from the game")
+    reach(app.buttons["Chiudi"].firstMatch, "close the game's menu")
+    try picture("game-menu")
+    reach(app.buttons["Torna alla libreria"].firstMatch, "back to the Library").tap()
+    XCTAssertTrue(app.tabBars.buttons["Libreria"].firstMatch.waitForExistence(timeout: 60), "Not back in the Library")
+    sleep(2)
+    try picture("back")
+  }
+
+  func siblings(of label: String, in node: XCUIElementSnapshot) throws -> [CGRect]? {
+    if let i = node.children.firstIndex(where: { $0.label == label && $0.elementType == .button }), i >= 9 {
+      return node.children[(i - 9)..<i].map(\.frame)
+    }
+    for c in node.children { if let found = try siblings(of: label, in: c) { return found } }
+    return nil
+  }
+}
