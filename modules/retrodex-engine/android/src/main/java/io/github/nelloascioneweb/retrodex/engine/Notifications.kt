@@ -125,7 +125,7 @@ class NotificationOpenActivity : Activity() {
     try {
       val tasks = (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).appTasks
       val app = packageManager.getLaunchIntentForPackage(packageName)
-      val task = tasks.firstOrNull { it.taskInfo.baseIntent.component == app?.component && (it.taskInfo.numActivities > 0) }
+      val task = tasks.firstOrNull { t -> t.taskInfo?.let { it.numActivities > 0 && it.baseIntent.component == app?.component } == true }
       if (task != null) task.moveToFront() else if (app != null) startActivity(app)
     } catch (e: Exception) {
       Log.w("Retrodex", "Could not open the app from the notification", e)
