@@ -30,7 +30,11 @@ jobs:
           TAG="engine-$(tr -d '[:space:]' < engine/RELEASE)"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already exists"; exit 0; fi
           mkdir assets && cd assets
-          gh release download engine-build -p 'engine-*'
+          # By hand on another branch: that branch's own build (engine.yml / emulators.yml).
+          BUILD=engine-build
+          [ "$GITHUB_REF" = refs/heads/main ] || BUILD="$BUILD--$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+          gh release view "$BUILD" >/dev/null 2>&1 || BUILD=engine-build
+          gh release download "$BUILD" -p 'engine-*'
           ls -la
           gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
             --title "Engine ${TAG#engine-} (mkxp-z for Android)" \
