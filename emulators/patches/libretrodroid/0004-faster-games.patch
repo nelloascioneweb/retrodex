@@ -1,0 +1,115 @@
+diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
+index c6e721a..508107c 100644
+--- a/libretrodroid/src/main/cpp/audio.cpp
++++ b/libretrodroid/src/main/cpp/audio.cpp
+@@ -18,6 +18,7 @@
+ #include "log.h"
+ 
+ #include "audio.h"
++#include <algorithm>
+ #include <cmath>
+ #include <memory>
+ 
+@@ -52,9 +53,10 @@ bool Audio::initializeStream() {
+ 
+     oboe::Result result = builder.openManagedStream(stream);
+     if (result == oboe::Result::OK) {
++        normalBufferSize = audioBufferSize;
+         baseConversionFactor = (double) inputSampleRate / stream->getSampleRate();
+-        fifoBuffer = std::make_unique<oboe::FifoBuffer>(2, audioBufferSize);
+-        temporaryAudioBuffer = std::unique_ptr<int16_t[]>(new int16_t[audioBufferSize]);
++        fifoBuffer = std::make_unique<oboe::FifoBuffer>(2, audioBufferSize * MAX_SPEED);
++        temporaryAudioBuffer = std::unique_ptr<int16_t[]>(new int16_t[audioBufferSize * MAX_SPEED]);
+         latencyTuner = std::make_unique<oboe::LatencyTuner>(*stream);
+         return true;
+     } else {
+@@ -98,7 +100,25 @@ void Audio::stop() {
+ }
+ 
+ void Audio::write(const int16_t *data, size_t frames) {
+-    fifoBuffer->write(data, frames * 2);
++    // What does not fit is dropped, as FifoBuffer does when it is full.
++    int32_t room = bufferLimit() - (int32_t) fifoBuffer->getFullFramesAvailable();
++    if (room > 0) fifoBuffer->write(data, std::min((int32_t) frames * 2, room));
++}
++
++/** A game N times faster fills the buffer N times faster: the same time needs N times the room. */
++int32_t Audio::bufferLimit() const {
++    return normalBufferSize * std::clamp((int32_t) playbackSpeed, 1, MAX_SPEED);
++}
++
++/**
++ * Retrodex: 1, or less when the phone does not reach the speed asked for and
++ * little sound waits: it slows down with the game (never below the normal
++ * speed) instead of breaking up.
++ */
++double Audio::keepingUp() const {
++    if (playbackSpeed <= 1.0) return 1.0;
++    double level = (double) fifoBuffer->getFullFramesAvailable() / bufferLimit();
++    return std::clamp(level / 0.25, 1.0 / playbackSpeed, 1.0);
+ }
+ 
+ void Audio::setPlaybackSpeed(const double newPlaybackSpeed) {
+@@ -107,13 +127,14 @@ void Audio::setPlaybackSpeed(const double newPlaybackSpeed) {
+ 
+ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void *audioData, int32_t numFrames) {
+     double dynamicBufferFactor = computeDynamicBufferConversionFactor(0.001 * numFrames);
+-    double finalConversionFactor = baseConversionFactor * dynamicBufferFactor * playbackSpeed;
++    double finalConversionFactor = baseConversionFactor * dynamicBufferFactor * playbackSpeed * keepingUp();
+ 
+     // When using low-latency stream, numFrames is very low (~100) and the dynamic buffer scaling doesn't work with rounding.
+     // By keeping track of the "fractional" frames we can keep the error smaller.
+     framesToSubmit += numFrames * finalConversionFactor;
+     int32_t currentFramesToSubmit = std::round(framesToSubmit);
+     framesToSubmit -= currentFramesToSubmit;
++    currentFramesToSubmit = std::min(currentFramesToSubmit, normalBufferSize * MAX_SPEED / 2);
+ 
+     fifoBuffer->readNow(temporaryAudioBuffer.get(), currentFramesToSubmit * 2);
+ 
+@@ -128,7 +149,7 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+ // To prevent audio buffer overruns or underruns we set up a PI controller. The idea is to run the
+ // audio slower when the buffer is empty and faster when it's full.
+ double Audio::computeDynamicBufferConversionFactor(double dt) {
+-    double framesCapacityInBuffer = fifoBuffer->getBufferCapacityInFrames();
++    double framesCapacityInBuffer = bufferLimit();
+     double framesAvailableInBuffer = fifoBuffer->getFullFramesAvailable();
+ 
+     // Error is represented by normalized distance to half buffer utilization. Range [-1.0, 1.0]
+diff --git a/libretrodroid/src/main/cpp/audio.h b/libretrodroid/src/main/cpp/audio.h
+index b0cb5ed..c20d4d3 100644
+--- a/libretrodroid/src/main/cpp/audio.h
++++ b/libretrodroid/src/main/cpp/audio.h
+@@ -60,6 +60,8 @@ private:
+     static int32_t roundToEven(int32_t x);
+     double computeDynamicBufferConversionFactor(double dt);
+     int32_t computeAudioBufferSize();
++    int32_t bufferLimit() const;
++    double keepingUp() const;
+     bool initializeStream();
+     std::unique_ptr<Audio::AudioLatencySettings> findBestLatencySettings(bool preferLowLatencyAudio);
+     double computeMaximumLatency() const;
+@@ -86,6 +88,10 @@ private:
+     double framesToSubmit = 0.0;
+     double errorIntegral = 0.0;
+ 
++    // Retrodex: the fastest game there is. The buffer has room for it, and at
++    // a lower speed only the part it needs is used (bufferLimit).
++    static constexpr int32_t MAX_SPEED = 3;
++    int32_t normalBufferSize = 0;
+     double playbackSpeed = 1.0;
+ 
+     std::unique_ptr<AudioLatencySettings> audioLatencySettings;
+diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
+index 12475e5..0d6b28c 100644
+--- a/libretrodroid/src/main/cpp/libretrodroid.cpp
++++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
+@@ -482,6 +482,9 @@ bool LibretroDroid::step() {
+ 
+         // If the application runs too slow it's better to just skip those frames.
+         frames = std::min(requestedFrames, 2u);
++        // Retrodex: a faster game already runs more than one frame here. Catching
++        // up too would only show fewer pictures when the phone does not keep up.
++        if (frameSpeed > 1) frames = 1;
+         fpsSync->wait();
+     }
+ 
