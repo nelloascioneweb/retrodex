@@ -351,6 +351,14 @@ try {
       rotate(r);
     }
     await wait(12_000);
+    // Four turns in three seconds: the emulator's Android may lose the last one and
+    // leave the whole display as it was. A hand would turn the phone again.
+    const [w, h] = size();
+    if (w > h !== (kind === SIDE)) {
+      console.log('Android lost the last turn:', sh("dumpsys window displays | grep -iE 'mRotation|mUserRotation|mLastOrientation|mDeferredRotation' | head -20"));
+      await turn(1 - last);
+      await turn(last);
+    }
     await touch(`loading-${last}-${turns.length}`, await asSaved(`loading-${last}-${turns.length}`, kind));
   }
 
