@@ -71,3 +71,14 @@ export function romName(rom: RomFacts): string {
   if (hack) return file && hack.short.test(file) ? file.replace(hack.short, hack.name) : hack.name;
   return file ?? fromHeader(rom.romTitle) ?? rom.title;
 }
+
+/** RPG Maker's own title for a game whose author never gave it one. */
+const NO_TITLE = /^untitled$/i;
+/** "v1-26-12-10-00": a version made of a date. */
+const DATED = /(^|[\s_-])v?\d+(?:-\d+){2,}(?![a-z0-9])/gi;
+
+/** The name of an RPG Maker game: its title, or its folder's name when it has none. */
+export function rpgName(title: string, folder: string): string {
+  if (!NO_TITLE.test(title.trim())) return title;
+  return nameOfFile(folder.replace(DATED, '$1')) ?? title;
+}

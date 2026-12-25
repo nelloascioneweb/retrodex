@@ -29,15 +29,26 @@ function plain(text: string): string {
     .toLowerCase();
 }
 
+/**
+ * "Untitled" is what RPG Maker writes when the author gives no title: two such
+ * games are not the same one. The zip's name, without the date some have as a
+ * version ("v1-26-12-10-00"), tells them apart.
+ */
+function ownTitle(info: GameInfo): string | null | undefined {
+  if (!/^untitled$/i.test(info.iniTitle?.trim() ?? '')) return info.iniTitle;
+  return info.source?.replace(/\.(zip|rar|7z)$/i, '').replace(/\bv?\d+(-\d+){2,}/gi, ' ');
+}
+
 /** The same for every version and translation of a game: "Pokémon Opalo V2.11" → "opalo". */
 export function gameKey(info: GameInfo, title: string): string {
   if (info.romCode) return slug(`${info.romCode} ${info.romTitle ?? ''}`) || 'rom';
-  const name = plain(info.iniTitle || title)
+  const own = ownTitle(info) || title;
+  const name = plain(own)
     .replace(/pok.?mon/g, ' ')
     .replace(/\bv(er(sion)?)?\.?\s*\d[\w.]*/g, ' ')
     .replace(/\b\d+(\.\d+)+[a-z]?\b/g, ' ')
     .replace(LANGUAGE_WORDS, ' ');
-  return slug(name) || slug(plain(info.iniTitle || title)) || 'game';
+  return slug(name) || slug(plain(own)) || 'game';
 }
 
 /**
