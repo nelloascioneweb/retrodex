@@ -1,5 +1,5 @@
 -- Notifications on the phone (0.2.20): "the problem you reported is fixed"
--- and "a new version is out". NOT APPLIED YET on the live project.
+-- and "a new version is out". On the live project since 25/12/2026, sender still off.
 --
 -- Who gets them: only phones whose player said yes in the app. The phone is
 -- known by its random installation id, the same one of its reports.
