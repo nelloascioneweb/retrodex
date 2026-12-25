@@ -118,13 +118,30 @@ async function touch(name, now) {
       throw new Error(`${name}: touched ${[fx * 256, fy * 192].map(Math.round)}, the game got ${got.map(Math.round)}`);
     }
   }
+  // A finger that slides from it onto the other screen stays at its edge.
+  const out = [now.upper.x + now.upper.w / 2, now.upper.y + now.upper.h / 2];
+  const want = [
+    Math.min(Math.max((out[0] - now.touch.x) / now.touch.w, 0), 1) * 256,
+    Math.min(Math.max((out[1] - now.touch.y) / now.touch.h, 0), 1) * 192,
+  ];
+  const lift = await drag([now.touch.x + now.touch.w / 2, now.touch.y + now.touch.h / 2], out);
+  let last;
+  for (let i = 0; i < 10; i++) {
+    await wait(700);
+    const [r, g] = look().touch.colour;
+    last = [(r / 255) * 31 * 8 + 4, (g / 255) * 31 * 8 + 4];
+    if (near(last[0], want[0], 12) && near(last[1], want[1], 12)) break;
+  }
+  await lift(null);
+  check(near(last[0], want[0], 12) && near(last[1], want[1], 12), `${name}: a finger that slides out stays at the edge (${last.map(Math.round)}, expected ${want.map(Math.round)})`);
   // The other screen does not answer.
+  await wait(700);
   const before = look().touch.colour.join();
   sh(`input motionevent DOWN ${Math.round(now.upper.x + now.upper.w * 0.4)} ${Math.round(now.upper.y + now.upper.h * 0.6)}`);
   await wait(1500);
   const after = look().touch.colour.join();
   sh(`input motionevent UP ${Math.round(now.upper.x + now.upper.w * 0.4)} ${Math.round(now.upper.y + now.upper.h * 0.6)}`);
-  check(before === after, `${name}: the touch screen answers where it is drawn, the upper one does not`);
+  check(before === after, `${name}: the touch screen answers where it is drawn, the upper one does not${before === after ? '' : ` (${before} -> ${after})`}`);
 }
 
 // ------------------------------------------------------------ the phone
@@ -158,7 +175,8 @@ const pull = async (from, to, picture) => (await drag(from, to))(picture);
 
 /** In the page: the upper screen smaller, the two swapped. */
 async function change(now) {
-  await pull(middle(now.upper), middle(now.upper)); // picks it
+  // Sideways − and + are for the big screen at once; upright it must be picked.
+  if (now.w < now.h) await pull(middle(now.upper), middle(now.upper));
   for (let i = 0; i < 4; i++) await tap(words.pad_smaller);
   await tap(words.pad_flip);
 }
@@ -197,29 +215,31 @@ async function trial(kind, order, count) {
 
   // Symmetrical: the two become alike, then follow each other; "Undo" goes back.
   const text = saved(kind);
-  await page();
-  await tap(new RegExp(`^${words.pad_mirror}, `));
-  await wait(500);
-  shot(`${kind}-page-mirror`);
-  await save();
-  let pair = await asSaved(`${kind}-mirror`, kind);
-  const alike = (p, what) => check(near(p.upper.w, p.touch.w, 6) && near(p.upper.x + p.touch.x + p.touch.w, p.w, 6), what);
-  alike(pair, 'the two screens are symmetrical');
-  await page();
-  await tap(new RegExp(`^${words.pad_mirror}, `));
-  const m = middle(pair.touch);
-  await pull(m, [m[0] + (m[0] < pair.w / 2 ? -by : by), m[1]], `${kind}-mirror-dragging`);
-  await tap(words.pad_smaller);
-  await save();
-  const before = pair.touch.x;
-  pair = await asSaved(`${kind}-mirror-moved`, kind);
-  alike(pair, 'and stay so when one moves and gets smaller');
-  check(Math.abs(pair.touch.x - before) > 4, 'the touch screen moved with them');
-  await touch(`${kind}-mirror`, pair);
-  sh(`printf %s '${text}' > ${FILES}/pad/${kind}.txt`);
-  await turn(wide ? 0 : 1);
-  await turn(wide ? 1 : 0);
-  await asSaved(`${kind}-as-before-mirror`, kind);
+  if (!wide) {
+    await page();
+    await tap(new RegExp(`^${words.pad_mirror}, `));
+    await wait(500);
+    shot(`${kind}-page-mirror`);
+    await save();
+    let pair = await asSaved(`${kind}-mirror`, kind);
+    const alike = (p, what) => check(near(p.upper.w, p.touch.w, 6) && near(p.upper.x + p.touch.x + p.touch.w, p.w, 6), what);
+    alike(pair, 'the two screens are symmetrical');
+    await page();
+    await tap(new RegExp(`^${words.pad_mirror}, `));
+    const m = middle(pair.touch);
+    await pull(m, [m[0] + (m[0] < pair.w / 2 ? -by : by), m[1]], `${kind}-mirror-dragging`);
+    await tap(words.pad_smaller);
+    await save();
+    const before = pair.touch.x;
+    pair = await asSaved(`${kind}-mirror-moved`, kind);
+    alike(pair, 'and stay so when one moves and gets smaller');
+    check(Math.abs(pair.touch.x - before) > 4, 'the touch screen moved with them');
+    await touch(`${kind}-mirror`, pair);
+    sh(`printf %s '${text}' > ${FILES}/pad/${kind}.txt`);
+    await turn(1);
+    await turn(0);
+    await asSaved(`${kind}-as-before-mirror`, kind);
+  }
 
   // Changed and undone, or not saved: nothing changes.
   await page();

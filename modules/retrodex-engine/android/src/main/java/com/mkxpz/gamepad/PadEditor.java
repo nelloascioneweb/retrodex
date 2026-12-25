@@ -130,11 +130,17 @@ public class PadEditor extends FrameLayout
             screens.load(place != null ? place : store.load(PadStore.screens(kind)));
         }
         selected = null;
-        screen = DsScreens.BOTH;
+        screen = unpicked();
         pointer = -1;
         panel.setVisibility(VISIBLE);
         fill();
         invalidate();
+    }
+
+    /** Upright what is not picked is both screens; sideways the big one, the only one worth resizing there. */
+    private int unpicked()
+    {
+        return screens != null && pad.width > pad.height ? screens.main() : DsScreens.BOTH;
     }
 
     /** What the game shows now, to draw it where the player puts it. */
@@ -363,7 +369,7 @@ public class PadEditor extends FrameLayout
         Button b = button(getContext().getString(text), on ? CHOSEN : RAISED, 0xFFFFFFFF, on ? ACCENT : BORDER, () -> {
             onScreens = forScreens;
             selected = null;
-            screen = DsScreens.BOTH;
+            screen = unpicked();
             note.setVisibility(GONE);
             changed();
         });
@@ -389,6 +395,8 @@ public class PadEditor extends FrameLayout
         addName(size, c.getString(screen == DsScreens.BOTH ? R.string.pad_both : screen == DsScreens.UPPER ? R.string.pad_upper : R.string.pad_touch));
         Button flip = plain(R.string.pad_flip, true, () -> {
             screens.flip();
+            if (wide)
+                screen = unpicked();
             changed();
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(76), px(38));
@@ -396,15 +404,23 @@ public class PadEditor extends FrameLayout
         size.addView(flip, lp);
         addSizes(size, screens.percent(screen) + "%", () -> resizeScreen(-5), () -> resizeScreen(5));
         add(size);
-        row(option(c.getString(R.string.pad_guides), pad.guides, () -> pad.guides = !pad.guides),
-            option(c.getString(R.string.pad_snap), pad.snap, () -> pad.snap = !pad.snap),
-            option(c.getString(R.string.pad_mirror), screens.isMirror(), () -> screens.setMirror(!screens.isMirror())));
+        Button lines = option(c.getString(R.string.pad_guides), pad.guides, () -> pad.guides = !pad.guides);
+        Button snap = option(c.getString(R.string.pad_snap), pad.snap, () -> pad.snap = !pad.snap);
+        // Sideways the two are not alike: one is big, the other small.
+        if (wide)
+            row(lines, snap);
+        else
+            row(lines, snap, option(c.getString(R.string.pad_mirror), screens.isMirror(), () -> screens.setMirror(!screens.isMirror())));
         row(plain(R.string.pad_undo, screens.canUndo(), () -> {
                 screens.undo();
+                if (wide)
+                    screen = unpicked();
                 changed();
             }),
             plain(R.string.pad_restore, !screens.isHome(), () -> {
                 screens.reset();
+                if (wide)
+                    screen = unpicked();
                 changed();
                 say(c.getString(R.string.pad_screens_restored));
             }),
@@ -533,9 +549,10 @@ public class PadEditor extends FrameLayout
         {
             case MotionEvent.ACTION_DOWN: {
                 if (onScreens) {
-                    screen = screens.pick(e.getX(), e.getY(), screen);
+                    int hit = screens.pick(e.getX(), e.getY(), screen);
+                    screen = hit == DsScreens.BOTH ? unpicked() : hit;
                     changed();
-                    if (screen == DsScreens.BOTH)
+                    if (hit == DsScreens.BOTH)
                         return true;
                     pointer = e.getPointerId(0);
                     moved = false;

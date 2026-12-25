@@ -1745,8 +1745,12 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 {
   if (!self.isDS || _pointerTouch)
     return;
-  _pointerTouch = touches.anyObject;
-  [self trackPointer];
+  // Only a finger that comes down on the touch screen.
+  int x, y;
+  for (UITouch *t in touches)
+    if ([self pointer:[t locationInView:self.view] x:&x y:&y]) _pointerTouch = t;
+  if (_pointerTouch)
+    [self trackPointer];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
@@ -1785,11 +1789,14 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 
 - (void)trackPointer
 {
+  // A finger that slides out of the touch screen stays at its edge.
+  const retrodex::DsRect &r = _ds.get(retrodex::DsScreens::kTouch);
+  CGPoint p = [_pointerTouch locationInView:self.view];
+  p.x = MIN(MAX(p.x, _area.origin.x + r.x + 0.1), _area.origin.x + r.right() - 0.1);
+  p.y = MIN(MAX(p.y, _area.origin.y + r.y + 0.1), _area.origin.y + r.bottom() - 0.1);
   int x, y;
-  if (![self pointer:[_pointerTouch locationInView:self.view] x:&x y:&y]) {
-    gPointerDown.store(false);
+  if (![self pointer:p x:&x y:&y])
     return;
-  }
   gPointerX.store(x);
   gPointerY.store(y);
   gPointerDown.store(true);

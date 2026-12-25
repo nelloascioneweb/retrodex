@@ -634,17 +634,30 @@ class HandheldActivity : Activity() {
     showScreens(root.width.toFloat(), root.height.toFloat())
   }
 
-  /** DS touch screen: LibretroDroid finds the point in the screen drawn there. */
+  /** The finger came down on the DS touch screen. */
+  private var touching = false
+
+  /**
+   * DS touch screen. A finger that slides out of it stays at its edge; one that
+   * comes down elsewhere does nothing (the core would take the upper screen
+   * for the edge of the lower one).
+   */
   private fun onScreenTouch(v: View, e: MotionEvent): Boolean {
     if (leaving || system != "nds" || v.width == 0 || v.height == 0) return false
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+        val at = screens?.get(DsScreens.TOUCH) ?: return true
+        val px = e.x.toDouble().coerceIn(at.x + 0.5, at.right() - 0.5)
+        val py = e.y.toDouble().coerceIn(at.y + 0.5, at.bottom() - 0.5)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) touching = Math.hypot(e.x - px, e.y - py) < 1
+        if (!touching) return true
         // Normalized device coordinates, as LibretroDroid's layout expects.
-        val x = e.x / v.width * 2f - 1f
-        val y = e.y / v.height * 2f - 1f
-        LibretroDroidSession.sendTouchEvent(x, y)
+        LibretroDroidSession.sendTouchEvent((px / v.width * 2 - 1).toFloat(), (py / v.height * 2 - 1).toFloat())
       }
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> LibretroDroidSession.sendTouchEvent(-10f, -10f)
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        touching = false
+        LibretroDroidSession.sendTouchEvent(-10f, -10f)
+      }
     }
     return true
   }

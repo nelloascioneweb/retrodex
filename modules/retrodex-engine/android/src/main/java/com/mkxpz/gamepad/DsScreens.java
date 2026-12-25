@@ -400,6 +400,8 @@ public class DsScreens
         for (int k = 0; k < 2; k++)
             if (id == BOTH || id == k)
                 now[k] = inside(new Rect(x + (now[k].x - left) * f, y + (now[k].y - top) * f, now[k].w * f));
+        if (id != BOTH && meet(now[UPPER], now[TOUCH]))
+            now[id] = beside(now[id], now[1 - id]);
         if (meet(now[UPPER], now[TOUCH])) {
             load(was);
             return NO_ROOM;
@@ -407,6 +409,25 @@ public class DsScreens
         remember(was);
         return DONE;
     }
+
+    /** Pushed off the other one, the shortest way that is free; where it was if there is none. */
+    private Rect beside(Rect r, Rect o)
+    {
+        double[][] ways = { { o.right(), r.y }, { o.x - r.w, r.y }, { r.x, o.bottom() }, { r.x, o.y - r.h() } };
+        Rect best = r;
+        double least = Double.MAX_VALUE;
+        for (double[] at : ways) {
+            double far = Math.abs(at[0] - r.x) + Math.abs(at[1] - r.y);
+            if (far < least && at[0] > -0.001 && at[1] > -0.001 && at[0] + r.w < width + 0.001 && at[1] + r.h() < height + 0.001) {
+                least = far;
+                best = inside(new Rect(at[0], at[1], r.w));
+            }
+        }
+        return best;
+    }
+
+    /** The bigger of the two. */
+    public int main() { return now[TOUCH].w > now[UPPER].w ? TOUCH : UPPER; }
 
     /** Each screen takes the place and the size of the other. */
     public void flip()

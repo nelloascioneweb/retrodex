@@ -227,6 +227,7 @@ class DsScreens {
     double y = std::max(0.0, std::min(height - h * f, top + h / 2 - h * f / 2));
     for (int k = 0; k < 2; k++)
       if (id == kBoth || id == k) now_[k] = inside({x + (now_[k].x - left) * f, y + (now_[k].y - top) * f, now_[k].w * f});
+    if (id != kBoth && meet(now_[kUpper], now_[kTouch])) now_[id] = beside(now_[id], now_[1 - id]);
     if (meet(now_[kUpper], now_[kTouch])) {
       load(was);
       return kNoRoom;
@@ -234,6 +235,8 @@ class DsScreens {
     remember(was);
     return kDone;
   }
+
+  int main() const { return now_[kTouch].w > now_[kUpper].w ? kTouch : kUpper; }
 
   void flip() {
     std::string was = save();
@@ -305,6 +308,20 @@ class DsScreens {
       else m.y = sizing_ ? r.bottom() + other_.y - start_.bottom() : other_.y;
     }
     return inside(m);
+  }
+
+  DsRect beside(const DsRect &r, const DsRect &o) const {
+    const double ways[4][2] = {{o.right(), r.y}, {o.x - r.w, r.y}, {r.x, o.bottom()}, {r.x, o.y - r.h()}};
+    DsRect best = r;
+    double least = 1e300;
+    for (const auto &at : ways) {
+      double far = std::fabs(at[0] - r.x) + std::fabs(at[1] - r.y);
+      if (far < least && at[0] > -0.001 && at[1] > -0.001 && at[0] + r.w < width + 0.001 && at[1] + r.h() < height + 0.001) {
+        least = far;
+        best = inside({at[0], at[1], r.w});
+      }
+    }
+    return best;
   }
 
   void toHome() {

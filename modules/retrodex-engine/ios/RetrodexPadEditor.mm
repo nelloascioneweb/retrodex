@@ -286,7 +286,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
     auto place = _drafts.find(RetrodexPadScreens(kind).UTF8String);
     _screens.load(place != _drafts.end() ? place->second : RetrodexPadSaved(RetrodexPadScreens(kind)));
   }
-  _screen = retrodex::DsScreens::kBoth;
+  _screen = [self unpicked];
   _selected.clear();
   _panel.hidden = NO;
   [self changed];
@@ -311,6 +311,12 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
 {
   if (now == RetrodexPadSaved(name)) _drafts.erase(name.UTF8String);
   else _drafts[name.UTF8String] = now;
+}
+
+// Upright what is not picked is both screens; sideways the big one, the only one worth resizing there.
+- (int)unpicked
+{
+  return _hasScreens && _area.size.width > _area.size.height ? _screens.main() : retrodex::DsScreens::kBoth;
 }
 
 - (void)showScreens
@@ -524,7 +530,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
 {
   _onPage = screens;
   _selected.clear();
-  _screen = retrodex::DsScreens::kBoth;
+  _screen = [self unpicked];
   _note.hidden = YES;
   [self changed];
 }
@@ -548,22 +554,27 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
   [size addObjectsFromArray:[self sizes:[NSString stringWithFormat:@"%d%%", _screens.percent(_screen)]
                                 smaller:^{ [weak resizeScreen:-5]; } bigger:^{ [weak resizeScreen:5]; }]];
   [_content addArrangedSubview:[self row:size equal:NO]];
-  [_content addArrangedSubview:[self row:@[
+  NSMutableArray *options = [@[
     [self option:RetrodexPadText(@"guides") on:_pad.guides flip:^(RetrodexPadEditor *me) { me->_pad.guides = !me->_pad.guides; }],
     [self option:RetrodexPadText(@"snap") on:_pad.snap flip:^(RetrodexPadEditor *me) { me->_pad.snap = !me->_pad.snap; }],
-    [self option:RetrodexPadText(@"mirror") on:_screens.isMirror() flip:^(RetrodexPadEditor *me) { me->_screens.setMirror(!me->_screens.isMirror()); }],
-  ] equal:YES]];
+  ] mutableCopy];
+  // Sideways the two are not alike: one is big, the other small.
+  if (!wide)
+    [options addObject:[self option:RetrodexPadText(@"mirror") on:_screens.isMirror() flip:^(RetrodexPadEditor *me) { me->_screens.setMirror(!me->_screens.isMirror()); }]];
+  [_content addArrangedSubview:[self row:options equal:YES]];
   [_content addArrangedSubview:[self row:@[
     [self plain:@"undo" enabled:_screens.canUndo() action:^{
       RetrodexPadEditor *me = weak;
       if (!me) return;
       me->_screens.undo();
+      if (wide) me->_screen = [me unpicked];
       [me changed];
     }],
     [self plain:@"restore" enabled:!_screens.isHome() action:^{
       RetrodexPadEditor *me = weak;
       if (!me) return;
       me->_screens.reset();
+      if (wide) me->_screen = [me unpicked];
       [me changed];
       [me say:RetrodexPadText(@"screens_restored")];
     }],
@@ -575,6 +586,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
 - (void)flipScreens
 {
   _screens.flip();
+  if (_area.size.width > _area.size.height) _screen = [self unpicked];
   [self changed];
 }
 
@@ -693,9 +705,10 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
 {
   double x = p.x - _area.origin.x, y = p.y - _area.origin.y;
   if (_onPage) {
-    _screen = _screens.pick(x, y, _screen);
+    int hit = _screens.pick(x, y, _screen);
+    _screen = hit == retrodex::DsScreens::kBoth ? [self unpicked] : hit;
     [self changed];
-    if (_screen == retrodex::DsScreens::kBoth)
+    if (hit == retrodex::DsScreens::kBoth)
       return;
     _dragging = YES;
     _moved = NO;
@@ -940,8 +953,6 @@ static void Line(CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2, CGFloat width, 
 - (std::string)testScreens
 {
   [self openPage:YES];
-  // Sideways the small one is already as small as it can be.
-  if (_area.size.width > _area.size.height) _screen = retrodex::DsScreens::kUpper;
   for (int i = 0; i < 6; i++) [self resizeScreen:-5];
   [self flipScreens];
   return _screens.save();
