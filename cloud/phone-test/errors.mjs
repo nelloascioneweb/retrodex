@@ -4,10 +4,10 @@
  * the whole game closed without a word.
  *   node cloud/phone-test/errors.mjs app.apk
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP, adb, find, install, sh, shot, wait } from './phone.mjs';
+import { APP, adb, find, install, sh, shot, tap, wait } from './phone.mjs';
 
 const { scripts } = await import('../../desktop/test/zip.mjs');
 const GAMES = `/data/data/${APP}/files/games`;
@@ -56,5 +56,30 @@ for (const [name, code, message] of [...ERRORS, ...ERRORS, ...ERRORS]) {
   }
   shot(name);
 }
+sh(`am force-stop ${APP}`);
+
+// A game packed with its author's own encryption, started from the Library:
+// the app explains it, the engine does not start.
+const en = JSON.parse(readFileSync(new URL('../../src/i18n/locales/en.json', import.meta.url), 'utf8'));
+try {
+  const name = 'Locked';
+  mkdirSync(join(dir, name));
+  writeFileSync(join(dir, name, 'Game.ini'), `[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=${name}\r\n`);
+  writeFileSync(join(dir, name, 'Game.rgssad'), Buffer.concat([Buffer.from('VOIDPAK1'), Buffer.alloc(5000, 7)]));
+  sh(`rm -rf ${GAMES}/Err*`);
+  adb('push', join(dir, name), `${GAMES}/`);
+  sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}; logcat -c -b all`);
+  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+  await tap(en.guide.skip, 90);
+  await tap(/^\W*play$/i, 60);
+  await find(en.library.archiveTitle, 30);
+  await find(en.library.archiveText, 10);
+  if (sh(`pidof ${APP}:engine || true`).trim()) throw new Error('The engine started');
+  console.log('ok: Locked: explained by the app');
+} catch (e) {
+  failed++;
+  console.log(`FAILED Locked: ${e.message}`);
+}
+shot('Locked');
 sh(`am force-stop ${APP}`);
 process.exit(failed ? 1 : 0);

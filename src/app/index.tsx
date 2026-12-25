@@ -34,6 +34,7 @@ import {
   pickCover,
   pickZip,
   renameGame,
+  saveErrorReport,
   setPatchInfo,
   type GameArchive,
   type InstalledGame,
@@ -67,6 +68,7 @@ import { pagesWork } from '@/lib/app-updates';
 import {
   completeGameReport,
   dropGameReport,
+  flushErrorReports,
   REPORT_MIN_LETTERS,
   reportProblem,
   waitingGameReports,
@@ -83,6 +85,7 @@ import {
 } from '@/lib/cover-art';
 import { useWideWindow } from '@/hooks/use-wide-window';
 import { Alert } from '@/lib/alert';
+import { saysUnreadable, unreadableArchive } from '@/lib/game-archive';
 import { guessLanguage } from '@/lib/game-language';
 import {
   addPlayTime,
@@ -133,6 +136,7 @@ export default function LibraryScreen() {
       opened();
       if (!reason) return;
       if (reason.includes('OpenGL')) Alert.alert(t('library.noGraphics'), t('library.noGraphicsHint'));
+      else if (saysUnreadable(reason)) Alert.alert(t('library.archiveTitle'), t('library.archiveText'));
       else Alert.alert(t('library.launchError', { message: reason }));
     });
     return () => {
@@ -198,7 +202,18 @@ export default function LibraryScreen() {
     if (!dialog || dialog === 'broughtIn') loadPlayHistory().then(setHistory);
   }, [dialog]);
 
+  // Packed by its author in a way the engine cannot open.
+  const cannotOpen = (path: string): boolean => {
+    const archive = unreadableArchive(path);
+    if (!archive) return false;
+    saveErrorReport({ kind: 'archive', message: `Unreadable archive ${archive}`, game_path: path });
+    void flushErrorReports();
+    Alert.alert(t('library.archiveTitle'), t('library.archiveText'));
+    return true;
+  };
+
   const start = (game: InstalledGame): boolean => {
+    if (cannotOpen(game.path)) return false;
     prepareSpareSound(game);
     try {
       launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {} });
@@ -222,14 +237,16 @@ export default function LibraryScreen() {
   // Just added: its save may be waiting in the cloud.
   const { added } = useLocalSearchParams<{ added?: string }>();
   const startRef = useRef(start);
+  const cannotOpenRef = useRef(cannotOpen);
   useEffect(() => {
     startRef.current = start;
+    cannotOpenRef.current = cannotOpen;
   });
   useEffect(() => {
     if (!added) return;
     router.setParams({ added: undefined });
     markAdded(added).then(setHistory);
-    void gameAdded(added, (g) => startRef.current(g));
+    if (!cannotOpenRef.current(added)) void gameAdded(added, (g) => startRef.current(g));
   }, [added]);
 
   // Game whose cover search dialog is open.
