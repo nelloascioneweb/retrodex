@@ -1,6 +1,8 @@
 // Tiny DS program for the iOS simulator check (built in CI with devkitARM).
 // Top screen: a frame counter and the buttons held; bottom screen: the last
 // touch. Screenshots show that the DS core runs, reads the pad and the touch.
+// The upper screen is red, the lower one blue; once touched, red and green of
+// the lower one are the point in eighths (cloud/phone-test/screens.mjs).
 #include <nds.h>
 #include <stdio.h>
 
@@ -13,6 +15,9 @@ int main(int argc, char *argv[]) {
 	consoleInit(&top, 3, BgType_Text4bpp, BgSize_T_256x256, 31, 0, true, true);
 	consoleInit(&bottom, 3, BgType_Text4bpp, BgSize_T_256x256, 31, 0, false, true);
 
+	BG_PALETTE[0] = RGB15(12, 0, 0);
+	BG_PALETTE_SUB[0] = RGB15(0, 0, 12);
+
 	unsigned frame = 0, presses = 0;
 	int tx = -1, ty = -1;
 	while (pmMainLoop()) {
@@ -24,6 +29,7 @@ int main(int argc, char *argv[]) {
 			touchPosition t;
 			touchRead(&t);
 			tx = t.px; ty = t.py;
+			BG_PALETTE_SUB[0] = RGB15(tx >> 3, ty >> 3, 31);
 		}
 		frame++;
 		consoleSelect(&top);

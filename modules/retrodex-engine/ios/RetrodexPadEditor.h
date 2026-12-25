@@ -4,6 +4,7 @@
 // com/mkxpz/gamepad/PadEditor.java, with the same words and behaviour.
 #import <UIKit/UIKit.h>
 #ifdef __cplusplus
+#include "RetrodexDsScreens.h"
 #include "RetrodexPadLayout.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -13,22 +14,32 @@ extern NSString *const RetrodexPadRPG;
 extern NSString *const RetrodexPadGBA;
 extern NSString *const RetrodexPadDSPortrait;
 extern NSString *const RetrodexPadDSLandscape;
+// Where the two screens of a DS kind are kept, beside its buttons.
+NSString *RetrodexPadScreens(NSString *kind);
 
 // The saved positions of a kind; empty = every button where the app puts it.
 std::string RetrodexPadSaved(NSString *kind);
 void RetrodexPadSave(NSString *kind, const std::string &text);
 // A text of this page, in the app's language.
 NSString *RetrodexPadText(NSString *key);
-// "Put the buttons back as they were?"; done runs once they are.
+// "Put the buttons (and the screens of a DS game) back as they were?"; done runs once they are.
 UIAlertController *RetrodexPadRestoreAlert(NSString *kind, void (^done)(void), void (^_Nullable cancelled)(void));
 
 @interface RetrodexPadEditor : UIView
 - (instancetype)initWithFrame:(CGRect)frame onClose:(void (^)(void))onClose;
 // Opens on this layout (its buttons where the app puts them), or goes on with
 // it after a turn: what is not saved yet waits. area: where the layout is in
-// this view; touch: the DS touch screen (a button over it is allowed, with a note).
-- (void)showKind:(NSString *)kind layout:(const retrodex::PadLayout &)layout area:(CGRect)area touch:(CGRect)touch;
+// this view; screens: the two of a DS game (where the app puts them), which
+// get a page of their own; null for the others.
+- (void)showKind:(NSString *)kind layout:(const retrodex::PadLayout &)layout area:(CGRect)area
+         screens:(const retrodex::DsScreens *_Nullable)screens;
+// The player is moving the screens: the owner shows the game there.
+@property (nonatomic, copy, nullable) void (^onScreens)(const retrodex::DsScreens &screens);
 #if TARGET_OS_SIMULATOR
+// Makes both screens smaller and swaps them, without saving. Returns their places.
+- (std::string)testScreens;
+- (std::string)testPlaces;
+- (void)testSave;
 // For .github/workflows/ios-check.yml: moves some buttons and saves.
 - (void)runTest;
 #endif

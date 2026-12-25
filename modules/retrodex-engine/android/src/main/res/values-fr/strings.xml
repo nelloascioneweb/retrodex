@@ -69,4 +69,20 @@
     <string name="pad_no_room">Pas de place entre %1$s et %2$s : éloigne-les d\'abord.</string>
     <string name="pad_taken">Un autre bouton est là maintenant : déplace-le ou utilise « Tout rétablir ».</string>
     <string name="pad_not_saved">Mémoire pleine : position non enregistrée.</string>
+    <string name="pad_screens_title">Position des boutons et de l\'écran</string>
+    <string name="pad_screens_head">Boutons et écran</string>
+    <string name="pad_tab_screens">Écrans</string>
+    <string name="pad_tab_buttons">Boutons</string>
+    <string name="pad_upper">Écran du haut</string>
+    <string name="pad_touch">Écran du bas</string>
+    <string name="pad_both">Les deux</string>
+    <string name="pad_flip">Inverser</string>
+    <string name="pad_screen_covered">Il couvrait l\'autre écran : remis au dernier endroit libre.</string>
+    <string name="pad_screen_small">Plus petit, on ne le verrait plus.</string>
+    <string name="pad_screen_big">Il est déjà aussi grand que le téléphone.</string>
+    <string name="pad_screen_room">Pas de place : déplace ou réduis d\'abord l\'autre écran.</string>
+    <string name="pad_screens_restored">Les écrans ont repris leur place d\'origine</string>
+    <string name="pad_screens_restore_menu">Rétablir boutons et écran</string>
+    <string name="pad_screens_restore_ask">Remettre boutons et écrans comme à l\'origine ?</string>
+    <string name="pad_screens_all_restored">Boutons et écrans ont repris leur place d\'origine</string>
 </resources>

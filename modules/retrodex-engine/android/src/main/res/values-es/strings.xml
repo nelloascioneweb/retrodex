@@ -69,4 +69,20 @@
     <string name="pad_no_room">No hay espacio entre %1$s y %2$s: sepáralos primero.</string>
     <string name="pad_taken">Ahora hay otro botón ahí: muévelo o usa «Restaurar todo».</string>
     <string name="pad_not_saved">Memoria llena: posición no guardada.</string>
+    <string name="pad_screens_title">Posición de botones y pantalla</string>
+    <string name="pad_screens_head">Botones y pantalla</string>
+    <string name="pad_tab_screens">Pantallas</string>
+    <string name="pad_tab_buttons">Botones</string>
+    <string name="pad_upper">Pantalla superior</string>
+    <string name="pad_touch">Pantalla inferior</string>
+    <string name="pad_both">Las dos</string>
+    <string name="pad_flip">Invertir</string>
+    <string name="pad_screen_covered">Tapaba la otra pantalla: ha vuelto al último sitio libre.</string>
+    <string name="pad_screen_small">Más pequeña ya no se vería.</string>
+    <string name="pad_screen_big">Ya es tan grande como el teléfono.</string>
+    <string name="pad_screen_room">No hay espacio: primero mueve o reduce la otra pantalla.</string>
+    <string name="pad_screens_restored">Las pantallas han vuelto a su sitio original</string>
+    <string name="pad_screens_restore_menu">Restaurar botones y pantalla</string>
+    <string name="pad_screens_restore_ask">¿Volver a dejar botones y pantallas como al principio?</string>
+    <string name="pad_screens_all_restored">Botones y pantallas han vuelto a su sitio original</string>
 </resources>

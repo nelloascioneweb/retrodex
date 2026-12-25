@@ -54,6 +54,11 @@ object LibretroDroidSession {
         send { LibretroDroid.setViewport(rect.left, rect.top, rect.width(), rect.height()) }
     }
 
+    /** Retrodex: where each screen of a DS game is drawn (see [LibretroDroid.setScreens]). */
+    var screens: FloatArray by Delegates.observable(FloatArray(0)) { _, _, value ->
+        send { LibretroDroid.setScreens(value) }
+    }
+
     @MainThread
     fun create(
         config: SessionConfig,
@@ -229,6 +234,7 @@ object LibretroDroidSession {
         LibretroDroid.setAudioEnabled(audioEnabled)
         LibretroDroid.setFrameSpeed(frameSpeed)
         LibretroDroid.setViewport(viewport.left, viewport.top, viewport.width(), viewport.height())
+        LibretroDroid.setScreens(screens)
         LibretroDroid.setRumbleEnabled(config.rumbleEventsEnabled)
         LibretroDroid.setViewportAlignment(config.viewportAlignment.value)
 
