@@ -187,6 +187,21 @@ class SpeedTest < Minitest::Test
     assert RetrodexSpeed.available?
   end
 
+  def test_the_phones_button_says_the_speed_only_where_there_is_one
+    first = lambda do |game|
+      $game = game
+      ENV.delete('RETRODEX_SPEED')
+      RetrodexSpeed.instance_variable_set(:@available, nil)
+      RetrodexSpeed.instance_variable_set(:@ticks, 0)
+      Graphics.update
+      ENV['RETRODEX_SPEED']
+    end
+    assert_nil first.call(:fireash)
+    assert_equal '1x', first.call(:xeno)
+    RetrodexSpeed.step
+    assert_equal '2x', ENV['RETRODEX_SPEED']
+  end
+
   def test_the_keys
     Input.down = [:SCROLLLOCK]
     3.times { Graphics.update }

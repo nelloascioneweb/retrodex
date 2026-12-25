@@ -31,4 +31,5 @@ public class GamepadConfig
     public final Integer keycodeR = KeyEvent.KEYCODE_W;      // R -> RGSS R
     public final Integer keycodeStart = KeyEvent.KEYCODE_Z;  // Start: menu -> RGSS A
     public final Integer keycodeSelect = KeyEvent.KEYCODE_A; // Select -> RGSS X
+    public final Integer keycodeSpeed = KeyEvent.KEYCODE_SCROLL_LOCK; // 1x, 2x, 3x -> RetrodexSpeed in the preload
 }

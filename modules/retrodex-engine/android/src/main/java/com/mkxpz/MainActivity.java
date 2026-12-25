@@ -217,6 +217,8 @@ public class MainActivity extends SDLActivity
             mGamepad.attachTo(this, mLayout);
         }
 
+        mMainHandler.post(mReadSpeed);
+
         // Setup FPS textview (a high-visibility overlay in the top-left corner).
         tvFps = new TextView(this);
         tvFps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -290,6 +292,19 @@ public class MainActivity extends SDLActivity
                 this::toggleSideMenu);
         }
     }
+
+    /** Retrodex: the 1x button shows the speed that the preload says (RetrodexSpeed in win32_wrap.rb). */
+    private final Runnable mReadSpeed = new Runnable() {
+        @Override public void run()
+        {
+            if (isFinishing())
+                return;
+            // While the buttons are being moved the editor has its own picture of them.
+            if (mPadEditor == null)
+                mGamepad.setSpeed(android.system.Os.getenv("RETRODEX_SPEED"));
+            mMainHandler.postDelayed(this, 200);
+        }
+    };
 
     /** Retrodex: the preload opens the page of the controls with F1, as on a computer. */
     private void showControls()

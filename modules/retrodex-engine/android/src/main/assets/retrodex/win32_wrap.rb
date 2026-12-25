@@ -8078,8 +8078,10 @@ module RetrodexSpeed
 	SLOWEST = 0.05
 	REPEAT_START = 0.4
 	REPEAT_EVERY = 0.1
-	# The phone's own button for the speed, a key that no game uses.
+	# The phone's button for the speed sends a key that no game uses, and shows
+	# what this variable says: "1x", "2x", "3x", or no button without it.
 	KEY = :SCROLLLOCK
+	SHOWN = 'RETRODEX_SPEED'
 
 	@speed = 1
 	@skipped = 0
@@ -8112,6 +8114,7 @@ module RetrodexSpeed
 			@speed = n
 			@skipped = 0
 			@held = {}
+			ENV[SHOWN] = "#{n}x"
 			System.puts("[Retrodex] speed #{n}x") rescue nil
 		end
 
@@ -8130,6 +8133,7 @@ module RetrodexSpeed
 
 		# One frame of the game. true: the engine must not draw it.
 		def frame
+			ENV[SHOWN] = '1x' if @ticks == 0 && available?
 			@ticks += 1
 			start = now
 			if @speed > 1 && @tick_at
@@ -8184,6 +8188,7 @@ module RetrodexSpeed
 		end
 
 		def run
+			ENV.delete(SHOWN) # the game before, on iPhone
 			const_set(:RATE, Graphics.method(:frame_rate))
 			const_set(:COUNT, Graphics.method(:frame_count))
 			const_set(:SET_COUNT, Graphics.method(:frame_count=))
