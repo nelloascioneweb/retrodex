@@ -73,7 +73,7 @@ revoke all on retrodex.push_devices, retrodex.push_versions, retrodex.push_sends
 -- ---------- Called by the app ----------
 
 -- Saves what this phone wants (at every start, so token, language and version
--- stay right). Both off: the phone's row and its token are deleted.
+-- stay right). Both off: everything about the phone is deleted.
 create or replace function public.retrodex_push_set(install_id uuid, device jsonb)
 returns void
 language plpgsql
@@ -90,6 +90,8 @@ begin
   if retrodex_push_set.install_id is null then return; end if;
   if not reports and not versions then
     delete from retrodex.push_devices d where d.install_id = retrodex_push_set.install_id;
+    -- The token is in the list of the notifications sent too.
+    delete from retrodex.push_sends s where s.install_id = retrodex_push_set.install_id;
     return;
   end if;
   if t is null or t !~ '^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,80}\]$'

@@ -100,6 +100,7 @@ do $$ begin perform pg_temp.phone(12, '{"token":"https://evil"}'); raise excepti
   exception when others then if sqlerrm <> 'bad device' then raise; end if; raise notice 'ok bad token'; end $$;
 select pg_temp.phone(1, '{"reports":false,"versions":false}') \g /dev/null
 select pg_temp.is('turned off: deleted', (select count(*) from retrodex.push_devices where install_id = pg_temp.id(1)), 0::bigint);
+select pg_temp.is('turned off: nothing left in the list sent', (select count(*) from retrodex.push_sends where install_id = pg_temp.id(1)), 0::bigint);
 select pg_temp.phone(20, '{"token":"ExponentPushToken[phone-number-3]"}') \g /dev/null
 select pg_temp.is('installed again', (select count(*) from retrodex.push_devices where install_id = pg_temp.id(3)), 0::bigint);
 grant usage on schema retrodex to anon;
