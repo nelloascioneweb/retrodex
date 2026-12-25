@@ -1,5 +1,5 @@
 # Puts the cloud saves server (cloud/server) online on Cloudflare. Started by
-# hand from the Actions tab, or by changing cloud/server/DEPLOY (one line: why).
+# hand from the Actions tab, or by changing cloud/server/DEPLOY (one line: why) on main.
 # How to get each value: docs/cloud-setup.md.
 #
 # Repository secrets (Settings > Secrets and variables > Actions):
@@ -12,8 +12,10 @@ name: Cloud server deploy
 on:
   workflow_dispatch:
   push:
-    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
-    branches: ["**"]
+    # Only main: a push of any other branch whose last commit differs in DEPLOY
+    # (a branch moved to main, a new branch) would put that branch online.
+    # Not for a version's tag either: there GitHub ignores "paths" and would run them all.
+    branches: [main]
     paths:
       - "cloud/server/DEPLOY"
 
