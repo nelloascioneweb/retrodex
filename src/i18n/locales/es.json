@@ -16,6 +16,8 @@
     "waitingVersion": "Versión {{version}}",
     "play": "Jugar",
     "launchError": "No se pudo iniciar el juego: {{message}}",
+    "archiveTitle": "Retrodex no puede abrir este juego",
+    "archiveText": "Los archivos del juego están en un paquete que Retrodex no sabe leer. Normalmente es el autor quien los ha protegido con un sistema propio, y mientras siga así el juego no puede arrancar aquí. También puede ser una descarga dañada: para estar seguro, descárgalo de nuevo.",
     "opening": "Abriendo el juego…",
     "openingHint": "La primera vez, el antivirus puede revisarlo antes de dejarlo arrancar: tarda alrededor de medio minuto. Si aparece una ventana negra, no la toques: el juego se abrirá solo.",
     "noGraphics": "El juego no puede arrancar en este PC",
