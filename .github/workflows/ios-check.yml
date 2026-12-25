@@ -209,12 +209,14 @@ jobs:
           echo "--- files"; ls -lR "$GAMES/games" "$GAMES/saves" 2>/dev/null | grep -v "^$" | head -80 || true
           grep -q "retrodex-emu.*fps" shots/emu-*.txt || { echo "::error::no emulator frames"; exit 1; }
           # Three times faster: a GBA game gets there on any Mac, a DS one (no JIT) as far as it can.
-          for f in shots/emu-GBATests.txt shots/emu-RetrodexDS.txt; do
-            [ -f "$f" ] || continue
-            FPS=$(sed -n 's/.*fps=\([0-9]*\).* speed=3x.*/\1/p' "$f" | sort -n | tail -1)
-            echo "$f: ${FPS:-no} frames a second at 3x"
-            [ "${FPS:-0}" -gt "$(case $f in *GBA*) echo 120;; *) echo 0;; esac)" ] || { echo "::error::the 3x speed does not work"; exit 1; }
-          done
+          fast() { # log least-fps
+            [ -f "$1" ] || return 0
+            FPS=$(sed -n 's/.*fps=\([0-9]*\).* speed=3x.*/\1/p' "$1" | sort -n | tail -1)
+            echo "$1: ${FPS:-no} frames a second at 3x"
+            [ "${FPS:-0}" -gt "$2" ] || { echo "::error::the 3x speed does not work"; exit 1; }
+          }
+          fast shots/emu-GBATests.txt 120
+          fast shots/emu-RetrodexDS.txt 0
           # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
           cp hb/slow-save.gba "$DATA/tmp/slow-save.gba"
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
