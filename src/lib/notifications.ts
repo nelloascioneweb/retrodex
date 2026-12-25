@@ -1,7 +1,8 @@
 /**
  * Notifications on the phone, delivered by Expo through Google and Apple:
  *
- * - "reports": a problem the player wrote about was fixed (or has news);
+ * - "reports": a problem this player had was fixed (or has news), whether they
+ *   wrote about it or the app sent it by itself: the same as the notice in the app;
  * - "versions": a new version is out. Android only: on iPhone TestFlight
  *   already says it, and a computer updates by itself.
  *
@@ -28,7 +29,7 @@ import {
   takeOpenedNotification,
 } from '../../modules/retrodex-engine';
 import i18n from '@/i18n';
-import { installId, SUPABASE_KEY, SUPABASE_URL } from '@/lib/error-report';
+import { installId, isReportingEnabled, SUPABASE_KEY, SUPABASE_URL } from '@/lib/error-report';
 
 export type NotifyKind = 'reports' | 'versions';
 /** null: never asked. */
@@ -37,7 +38,8 @@ export type NotifyChoices = Record<NotifyKind, boolean | null>;
 const CHOICES_KEY = 'retrodex.notify.choices';
 /** What the server knows of this phone, and since when. */
 const SENT_KEY = 'retrodex.notify.sent';
-const ASKED_OLD_KEY = 'retrodex.notify.askedOld';
+/** The name is of 0.2.20: who already closed that question is not asked again. */
+const ASKED_WAITING_KEY = 'retrodex.notify.askedOld';
 const SEND_AGAIN_AFTER = 24 * 60 * 60 * 1000;
 /** Only for the trial on an emulator, which cannot reach Google (cloud/phone-test/notify.mjs). */
 const TEST_TOKEN = process.env.EXPO_PUBLIC_PUSH_TOKEN;
@@ -180,9 +182,10 @@ export type NotifyAsk = {
   kind: NotifyKind;
   /**
    * ask: our question, after a report. askOld: the same, for a report written
-   * before this version. on / off: what happens now. told: only "thank you".
+   * before 0.2.20. askError: the same, for an error the app sent by itself or
+   * after a notice in the app. on / off: what happens now. told: only "thank you".
    */
-  step: 'ask' | 'askOld' | 'on' | 'off' | 'told';
+  step: 'ask' | 'askOld' | 'askError' | 'on' | 'off' | 'told';
   /** Not an answer to what the player just did: update popups go first. */
   quiet: boolean;
   onDone?: () => void;
@@ -211,21 +214,28 @@ export async function reportSent(onDone?: () => void): Promise<void> {
   setAsk({ kind, step, quiet: false, onDone });
 }
 
-/** Back in the Library after a game: asks once about new versions. */
-export async function askAboutVersions(): Promise<void> {
+/** Back in the Library after a game: one question at most, first about its errors. */
+export async function askAfterGame(playedAWhile: boolean): Promise<void> {
+  await askWaiting().catch(() => {});
+  if (playedAWhile) await askAboutVersions();
+}
+
+/** Asks once about new versions. */
+async function askAboutVersions(): Promise<void> {
   await loaded;
   if (!ask && choices.versions === null && canNotify('versions')) setAsk({ kind: 'versions', step: 'ask', quiet: true });
 }
 
-/** Asks once who wrote a report with an older version, if it is still open. */
-async function askOldReporters(): Promise<void> {
+/** Asks once who may hear from us: a report or an error still open, or a notice not read yet. */
+async function askWaiting(): Promise<void> {
   await loaded;
-  if (ask || choices.reports !== null || !canNotify('reports') || (await AsyncStorage.getItem(ASKED_OLD_KEY))) return;
-  const res = await rpc('retrodex_has_open_report', { install_id: await installId() });
-  if (!res.ok) return;
-  // Asked now or never: a report written from here on brings the question by itself.
-  await AsyncStorage.setItem(ASKED_OLD_KEY, '1');
-  if ((await res.json()) === true && !ask && choices.reports === null) setAsk({ kind: 'reports', step: 'askOld', quiet: true });
+  if (ask || choices.reports !== null || !canNotify('reports') || (await AsyncStorage.getItem(ASKED_WAITING_KEY))) return;
+  if (!(await isReportingEnabled())) return;
+  const res = await rpc('retrodex_waiting', { install_id: await installId() });
+  const waiting: unknown = res.ok ? await res.json() : null;
+  // In the meantime the player may have written a report, which asks by itself.
+  if ((waiting !== 'report' && waiting !== 'error') || ask || choices.reports !== null) return;
+  setAsk({ kind: 'reports', step: waiting === 'report' ? 'askOld' : 'askError', quiet: true });
 }
 
 export async function answerAsk(yes: boolean): Promise<void> {
@@ -237,6 +247,8 @@ export async function answerAsk(yes: boolean): Promise<void> {
 
 export function closeAsk(): void {
   const done = ask?.onDone;
+  // Only once closed: a box that never appeared (an iPhone with another one open) comes at the next start.
+  if (ask?.step === 'askOld' || ask?.step === 'askError') void AsyncStorage.setItem(ASKED_WAITING_KEY, '1').catch(() => {});
   setAsk(null);
   // An iPhone shows nothing new while a box is closing.
   if (done) setTimeout(done, 400);
@@ -258,7 +270,7 @@ export function startNotifications(onOpen: (kind: NotifyKind) => void): () => vo
   };
   void syncNotify();
   i18n.on('languageChanged', languageChanged);
-  void askOldReporters().catch(() => {});
+  void askWaiting().catch(() => {});
   if (Platform.OS === 'android') {
     const check = () => open(takeOpenedNotification());
     check();
