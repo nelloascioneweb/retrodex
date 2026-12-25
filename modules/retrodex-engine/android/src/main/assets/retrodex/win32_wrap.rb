@@ -999,12 +999,16 @@ module RetrodexWholeSave
 	# Calls the block with the name to write to, then puts the file in its place.
 	def self.write(to)
 		part = "#{to}.part"
-		error = $!
+		failed = false
 		begin
 			yield part
+		rescue Exception
+			failed = true
+			raise
 		ensure
 			# Also after a "return" or "break" in the game's block: only an error leaves the old save.
-			$!.equal?(error) ? put(part, to) : (File.delete(part) rescue nil)
+			# Not told from $!: it changes by itself in a game that saves while it closes (at_exit).
+			failed ? (File.delete(part) rescue nil) : put(part, to)
 		end
 	end
 
@@ -7638,6 +7642,19 @@ module RetrodexOneShot
 		Tilemap.send(:attr_accessor, :wrapping) unless Tilemap.method_defined?(:wrapping=)
 		# A puzzle of OneShot with the window's position, not in this episode.
 		Sprite.send(:attr_accessor, :obscured) unless Sprite.method_defined?(:obscured=)
+		add_texts(Bitmap) unless Bitmap.method_defined?(:retrodex_oneshot_draw_text)
+	end
+
+	# The game's translated texts are objects of its own that turn into strings when
+	# asked (to_str), as its engine did: ours wants the string.
+	def self.add_texts(bitmap)
+		%i[draw_text text_size].each do |name|
+			old = :"retrodex_oneshot_#{name}"
+			bitmap.send(:alias_method, old, name)
+			bitmap.send(:define_method, name) do |*args|
+				send(old, *args.map { |a| !a.is_a?(String) && a.respond_to?(:to_str) ? a.to_str : a })
+			end
+		end
 	end
 
 	# The save. "Closing the game will save your progress. This game also autosaves
@@ -7653,6 +7670,13 @@ module RetrodexOneShot
 		*([[UNSET, '  if ($game_map.map_id == $data_system.start_map_id)']] * 2),
 		# Every copy damaged too: the save is put aside, not deleted.
 		["\t\t  File.delete(SAVE_FILE_NAME)\n", "\t\t  File.rename(SAVE_FILE_NAME, SAVE_FILE_NAME + '.damaged')\n"],
+		["All save backups corrupt!  Deleting corrupt save and shutting down.", "All the copies of the save are damaged. It was put aside: open the game again to start over."],
+		# A copy is missing when the app was closed while it moved them: the search
+		# stopped there, with good ones after it.
+		*%w[save p-settings].map { |name|
+			line = "\t    if !File.exists?(Oneshot::SAVE_PATH + \"/save_backups/#{name}\" + (i).to_s + \".bk\")\n"
+			[line, line.sub("if ", "next if i < 6 && ") + line]
+		},
 		["  return FileTest.exist?(SAVE_FILE_NAME)\n", "  return RetrodexOneShot.save?(SAVE_FILE_NAME)\n"],
 		["def quit_game_no_save\n", "def quit_game_no_save\n  RetrodexOneShot.finish(SAVE_FILE_NAME)\n"],
 	]

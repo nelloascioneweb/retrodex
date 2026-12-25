@@ -1478,10 +1478,29 @@ class RetrodexGamesTest < Minitest::Test
         File.open(filename, 'wb') { |f| Marshal.dump("x" * 40, f) }
       end
       def load(filename)
-        :the_game
+        ($oneshot_loaded ||= []) << File.basename(filename)
+        raise TypeError unless File.size(filename) > 9
       end
       def real_load
+        for i in 1..6
+      \t    if !File.exists?(Oneshot::SAVE_PATH + "/save_backups/save" + (i).to_s + ".bk")
+            $oneshot_loaded << "All save backups corrupt!  Deleting corrupt save and shutting down."
       \t\t  File.delete(SAVE_FILE_NAME)
+            break
+          end
+          begin
+            load(Oneshot::SAVE_PATH + "/save_backups/save" + (i).to_s + ".bk")
+            break
+          rescue TypeError
+          end
+        end
+      end
+      def load_perma_flags
+        for i in 1..6
+      \t    if !File.exists?(Oneshot::SAVE_PATH + "/save_backups/p-settings" + (i).to_s + ".bk")
+            break
+          end
+        end
       end
       def save_exists
         return FileTest.exist?(SAVE_FILE_NAME)
@@ -1547,6 +1566,31 @@ class RetrodexGamesTest < Minitest::Test
       RetrodexOneShot.run
       refute Object.const_defined?(:Oneshot)
     end
+  end
+
+  def test_oneshot_damaged_saves
+    code = RetrodexSource.apply(ONESHOT["SaveLoad"], RetrodexOneShot::SAVES, "test")
+    Dir.mktmpdir do |dir|
+      place = Module.new { const_set(:SAVE_PATH, dir) }
+      main = Object.new
+      main.singleton_class.const_set(:Oneshot, place)
+      main.singleton_class.class_eval(code)
+      Dir.mkdir(File.join(dir, "save_backups"))
+      File.write(File.join(dir, "save.rxdata"), "half")
+      # The second is missing: the app was closed while the game moved them.
+      { 1 => "half", 3 => "half", 4 => "a good copy" }.each { |i, text| File.write(File.join(dir, "save_backups/save#{i}.bk"), text) }
+      $oneshot_loaded = []
+      main.real_load
+      assert_equal %w[save1.bk save3.bk save4.bk], $oneshot_loaded
+      assert File.exist?(File.join(dir, "save.rxdata"))
+      File.write(File.join(dir, "save_backups/save4.bk"), "half")
+      main.real_load
+      assert_match(/put aside/, $oneshot_loaded.last)
+      assert_equal "half", File.read(File.join(dir, "save.rxdata.damaged"))
+      refute File.exist?(File.join(dir, "save.rxdata"))
+    end
+  ensure
+    $oneshot_loaded = nil
   end
 
   def test_oneshot_saves
@@ -1644,6 +1688,22 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [29, 10], [audio.bgm_volume, audio.sfx_volume]
     assert_equal [[:se_play, "a", 100], [:bgm_set_volume, 100], [:bgm_set_volume, 29], [:se_play, "a", 40, 90], [:me_play, "b", 23, 100],
                   [:bgs_play, "c", 50, 100], [:bgs_play, "c", 0, 100], [:bgs_stop]], audio.log
+  end
+
+  def test_oneshot_translated_texts
+    bitmap = Class.new do
+      attr_reader :log
+      def draw_text(*a) = @log = a
+      def text_size(text) = text
+    end
+    text = Class.new { def to_str = "Salir" }.new
+    RetrodexOneShot.add_texts(bitmap)
+    b = bitmap.new
+    b.draw_text(1, 2, 3, 4, text, 1)
+    assert_equal [1, 2, 3, 4, "Salir", 1], b.log
+    b.draw_text(:rect, "Exit")
+    assert_equal [:rect, "Exit"], b.log
+    assert_equal "Salir", b.text_size(text)
   end
 
   def test_oneshot_settings
