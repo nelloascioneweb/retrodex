@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { check, drag, isOpen, menu, near, saved, settled, size, words } from './pad-tools.mjs';
+import { buttons, check, drag, isOpen, menu, near, saved, settled, size, words } from './pad-tools.mjs';
 import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
 
 const [apk, nds] = process.argv.slice(2);
@@ -101,8 +101,19 @@ async function asSaved(name, kind) {
 
 /** Touches the lower screen in three points: the program must get each of them. */
 async function touch(name, now) {
-  for (const [fx, fy] of [[0.12, 0.5], [0.5, 0.85], [0.9, 0.62]]) {
-    const [x, y] = [now.touch.x + fx * now.touch.w, now.touch.y + fy * now.touch.h].map(Math.round);
+  // On a short phone some buttons are over the lower screen: there the finger is
+  // theirs, so each point goes up until it is free.
+  const keys = Object.values(buttons(now.w > now.h ? DS_SIDE : DS_UP));
+  const free = (box, fx, fy) => {
+    const x = Math.round(box.x + fx * box.w);
+    for (let at = fy; at > 0.03; at -= 0.02) {
+      const y = Math.round(box.y + at * box.h);
+      if (!keys.some((k) => Math.abs(x - k.x) < k.w / 2 + 8 && Math.abs(y - k.y) < k.h / 2 + 8)) return [x, y, at];
+    }
+    throw new Error(`${name}: the buttons cover the screen`);
+  };
+  for (const [fx, low] of [[0.12, 0.5], [0.5, 0.85], [0.9, 0.62]]) {
+    const [x, y, fy] = free(now.touch, fx, low);
     sh(`input motionevent DOWN ${x} ${y}`);
     let got;
     for (let i = 0; i < 10; i++) {
@@ -124,7 +135,7 @@ async function touch(name, now) {
     Math.min(Math.max((out[0] - now.touch.x) / now.touch.w, 0), 1) * 256,
     Math.min(Math.max((out[1] - now.touch.y) / now.touch.h, 0), 1) * 192,
   ];
-  const lift = await drag([now.touch.x + now.touch.w / 2, now.touch.y + now.touch.h / 2], out);
+  const lift = await drag(free(now.touch, 0.5, 0.5).slice(0, 2), out);
   let last;
   for (let i = 0; i < 10; i++) {
     await wait(700);
@@ -137,10 +148,11 @@ async function touch(name, now) {
   // The other screen does not answer.
   await wait(700);
   const before = look().touch.colour.join();
-  sh(`input motionevent DOWN ${Math.round(now.upper.x + now.upper.w * 0.4)} ${Math.round(now.upper.y + now.upper.h * 0.6)}`);
+  const [x, y] = free(now.upper, 0.4, 0.6);
+  sh(`input motionevent DOWN ${x} ${y}`);
   await wait(1500);
   const after = look().touch.colour.join();
-  sh(`input motionevent UP ${Math.round(now.upper.x + now.upper.w * 0.4)} ${Math.round(now.upper.y + now.upper.h * 0.6)}`);
+  sh(`input motionevent UP ${x} ${y}`);
   check(before === after, `${name}: the touch screen answers where it is drawn, the upper one does not${before === after ? '' : ` (${before} -> ${after})`}`);
 }
 
