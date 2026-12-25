@@ -1576,9 +1576,12 @@ class RetrodexGamesTest < Minitest::Test
   # Every change to a script expects a text that is there once per change.
   def test_sevii_errors
     contrary = RetrodexSevii::BUGS.assoc("PokeBattle_BattlerEffects")[1]
-    src = contrary.map(&:first).join
+    # The method before each one has the same lines, where upanim and downanim exist.
+    plain = contrary.map { |old, _| old.sub("attacker,false,nil,", "attacker,showMessages,move,") }
+    src = plain.zip(contrary.map(&:first)).flatten.join
     out = RetrodexSource.apply(src, contrary, "test")
-    refute_match(/if (up|down)anim/, out)
+    assert_equal plain.zip(contrary.map(&:last)).flatten.join, out
+    refute_match(/if (up|down)anim/, contrary.map(&:last).join)
     rules = RetrodexSevii::BUGS.assoc("PBattle_OrgBattle")[1]
     out = RetrodexSource.apply("rules.setRuleset(StandardRules(3,50))\n" * 3, rules, "test")
     assert_equal 3, out.scan("StandardRules.new(3,50)").length

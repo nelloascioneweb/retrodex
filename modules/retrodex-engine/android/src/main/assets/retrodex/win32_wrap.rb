@@ -7511,10 +7511,12 @@ module RetrodexSevii
 		['PItem_ItemEffects', RetrodexSolar::BUGS.assoc('PItem_ItemEffects')[1]],
 		# Deleting a Pokemon from the storage by box and place.
 		['PScreen_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
-		# Contrary: the same line is right in the method before each of these.
+		# Contrary, in the two methods "WithCause": the same line is right in the
+		# method before each of them, so the condition above it is needed too.
 		['PokeBattle_BattlerEffects', %w[Increase Reduce].map { |way|
 			name = way == 'Increase' ? 'upanim' : 'downanim'
-			head = "      increment=pb#{way}StatBasic(stat,increment,attacker,moldbreaker,ignoreContrary)\n      if increment>0\n        if ignoreContrary\n" \
+			head = "    if pbCan#{way}StatStage?(stat,attacker,false,nil,moldbreaker,ignoreContrary)\n" \
+			       "      increment=pb#{way}StatBasic(stat,increment,attacker,moldbreaker,ignoreContrary)\n      if increment>0\n        if ignoreContrary\n" \
 			       "          @battle.pbDisplay(_INTL(\"{1}'s {2} activated!\",pbThis,PBAbilities.getName(self.ability)))"
 			["#{head} if #{name}\n", "#{head}\n"]
 		}],
@@ -7579,10 +7581,26 @@ module RetrodexSevii
 		end
 	end
 
+	# Safari Zone: the key of the bicycle (F), the registered item, in a small box.
+	def self.draw_safari(b)
+		b.fill_rect(418, 342, 18, 20, b.get_pixel(420, 350))
+		b.font.name = 'Power Clear' rescue nil
+		b.font.bold = false rescue nil
+		b.font.size = 14
+		b.font.color = Color.new(248, 248, 248)
+		b.draw_text(411, 341 + RetrodexControls.ink_offset(b, 22), 32, 22, RetrodexControls.label('SELECT')[0, 3], 1)
+	end
+
 	CLOSE = ->(b) { RetrodexSlotKeys.draw_top(b, [[410, 2, 'B']]) }
 	PICTURES = {
 		'Pictures/EBS/megaEvoButton' => lambda do |b|
 			[12, 60].each { |y| RetrodexUranium.letter(b, 71, y, 18, 22, 'X', 26, Color.new(248, 248, 248), Color.new(120, 24, 40)) }
+		end,
+		# "(X) BACK" of a new quest: the disc is filled, B is drawn on it.
+		'Pictures/questNewBack' => lambda do |b|
+			b.fill_rect(378, 100, 20, 12, Color.new(248, 248, 248))
+			b.fill_rect(382, 96, 12, 20, Color.new(248, 248, 248))
+			RetrodexUranium.letter(b, 378, 95, 20, 22, 'B', 22, Color.new(48, 72, 200))
 		end,
 		'Pictures/battleMegaEvo' => RetrodexAfricanvs::PICTURES['Pictures/battleMegaEvo'],
 		'Pictures/Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
@@ -7595,6 +7613,7 @@ module RetrodexSevii
 		'Pictures/mapbg2' => CLOSE,
 		'Pictures/mapbg2f' => CLOSE,
 		'Pictures/mapbgf' => CLOSE,
+		'Pictures/safari' => ->(b) { draw_safari(b) },
 		'Titles/start' => ->(b) { RetrodexTGOM.draw_strip(b) },
 	}
 
