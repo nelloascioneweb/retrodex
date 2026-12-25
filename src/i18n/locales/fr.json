@@ -164,6 +164,7 @@
     "errorRomWrong": "Ce patch a été fait pour une autre version de la ROM (autre région ou révision), ou cette copie de la ROM est défectueuse ou modifiée. Le fichier lisez-moi du patch indique laquelle il faut. La ROM n'a pas été modifiée.",
     "errorRomEncrypted": "Le début de cette copie de la ROM est chiffré, comme sur la cartouche. Les patchs sont faits pour les copies déchiffrées (\"decrypted\"), les plus courantes : utilise l'une d'elles, de la même région et révision. La ROM n'a pas été modifiée.",
     "errorRomAlreadyPatched": "Cette ROM a déjà le patch : tu peux y jouer telle quelle.",
+    "errorRomIsHack": "Ce jeu est déjà {{name}}, dans une autre version : le patch s'applique à la ROM d'origine, jamais modifiée (le lisez-moi du patch dit laquelle). Le jeu est resté dans la Bibliothèque tel quel et tu peux y jouer.",
     "errorPatchDamaged": "Le patch est endommagé ou incomplet : téléchargez-le à nouveau. La ROM n'a pas été modifiée.",
     "errorPatchXdelta": "Les patchs xdelta arriveront avec une prochaine mise à jour de Retrodex. La ROM n'a pas été modifiée."
   },
