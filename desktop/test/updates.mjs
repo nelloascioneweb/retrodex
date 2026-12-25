@@ -76,6 +76,12 @@ try {
   // The correction's own popup can also come first and cover the guide (as a
   // player sees it then: "Restart now" first, the guide after): Skip comes later.
   const restart = page.getByText(/^(Riavvia ora|Restart now)$/);
+  const closeNewVersion = async () => {
+    if (!(await install.first().isVisible().catch(() => false))) return;
+    await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();
+    await install.first().waitFor({ state: 'detached' });
+    console.log('A real new version was offered at start: closed.');
+  };
   let skipAfterRestart = false;
   for (let tries = 0; ; tries++) {
     if (await restart.first().isVisible().catch(() => false)) {
@@ -83,11 +89,7 @@ try {
       console.log('The correction was offered before the guide was closed.');
       break;
     }
-    if (await install.first().isVisible().catch(() => false)) {
-      await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();
-      await install.first().waitFor({ state: 'detached' });
-      console.log('A real new version was offered at start: closed.');
-    }
+    await closeNewVersion();
     try {
       await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
       break;
@@ -101,7 +103,12 @@ try {
     }
   }
 
-  await page.getByText(/^(Riavvia ora|Restart now)$/).first().waitFor();
+  // The popups wait for the guide: the real new version may come only now.
+  for (let i = 0; i < 30 && !(await restart.first().isVisible().catch(() => false)); i++) {
+    await closeNewVersion();
+    await page.waitForTimeout(1000);
+  }
+  await restart.first().waitFor();
   await picture('update-1-correction');
   await press(/^(Riavvia ora|Restart now)$/);
   await until('the correction in use', good(1));

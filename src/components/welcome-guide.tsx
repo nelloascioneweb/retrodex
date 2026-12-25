@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -35,10 +35,37 @@ const SEEN_KEY = 'retrodex.guide.seen';
 
 const listeners = new Set<(open: boolean) => void>();
 let guideOpen = false;
+/** Not known yet (the phone is still reading if the guide was seen), open, or just closed. */
+let covering = true;
+let uncover: ReturnType<typeof setTimeout> | undefined;
+const coverListeners = new Set<() => void>();
+
+function setCovering(now: boolean) {
+  covering = now;
+  coverListeners.forEach((l) => l());
+}
 
 function setGuideOpen(open: boolean) {
   guideOpen = open;
+  clearTimeout(uncover);
+  if (open) setCovering(true);
+  // An iPhone shows nothing new while the guide is closing.
+  else uncover = setTimeout(() => setCovering(false), 600);
   listeners.forEach((l) => l(open));
+}
+
+/**
+ * The other popups wait for the guide: an iPhone shows one at a time and
+ * drops the second for good.
+ */
+export function useGuideCovers(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      coverListeners.add(l);
+      return () => coverListeners.delete(l);
+    },
+    () => covering,
+  );
 }
 
 /** Opens the guide again (Settings → Guide). */
@@ -68,8 +95,9 @@ export function WelcomeGuide() {
     AsyncStorage.getItem(SEEN_KEY)
       .then((seen) => {
         if (!seen) setGuideOpen(true);
+        else if (!guideOpen) setCovering(false);
       })
-      .catch(() => {});
+      .catch(() => setCovering(guideOpen));
     AccessibilityInfo.isReduceMotionEnabled()
       .then(setStill)
       .catch(() => {});

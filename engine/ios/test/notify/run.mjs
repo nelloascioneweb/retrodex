@@ -75,6 +75,7 @@ const server = createServer((q, res) => {
       const name = rest.at(-1);
       const sent = body ? JSON.parse(body) : {};
       calls.push([name, sent]);
+      if (/^\w+$/.test(name)) console.log('app:', name);
       if (name === 'retrodex_resolved_seen') fixed = fixed.filter((r) => !sent.ids.includes(r.id));
       answer = { retrodex_resolved: fixed, retrodex_has_open_report: true }[name] ?? null;
     }

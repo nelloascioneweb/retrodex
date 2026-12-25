@@ -9,6 +9,7 @@ import { Button } from '@/components/button';
 import { NotifyBody } from '@/components/notify-prompt';
 import { ProgressBar } from '@/components/progress-bar';
 import { PromptFrame, promptStyles as styles } from '@/components/prompt-frame';
+import { useGuideCovers } from '@/components/welcome-guide';
 import {
   allowInstalls,
   dismiss,
@@ -35,6 +36,7 @@ export function UpdatePrompt() {
   const update = useUpdatePopup();
   const ask = useNotifyAsk();
   const { dialog } = useCloud();
+  if (useGuideCovers()) return null;
   if (!ask || (ask.quiet && (update || dialog))) return update;
   return (
     <PromptFrame onClose={closeAsk}>
