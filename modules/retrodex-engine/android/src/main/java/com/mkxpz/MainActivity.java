@@ -301,10 +301,24 @@ public class MainActivity extends SDLActivity
                 return;
             // While the buttons are being moved the editor has its own picture of them.
             if (mPadEditor == null)
-                mGamepad.setSpeed(android.system.Os.getenv("RETRODEX_SPEED"));
+                mGamepad.setSpeed(engineEnv("RETRODEX_SPEED"));
             mMainHandler.postDelayed(this, 200);
         }
     };
+
+    /**
+     * A variable that the game set, or null. Os.getenv would not see it on x86
+     * emulators (see setEngineEnv); SDL answers a hint that nobody set with the
+     * variable of that name, from the engine's own environment.
+     */
+    private static String engineEnv(String name)
+    {
+        try {
+            return nativeGetHint(name);
+        } catch (UnsatisfiedLinkError e) {
+            return null;
+        }
+    }
 
     /** Retrodex: the preload opens the page of the controls with F1, as on a computer. */
     private void showControls()
