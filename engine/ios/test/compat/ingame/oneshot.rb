@@ -48,7 +48,7 @@ module QA
 				# makes another map scene. First it ends by itself.
 				@quiet = $game_system.map_interpreter.running? || $game_temp.player_transferring ? 0 : (@quiet || 0) + 1
 				@waited = (@waited || 0) + 1
-				hook0 if @title || @quiet > 30 || @waited > 3600
+				hook0 if @title || @quiet > 30 || @waited > 900
 			end
 		rescue StandardError => e
 			check('title', false, err(e))
@@ -305,7 +305,15 @@ module QA
 		def move_a_little
 			p = $game_player
 			spot = [[1, 0, 6], [-1, 0, 4], [0, 1, 2], [0, -1, 8]].find { |_, _, d| p.passable?(p.x, p.y, d) }
-			spot ? p.moveto(p.x + spot[0], p.y + spot[1]) : check('moved', false)
+			if spot
+				p.moveto(p.x + spot[0], p.y + spot[1])
+			else
+				# Closed in (after the tour, map 9 has no free tile): to the kitchen.
+				go_to_map(6, 1, 1)
+				tiles = (0...$game_map.width).to_a.product((0...$game_map.height).to_a)
+				free = tiles.find { |x, y| [2, 4, 6, 8].all? { |d| p.passable?(x, y, d) } }
+				free ? p.moveto(*free) : check('moved', false)
+			end
 			step(3)
 		end
 
@@ -317,7 +325,7 @@ module QA
 
 		def part_gsave
 			setup_game
-			check('the game loads its save', settle && $game_map.map_id != $data_system.start_map_id, here)
+			check('in the game', settle && $game_map.map_id != $data_system.start_map_id, here)
 			move_a_little
 			TOPLEVEL_BINDING.receiver.send(:save)
 			check('save.rxdata', File.exist?(OS_SAVE), File.size?(OS_SAVE).inspect)
