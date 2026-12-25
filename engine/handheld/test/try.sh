@@ -85,6 +85,17 @@ play nds-3 nds RetrodexDS.nds "wait 60;quit"
 grep -q "resume: ok" "$work/nds-3.log" || fail "DS did not go on from a point left long ago"
 python3 - "$s/resume.state" now <<<"$clock" || fail "the DS clock is still the one of then"
 
+# F: two, then three times faster, and back. A DS game goes as far as the computer lets it.
+fast() { # name system rom least-fps
+  play "$1" "$2" "$3" "wait 60;key F;key F;wait 1500;shot $work/$1.png;key F;wait 400;quit"
+  fps=$(sed -n 's/.*fps=\([0-9]*\).* speed=3x.*/\1/p' "$work/$1.log" | sort -n | tail -n 1)
+  echo "$1: ${fps:-no} frames a second at 3x"
+  [ "${fps:-0}" -ge "$4" ] || fail "$1: the 3x speed does not work"
+  grep -q "speed=1x" "$work/$1.log" || fail "$1: not back at 1x"
+}
+fast gba-fast gba hello.gba 150
+fast nds-fast nds RetrodexDS.nds 61
+
 # The first time the page of the controls is over the game: its button starts it, F1 shows it again.
 play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 20;shot $work/first-game.png;key F1;wait 5;shot $work/first-again.png;key F1;wait 20;shot $work/first-back.png;quit" --keys first
 cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the controls"

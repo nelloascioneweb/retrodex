@@ -45,6 +45,7 @@
 #include <windows.h>
 #endif
 
+#include "../../modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
 #include "../../modules/retrodex-engine/ios/RetrodexRomPatch.h"
 #include "../../modules/retrodex-engine/ios/libretro.h"
 #include "ui.h"
@@ -143,6 +144,8 @@ static std::atomic<size_t> gRingWrite{0}, gRingRead{0};
 static double gRate = 32768;
 static std::atomic<double> gFps{60};
 static bool gSound = false;
+/** 1, 2 or 3 times the console's speed: the player's choice, 1 at every start. */
+static std::atomic<int> gSpeed{1};
 
 static std::atomic<uint32_t> gKeys{0}, gPad{0};
 static std::atomic<int> gPointerX{0}, gPointerY{0};
@@ -303,14 +306,19 @@ static void audioSample(int16_t left, int16_t right) {
 }
 
 static void SDLCALL soundThread(void *, Uint8 *stream, int len) {
-  size_t want = len / 4;
-  size_t r = gRingRead.load(std::memory_order_relaxed);
-  size_t n = std::min(want, gRingWrite.load(std::memory_order_acquire) - r);
-  if (gPaused) n = 0;
+  static retrodex::SpeedSound sound;
+  if (gPaused) {
+    memset(stream, 0, len);
+    return;
+  }
+  const size_t r = gRingRead.load(std::memory_order_relaxed);
+  const size_t waiting = gRingWrite.load(std::memory_order_acquire) - r;
   int16_t *out = (int16_t *)stream;
-  for (size_t i = 0; i < n; i++) memcpy(&out[i * 2], &gRing[((r + i) & (RING - 1)) * 2], 4);
-  memset(out + n * 2, 0, (want - n) * 4);
-  gRingRead.store(r + n, std::memory_order_release);
+  const size_t used = sound.read(gRing, RING, r, waiting, gRate, gSpeed, len / 4, [out](size_t i, int16_t left, int16_t right) {
+    out[i * 2] = left;
+    out[i * 2 + 1] = right;
+  });
+  gRingRead.store(r + used, std::memory_order_release);
 }
 
 static void inputPoll(void) {}
@@ -568,14 +576,8 @@ static void coreThread() {
     runFrame();
     busy += clock::now() - start;
     frames++;
-    // The clock at the console's speed, corrected by the sound that waits: a
-    // little faster when it runs low, slower when there is too much.
-    double seconds = 1 / gFps;
-    if (gSound) {
-      double waiting = (gRingWrite - gRingRead) / gRate;
-      if (waiting < 0.03) seconds *= 0.98;
-      else if (waiting > 0.12) seconds *= 1.05;
-    }
+    // The clock at the chosen speed, corrected by the sound that waits.
+    const double seconds = retrodex::frameSeconds(gFps, gSpeed, gSound, gRingWrite - gRingRead, gRate);
     next += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(seconds));
     auto now = clock::now();
     if (next > now) {
@@ -589,7 +591,7 @@ static void coreThread() {
     if (now - report > std::chrono::seconds(5)) {
       // How much of its time the emulator needs: near 100% this computer is too slow.
       const double time = std::chrono::duration<double>(now - report).count();
-      say("fps=%.1f busy=%.0f%%", frames / time, 100 * std::chrono::duration<double>(busy).count() / time);
+      say("fps=%.1f speed=%dx busy=%.0f%%", frames / time, (int)gSpeed, 100 * std::chrono::duration<double>(busy).count() / time);
       busy = {};
       report = now;
       frames = 0;
@@ -759,6 +761,8 @@ static const char *t(const char *key) {
       {"save", {"Salva stato", "Save state", "Guardar estado", "Sauvegarder l’état"}},
       {"load", {"Carica stato", "Load state", "Cargar estado", "Charger un état"}},
       {"swap", {"Scambia schermi", "Swap screens", "Intercambiar pantallas", "Inverser les écrans"}},
+      {"speed", {"Velocità: %dx", "Speed: %dx", "Velocidad: %dx", "Vitesse : %dx"}},
+      {"speedKey", {"Velocità 1x, 2x, 3x", "Speed 1x, 2x, 3x", "Velocidad 1x, 2x, 3x", "Vitesse 1x, 2x, 3x"}},
       {"keys", {"Comandi", "Controls", "Controles", "Commandes"}},
       {"full", {"Schermo intero", "Full screen", "Pantalla completa", "Plein écran"}},
       {"play", {"Gioca", "Play", "Jugar", "Jouer"}},
@@ -885,6 +889,7 @@ class Window {
   void pointer(int x, int y, bool down);
   void setLayout();
   void fullscreen();
+  void changeSpeed();
   void report();
   void say(const string &text, Uint32 ms = 2500) {
     toast = text;
@@ -990,6 +995,11 @@ void Window::setLayout() {
 void Window::fullscreen() {
   bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
   SDL_SetWindowFullscreen(window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+}
+
+void Window::changeSpeed() {
+  gSpeed = retrodex::nextSpeed(gSpeed);
+  say(t("speed", gSpeed));
 }
 
 /** Where the game goes, and its picture on the graphics card. */
@@ -1101,6 +1111,11 @@ void Window::show(Page p) {
       items.push_back({t("continue"), [this] { show(Page::None); }});
       items.push_back({t("save"), [this] { show(Page::Save); }});
       items.push_back({t("load"), [this] { show(Page::Load); }});
+      // The menu stays: the next press is the next speed.
+      items.push_back({t("speed", gSpeed), [this] {
+        changeSpeed();
+        items[chosen].text = t("speed", gSpeed);
+      }});
       if (ds() && layout != "top-bottom")
         items.push_back({t("swap"), [this] {
           swapped = !swapped;
@@ -1187,7 +1202,7 @@ void Window::report() {
                 ",\"layout\":" + jsonText(ds() ? layout : "single") + ",\"screens_swapped\":" + (swapped ? "true" : "false") +
                 ",\"fullscreen\":" + (full ? "true" : "false") + ",\"window\":" + jsonText(std::to_string(ww) + "x" + std::to_string(wh)) +
                 ",\"renderer\":" + jsonText(info.name ? info.name : "") + ",\"video_driver\":" + jsonText(SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "") +
-                ",\"fps\":" + std::to_string((double)gFps) + "}";
+                ",\"fps\":" + std::to_string((double)gFps) + ",\"speed\":" + std::to_string((int)gSpeed) + "}";
   puts(line.c_str());
   fflush(stdout);
 }
@@ -1229,7 +1244,8 @@ void Window::drawMenu() {
                        : page == Page::Keys    ? string(t("keys"))
                        : page == Page::Restart ? string(t("restartTitle"))
                                                : gTitle;
-  const int line = u * 5 / 2;
+  // Closer together when the window is low: the main menu is long.
+  const int line = page == Page::Main ? std::min(u * 5 / 2, (h - u * 6) / (int)items.size() - u / 3) : u * 5 / 2;
   int bw = std::min(w - u * 2, u * (cards ? 38 : 26));
 
   std::vector<std::pair<string, string>> keys;
@@ -1254,6 +1270,7 @@ void Window::drawMenu() {
       keys.push_back({t("touch"), t("mouse")});
       keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
     }
+    if (!pad) keys.push_back({t("speedKey"), ui.keyName(SDL_SCANCODE_F)});
     keys.push_back({t("full"), "F11"});
 #ifdef __APPLE__
     keys.push_back({t("keys"), "Fn + F1"}); // F1 alone changes the brightness
@@ -1403,6 +1420,7 @@ void Window::press(SDL_Keysym key, bool down) {
       return;
     }
     if (alt) return;
+    if (key.scancode == SDL_SCANCODE_F) return changeSpeed();
   }
   int b = buttonOf(key.scancode);
   if (b < 0) return;

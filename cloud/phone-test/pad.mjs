@@ -1,7 +1,8 @@
 /**
  * "Button layout" on an emulator: the player moves and enlarges the on-screen
  * buttons of an RPG Maker, a GBA and a DS game (both ways up), saves, plays,
- * comes back, and puts them back as they were.
+ * comes back, and puts them back as they were. Also the speed button of the
+ * GBA and DS games.
  *   node cloud/phone-test/pad.mjs app.apk hello.gba RetrodexDS.nds
  * (.github/workflows/cloud-android.yml)
  */
@@ -161,15 +162,30 @@ async function restore(kind, order, count, home) {
   console.log('ok: every button is back in its place');
   shot(`${kind}-restored`);
 }
+/** The button 1x: a touch each for 2x and 3x (Android's log says how fast the game really went), then 1x again. */
+async function faster(kind, b, least) {
+  sh('logcat -c');
+  for (let i = 0; i < 2; i++) {
+    sh(`input tap ${Math.round(b.x)} ${Math.round(b.y)}`);
+    await wait(8000);
+  }
+  shot(`${kind}-3x`);
+  sh(`input tap ${Math.round(b.x)} ${Math.round(b.y)}`);
+  await wait(1500);
+  const said = [...adb('logcat', '-d').matchAll(/speed (\d)x, reached ([\d.]+)x/g)].map((m) => [m[1], Number(m[2])]);
+  console.log(`${kind}:`, said.map(([to, got]) => `${to}x reached ${got}x`).join(', '));
+  check(said.map(([to]) => to).join() === '2,3', 'the button goes 2x, 3x, 1x');
+  check(said[1][1] > least, `3x is faster than ${least}x`);
+}
 const kill = async () => {
   sh(`am force-stop ${APP}`);
   await wait(2500);
 };
 
 const RPG = ['+', 'A', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START'];
-const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START'];
-const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START'];
-const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B'];
+const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED'];
+const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED'];
+const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
 
 let failed;
 try {
@@ -223,8 +239,9 @@ try {
   await kill();
 
   // ------------------------------------------------------------------ GBA
-  t = await trial('gba', GBA, 7, rom('PadGba', 'game.gba', 'gba'));
-  await restore('gba', GBA, 7, t.home);
+  t = await trial('gba', GBA, 8, rom('PadGba', 'game.gba', 'gba'));
+  await faster('gba', t.now.SPEED, 1.2);
+  await restore('gba', GBA, 8, t.home);
   await kill();
 
   // ------------------------------------------------------------------- DS
@@ -233,9 +250,11 @@ try {
     await wait(4000);
   };
   await turn(0);
-  t = await trial('ds-portrait', DS_UP, 9, rom('PadDs', 'game.nds', 'nds'));
+  t = await trial('ds-portrait', DS_UP, 10, rom('PadDs', 'game.nds', 'nds'));
   await press(t.now.A, 'ds-portrait-press');
-  const side = await trial('ds-landscape', DS_SIDE, 10, () => turn(1));
+  // This computer imitates an ARM phone, without the JIT: how fast a DS game goes here says nothing.
+  await faster('ds-portrait', t.now.SPEED, 0);
+  const side = await trial('ds-landscape', DS_SIDE, 11, () => turn(1));
   await press(side.now.A, 'ds-landscape-press');
 
   // Turned with the page open: each way up keeps what was moved, and one "Save" saves both.
@@ -255,10 +274,10 @@ try {
   await wait(1500);
   console.log('saved:', saved('ds-portrait'), '/', saved('ds-landscape'));
   check(/(^|;)L:/.test(saved('ds-portrait')) && /(^|;)B:/.test(saved('ds-landscape')), 'both ways up are saved');
-  await restore('ds-portrait', DS_UP, 9, t.home);
+  await restore('ds-portrait', DS_UP, 10, t.home);
   check(saved('ds-landscape') !== '', 'the other way up keeps its buttons');
   await turn(1);
-  await restore('ds-landscape', DS_SIDE, 10, side.home);
+  await restore('ds-landscape', DS_SIDE, 11, side.home);
 
   // A less wide screen: the swap button must not go under SELECT.
   await kill();
@@ -267,14 +286,14 @@ try {
   await rom('PadDs', 'game.nds', 'nds')();
   await turn(0);
   await turn(1);
-  const short = await settled(DS_SIDE, 10);
+  const short = await settled(DS_SIDE, 11);
   shot('ds-landscape-16-9');
   check(short.SWAP.y - short.SWAP.h / 2 >= short.SELECT.y + short.SELECT.h / 2, 'on a 16:9 screen nothing is over SELECT');
   await turn(0);
   sh('wm size 1600x2560; wm density 320');
   await wait(4000);
   await turn(1);
-  await settled(DS_SIDE, 10);
+  await settled(DS_SIDE, 11);
   shot('ds-landscape-tablet');
   sh('wm size reset; wm density reset');
   console.log('The buttons can be moved in every type of game.');

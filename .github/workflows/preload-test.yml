@@ -1,5 +1,6 @@
 # Runs the Ruby tests of the engine preload script (win32_wrap.rb), and the
-# rules of the on-screen buttons the player can move (test/pad).
+# rules of the on-screen buttons the player can move (test/pad) and of the
+# faster GBA and DS games (test/speed).
 name: Engine preload tests
 
 on:
@@ -12,6 +13,7 @@ on:
       - "modules/retrodex-engine/test/**"
       - "modules/retrodex-engine/android/src/main/java/com/mkxpz/gamepad/PadLayout.java"
       - "modules/retrodex-engine/ios/RetrodexPadLayout.h"
+      - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
       - "modules/retrodex-engine/src/preload.generated.ts"
       - "scripts/gen-preload.mjs"
       - ".github/workflows/preload-test.yml"
@@ -44,6 +46,8 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_pc_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_keys_page_test.rb
       - run: modules/retrodex-engine/test/pad/run.sh
+      - name: The sound of a faster GBA or DS game
+        run: c++ -std=c++17 -Wall modules/retrodex-engine/test/speed/speed_test.cpp -o "$RUNNER_TEMP/speed" && "$RUNNER_TEMP/speed"
       # The copy of the preload inside the JS bundle (sent with EAS Update)
       # must match the .rb file.
       - run: node scripts/gen-preload.mjs && git diff --exit-code modules/retrodex-engine/src/preload.generated.ts

@@ -293,6 +293,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
 {
   if (id == "+") return RetrodexPadText(@"cross");
   if (id == "MENU") return RetrodexPadText(@"menu_button");
+  if (id == "SPEED") return @"1x";
   return id == "SWAP" ? @"⇄" : @(id.c_str());
 }
 

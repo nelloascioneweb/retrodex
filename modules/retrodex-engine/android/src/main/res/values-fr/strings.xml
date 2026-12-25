@@ -8,6 +8,9 @@
     <string name="emu_continue">Continuer</string>
     <string name="emu_save_state">Sauvegarder l\'état</string>
     <string name="emu_load_state">Charger un état</string>
+    <string name="emu_speed">Vitesse : %1$dx</string>
+    <string name="emu_speed_title">Vitesse du jeu</string>
+    <string name="emu_speed_normal">%1$dx (normale)</string>
     <string name="emu_swap_screens">Inverser les écrans</string>
     <string name="emu_state_saved">État sauvegardé dans l\'emplacement %1$d</string>
     <string name="emu_state_loaded">Emplacement %1$d chargé</string>

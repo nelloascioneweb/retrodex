@@ -8,6 +8,9 @@
     <string name="emu_continue">Continuar</string>
     <string name="emu_save_state">Guardar estado</string>
     <string name="emu_load_state">Cargar estado</string>
+    <string name="emu_speed">Velocidad: %1$dx</string>
+    <string name="emu_speed_title">Velocidad del juego</string>
+    <string name="emu_speed_normal">%1$dx (normal)</string>
     <string name="emu_swap_screens">Intercambiar pantallas</string>
     <string name="emu_state_saved">Estado guardado en la ranura %1$d</string>
     <string name="emu_state_loaded">Ranura %1$d cargada</string>
