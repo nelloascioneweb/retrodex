@@ -1,6 +1,6 @@
-0.2.19
+0.2.20
 
-- Sposta e ingrandisci i tasti sullo schermo come preferisci: durante il gioco apri il menu e tocca "Posizione dei tasti".
-- I giochi DS più grandi occupano molta meno memoria.
-- Se la memoria del telefono finisce, ora vedi il motivo invece di una chiusura improvvisa.
+- Hai segnalato un problema? Se vuoi, una notifica sul telefono ti avvisa quando è risolto.
+- Puoi ricevere una notifica anche quando esce una nuova versione (Android).
+- Le notifiche arrivano solo se dici di sì, e si spengono in Impostazioni.
 - Nuovi fan game compatibili.
