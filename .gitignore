@@ -50,3 +50,6 @@ credentials/
 modules/retrodex-engine/ios/Engine/
 modules/retrodex-engine/ios/Emu/
 cloud/phone-test/pictures/
+
+# Google's settings for the notifications (app.config.js)
+/google-services.json

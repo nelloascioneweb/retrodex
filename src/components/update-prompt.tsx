@@ -1,11 +1,15 @@
 import { useTranslation } from 'react-i18next';
-import { Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import { canInstallApkUpdates, desktopBridge } from '../../modules/retrodex-engine';
 
+import { useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
+import { NotifyBody } from '@/components/notify-prompt';
 import { ProgressBar } from '@/components/progress-bar';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { PromptFrame, promptStyles as styles } from '@/components/prompt-frame';
+import { useGuideCovers } from '@/components/welcome-guide';
 import {
   allowInstalls,
   dismiss,
@@ -21,13 +25,31 @@ import {
   type PlayDownload,
   type PlayUpdate,
 } from '@/lib/app-updates';
+import { closeAsk, useNotifyAsk } from '@/lib/notifications';
 import { markProblemsSeen, noteFor, useFixedProblems, type FixedProblem } from '@/lib/resolved-reports';
+
+/**
+ * One box at a time: an answer to what the player just did, then the
+ * updates and the fixed problems, then our own questions.
+ */
+export function UpdatePrompt() {
+  const update = useUpdatePopup();
+  const ask = useNotifyAsk();
+  const { dialog } = useCloud();
+  if (useGuideCovers()) return null;
+  if (!ask || (ask.quiet && (update || dialog))) return update;
+  return (
+    <PromptFrame onClose={closeAsk}>
+      <NotifyBody ask={ask} />
+    </PromptFrame>
+  );
+}
 
 /**
  * Popup shown when the app opens (or comes back) and a newer Retrodex is
  * ready: a new APK to install, or an EAS Update to apply with a restart.
  */
-export function UpdatePrompt() {
+function useUpdatePopup(): ReactNode {
   const { apk, apkDownload, play, playDownload, elsewhere, dismissed, loaded } = useAppUpdates();
   const small = useSmallUpdate();
   const fixed = useFixedProblems();
@@ -359,79 +381,3 @@ export function ApkBody(props: {
     </>
   );
 }
-
-function PromptFrame({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.backdrop}>
-        <View style={styles.frame}>
-          <View style={styles.inner}>
-            {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
-              <View key={c} style={[styles.corner, styles[c]]} />
-            ))}
-            <Text style={styles.star}>★</Text>
-            {children}
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(7,5,26,0.75)',
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  frame: {
-    borderWidth: 3,
-    borderColor: Colors.primaryStrong,
-    backgroundColor: Colors.silhouette,
-    padding: 3,
-  },
-  inner: {
-    borderWidth: 2,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  corner: { position: 'absolute', width: 6, height: 6, backgroundColor: Colors.accent },
-  tl: { top: 4, left: 4 },
-  tr: { top: 4, right: 4 },
-  bl: { bottom: 4, left: 4 },
-  br: { bottom: 4, right: 4 },
-  star: { color: Colors.accent, fontFamily: Fonts.title, fontSize: 18, textAlign: 'center' },
-  title: {
-    color: Colors.text,
-    fontFamily: Fonts.title,
-    fontSize: 13,
-    lineHeight: 22,
-    textAlign: 'center',
-    textShadowColor: Colors.primaryStrong,
-    textShadowOffset: { width: 2, height: 2 },
-    textShadowRadius: 0,
-  },
-  body: { color: Colors.textSecondary, fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  hint: { color: Colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
-  notes: {
-    backgroundColor: Colors.silhouette,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  notesTitle: { color: Colors.accent, fontFamily: Fonts.labelBold, fontSize: 13, textTransform: 'uppercase' },
-  noteList: { gap: Spacing.sm },
-  noteRow: { flexDirection: 'row', gap: Spacing.sm, alignItems: 'flex-start' },
-  bullet: { width: 6, height: 6, backgroundColor: Colors.primary, marginTop: 7 },
-  note: { flex: 1, color: Colors.text, fontSize: 14, lineHeight: 20 },
-  strong: { color: Colors.text, fontWeight: '700' },
-  fixText: { flex: 1, gap: 2 },
-  fixGame: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 13 },
-  fixNote: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
-  progress: { gap: Spacing.sm },
-  buttons: { gap: Spacing.sm },
-});

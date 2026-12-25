@@ -1,6 +1,6 @@
 # Retrodex – Privacy Policy
 
-_Last updated: 23 December 2026 (updates of the Windows and Mac apps)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
+_Last updated: 25 December 2026 (notifications on the phone)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
 
 Retrodex is a free, open-source app (GPL v3) for playing games made with
 RPG Maker XP that you already own. It is developed by niohammer as a hobby
@@ -15,6 +15,7 @@ project. This page explains which data the app sends over the internet and why.
 - The app sends only anonymous technical error reports (you can turn them off),
   an anonymous "I'm online" signal for the players counter (you can turn it off),
   game titles to find cover art, and update checks.
+- Notifications on the phone arrive only if **you** say yes. You can turn them off.
 
 ## What the app sends
 
@@ -88,12 +89,38 @@ works in full. If you sign in with Google or Apple, our server keeps:
 The data travels over HTTPS and is stored by Cloudflare, which processes it on our
 behalf. It is used only to give you your saves back, and is never sold or shared.
 
+### 6. Notifications on the phone (only if you say yes)
+
+Retrodex can send you a notification when a problem you reported is fixed and,
+separately, when a new version is out (Android only). It asks you first, and
+nothing in this section is kept before you say yes. If you do, our database at
+Supabase keeps:
+
+- the **notification code** of the app on your phone, which is needed to deliver
+  the notification;
+- the installation ID of error reports, to know which reports are yours;
+- the language, the time zone difference (so nothing arrives at night), the
+  version of the app and where it comes from (GitHub, Google Play or App Store);
+- which of the two notifications you want.
+
+Each notification goes from our database to **Expo**, which hands it to **Google**
+(Firebase Cloud Messaging) on Android or to **Apple** on iPhone, and they deliver it.
+They receive the notification code and the text, which never contains the name of the game or
+what you wrote. To create the code, Google's service also uses an identifier of this
+installation and technical data such as the version of the app and of Android.
+
+There is no advertising in notifications. You can turn them off in
+**Settings → Notifications**: when both are off, our database deletes the code of your phone.
+Codes of phones that have not opened Retrodex for 180 days are deleted too, and the
+list of notifications sent is deleted after 30 days.
+
 As for any internet connection, the servers above see your IP address; it is not
 stored together with error reports or with your account.
 
 ## Permissions
 
 - **Internet**: error reports, players online counter, cover art, updates and, if you sign in, cloud saves.
+- **Notifications**: asked only if you want to know when a problem you reported is fixed or a new version is out.
 - **Vibration**: feedback of the on-screen buttons.
 - Games, patches and covers are chosen by you with Android's file picker; the app
   has no access to your other files.
@@ -107,7 +134,8 @@ data from them.
 
 Retrodex (on Google Play: "Retrodex: Retro RPG Player") keeps on its side only the
 error reports described above, for at most 3 hours the anonymous code of the
-players counter and, if you signed in, your account and your cloud saves.
+players counter, if you said yes to notifications the code of your phone and, if you
+signed in, your account and your cloud saves.
 
 - **Delete your account**: in the app, **Settings → Account → Delete account**, or
   from the web page "Delete your Retrodex account" linked on Google Play. The
@@ -118,6 +146,8 @@ players counter and, if you signed in, your account and your cloud saves.
   after it is received.
 - **Stop sending reports**: turn off **Settings → Error reports** in the app.
   Nothing more is sent from that moment.
+- **Stop notifications**: turn both off in **Settings → Notifications**. The code of
+  your phone is deleted.
 - **Ask to delete your reports now**: write to the developer e-mail shown on the
   Google Play page of Retrodex, with your phone model and the approximate date of
   the problem. All matching error reports are deleted within 30 days and we
@@ -135,7 +165,7 @@ new date.
 
 # Informativa sulla privacy (italiano)
 
-_Ultimo aggiornamento: 23 dicembre 2026 (aggiornamenti delle app per Windows e Mac)_
+_Ultimo aggiornamento: 25 dicembre 2026 (notifiche sul telefono)_
 
 Retrodex è un'app gratuita e open source (GPL v3) per giocare ai giochi creati con
 RPG Maker XP che possiedi già. È sviluppata da niohammer come progetto amatoriale.
@@ -151,6 +181,7 @@ Questa pagina spiega quali dati l'app invia su internet e perché.
 - L'app invia solo rapporti di errore tecnici anonimi (disattivabili), un segnale
   anonimo "sono online" per il contatore dei giocatori (disattivabile), i titoli
   dei giochi per cercare le copertine e i controlli degli aggiornamenti.
+- Le notifiche sul telefono arrivano solo se **tu** dici di sì. Puoi spegnerle.
 
 ## Cosa invia l'app
 
@@ -228,12 +259,37 @@ funziona per intero. Se accedi con Google o Apple, il nostro server conserva:
 I dati viaggiano su HTTPS e sono conservati da Cloudflare, che li tratta per nostro
 conto. Servono solo a ridarti i tuoi salvataggi e non vengono mai venduti né condivisi.
 
+### 6. Notifiche sul telefono (solo se dici di sì)
+
+Retrodex può mandarti una notifica quando un problema che hai segnalato è risolto e,
+separatamente, quando esce una nuova versione (solo su Android). Te lo chiede prima, e
+finché non dici di sì non viene conservato niente di quanto scritto qui. Se accetti, il nostro
+database su Supabase conserva:
+
+- il **codice per le notifiche** dell'app sul tuo telefono, necessario per consegnarle;
+- il codice di installazione dei rapporti di errore, per sapere quali segnalazioni sono tue;
+- la lingua, la differenza di fuso orario (così non arriva niente di notte), la
+  versione dell'app e da dove arriva (GitHub, Google Play o App Store);
+- quali delle due notifiche vuoi.
+
+Ogni notifica va dal nostro database a **Expo**, che la passa a **Google** (Firebase
+Cloud Messaging) su Android o ad **Apple** su iPhone, e sono loro a consegnarla. Ricevono il
+codice per le notifiche e il testo, che non contiene mai il nome del gioco né quello che hai
+scritto. Per creare il codice, il servizio di Google usa anche un identificativo di questa
+installazione e dati tecnici come la versione dell'app e di Android.
+
+Nelle notifiche non c'è pubblicità. Puoi spegnerle in **Impostazioni → Notifiche**:
+quando sono spente tutte e due, il nostro database cancella il codice del tuo telefono. Vengono
+cancellati anche i codici dei telefoni che non aprono Retrodex da 180 giorni, e l'elenco delle
+notifiche inviate viene cancellato dopo 30 giorni.
+
 Come per ogni connessione a internet, i server vedono il tuo indirizzo IP, che non
 viene salvato insieme ai rapporti di errore né all'account.
 
 ## Permessi
 
 - **Internet**: rapporti di errore, contatore dei giocatori online, copertine, aggiornamenti e, se accedi, salvataggi nel cloud.
+- **Notifiche**: chieste solo se vuoi sapere quando un problema segnalato è risolto o esce una nuova versione.
 - **Vibrazione**: risposta dei tasti sullo schermo.
 - Giochi, patch e copertine li scegli tu con il selettore file di Android; l'app
   non accede agli altri tuoi file.
@@ -246,7 +302,8 @@ Retrodex non è rivolta ai minori di 13 anni e non raccoglie consapevolmente i l
 
 Retrodex (sul Google Play: "Retrodex: Retro RPG Player") conserva solo i rapporti di
 errore descritti sopra, per al massimo 3 ore il codice anonimo del contatore dei
-giocatori e, se hai fatto l'accesso, il tuo account e i tuoi salvataggi nel cloud.
+giocatori, se hai detto sì alle notifiche il codice del tuo telefono e, se hai fatto
+l'accesso, il tuo account e i tuoi salvataggi nel cloud.
 
 - **Eliminare l'account**: nell'app, **Impostazioni → Account → Elimina account**,
   oppure dalla pagina web "Elimina il tuo account Retrodex" indicata su Google Play.
@@ -258,6 +315,8 @@ giocatori e, se hai fatto l'accesso, il tuo account e i tuoi salvataggi nel clou
   automatico 90 giorni dopo essere stato ricevuto.
 - **Smettere di inviare rapporti**: disattiva **Impostazioni → Rapporti di errore**
   nell'app. Da quel momento non viene più inviato nulla.
+- **Smettere di ricevere notifiche**: spegnile tutte e due in **Impostazioni →
+  Notifiche**. Il codice del tuo telefono viene cancellato.
 - **Chiedere di cancellare subito i tuoi rapporti**: scrivi all'e-mail dello
   sviluppatore indicata nella pagina Google Play di Retrodex, con il modello del
   telefono e la data approssimativa del problema. Tutti i rapporti corrispondenti

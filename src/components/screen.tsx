@@ -21,7 +21,9 @@ export function Screen({ title, headerRight, children, footer }: Props) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       {/* Scrolls only when the content is taller than the screen, with no bounce or glow. */}
+      {/* "handled": without it, the first tap on a button of a box with a text field only closed the keyboard. */}
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, wide && styles.wide]}
         bounces={false}
         overScrollMode="never"

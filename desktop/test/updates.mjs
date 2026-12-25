@@ -73,21 +73,18 @@ try {
   // install", is closed with its own "Later": the correction's popup is the test.
   const install = page.getByText(/^(Scarica e installa|Download and install)$/);
   const laterAtStart = page.getByText(/^(Più tardi|Later)$/);
-  // The correction's own popup can also come first and cover the guide (as a
-  // player sees it then: "Restart now" first, the guide after): Skip comes later.
+  // The popups wait for the guide: when the correction is offered, Skip was
+  // pressed, also when a slow Mac answered that click too late.
   const restart = page.getByText(/^(Riavvia ora|Restart now)$/);
-  let skipAfterRestart = false;
+  const closeNewVersion = async () => {
+    if (!(await install.first().isVisible().catch(() => false))) return;
+    await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();
+    await install.first().waitFor({ state: 'detached' });
+    console.log('A real new version was offered at start: closed.');
+  };
   for (let tries = 0; ; tries++) {
-    if (await restart.first().isVisible().catch(() => false)) {
-      skipAfterRestart = true;
-      console.log('The correction was offered before the guide was closed.');
-      break;
-    }
-    if (await install.first().isVisible().catch(() => false)) {
-      await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();
-      await install.first().waitFor({ state: 'detached' });
-      console.log('A real new version was offered at start: closed.');
-    }
+    if (await restart.first().isVisible().catch(() => false)) break;
+    await closeNewVersion();
     try {
       await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
       break;
@@ -101,11 +98,15 @@ try {
     }
   }
 
-  await page.getByText(/^(Riavvia ora|Restart now)$/).first().waitFor();
+  // The real new version may come only now.
+  for (let i = 0; i < 30 && !(await restart.first().isVisible().catch(() => false)); i++) {
+    await closeNewVersion();
+    await page.waitForTimeout(1000);
+  }
+  await restart.first().waitFor();
   await picture('update-1-correction');
   await press(/^(Riavvia ora|Restart now)$/);
   await until('the correction in use', good(1));
-  if (skipAfterRestart) await press(/^(Salta|Skip)$/);
   await page.getByText(/^(Impostazioni|Settings)$/).first().click();
   await page.getByText(/c0ffee1/).first().waitFor();
   await picture('update-2-settings');

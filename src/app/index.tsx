@@ -94,6 +94,7 @@ import {
   type PlayHistory,
 } from '@/lib/play-history';
 import { keyNames } from '@/lib/key-names';
+import { askAboutVersions, reportSent } from '@/lib/notifications';
 import { markInGame } from '@/lib/online-players';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
 
@@ -148,6 +149,10 @@ export default function LibraryScreen() {
       session.current = null;
       void addPlayTime(current.path, current.start).then((h) => {
         setHistory(h);
+        // Not after a game that only opened and closed, nor over the box of a report made in it.
+        if (Date.now() - current.start > 60_000 && !waitingGameReports().length) {
+          setTimeout(() => void askAboutVersions(), 2000);
+        }
         void gameEnded(current.path, Date.now() - current.start, h[current.path]?.totalMs ?? 0);
       });
     };
@@ -281,7 +286,7 @@ export default function LibraryScreen() {
     if (reportFor) reportProblem(reportFor, text);
     setReportFor(null);
     // An iPhone shows no message while the box above is closing.
-    setTimeout(() => Alert.alert(t('library.reportDone'), t('library.reportDoneText')), 400);
+    setTimeout(() => void reportSent(), 400);
   };
 
   // A report made from a game's own menu: sent once the player says what happened.
@@ -307,10 +312,7 @@ export default function LibraryScreen() {
   const sendWaiting = (text: string) => {
     if (gameReport) completeGameReport(gameReport.id, text);
     setGameReport(null);
-    setTimeout(() => {
-      Alert.alert(t('library.reportDone'), t('library.reportDoneText'));
-      askWaiting();
-    }, 400);
+    setTimeout(() => void reportSent(askWaiting), 400);
   };
   const dropWaiting = () => {
     if (gameReport) dropGameReport(gameReport.id);

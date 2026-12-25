@@ -420,6 +420,12 @@ export async function checkNow(): Promise<void> {
   setState({ checking: false, checkResult: found ? 'none' : failed ? 'error' : 'upToDate' });
 }
 
+/** The player tapped "a new version is out": its popup, also after a "Later". */
+export async function showNewVersion(): Promise<void> {
+  setState({ dismissed: {} });
+  await checkNative(true).catch(() => {});
+}
+
 /** Reloads the app on the downloaded EAS Update. */
 export function restartOnUpdate(): void {
   const desktop = desktopBridge();

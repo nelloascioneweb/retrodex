@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
 
@@ -21,9 +21,49 @@ import { checkNow, restartOnUpdate, useAppUpdates, useSmallUpdate } from '@/lib/
 import { runningUpdate } from '@/lib/running-update';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
 import { keyNames } from '@/lib/key-names';
+import { canNotify, chooseNotify, notifyAllowed, useNotifyChoices, type NotifyKind } from '@/lib/notifications';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
 
 const SOURCE_URL = 'https://github.com/nelloascioneweb/retrodex';
+
+/** The notifications this phone can get, each with its own switch. */
+function NotifyCard() {
+  const { t } = useTranslation();
+  const choices = useNotifyChoices();
+  const kinds = (['reports', 'versions'] as const).filter(canNotify);
+  // They can also be turned off in the phone's own settings.
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    const check = () => void notifyAllowed().then(setAllowed, () => {});
+    check();
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && check());
+    return () => sub.remove();
+  }, [choices]);
+  const toggle = (kind: NotifyKind, on: boolean) => void chooseNotify(kind, on, true);
+  if (kinds.length === 0) return null;
+  return (
+    <>
+      <Text style={styles.section}>{t('notify.section')}</Text>
+      <Card>
+        {kinds.map((kind, i) => (
+          <View key={kind} style={i > 0 && [styles.rowDivider, styles.onlineSwitch]}>
+            <View style={styles.switchRow}>
+              <Text style={[styles.rowLabel, styles.onlineSwitchLabel]}>{t(`notify.${kind}Switch`)}</Text>
+              <Switch
+                accessibilityLabel={t(`notify.${kind}Switch`)}
+                value={allowed && choices[kind] === true}
+                onValueChange={(on) => toggle(kind, on)}
+                trackColor={{ true: Colors.accent, false: Colors.border }}
+                thumbColor={Colors.text}
+              />
+            </View>
+            <Text style={styles.folderBody}>{t(`notify.${kind}Body`)}</Text>
+          </View>
+        ))}
+      </Card>
+    </>
+  );
+}
 
 export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
@@ -109,6 +149,8 @@ export default function SettingsScreen() {
           </Card>
         </>
       )}
+
+      <NotifyCard />
 
       <Text style={styles.section}>{t('settings.help')}</Text>
       <Card style={styles.list}>

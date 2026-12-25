@@ -6,8 +6,8 @@ Builds the signed files of a version on Windows: the APK for GitHub and the
 
 The folder needs a short path (C:\rdx-build): the C++ build stops at 260
 letters. credentials must be a real folder, not a link (prebuild never ends).
-Needs next to app.json (never in git): .env.local, credentials.json and the
-keystore it names. Nothing is published. With -Compare the certificate must be
+Needs next to app.json (never in git): .env.local, google-services.json (the
+notifications), credentials.json and the keystore it names. Nothing is published. With -Compare the certificate must be
 the same as the one of an APK already published.
 #>
 param(
@@ -30,7 +30,8 @@ function Check([bool]$Ok, [string]$What) {
   Write-Host "ok: $What"
 }
 
-foreach ($f in '.env.local', 'credentials.json') { Check (Test-Path $f) "$f is here" }
+foreach ($f in '.env.local', 'credentials.json', 'google-services.json') { Check (Test-Path $f) "$f is here" }
+$project = (Get-Content google-services.json -Raw | ConvertFrom-Json).project_info.project_number
 Check (-not (git status --porcelain --untracked-files=no)) 'no local changes'
 $commit = (git rev-parse HEAD).Trim()
 $app = (Get-Content app.json -Raw | ConvertFrom-Json).expo
@@ -96,6 +97,7 @@ try {
     Check ($badging -match "versionCode='$code' versionName='$([regex]::Escape($version))'") "version $version ($code)"
     Check ($badging -match 'REQUEST_INSTALL_PACKAGES') 'GitHub variant: it can install its updates'
     Check ($badging -match "native-code: 'arm64-v8a'") 'arm64 only'
+    Check ((& "$tools\aapt2.exe" dump strings $apk | Out-String) -match "\b$project\b") 'the notifications reach Google'
     if ($Compare) { Check ((Fingerprint $apk) -eq (Fingerprint $Compare)) 'same certificate as the published APK' }
   }
 
