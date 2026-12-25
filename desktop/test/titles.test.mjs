@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { nameOfFile, romName } from '../../modules/retrodex-engine/src/titles.ts';
+import { nameOfFile, romName, rpgName } from '../../modules/retrodex-engine/src/titles.ts';
 
 test('a tried hack has its name whatever its file is called', () => {
   const rom = (facts) => romName({ title: 'Old', ...facts });
@@ -26,4 +26,10 @@ test('other games: from the patch or the file, from the header when those say no
   assert.equal(rom({ source: 'Tiny Hero.gba', patchName: 'patch.ups', patchSource: 'Big Adventure (ITA).zip' }), 'Big Adventure');
   assert.equal(rom({ source: 'game.gb', romTitle: '' }), 'Old');
   assert.equal(nameOfFile('Città 2.nds'), 'Città 2');
+});
+
+test('an RPG Maker game whose author left "Untitled" takes the name of its folder', () => {
+  assert.equal(rpgName('Untitled', 'OneShot The Pancake Episode v1-26-12-10-00'), 'OneShot The Pancake Episode');
+  assert.equal(rpgName('Untitled', 'Game'), 'Untitled');
+  assert.equal(rpgName('Pokemon Opalo', 'Opalo v2-1-1-0'), 'Pokemon Opalo');
 });

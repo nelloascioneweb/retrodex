@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core';
 import { PRELOAD_SOURCE } from './preload.generated';
-import { romName } from './titles';
+import { romName, rpgName } from './titles';
 
 /** Which engine runs a game: RPG Maker (mkxp-z) or a handheld emulator. */
 export type GameSystem = 'rgss' | 'gba' | 'gb' | 'gbc' | 'nds';
@@ -267,7 +267,9 @@ const describing = new Set<string>();
 /** Games found in the games folder (subfolders that contain Game.ini). */
 export function listGames(): InstalledGame[] {
   if (!native) return [];
-  const games = native.listGames();
+  const games = native.listGames().map((game) =>
+    (game.system ?? 'rgss') === 'rgss' ? { ...game, title: rpgName(game.title, game.folder) } : game
+  );
   if (!native.describeRom) return games;
   return games.map((game) => {
     if (!game.romCrc) return game;
