@@ -97,6 +97,8 @@ try {
   await tap(en.library.report);
   await find(en.library.reportHint);
   sh('input text "The%sdialogue%sfreezes"');
+  // The button wakes up only once the slow emulator has taken the text in.
+  await wait(3000);
   await tap(en.library.reportGo);
   await find(en.notify.reportsAsk);
   shot('question');
@@ -179,7 +181,8 @@ try {
 } catch (e) {
   failed = e;
   shot('failed');
-  console.log(adb('logcat', '-d').split('\n').filter((l) => /Firebase|FCM|Retrodex|expo-notif|ReactNativeJS|AndroidRuntime|ActivityTaskManager/i.test(l)).slice(-80).join('\n'));
+  console.log(adb('logcat', '-d', '-b', 'crash').slice(-6000));
+  console.log(adb('logcat', '-d').split('\n').filter((l) => /Firebase|FCM|Retrodex|expo-notif|ReactNativeJS|AndroidRuntime|ActivityTaskManager|lowmemorykiller/i.test(l) && !/uiautomator|RuntimeInit|Shutting down VM|boot image|lock profiling/.test(l)).slice(-120).join('\n'));
 }
 console.log(failed ? `FAILED: ${failed.stack}` : 'ok');
 process.exit(failed ? 1 : 0);
