@@ -1541,6 +1541,47 @@ module RetrodexRuby18
 		System.puts("[Retrodex] Ruby 1.8 proc fix skipped: #{e.class}: #{e.message}") rescue nil
 	end
 
+	# "sprite.opacity -= 32 rescue nil": Ruby 1.8 skipped the whole line when it
+	# failed, current Ruby only guards the 32. The quest log of the Easy Questing
+	# Interface (Sevii Islands, Africanvs, Solar Light) stopped the game there,
+	# on pictures that are not made yet.
+	RESCUED = /\A([ \t]*)([@$A-Za-z_](?:[^\n#=]|#\{)*(?:\.\w+|\])[ \t]*(?:\*\*|\|\||&&|<<|>>|[-+*\/%|&^])=(?:[^\n#]|#\{)*?)([ \t]rescue[ \t])/n
+
+	def self.fix_rescues(src)
+		bytes = src.b
+		out = ''.b
+		count = done = pos = 0
+		# Only the lines with a rescue in the middle: this runs at every start.
+		while (pos = bytes.index(' rescue ', pos))
+			first = (bytes.rindex("\n", pos) || -1) + 1
+			last = bytes.index("\n", pos) || bytes.length
+			if (m = RESCUED.match(bytes[first...last]))
+				out << bytes[done...first] << "#{m[1]}(#{m[2]})#{m[3]}" << m.post_match
+				done = last
+				count += 1
+			end
+			pos = last
+		end
+		count > 0 ? [(out << bytes[done..-1]).force_encoding(src.encoding), count] : nil
+	end
+
+	def self.run_rescues
+		$RGSS_SCRIPTS.each_with_index do |s, idx|
+			next unless s.is_a?(Array) && s[3].is_a?(String)
+			result = fix_rescues(s[3])
+			next unless result
+			name = format('%03d:%s', idx, s[1].to_s)
+			if (err = error_at(result[0], name))
+				System.puts("[Retrodex] #{name}: rescue fix skipped (line #{err[0]})") rescue nil
+				next
+			end
+			s[3] = result[0]
+			System.puts("[Retrodex] #{name}: #{result[1]} lines with rescue fixed (Ruby 1.8)") rescue nil
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] Ruby 1.8 rescue fix skipped: #{e.class}: #{e.message}") rescue nil
+	end
+
 	# No PC keyboard on a phone (Opalo confirms names only with Enter): use
 	# Essentials' on-screen grid of letters, driven by the d-pad.
 	# On a PC only while a controller is connected: checked each time.
@@ -1754,6 +1795,7 @@ $RETRODEX_RUBY18_FILES = (RetrodexScriptNames.game_ini =~ /^\s*Title\s*=\s*Xenov
 if $RETRODEX_RUBY18 || $RETRODEX_RUBY18_FILES
 	RetrodexRuby18.run_bytes
 	RetrodexRuby18.run_procs
+	RetrodexRuby18.run_rescues
 	RetrodexRuby18.run_text_entry
 	RetrodexStringInput18.watch
 	RetrodexEventScript18.watch
@@ -7516,6 +7558,10 @@ module RetrodexSevii
 		@credits = nil
 	end
 
+	# A text the game does not pass to its translations, where the keys are named.
+	TILES = [["Kernel.pbMessage(\"Controls: 'Z' - rotate; arrows - move around; 'Enter' - lock onto tile/finish; 'Esc' - give up.\")",
+	          "Kernel.pbMessage(RetrodexKeyTexts.fix(\"Controls: 'Z' - rotate; arrows - move around; 'Enter' - lock onto tile/finish; 'Esc' - give up.\"))"]]
+
 	CREDITS = [['Bitmap.new("Graphics/Pictures/Credits/', 'RetrodexSevii.credits("']] * 49 +
 	          [["      @sprites[\"End2\"].dispose\n      pbWait(40)\n      if $MKXP\n",
 	            "      @sprites[\"End2\"].dispose\n      RetrodexSevii.free_credits\n      pbWait(40)\n      if $MKXP\n"]]
@@ -7613,6 +7659,13 @@ module RetrodexSevii
 		'Pictures/EBS/megaEvoButton' => lambda do |b|
 			[12, 60].each { |y| RetrodexUranium.letter(b, 71, y, 18, 22, 'X', 26, Color.new(248, 248, 248), Color.new(120, 24, 40)) }
 		end,
+		# Battle (EBUISTYLE 2): mega evolution and back from the moves.
+		'Pictures/EBS/nextGen/megaEvoButton' => lambda do |b|
+			[26, 70].each { |x| RetrodexUranium.letter(b, x, 20, 12, 20, 'X', 20, Color.new(255, 255, 255), Color.new(21, 15, 24)) }
+		end,
+		'Pictures/EBS/nextGen/backButton' => lambda do |b|
+			RetrodexUranium.letter(b, 26, 21, 12, 19, 'B', 20, Color.new(255, 255, 255), Color.new(85, 31, 27))
+		end,
 		# "(X) BACK" of a new quest: the disc is filled, B is drawn on it.
 		'Pictures/questNewBack' => lambda do |b|
 			b.fill_rect(378, 100, 20, 12, Color.new(248, 248, 248))
@@ -7650,6 +7703,7 @@ module RetrodexSevii
 		patch.call('Scene_Controls', 'Sevii Islands: phone controls page', replace: RetrodexSolar::HELP)
 		patch.call('Transfer Save Files to MKXP', 'Sevii Islands: no Windows program at the start', TRANSFER)
 		patch.call('Cable Club #3', 'Sevii Islands: no online server', ONLINE)
+		patch.call('PMinigame_TilePuzzles', 'Sevii Islands: tile puzzle keys', TILES)
 		patch.call('HGSS Credits Scene', 'Sevii Islands: credits', CREDITS)
 		BUGS.each { |name, changes| patch.call(name, "Sevii Islands: errors of #{name}", changes) }
 		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| fix_map(map) }
@@ -8115,9 +8169,10 @@ module RetrodexKeyTexts
 			[/press D to access your(\s+)PC/, 'press Y to access your\1PC'],
 			[/(?<=hold )ESC\b|\bESC(?=\s+to close)/, 'B'],
 		],
-		# The mining game.
+		# The mining game and the tile puzzles.
 		'RetrodexSevii' => [
 			[/Press Z(?= to toggle between)/, 'Press X'],
+			[/'Z' - rotate; arrows - move around; 'Enter' - lock onto tile\/finish; 'Esc' - give up\./, 'X - rotate; arrows - move around; A - lock onto tile/finish; B - give up.'],
 		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],

@@ -1573,6 +1573,15 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal ["S - Islands 6_7", "S - Islands 6 & 7"], page.list.map { |c| c.parameters[0].name }
   end
 
+  def test_sevii_tile_puzzle_keys
+    line = RetrodexSevii::TILES[0][0]
+    out = RetrodexSource.apply(line, RetrodexSevii::TILES, "test")
+    text = line[/"(.*)"/, 1]
+    assert_equal %(Kernel.pbMessage(RetrodexKeyTexts.fix("#{text}"))), out
+    re, to = RetrodexKeyTexts::GAMES["RetrodexSevii"][1]
+    assert_equal "Controls: X - rotate; arrows - move around; A - lock onto tile/finish; B - give up.", text.sub(re, to)
+  end
+
   # Credits: every picture is loaded once, then all are freed.
   def test_sevii_credits
     line = %(@sprites["overlay"].bitmap = Bitmap.new("Graphics/Pictures/Credits/overlay1_"+n.to_s)\n)
