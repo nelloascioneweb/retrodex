@@ -27,6 +27,7 @@ public class DsTest
                     break;
                 case "end": out = p.end() ? "1" : "0"; break;
                 case "resize": out = "" + p.resize(i(a[1]), i(a[2])); break;
+                case "mirror": p.setMirror(a[1].equals("1")); break;
                 case "flip": p.flip(); break;
                 case "undo": p.undo(); break;
                 case "reset": p.reset(); break;
@@ -44,7 +45,7 @@ public class DsTest
             // What is saved must come back the same.
             String s = p.save();
             System.out.println(line.trim() + " -> " + out + " [" + s + "] "
-                + String.format(Locale.ROOT, "%d,%d,%d %d,%d,%d %d %d %d", t(u.x), t(u.y), t(u.w), t(t.x), t(t.y), t(t.w), p.percent(0), p.percent(1), p.canUndo() ? 1 : 0));
+                + String.format(Locale.ROOT, "%d,%d,%d %d,%d,%d %d %d %d", t(u.x), t(u.y), t(u.w), t(t.x), t(t.y), t(t.w), p.percent(0), p.percent(1), p.canUndo() ? 1 : 0) + (p.isMirror() ? " mirror" : ""));
         }
     }
 

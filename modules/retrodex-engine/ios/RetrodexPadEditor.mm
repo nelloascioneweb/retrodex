@@ -549,6 +549,11 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
                                 smaller:^{ [weak resizeScreen:-5]; } bigger:^{ [weak resizeScreen:5]; }]];
   [_content addArrangedSubview:[self row:size equal:NO]];
   [_content addArrangedSubview:[self row:@[
+    [self option:RetrodexPadText(@"guides") on:_pad.guides flip:^(RetrodexPadEditor *me) { me->_pad.guides = !me->_pad.guides; }],
+    [self option:RetrodexPadText(@"snap") on:_pad.snap flip:^(RetrodexPadEditor *me) { me->_pad.snap = !me->_pad.snap; }],
+    [self option:RetrodexPadText(@"mirror") on:_screens.isMirror() flip:^(RetrodexPadEditor *me) { me->_screens.setMirror(!me->_screens.isMirror()); }],
+  ] equal:YES]];
+  [_content addArrangedSubview:[self row:@[
     [self plain:@"undo" enabled:_screens.canUndo() action:^{
       RetrodexPadEditor *me = weak;
       if (!me) return;

@@ -38,6 +38,12 @@ HAND = [
     # Broken texts, one over the other, out of the screen, too small, too big.
     "load upper:1:2", "load upper:50000:x:50000", "load upper:50000:-5:50000", "load upper:50000:50000:50000;touch:50000:50000:50000",
     "load upper:0:0:40000;touch:100000:100000:40000", "load upper:50000:10000:1", "load upper:50000:50000:9999999", "load touch:50000:70000:50000",
+    # Symmetrical: alike and in the middle, then what one does the other does.
+    "load upper:40000:20000:50000;touch:60000:60000:80000", "mirror 1", "begin 0 0", "move -60 -10", "end", "begin 1 1", "move 30 0", "end",
+    "resize 0 -10", "flip", "begin 0 0", "move 0 -900", "end", "undo", "undo", "undo", "undo", "undo", "undo", "reset", "mirror 1",
+    "begin 0 1", "move -60 0", "end", "begin 1 1", "move -40 0", "end", "mirror 0", "begin 0 0", "move -40 0", "end", "reset",
+    *side(2400, 1080), "load", "mirror 1", "begin 0 0", "move 40 -30", "end", "begin 1 1", "move -100 0", "end", "begin 1 0", "move 100 0", "end",
+    "resize 1 -10", "flip", "undo", "reset",
     *side(2400, 1080), "load", "pick 100 500 -1", "pick 1000 500 -1", "flip", "undo", "flip", "flip",
     "begin 0 0", "move 60 0", "end", "begin 1 1", "move 20 20", "end", "resize 0 -5", "resize 0 -10", "resize 1 10", "undo", "reset",
     # A phone turned, or another one: the same text on a tablet.
@@ -59,6 +65,8 @@ def main():
             c = r.random()
             if c < 0.05:
                 print("set", r.choice(["guides", "snap"]), r.randint(0, 1))
+            elif c < 0.08:
+                print("mirror", r.randint(0, 1))
             elif c < 0.55:
                 print("begin", r.randint(0, 1), r.randint(0, 1))
                 for _ in range(r.randint(1, 4)):

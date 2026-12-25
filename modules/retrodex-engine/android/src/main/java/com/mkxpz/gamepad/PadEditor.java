@@ -396,6 +396,9 @@ public class PadEditor extends FrameLayout
         size.addView(flip, lp);
         addSizes(size, screens.percent(screen) + "%", () -> resizeScreen(-5), () -> resizeScreen(5));
         add(size);
+        row(option(c.getString(R.string.pad_guides), pad.guides, () -> pad.guides = !pad.guides),
+            option(c.getString(R.string.pad_snap), pad.snap, () -> pad.snap = !pad.snap),
+            option(c.getString(R.string.pad_mirror), screens.isMirror(), () -> screens.setMirror(!screens.isMirror())));
         row(plain(R.string.pad_undo, screens.canUndo(), () -> {
                 screens.undo();
                 changed();

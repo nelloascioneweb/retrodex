@@ -7,8 +7,8 @@ import java.util.List;
 
 /**
  * Where the two screens of a DS game are, and the rules to move them: snapping
- * and guide lines, sizes, never one over the other nor out of the phone,
- * swapping, undo.
+ * and guide lines, symmetry, sizes, never one over the other nor out of the
+ * phone, swapping, undo.
  *
  * <p>No Android classes: the test runs it on a computer. The iPhone has the
  * same rules in ios/RetrodexDsScreens.h, and modules/retrodex-engine/test/pad
@@ -41,6 +41,8 @@ public class DsScreens
 
     public final double width, height, unit;
     public boolean guides = true, snap = true;
+    /** The two are alike, one the mirror image of the other across the middle of the phone (see setMirror). */
+    private boolean mirror;
     public final List<PadLayout.Line> lines = new ArrayList<>();
 
     private final Rect[] home = new Rect[2], now = new Rect[2];
@@ -52,6 +54,8 @@ public class DsScreens
     private int moving = BOTH;
     private boolean sizing, over;
     private Rect start, good;
+    /** The other one, which moves too when they are symmetrical. */
+    private Rect other, goodOther;
     private String from;
 
     public DsScreens(double width, double height, double unit, double camera)
@@ -188,6 +192,8 @@ public class DsScreens
         sizing = corner;
         start = new Rect(now[id]);
         good = new Rect(now[id]);
+        other = new Rect(now[1 - id]);
+        goodOther = new Rect(other);
         from = save();
         over = false;
         lines.clear();
@@ -216,32 +222,113 @@ public class DsScreens
         return best;
     }
 
+    // -------------------------------------------------------------- symmetry
+
+    /** One above the other, not side by side. */
+    private static boolean stacked(Rect a, Rect b, double unit)
+    {
+        return Math.min(a.bottom(), b.bottom()) - Math.max(a.y, b.y) <= unit;
+    }
+
+    private boolean isSymmetrical()
+    {
+        Rect a = now[UPPER], b = now[TOUCH];
+        return Math.abs(a.w - b.w) < 0.1 * unit && Math.abs(a.x + b.right() - width) < 0.1 * unit
+            && (stacked(a, b, unit) || Math.abs(a.y - b.y) < 0.1 * unit);
+    }
+
+    public boolean isMirror() { return mirror; }
+
+    /**
+     * From now on what is done to a screen is done to the other too, mirrored.
+     * They start alike: one above the other, both as wide as the smaller one
+     * and in the middle; side by side, half of the phone each.
+     */
+    public void setMirror(boolean on)
+    {
+        mirror = on;
+        if (!on || isSymmetrical())
+            return;
+        String was = save();
+        Rect a = now[UPPER], b = now[TOUCH];
+        if (stacked(a, b, unit)) {
+            Rect high = a.y < b.y ? a : b;
+            double w = Math.min(a.w, b.w), bottom = high.bottom();
+            high.y = bottom - w * 0.75;
+            a.w = b.w = w;
+            a.x = b.x = (width - w) / 2;
+        } else {
+            boolean left = a.x + a.w / 2 < b.x + b.w / 2;
+            double w = Math.min(width / 2, height / 0.75);
+            a.w = b.w = w;
+            a.y = b.y = (height - w * 0.75) / 2;
+            (left ? a : b).x = width / 2 - w;
+            (left ? b : a).x = width / 2;
+        }
+        remember(was);
+    }
+
+    /** The mirror image of the screen being moved. */
+    private Rect image(Rect r)
+    {
+        Rect m = new Rect(width - r.right(), r.y, r.w);
+        if (stacked(start, other, unit)) {
+            if (other.y < start.y)
+                m.y = other.bottom() - m.h();
+            else
+                m.y = sizing ? r.bottom() + other.y - start.bottom() : other.y;
+        }
+        return inside(m);
+    }
+
     /** Moves what was picked by so much from where it was, or near there when it snaps. */
     public void move(double dx, double dy)
     {
         lines.clear();
-        Rect r = new Rect(start), o = now[1 - moving], h = home[moving];
+        Rect r = new Rect(start), o = other, h = home[moving];
+        boolean column = stacked(start, o, unit);
         Stop sx = null, sy = null;
         if (sizing) {
-            double max = Math.min(width - r.x, (height - r.y) / 0.75);
-            r.w = Math.max(start.w + dx, (start.h() + dy) / 0.75);
+            // Symmetrical and in the middle: it grows on both sides.
+            boolean centred = mirror && column && Math.abs(r.x + r.w / 2 - width / 2) < unit;
+            double max = Math.min(centred ? width : width - r.x, (height - r.y) / 0.75);
+            if (mirror && !column && r.x < width / 2)
+                max = Math.min(max, width / 2 - r.x);
+            r.w = Math.max(start.w + (centred ? 2 * dx : dx), (start.h() + dy) / 0.75);
             r.w = Math.max(Math.min(smallest(), max), Math.min(max, r.w));
             if (snap || guides)
                 sx = nearest(r.w, max, o.w, r.x + o.w, h.w, r.x + h.w, max, r.x + max);
             if (snap && sx != null)
                 r.w = sx.to;
+            if (centred) {
+                r.x = (width - r.w) / 2;
+                if (sx != null)
+                    sx = new Stop(sx.to, (width + sx.to) / 2);
+            }
         } else {
             r.x += dx;
             r.y += dy;
             inside(r);
             if (snap || guides) {
-                sx = nearest(r.x, width - r.w,
-                    (width - r.w) / 2, width / 2, 0, 0, width - r.w, width, o.x, o.x, o.right() - r.w, o.right(),
-                    o.x + (o.w - r.w) / 2, o.x + o.w / 2, o.right(), o.right(), o.x - r.w, o.x, h.x, h.x);
-                sy = nearest(r.y, height - r.h(),
-                    0, 0, height - r.h(), height, o.y, o.y, o.bottom() - r.h(), o.bottom(),
-                    o.y + (o.h() - r.h()) / 2, o.y + o.h() / 2, o.bottom(), o.bottom(), o.y - r.h(), o.y,
-                    h.y, h.y, camera, camera);
+                // The other one moves too: against it is against the middle of the phone.
+                if (mirror)
+                    sx = nearest(r.x, width - r.w,
+                        (width - r.w) / 2, width / 2, 0, 0, width - r.w, width, width / 2, width / 2, width / 2 - r.w, width / 2, h.x, h.x);
+                else
+                    sx = nearest(r.x, width - r.w,
+                        (width - r.w) / 2, width / 2, 0, 0, width - r.w, width, o.x, o.x, o.right() - r.w, o.right(),
+                        o.x + (o.w - r.w) / 2, o.x + o.w / 2, o.right(), o.right(), o.x - r.w, o.x, h.x, h.x,
+                        // As far from its side as the other from the opposite one.
+                        width - o.right(), width / 2);
+                if (mirror && !column)
+                    sy = nearest(r.y, height - r.h(), 0, 0, height - r.h(), height, (height - r.h()) / 2, height / 2, h.y, h.y);
+                else
+                    sy = nearest(r.y, height - r.h(),
+                        0, 0, height - r.h(), height, o.y, o.y, o.bottom() - r.h(), o.bottom(),
+                        o.y + (o.h() - r.h()) / 2, o.y + o.h() / 2, o.bottom(), o.bottom(), o.y - r.h(), o.y,
+                        h.y, h.y, camera, camera, (height - r.h()) / 2, height / 2,
+                        // In the middle of the room over the other, or under it.
+                        (o.y - r.h()) / 2, o.y / 2, (o.bottom() + height - r.h()) / 2, (o.bottom() + height) / 2);
             }
             if (snap && sx != null)
                 r.x = sx.to;
@@ -253,9 +340,16 @@ public class DsScreens
         if (guides && sy != null)
             lines.add(new PadLayout.Line('h', sy.line, 0, 0, false));
         now[moving] = r;
-        over = meet(r, o);
-        if (!over)
+        if (mirror) {
+            if (guides)
+                lines.add(new PadLayout.Line('v', width / 2, 0, 0, true));
+            now[1 - moving] = image(r);
+        }
+        over = meet(r, now[1 - moving]);
+        if (!over) {
             good = new Rect(r);
+            goodOther = new Rect(now[1 - moving]);
+        }
     }
 
     /** Ends the move. False when it was left over the other screen: it goes back to its last free place. */
@@ -263,8 +357,10 @@ public class DsScreens
     {
         lines.clear();
         boolean fine = !over;
-        if (over)
+        if (over) {
             now[moving] = good;
+            now[1 - moving] = goodOther;
+        }
         remember(from);
         moving = BOTH;
         over = false;
@@ -283,6 +379,8 @@ public class DsScreens
     /** Makes a screen (or both, as one picture) bigger or smaller by so many percent. */
     public int resize(int id, int by)
     {
+        if (mirror)
+            id = BOTH;
         String was = save();
         int i = id == BOTH ? UPPER : id;
         double f = (percent(id) + by) / 100.0 * home[i].w / now[i].w;
@@ -337,12 +435,14 @@ public class DsScreens
     {
         if (!undo.isEmpty())
             load(undo.removeLast());
+        mirror = mirror && isSymmetrical();
     }
 
     public void reset()
     {
         String was = save();
         toHome();
+        mirror = mirror && isSymmetrical();
         remember(was);
     }
 }

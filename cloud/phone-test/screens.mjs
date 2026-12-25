@@ -195,8 +195,33 @@ async function trial(kind, order, count) {
   check(moved.upper.w < now.upper.w - by / 2, 'the corner makes the screen smaller');
   await touch(`${kind}-moved`, moved);
 
-  // Changed and undone, or not saved: nothing changes.
+  // Symmetrical: the two become alike, then follow each other; "Undo" goes back.
   const text = saved(kind);
+  await page();
+  await tap(new RegExp(`^${words.pad_mirror}, `));
+  await wait(500);
+  shot(`${kind}-page-mirror`);
+  await save();
+  let pair = await asSaved(`${kind}-mirror`, kind);
+  const alike = (p, what) => check(near(p.upper.w, p.touch.w, 6) && near(p.upper.x + p.touch.x + p.touch.w, p.w, 6), what);
+  alike(pair, 'the two screens are symmetrical');
+  await page();
+  await tap(new RegExp(`^${words.pad_mirror}, `));
+  const m = middle(pair.touch);
+  await pull(m, [m[0] + (m[0] < pair.w / 2 ? -by : by), m[1]], `${kind}-mirror-dragging`);
+  await tap(words.pad_smaller);
+  await save();
+  const before = pair.touch.x;
+  pair = await asSaved(`${kind}-mirror-moved`, kind);
+  alike(pair, 'and stay so when one moves and gets smaller');
+  check(Math.abs(pair.touch.x - before) > 4, 'the touch screen moved with them');
+  await touch(`${kind}-mirror`, pair);
+  sh(`printf %s '${text}' > ${FILES}/pad/${kind}.txt`);
+  await turn(wide ? 0 : 1);
+  await turn(wide ? 1 : 0);
+  await asSaved(`${kind}-as-before-mirror`, kind);
+
+  // Changed and undone, or not saved: nothing changes.
   await page();
   await tap(words.pad_flip);
   await tap(words.pad_undo);

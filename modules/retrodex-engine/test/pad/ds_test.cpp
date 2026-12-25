@@ -37,6 +37,7 @@ int main(int, char **argv) {
     }
     else if (a[0] == "end") out = p.end() ? "1" : "0";
     else if (a[0] == "resize") out = std::to_string(p.resize(n(1), n(2)));
+    else if (a[0] == "mirror") p.setMirror(a[1] == "1");
     else if (a[0] == "flip") p.flip();
     else if (a[0] == "undo") p.undo();
     else if (a[0] == "reset") p.reset();
@@ -50,6 +51,6 @@ int main(int, char **argv) {
         std::min(u.bottom(), b.bottom()) - std::max(u.y, b.y) > 1.01 * p.unit)
       out += " OVER";
     snprintf(t, sizeof t, "%lld,%lld,%lld %lld,%lld,%lld %d %d %d", tenths(u.x), tenths(u.y), tenths(u.w), tenths(b.x), tenths(b.y), tenths(b.w), p.percent(0), p.percent(1), p.canUndo());
-    std::cout << line << " -> " << out << " [" << p.save() << "] " << t << "\n";
+    std::cout << line << " -> " << out << " [" << p.save() << "] " << t << (p.isMirror() ? " mirror" : "") << "\n";
   }
 }
