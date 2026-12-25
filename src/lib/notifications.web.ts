@@ -20,7 +20,7 @@ export const canNotify = (_kind: NotifyKind) => false;
 export const notifyAllowed = async () => false;
 export const chooseNotify = async (_kind: NotifyKind, _on: boolean, _fromSettings?: boolean) => false;
 export const clearNotifications = () => {};
-export const askAboutVersions = async () => {};
+export const askAfterGame = async (_playedAWhile: boolean) => {};
 export const answerAsk = async (_yes: boolean) => {};
 export const startNotifications = (_onOpen: (kind: NotifyKind) => void) => () => {};
 
@@ -42,3 +42,7 @@ export function closeAsk(): void {
   setAsk(null);
   if (done) setTimeout(done, 400);
 }
+
+// The type check fails here when the phone has a function that is missing above.
+type Missing = Exclude<keyof typeof import('./notifications'), keyof typeof import('./notifications.web') | 'syncNotify'>;
+true satisfies [Missing] extends [never] ? true : Missing;
