@@ -99,16 +99,17 @@ try {
   sh('input text "The%sdialogue%sfreezes"');
   // The button wakes up only once the slow emulator has taken the text in.
   await wait(3000);
-  await tap(en.library.reportGo);
-  await find(en.notify.reportsAsk);
+  shot('report');
+  // A tap can get lost while the keyboard closes on the slow emulator.
+  await go(en.library.reportGo, en.notify.reportsAsk);
   shot('question');
-  await tap(en.notify.yes);
   if (sdk >= 33) {
-    await find(/^Allow$/);
+    await go(en.notify.yes, /^Allow$/);
     shot('permission');
-    await tap(/^Allow$/);
+    await go(/^Allow$/, en.notify.reportsOn);
+  } else {
+    await go(en.notify.yes, en.notify.reportsOn);
   }
-  await find(en.notify.reportsOn);
   shot('yes');
   await tap(en.notify.ok);
   await until('the server knows this phone', () => last('retrodex_push_set')?.device?.reports === true);

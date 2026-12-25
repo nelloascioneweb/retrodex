@@ -93,8 +93,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Before and after Android asks for the permission (13).
-        api: [30, 34]
+        # Before and after Android asks for the permission (13). Not 30: its
+        # emulator stops on an ARM instruction it cannot translate (SIGILL in libndk_translation).
+        api: [32, 34]
     timeout-minutes: 45
     env:
       PICTURE_SIZE: 700x700
