@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-sevii retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1532,6 +1532,59 @@ class RetrodexGamesTest < Minitest::Test
       "and then press D to access your PC." => "and then press Y to access your PC.",
       "A SHIFT in the weather. Press on, D!" => "A SHIFT in the weather. Press on, D!",
     }.each { |old, new| assert_equal new, fix.(old) }
+  end
+
+  # HGSS Sevii Islands: buttons, options, music and the game's own errors.
+  def test_sevii_changes
+    out = RetrodexSource.apply("    def buttonToKey(button)\n      [1]\n    end\n", RetrodexSevii::CONTROLS, "test")
+    obj = Object.new
+    obj.instance_eval("#{out.gsub("def button", "def self.button")}")
+    # The keys of the phone's A, B, X/START, L, R and SELECT (win32_wrap's table).
+    { 13 => 0x43, 12 => 0x58, 11 => 0x5A, 17 => 0x51, 18 => 0x57, 25 => 0x41 }.each { |b, key| assert_includes obj.buttonToKey(b), key }
+    assert_equal [1], obj.buttonToKey(22)
+    keys = RetrodexSevii::KEYS.values.flatten
+    assert_equal keys.uniq, keys
+    refute_includes keys, 0x44
+    menu = "    # Hold\n    @runstyle    = 1   # Run\n    @PokemonOptions=pbAddOnOptions(@PokemonOptions)\n      optionname=_INTL(\"Set Controls\")\n" \
+           "           scene=PokemonControlsScene.new\n           screen=PokemonControls.new(scene)\n           pbFadeOutIn(99999) {\n              screen.pbStartScreen\n            }\n"
+    out = RetrodexSource.apply(menu, RetrodexSevii::OPTIONS, "test")
+    assert_includes out, "@runstyle    = 0   # Run"
+    assert_includes out, "RetrodexKeysPage.show\n"
+    refute_includes out, "PokemonControls"
+    assert_equal "ret = false", RetrodexSource.apply("ret = system(\"Data/transfer_hgss.exe\")", RetrodexSevii::TRANSFER[0, 1], "test")
+    code = RetrodexSource.apply("    begin\n      msg = _ISPRINTF(\"What's the ID of the Trainer?\")\n    end\n", RetrodexSevii::ONLINE, "test")
+    said = []
+    obj.define_singleton_method(:pbDisplay) { |t| said << t }
+    def obj._INTL(t) t end
+    assert_equal false, obj.instance_eval("def self.go\n#{code}end\ngo")
+    assert_equal ["The online server is down at the moment."], said
+    assert_equal %w[en es fr it], RetrodexSevii::ROWS.keys.sort
+    assert_equal [8], RetrodexSevii::ROWS.values.map(&:length).uniq
+    refute RetrodexSevii.game?
+  end
+
+  def test_sevii_music
+    file = Struct.new(:name)
+    cmd = Struct.new(:code, :parameters)
+    page = Struct.new(:list).new([cmd.new(241, [file.new("S - Islands 6 & 7")]), cmd.new(250, [file.new("S - Islands 6 & 7")])])
+    map = Struct.new(:bgm, :events).new(file.new("S - Rustboro & Mauville"), { 1 => Struct.new(:pages).new([page]) })
+    RetrodexSevii.fix_map(map)
+    assert_equal "S - Rustboro_Mauville", map.bgm.name
+    assert_equal ["S - Islands 6_7", "S - Islands 6 & 7"], page.list.map { |c| c.parameters[0].name }
+  end
+
+  # Every change to a script expects a text that is there once per change.
+  def test_sevii_errors
+    contrary = RetrodexSevii::BUGS.assoc("PokeBattle_BattlerEffects")[1]
+    src = contrary.map(&:first).join
+    out = RetrodexSource.apply(src, contrary, "test")
+    refute_match(/if (up|down)anim/, out)
+    rules = RetrodexSevii::BUGS.assoc("PBattle_OrgBattle")[1]
+    out = RetrodexSource.apply("rules.setRuleset(StandardRules(3,50))\n" * 3, rules, "test")
+    assert_equal 3, out.scan("StandardRules.new(3,50)").length
+    run = RetrodexSevii::BUGS.assoc("PokeBattle_Battle")[1]
+    out = RetrodexSource.apply(run[0][0], run, "test")
+    refute_includes out, "[i]"
   end
 
   # Game.ini as RPG Maker XP saves it: an accent in the title is Windows-1252.

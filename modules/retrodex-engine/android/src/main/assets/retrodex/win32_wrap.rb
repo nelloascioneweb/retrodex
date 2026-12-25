@@ -7409,6 +7409,223 @@ module RetrodexCopper
 end
 # <<< retrodex-copper
 
+# >>> retrodex-sevii (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon HGSS: Sevii Islands Final 1.2.0 (Essentials 16.2, English only). Its
+# own page to set the keys leaves L, R, Y and SELECT of the phone without a job,
+# and its keys are kept in the save. Phone buttons like the other games: X/START
+# menu (was B), hold B to run (was Z on and off), Y faster while held (was
+# Shift), SELECT registered item (was F5), L and R pages. Then the errors of the
+# game itself, and its PC only parts: the programs that bring saves of older
+# versions, the size of the window and the online server. Game files untouched.
+module RetrodexSevii
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: Mega'],
+			['Y', 'Tienilo premuto: il gioco accelera'],
+			['L', 'Pagina su negli elenchi'],
+			['R', "Pagina gi\u00f9 negli elenchi"],
+			['SELECT', "Strumento registrato. Pok\u00e9dex: cerca"],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). In battle: Mega'],
+			['Y', 'Hold it: the game goes faster'],
+			['L', 'Page up in lists'],
+			['R', 'Page down in lists'],
+			['SELECT', "Registered item. Pok\u00e9dex: search"],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: Mega"],
+			['Y', 'Mantenlo pulsado: el juego se acelera'],
+			['L', "P\u00e1gina arriba en las listas"],
+			['R', "P\u00e1gina abajo en las listas"],
+			['SELECT', "Objeto registrado. Pok\u00e9dex: buscar"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). Combat : M\u00e9ga"],
+			['Y', "Maintiens-le : le jeu acc\u00e9l\u00e8re"],
+			['L', "Page pr\u00e9c\u00e9dente dans les listes"],
+			['R', 'Page suivante dans les listes'],
+			['SELECT', "Objet enregistr\u00e9. Pok\u00e9dex : chercher"],
+		],
+	}
+
+	# Input's numbers of the game => the keys that the phone's buttons send, and
+	# the PC's own. Not the ones in the save: a save from a PC may have others.
+	KEYS = {
+		2 => [0x28], 4 => [0x25], 6 => [0x27], 8 => [0x26],
+		11 => [0x5A], 12 => [0x58, 0x1B], 13 => [0x43, 0x0D, 0x20],
+		17 => [0x51, 0x21], 18 => [0x57, 0x22], 25 => [0x46, 0x74, 0x41],
+	}
+
+	def self.keys(button)
+		KEYS[button]
+	end
+
+	CONTROLS = [["    def buttonToKey(button)\n", "    def buttonToKey(button)\n      phone = RetrodexSevii.keys(button)\n      return phone if phone\n"]]
+	SPEED = [['if self.pressex?(0x10)', 'if self.pressex?(0x10) || self.pressex?(0x44)']]
+	MENU = [["      if Input.trigger?(Input::B) || @done\n", "      if Input.trigger?(Input::B) || Input.trigger?(Input::A) || @done\n"]]
+	OPTIONS = [
+		# Hold to run, as in the other games: the option can still change it.
+		['    @runstyle    = 1 ', '    @runstyle    = 0 '],
+		["    @PokemonOptions=pbAddOnOptions(@PokemonOptions)\n", "    @PokemonOptions=RetrodexSevii.options(pbAddOnOptions(@PokemonOptions))\n"],
+		["           scene=PokemonControlsScene.new\n           screen=PokemonControls.new(scene)\n           pbFadeOutIn(99999) {\n              screen.pbStartScreen\n            }\n",
+		 "           RetrodexKeysPage.show\n"],
+		['optionname=_INTL("Set Controls")', 'optionname=_INTL("Controls")'],
+	]
+
+	# The size of the window is the app's.
+	def self.options(list)
+		list.reject { |o| o.name == _INTL('Screen Size') }
+	end
+
+	# With no save the game started a program for Windows that looks for the saves
+	# of its older versions.
+	TRANSFER = [
+		['system("Data/transfer_hgss.exe")', 'false'],
+		['system("Data/transfer_vj.exe")', 'false'],
+	]
+	# The server is reached with Windows' own functions: the game's words for a
+	# server that does not answer, before it asks for the other player's number.
+	ONLINE = [
+		["    begin\n      msg = _ISPRINTF(\"What's the ID of the Trainer",
+		 "    pbDisplay(_INTL(\"The online server is down at the moment.\"))\n    return false\n    begin\n      msg = _ISPRINTF(\"What's the ID of the Trainer"],
+	]
+
+	# Errors of the game itself, on the PC too: each stopped the game or the turn.
+	BUGS = [
+		# Its own error window hides what went wrong: the engine's shows it.
+		["Marin's Utilities", RetrodexSolar::BUGS.assoc('Marin Scripting Utilities')[1]],
+		# Guard Spec. used in battle.
+		['PItem_ItemEffects', RetrodexSolar::BUGS.assoc('PItem_ItemEffects')[1]],
+		# Deleting a Pokemon from the storage by box and place.
+		['PScreen_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
+		# Contrary: the same line is right in the method before each of these.
+		['PokeBattle_BattlerEffects', %w[Increase Reduce].map { |way|
+			name = way == 'Increase' ? 'upanim' : 'downanim'
+			head = "      increment=pb#{way}StatBasic(stat,increment,attacker,moldbreaker,ignoreContrary)\n      if increment>0\n        if ignoreContrary\n" \
+			       "          @battle.pbDisplay(_INTL(\"{1}'s {2} activated!\",pbThis,PBAbilities.getName(self.ability)))"
+			["#{head} if #{name}\n", "#{head}\n"]
+		}],
+		# Chatter and Topsy-Turvy.
+		['PokeBattle_MoveEffects', [
+			["    if attacker.pokemon && attacker.pokemon.chatter\n      return attacker.pokemon.chatter.intensity*10/127\n    end\n", ''],
+			['pbShowAnimation(@id,attacker,opponent,hitnum,alltargets,showanimation) if !didsomething', 'pbShowAnimation(@id,attacker,opponent,hitnum,alltargets,showanimation)'],
+		]],
+		# A wild Pokemon that runs away.
+		['PokeBattle_Battle', [["      @choices[i][0]=5 # run\n      @choices[i][1]=0 \n      @choices[i][2]=nil\n",
+		                        "      @choices[idxPokemon][0]=5 # run\n      @choices[idxPokemon][1]=0\n      @choices[idxPokemon][2]=nil\n"]]],
+		['PBattle_OrgBattle', [['setRuleset(StandardRules(', 'setRuleset(StandardRules.new(']] * 3],
+		['PMinigame_TripleTriad', [["          playerTurn=!playerTurn\n          continue\n", "          playerTurn=!playerTurn\n          next\n"]]],
+		['Messages', [["              @index=nextIndex\n              continue\n", "              @index=nextIndex\n              next\n"]]],
+		# Title screen: the question to delete the save.
+		['Title Screen', [['closeSplashDelete(scene,args)', 'closeTitleDelete']]],
+	]
+
+	# Music that maps 39, 338 and 513 call with a name its file does not have:
+	# they had none.
+	MUSIC = {
+		'S - Route 104 & 115 & 116' => 'S - Route 104_115_116',
+		'S - Islands 6 & 7' => 'S - Islands 6_7',
+		'S - Rustboro & Mauville' => 'S - Rustboro_Mauville',
+	}
+
+	def self.fix_audio(audio)
+		return unless audio.respond_to?(:name) && audio.name.is_a?(String)
+		name = MUSIC[audio.name]
+		audio.name = name if name
+	end
+
+	def self.fix_map(map)
+		fix_audio(map.bgm)
+		RetrodexSource.each_list(map) { |list| list.each { |c| fix_audio(c.parameters[0]) if c.code == 241 } }
+	end
+
+	# Pokedex: "X QUIT, F5 SEARCH, PG UP, PG DN" along the bottom.
+	def self.draw_dex(b)
+		black = Color.new(0, 0, 0)
+		light = Color.new(232, 240, 248)
+		RetrodexGadir.draw_disc(b, 14, 346, 'B', black, light)
+		{ [122, 38] => 'SELECT', [274, 72] => 'L', [398, 72] => 'R' }.each do |(x, w), button|
+			b.fill_rect(x + 6, 348, w - 12, 20, black)
+			next RetrodexGadir.letter(b, x + 8, 346, w - 16, 24, button, 24, light) if button.length == 1
+			b.font.name = 'Power Clear' rescue nil
+			b.font.bold = false rescue nil
+			b.font.size = 14
+			b.font.color = light
+			b.draw_text(x - 4, 346 + RetrodexControls.ink_offset(b, 24), w + 8, 24, RetrodexControls.label(button), 1)
+		end
+	end
+
+	# Letter grid: SPECIAL changes the letters, BACK deletes, ACTION goes to OK.
+	def self.draw_naming(b)
+		[[112, 78, 'SELECT'], [296, 76, 'B'], [378, 76, 'X']].each do |x, w, name|
+			b.fill_rect(x, 5, w, 12, b.get_pixel(x + 1, 8))
+			b.font.bold = true rescue nil
+			b.font.size = 14
+			b.font.color = Color.new(248, 248, 240)
+			b.draw_text(x, 5 + RetrodexControls.ink_offset(b, 12), w, 12, RetrodexControls.label(name), 1)
+		end
+	end
+
+	CLOSE = ->(b) { RetrodexSlotKeys.draw_top(b, [[410, 2, 'B']]) }
+	PICTURES = {
+		'Pictures/EBS/megaEvoButton' => lambda do |b|
+			[12, 60].each { |y| RetrodexUranium.letter(b, 71, y, 18, 22, 'X', 26, Color.new(248, 248, 248), Color.new(120, 24, 40)) }
+		end,
+		'Pictures/battleMegaEvo' => RetrodexAfricanvs::PICTURES['Pictures/battleMegaEvo'],
+		'Pictures/Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
+		'Pictures/Naming/overlay_controls' => ->(b) { draw_naming(b) },
+		'Pictures/pokedexbg' => ->(b) { draw_dex(b) },
+		'Pictures/pokedexSearchbg' => CLOSE,
+		'Pictures/pokedexEntry' => CLOSE,
+		'Pictures/pokedexNest' => CLOSE,
+		'Pictures/pokedexForm' => CLOSE,
+		'Pictures/mapbg2' => CLOSE,
+		'Pictures/mapbg2f' => CLOSE,
+		'Pictures/mapbgf' => CLOSE,
+		'Titles/start' => ->(b) { RetrodexTGOM.draw_strip(b) },
+	}
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon HGSS: Sevii Islands/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('PSystem_CustomControls', 'Sevii Islands: phone buttons', CONTROLS)
+		patch.call('Scene_Map', 'Sevii Islands: X/START menu', RetrodexAfricanvs::SCENE_MAP)
+		patch.call('Walk_Run', 'Sevii Islands: hold B to run', RetrodexAfricanvs::RUN)
+		patch.call('Speed Up', 'Sevii Islands: hold Y to go faster', SPEED)
+		patch.call('DPPt Pause Menu', 'Sevii Islands: X/START close the menu', MENU)
+		patch.call('PScreen_Options', 'Sevii Islands: options of the phone', OPTIONS)
+		patch.call('Scene_Controls', 'Sevii Islands: phone controls page', replace: RetrodexSolar::HELP)
+		patch.call('Transfer Save Files to MKXP', 'Sevii Islands: no Windows program at the start', TRANSFER)
+		patch.call('Cable Club #3', 'Sevii Islands: no online server', ONLINE)
+		BUGS.each { |name, changes| patch.call(name, "Sevii Islands: errors of #{name}", changes) }
+		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| fix_map(map) }
+		RetrodexControls.replace_picture(RetrodexPokeZ::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		RetrodexControls.replace_picture(RetrodexSolar::TITLE_PICTURE, 178, 18) { |b| RetrodexGSVitro.draw_title(b) }
+		PICTURES.each { |name, draw| RetrodexControls.modify_picture(RetrodexAfricanvs.picture(name)) { |b| draw.call(b) unless RetrodexControls.keyboard? } }
+		RetrodexSource.log('Sevii Islands: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Sevii Islands changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-sevii
+
 # >>> retrodex-slot-keys (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # The slot machine of nearly every Essentials game says "C STOP" and "X EXIT"
 # at the top of its picture (Reborn: Z), the PC's keys. On the phone the discs
@@ -7861,6 +8078,10 @@ module RetrodexKeyTexts
 			[/press D to access your(\s+)PC/, 'press Y to access your\1PC'],
 			[/(?<=hold )ESC\b|\bESC(?=\s+to close)/, 'B'],
 		],
+		# The mining game.
+		'RetrodexSevii' => [
+			[/Press Z(?= to toggle between)/, 'Press X'],
+		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
 		],
@@ -8135,7 +8356,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexSevii]
 	end
 
 	def self.rows
@@ -8322,6 +8543,7 @@ RetrodexSolar.run
 RetrodexAfricanvs.run
 RetrodexGadir.run
 RetrodexCopper.run
+RetrodexSevii.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run
