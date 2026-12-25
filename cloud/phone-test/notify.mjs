@@ -4,7 +4,7 @@
  * and with the app on screen, and what a tap opens. A running game must
  * survive the tap: Google's own notifications close it.
  *   node cloud/phone-test/notify.mjs app.apk
- * The app must be built with EXPO_PUBLIC_REPORTS_URL=http://10.0.2.2:8797,
+ * The app must be built with EXPO_PUBLIC_REPORTS_URL=http://127.0.0.1:8797,
  * EXPO_PUBLIC_PUSH_TOKEN and a stand-in google-services.json
  * (.github/workflows/notify-android.yml): neither Google nor our server is used.
  */
@@ -73,6 +73,8 @@ const report = (id, note, kind = 'user_report') => ({ id, kind, game_title: 'Not
 let failed;
 try {
   await install(process.argv[2]);
+  // Through the cable: from the Android 12 emulator the usual 10.0.2.2 never answered.
+  adb('reverse', 'tcp:8797', 'tcp:8797');
   const dir = mkdtempSync(join(tmpdir(), 'notify-'));
   mkdirSync(join(dir, 'NotifyTest/Data'), { recursive: true });
   writeFileSync(join(dir, 'NotifyTest/Game.ini'), '[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Notify Test\r\n');
@@ -100,8 +102,9 @@ try {
   // The button wakes up only once the slow emulator has taken the text in.
   await wait(3000);
   shot('report');
-  // A tap can get lost while the keyboard closes on the slow emulator.
-  await go(en.library.reportGo, en.notify.reportsAsk);
+  // One tap must do, with the keyboard open.
+  await tap(en.library.reportGo);
+  await find(en.notify.reportsAsk);
   shot('question');
   if (sdk >= 33) {
     await go(en.notify.yes, /^Allow$/);
