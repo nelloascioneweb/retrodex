@@ -1,18 +1,18 @@
 {
-  "version": "0.2.19",
-  "next": "0.2.20",
+  "version": "0.2.20",
+  "next": "0.2.21",
   "files": {
     "apk": {
-      "url": "https://github.com/nelloascioneweb/retrodex/releases/download/v0.2.19/retrodex-0.2.19.apk",
-      "size": 31446450
+      "url": "https://github.com/nelloascioneweb/retrodex/releases/download/v0.2.20/retrodex-0.2.20.apk",
+      "size": 32123117
     },
     "win": {
-      "url": "https://github.com/nelloascioneweb/retrodex/releases/download/v0.2.19/Retrodex-Setup-0.2.19.exe",
-      "size": 129736519
+      "url": "https://github.com/nelloascioneweb/retrodex/releases/download/v0.2.20/Retrodex-Setup-0.2.20.exe",
+      "size": 129746847
     },
     "mac": {
-      "url": "https://github.com/nelloascioneweb/retrodex/releases/download/v0.2.19/Retrodex-0.2.19.dmg",
-      "size": 266353734
+      "url": "https://github.com/nelloascioneweb/retrodex/releases/download/v0.2.20/Retrodex-0.2.20.dmg",
+      "size": 266375892
     }
   },
   "discord": "https://discord.com/invite/huXYSrNT4q"
