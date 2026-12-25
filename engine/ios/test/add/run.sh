@@ -1,6 +1,7 @@
 #!/bin/bash
-# Runs AddGameTests.swift with a small and a big iPhone and an iPad, on every
-# iOS version of this Mac.
+# Runs AddGameTests.swift (adding a game and the other pages, touched as a
+# player does) with a small and a big iPhone and an iPad, on every iOS version
+# of this Mac.
 #   engine/ios/test/add/run.sh <Retrodex.app> <folder for the pictures>
 # ADD_ONLY="iPhone SE" tries just the devices with that in their name.
 set -uo pipefail
@@ -13,6 +14,7 @@ WORK=$(mktemp -d); FAILED=
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
 mkdir -p "$WORK/patch/Data" && echo "a translation" > "$WORK/patch/Data/patch-test.txt"
 (cd "$WORK" && zip -qr AddGame.zip AddGame && cd patch && zip -qr ../Patch.zip Data)
+ruby "$HERE/touch_game.rb" "$WORK/TouchTest" && (cd "$WORK" && zip -qr TouchTest.zip TouchTest)
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/build" ARCHS=arm64 > "$OUT/build.log" 2>&1 ||
@@ -32,8 +34,16 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
-    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$DATA/tmp/"
+    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$DATA/tmp/"
+    # What the Files app shows as "On My iPhone".
+    xcrun simctl launch "$DEVICE" com.apple.DocumentsApp >/dev/null 2>&1; sleep 5
+    SHARED="$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Containers/Shared/AppGroup"
+    for G in "$SHARED"/*/; do
+      grep -qa "group.com.apple.FileProvider.LocalStorage" "$G/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null || continue
+      mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && echo "$NAME: a zip in Files"
+    done
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
+    TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
     CODE=$?
@@ -42,6 +52,10 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     N=$(find "$GAMES" -name Game.ini | wc -l | tr -d ' '); P=$(find "$GAMES" -name patch-test.txt | wc -l | tr -d ' ')
     echo "$NAME: $N games, $P with the patch"
     [ $CODE -eq 0 ] && [ "$N" -ge 1 ] && [ "$P" -eq 1 ] || { echo "::error::$NAME: the game was not added"; FAILED=1; }
+    KEYS=$(find "$DATA/Library/Application Support/retrodex/saves" -name touches.txt -exec cat {} + | sort -u | tr '\n' ' ')
+    echo "$NAME: keys the game got: $KEYS"
+    # X and START send the same key.
+    [ "$KEYS" = "A C D DOWN LEFT Q RIGHT UP W X Z " ] || { echo "::error::$NAME: some buttons do not reach the game"; FAILED=1; }
     xcrun simctl delete "$DEVICE"
   done
 done
