@@ -97,7 +97,7 @@ import {
   type PlayHistory,
 } from '@/lib/play-history';
 import { keyNames } from '@/lib/key-names';
-import { askAboutVersions, reportSent } from '@/lib/notifications';
+import { askAfterGame, reportSent } from '@/lib/notifications';
 import { markInGame } from '@/lib/online-players';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
 
@@ -153,9 +153,10 @@ export default function LibraryScreen() {
       session.current = null;
       void addPlayTime(current.path, current.start).then((h) => {
         setHistory(h);
-        // Not after a game that only opened and closed, nor over the box of a report made in it.
-        if (Date.now() - current.start > 60_000 && !waitingGameReports().length) {
-          setTimeout(() => void askAboutVersions(), 2000);
+        // Not over the box of a report made in it. About versions, not after a game that only opened and closed.
+        if (!waitingGameReports().length) {
+          const playedAWhile = Date.now() - current.start > 60_000;
+          setTimeout(() => void askAfterGame(playedAWhile), 2000);
         }
         void gameEnded(current.path, Date.now() - current.start, h[current.path]?.totalMs ?? 0);
       });

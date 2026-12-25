@@ -22,7 +22,7 @@ const sdk = Number(sh('getprop ro.build.version.sdk'));
 /** Stands in for Supabase. */
 const calls = [];
 let resolved = [];
-let openReport = false;
+let waiting = 'error';
 createServer((q, res) => {
   let body = '';
   q.on('data', (d) => (body += d));
@@ -31,7 +31,7 @@ createServer((q, res) => {
     const sent = body ? JSON.parse(body) : {};
     calls.push([name, sent]);
     if (name === 'retrodex_resolved_seen') resolved = resolved.filter((r) => !sent.ids.includes(r.id));
-    const answer = { retrodex_resolved: resolved, retrodex_has_open_report: openReport }[name] ?? null;
+    const answer = { retrodex_resolved: resolved, retrodex_waiting: waiting }[name] ?? null;
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
   });
 }).listen(8797, '0.0.0.0');
@@ -86,8 +86,17 @@ try {
   adb('push', join(dir, 'NotifyTest'), `${GAMES}/`);
   const owner = sh(`stat -c %U /data/data/${APP}/files`).trim();
   sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}`);
+  resolved = [report(9, 'An error nobody wrote about', 'ruby')];
   start();
   await tap(en.guide.skip, 90);
+
+  console.log('--- a notice about an error, then the question, closed without an answer');
+  await find('An error nobody wrote about', 60);
+  await tap(en.resolved.backToPlaying);
+  await find(en.notify.reportsAskError, 30);
+  shot('question-after-a-notice');
+  waiting = null;
+  sh('input keyevent BACK');
 
   console.log('--- nothing before the yes');
   if (last('retrodex_push_set')) throw new Error('This phone was sent before the player said yes');
