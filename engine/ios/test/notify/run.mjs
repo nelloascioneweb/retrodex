@@ -70,7 +70,7 @@ const server = createServer((q, res) => {
         status = 500;
         answer = e.message;
       }
-      console.log(status === 200 ? 'ok:' : 'FAILED:', rest.join(' ').replace(/[\r\n]/g, ' '), status === 200 ? '' : answer);
+      console.log(status === 200 ? 'ok:' : 'FAILED:', `${rest.join(' ')} ${status === 200 ? '' : answer}`.replace(/\n|\r/g, ''));
     } else {
       const name = rest.at(-1);
       const sent = body ? JSON.parse(body) : {};
