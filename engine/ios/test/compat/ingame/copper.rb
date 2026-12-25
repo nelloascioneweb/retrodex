@@ -1,34 +1,29 @@
-# Pokemon Copper 2.0 (Essentials 21.1): saving with the game's own Game.save,
-# (SaveData.save_to_file, which Game.save calls; the error is shown), then reading it back after a new start (gsave.txt).
+# Pokemon Copper 2.0 (Essentials 21.1, plugin Auto Multi Save): saving in the
+# game's first slot ("File A" in System.data_directory), then reading the newest
+# slot back after a new start (gsave.txt).
 module QA
 	class << self
 		def part_gsave
 			setup_game
-			path = SaveData::FILE_PATH
+			path = SaveData.get_full_path('File A')
 			log('gsave', "save file: #{path} (exists before: #{File.exist?(path)})")
 			$player.money += 7
 			want = $player.money
-			log('gsave', "folder exists: #{File.directory?(File.dirname(path))}, $stats: #{$stats.class}, $game_system: #{$game_system.class}")
-			ok = begin
-				SaveData.save_to_file(path)
-				true
-			rescue Exception => e
-				log('gsave', "FAIL save_to_file: #{err(e)}")
-				false
-			end
+			ok = Game.save('File A')
 			size = File.exist?(path) ? File.size(path) : nil
-			log('gsave', "Game.save: #{ok.inspect}, size #{size.inspect} #{ok && size.to_i > 0 ? 'ok' : 'FAIL'}")
-			File.write(File.join(DIR, 'gsave-money.txt'), "#{path}\t#{want}")
+			log('gsave', "Game.save('File A'): #{ok.inspect}, size #{size.inspect} #{ok && size.to_i > 0 ? 'ok' : 'FAIL'}")
+			File.write(File.join(DIR, 'gsave-money.txt'), want.to_s)
 		rescue StandardError => e
 			log('gsave', "FAIL error: #{err(e)}")
 		end
 
-		# Second start: the save the game reads has the money of the first one.
+		# Second start: the newest slot is File A, with the money of the first start.
 		def part_gsave2
-			path, want = File.read(File.join(DIR, 'gsave-money.txt')).split("\t")
-			data = SaveData.read_from_file(path)
+			want = File.read(File.join(DIR, 'gsave-money.txt')).strip
+			slot = SaveData.get_newest_save_slot
+			data = SaveData.read_from_file(SaveData.get_full_path(slot))
 			money = data[:player].money rescue nil
-			log('gsave', "second start: money #{money.inspect}, expected #{want} #{money.to_s == want ? 'ok' : 'FAIL'}")
+			log('gsave', "second start: slot #{slot.inspect} #{slot == 'File A' ? 'ok' : 'FAIL'}, money #{money.inspect}, expected #{want} #{money.to_s == want ? 'ok' : 'FAIL'}")
 		rescue StandardError => e
 			log('gsave', "second start: FAIL error: #{err(e)}")
 		end
