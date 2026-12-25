@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1456,6 +1456,82 @@ class RetrodexGamesTest < Minitest::Test
     list = [cmd.(101, "a"), cmd.(231, 1), cmd.(101, "Es recomendable"), cmd.(401, "la opci\u00f3n VSYNC"), cmd.(235, 1), cmd.(101, "b"), cmd.(0)]
     RetrodexAnil.no_vsync_notice(on.(list))
     assert_equal [["a"], ["b"], []], list.map(&:parameters)
+  end
+
+  # Pokemon Copper: the options, the texts and the phone's buttons.
+  def test_copper_changes
+    name = ->(n) { "MenuHandlers.add(:options_menu, :x, {\n  \"name\"        => _INTL(\"#{n}\"),\n  \"order\"       => 110,\n" }
+    out = RetrodexSource.apply(name.("Text Entry") + name.("Screen Size"), RetrodexCopper::OPTIONS, "test")
+    assert_includes out, "_INTL(\"Text Entry\"),\n  \"condition\"   => proc { next RetrodexControls.keyboard? },\n"
+    assert_includes out, "_INTL(\"Screen Size\"),\n  \"condition\"   => proc { next false },\n"
+    text = "Choose whether the game auto\u2010saves every 100 steps."
+    assert_includes RetrodexSource.apply(text, RetrodexCopper::AUTOSAVE, "test"), "every 500 steps"
+    map = "    text = (@mode == 0) ? _INTL(\"ACTION: Fly\") : _INTL(\"ACTION: Cancel Fly\")\n"
+    out = RetrodexSource.apply(map, RetrodexCopper::REGION_MAP, "test")
+    obj = Object.new
+    def obj._INTL(t) t end
+    obj.instance_variable_set(:@mode, 0)
+    assert_equal "X: Fly", obj.instance_eval(out)
+    obj.instance_variable_set(:@mode, 1)
+    assert_equal "X: Cancel Fly", obj.instance_eval(out)
+    bag = "          [[\"[D] Search / Sort\", 6, 4]]"
+    assert_equal [["[Y] Search / Sort", 6, 4]], eval(RetrodexSource.apply(bag, RetrodexCopper::PLUGINS[0][1], "test"))
+    party = '      @can_access_storage ? _INTL("[Special]: To Boxes") : ""'
+    obj.instance_variable_set(:@can_access_storage, true)
+    assert_equal "[Y]: To Boxes", obj.instance_eval(RetrodexSource.apply(party, RetrodexCopper::PARTY, "test"))
+    # The save window of five lines (Pokedex) is 192 high, without it 160.
+    box = '    @sprites["slotinfo"].y = 160'
+    slot, loc = Struct.new(:y).new, Struct.new(:height).new(192)
+    obj.instance_variable_set(:@sprites, { "slotinfo" => slot, "locwindow" => loc })
+    code = RetrodexSource.apply(box, RetrodexCopper::PLUGINS[1][1], "test")
+    { 192 => 176, 160 => 160 }.each { |high, y| loc.height = high; obj.instance_eval(code); assert_equal y, slot.y }
+    assert_includes RetrodexCopper::CONTROLS, 'addImage(0, 0, "Graphics/UI/Controls help/bg")'
+    assert "Graphics/UI/Controls help/bg".match?(RetrodexCopper::HELP_PICTURE)
+    refute "Graphics/UI/Bag/bg".match?(RetrodexCopper::HELP_PICTURE)
+    assert_equal %w[en es fr it], RetrodexCopper::ROWS.keys.sort
+    assert_equal [8], RetrodexCopper::ROWS.values.map(&:length).uniq
+    refute RetrodexCopper.game?
+  end
+
+  # R is the page down (JUMPDOWN); every other button stays as it is.
+  def test_copper_buttons
+    pad = Module.new do
+      def self.down=(k) @down = k end
+      %i[trigger? press? repeat? release?].each { |m| define_singleton_method(m) { |b, *_| @down == b } }
+    end
+    2.times { RetrodexCopper.add_buttons(pad) }
+    pad.down = Input::R
+    assert pad.trigger?(Input::Y)
+    assert pad.repeat?(Input::Y)
+    refute pad.trigger?(Input::X)
+    pad.down = Input::Y
+    assert pad.press?(Input::Y)
+    refute pad.press?(Input::R)
+  end
+
+  # The PC zip's page to set the keys is off on the phone; the Android zip,
+  # where it is off already, stays as it is.
+  def test_copper_pc_zip
+    source = ->(on) { "module SetControls\n  ENABLED = #{on}\n\n  AUTO_SORT = true\nend\n" }
+    assert_equal source.(false), RetrodexSource.apply(source.(true), RetrodexCopper::SET_CONTROLS, "test")
+    assert_includes [nil, source.(false)], RetrodexSource.apply(source.(false), RetrodexCopper::SET_CONTROLS, "test")
+    assert_match(/SET_CONTROLS\) unless \$RETRODEX_DESKTOP$/, SRC)
+  end
+
+  # The texts of Copper that name keys, and no change where the words differ.
+  def test_copper_key_texts
+    rows = SRC[/^\t\t'RetrodexCopper' => \[\n.*?^\t\t\],\n/m]
+    table = eval("{#{rows}}")['RetrodexCopper']
+    fix = ->(t) { table.reduce(t) { |x, (re, to)| x.gsub(re, to) } }
+    {
+      "if you want to run, just hold ESC." => "if you want to run, just hold B.",
+      "you can click 'Q' to speed things up even more!" => "you can press L to speed things up even more!",
+      "Just press SHIFT to open the menu and you can" => "Just press X to open the menu and you can",
+      "Click SHIFT to access the menu to view items in your bag and ESC to close it." => "Click X to access the menu to view items in your bag and B to close it.",
+      "all you need to do is press SHIFT, and it will Mega Evolve!" => "all you need to do is press X, and it will Mega Evolve!",
+      "and then press D to access your PC." => "and then press Y to access your PC.",
+      "A SHIFT in the weather. Press on, D!" => "A SHIFT in the weather. Press on, D!",
+    }.each { |old, new| assert_equal new, fix.(old) }
   end
 
   # Game.ini as RPG Maker XP saves it: an accent in the title is Windows-1252.
