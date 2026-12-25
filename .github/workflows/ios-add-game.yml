@@ -6,13 +6,19 @@ name: Touching the app on iPhone
 
 on:
   workflow_dispatch:
+    inputs:
+      all:
+        description: The other pages too (much longer)
+        type: boolean
+        default: true
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
     paths:
       - "engine/ios/test/add/**"
-      - "src/app/**"
-      - "src/components/**"
+      - "src/app/add.tsx"
+      - "src/components/screen.tsx"
+      - "src/components/app-tabs.tsx"
       - ".github/workflows/ios-add-game.yml"
 
 permissions:
@@ -72,6 +78,8 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj -v 1.27.0 --no-document
       - name: Import, menus, Settings, buttons of a game
+        env:
+          ADD_ALL: ${{ inputs.all && '1' || '' }}
         run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

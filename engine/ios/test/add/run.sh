@@ -3,6 +3,7 @@
 # player does) with a small and a big iPhone and an iPad, on every iOS version
 # of this Mac.
 #   engine/ios/test/add/run.sh <Retrodex.app> <folder for the pictures>
+# Only "Add game", unless ADD_ALL=1: the other pages take much longer.
 # ADD_ONLY="iPhone SE" tries just the devices with that in their name.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -10,6 +11,8 @@ SRC=$(cd "$1" && pwd)
 mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); FAILED=
+TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch)
+[ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
 mkdir -p "$WORK/patch/Data" && echo "a translation" > "$WORK/patch/Data/patch-test.txt"
@@ -47,17 +50,19 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
-      xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
+      xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
     CODE=$?
     grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
     GAMES="$DATA/Library/Application Support/retrodex/games"
     N=$(find "$GAMES" -name Game.ini | wc -l | tr -d ' '); P=$(find "$GAMES" -name patch-test.txt | wc -l | tr -d ' ')
     echo "$NAME: $N games, $P with the patch"
     [ $CODE -eq 0 ] && [ "$N" -ge 1 ] && [ "$P" -eq 1 ] || { echo "::error::$NAME: the game was not added"; FAILED=1; }
-    KEYS=$(find "$DATA/Library/Application Support/retrodex/saves" -name touches.txt -exec cat {} + | sort -u | tr '\n' ' ')
-    echo "$NAME: keys the game got: $KEYS"
-    # X and START send the same key.
-    [ "$KEYS" = "A C D DOWN LEFT Q RIGHT UP W X Z " ] || { echo "::error::$NAME: some buttons do not reach the game"; FAILED=1; }
+    if [ "${ADD_ALL:-}" = 1 ]; then
+      KEYS=$(find "$DATA/Library/Application Support/retrodex/saves" -name touches.txt -exec cat {} + | sort -u | tr '\n' ' ')
+      echo "$NAME: keys the game got: $KEYS"
+      # X and START send the same key.
+      [ "$KEYS" = "A C D DOWN LEFT Q RIGHT UP W X Z " ] || { echo "::error::$NAME: some buttons do not reach the game"; FAILED=1; }
+    fi
     xcrun simctl delete "$DEVICE"
   done
 done
