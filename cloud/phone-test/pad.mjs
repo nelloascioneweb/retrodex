@@ -260,6 +260,26 @@ try {
   await turn(1);
   await restore('ds-landscape', DS_SIDE, 10, side.home);
 
+  // Upright, the two screens stay under the camera and above L and R, and the
+  // touch screen answers where it is drawn.
+  await kill();
+  await turn(0);
+  const cutouts = 'com.android.internal.display.cutout.emulation';
+  for (const [name, wide, tall, cutout] of [['notch', 1080, 2400, 'tall'], ['no-notch', 1080, 2400, ''], ['18-9', 1080, 2160, 'tall'], ['16-9', 1080, 1920, '']]) {
+    sh(`wm size ${wide}x${tall}`);
+    sh(`cmd overlay disable ${cutouts}.tall`);
+    if (cutout) sh(`cmd overlay enable-exclusive --category ${cutouts}.${cutout}`);
+    await wait(4000);
+    await rom('PadDs', 'game.nds', 'nds')();
+    const b = await settled(DS_UP, 9);
+    shot(`ds-upright-${name}`);
+    console.log(name, 'cutout:', sh('dumpsys window displays | grep -oE "safeInsets=Rect[^}]*" | head -1').trim(), 'L from', b.L.y - b.L.h / 2);
+    // On the lower screen, near its top left corner: the program writes the point it got.
+    await press({ x: wide * 0.3, y: b.L.y - b.L.h / 2 - wide * 0.45 }, `ds-upright-${name}-touch`);
+    await kill();
+  }
+  sh(`cmd overlay disable ${cutouts}.tall`);
+
   // A less wide screen: the swap button must not go under SELECT.
   await kill();
   sh('wm size 1080x1920');

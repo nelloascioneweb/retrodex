@@ -189,6 +189,16 @@ class HandheldActivity : Activity() {
       if (r - l != or_ - ol || b - t != ob - ot) handler.post { relayout() }
     }
 
+    // The cutout can be known only after the first layout.
+    var cutout = 0
+    root.setOnApplyWindowInsetsListener { v, insets ->
+      if (cutoutTop() != cutout) {
+        cutout = cutoutTop()
+        handler.post { relayout() }
+      }
+      v.onApplyWindowInsets(insets)
+    }
+
     val core = if (system == "nds") "libmelondsds_libretro.so" else "libmgba_libretro.so"
     val config = SessionConfig(
       coreFilePath = File(applicationInfo.nativeLibraryDir, core).absolutePath,
@@ -334,7 +344,8 @@ class HandheldActivity : Activity() {
         val fh = frame / (h * 3f / 2f)
         RectF((1f - frame / w) / 2f, (1f - fh) / 2f, (1f + frame / w) / 2f, (1f + fh) / 2f)
       }
-      else -> RectF(0f, 0f, 1f, 1f)
+      // Both screens, one above the other, between the camera and the buttons.
+      Mode.DS_PORTRAIT -> dsUpright(w, h).run { RectF(left / w, top / h, right / w, bottom / h) }
     }
     if (!leaving) buildControls(w, h)
     padEditor?.show(padKind(), padHome, touchScreen(w, h))
@@ -349,13 +360,30 @@ class HandheldActivity : Activity() {
     return (DS_ABOVE_TOUCH * h / 380f - fh / 3f).coerceIn(0f, maxOf(0f, h - fh))
   }
 
+  /**
+   * The two DS screens in portrait, as wide as the phone, in the middle of the
+   * room above the buttons and never under the camera (the cutout). Where there
+   * is a cutout and little room (18:9), they get slightly smaller rather than
+   * going under L and R; on shorter screens they cover them, as they always did.
+   */
+  private fun dsUpright(w: Float, h: Float): RectF {
+    val cutout = cutoutTop().toFloat()
+    val buttons = h - (780f - DS_BUTTONS_TOP) * w / 380f
+    val full = minOf(w, (h - cutout) / 1.5f)
+    val fitting = (buttons - cutout) / 1.5f
+    val frame = if (cutout > 0f && fitting >= full * DS_SMALLEST) minOf(full, fitting) else full
+    val top = maxOf(cutout, (buttons - frame * 1.5f) / 2f)
+    return RectF((w - frame) / 2f, top, (w + frame) / 2f, top + frame * 1.5f)
+  }
+
+  /** Height of the camera or notch at the top of the game view, 0 without one. */
+  private fun cutoutTop(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) root.rootWindowInsets?.displayCutout?.safeInsetTop ?: 0 else 0
+
   /** Where the DS touch screen is, or null. */
   private fun touchScreen(w: Float, h: Float): RectF? = when (mode) {
     Mode.GBA -> null
-    Mode.DS_PORTRAIT -> {
-      val frame = minOf(w, h / 1.5f)
-      RectF((w - frame) / 2f, frame * 0.75f, (w + frame) / 2f, frame * 1.5f)
-    }
+    Mode.DS_PORTRAIT -> dsUpright(w, h).apply { top = centerY() }
     Mode.DS_LANDSCAPE -> {
       val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * h / 380f, w)
       val fh = frame * 9f / 16f
@@ -388,8 +416,8 @@ class HandheldActivity : Activity() {
         // y measured from the bottom of a 780 px tall screen.
         val y = { top: Float -> h - (780f - top) * s }
         val right = { x: Float, size: Float -> w - (x + size) * s }
-        button("L", KeyEvent.KEYCODE_BUTTON_L1, 14 * s, y(584f), 84 * s, 30 * s, square = true)
-        button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 84f), y(584f), 84 * s, 30 * s, square = true)
+        button("L", KeyEvent.KEYCODE_BUTTON_L1, 14 * s, y(DS_BUTTONS_TOP), 84 * s, 30 * s, square = true)
+        button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 84f), y(DS_BUTTONS_TOP), 84 * s, 30 * s, square = true)
         dpad(24 * s, y(626f), 120 * s)
         button("X", KeyEvent.KEYCODE_BUTTON_X, right(62f, 44f), y(620f), 44 * s, 44 * s)
         button("Y", KeyEvent.KEYCODE_BUTTON_Y, right(110f, 44f), y(664f), 44 * s, 44 * s)
@@ -1109,6 +1137,10 @@ class HandheldActivity : Activity() {
     private const val BUTTON_ALPHA = 0.55f
     /** Width kept free at the right of the DS landscape picture (layout units of 380 = height). */
     private const val DS_RIGHT_BAND = 150f
+    /** Top of L and R in DS portrait, on a screen 380 wide and 780 tall (measured from the bottom). */
+    private const val DS_BUTTONS_TOP = 584f
+    /** The DS screens in portrait never get smaller than this part of their size to make room for the cutout. */
+    private const val DS_SMALLEST = 0.9f
     /** Height of L, SELECT and the swap button above the DS touch screen in landscape. */
     private const val DS_ABOVE_TOUCH = 112f
     /** Width kept free on each side of the GBA picture. */
