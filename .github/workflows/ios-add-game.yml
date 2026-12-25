@@ -1,0 +1,88 @@
+# "Add game" with real taps on iPhone and iPad simulators (engine/ios/test/add).
+# Quick: the app is the last one built by ios-check.yml for main, with the
+# JavaScript of this commit inside.
+name: Add game on iPhone
+
+on:
+  workflow_dispatch:
+  push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
+    paths:
+      - "engine/ios/test/add/**"
+      - "src/app/add.tsx"
+      - "src/components/screen.tsx"
+      - "src/components/app-tabs.tsx"
+      - ".github/workflows/ios-add-game.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-add-game-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  javascript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Bundle
+        run: |
+          mkdir js
+          npx expo export:embed --platform ios --dev false --minify false --bytecode true \
+            --entry-file node_modules/expo-router/entry.js --bundle-output js/main.jsbundle --assets-dest js
+      - name: The last app built for main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-simulator-app&per_page=100" \
+            --jq '[.artifacts[] | select(.workflow_run.head_branch == "main" and (.expired | not))][0].id')
+          [ "$ID" != null ] || { echo "::error::run ios-check.yml on main first"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > app.zip
+          unzip -q app.zip && mv Retrodex.app.tar.gz js/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-add-game-app
+          path: js
+
+  simulator:
+    needs: javascript
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ios-add-game-app
+          path: js
+      - name: Put the JavaScript in the app
+        run: |
+          tar -xzf js/Retrodex.app.tar.gz && rm js/Retrodex.app.tar.gz
+          # The app must stay this one instead of taking the published update.
+          /usr/libexec/PlistBuddy -c 'Set :EXUpdatesEnabled false' Retrodex.app/Expo.plist
+          cp -R Retrodex.app released.app
+          cp -R js/ Retrodex.app/
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj -v 1.27.0 --no-document
+      - name: Choose, import, find it in the Library
+        run: engine/ios/test/add/run.sh Retrodex.app pictures
+      # TEMPORARY: the released app must fail the same test.
+      - name: Released app
+        if: always()
+        run: ADD_ONLY="iPhone 16 Pro Max" engine/ios/test/add/run.sh released.app before || echo "fails, as expected"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ios-add-game-pictures
+          path: |
+            pictures
+            before
+          if-no-files-found: ignore
