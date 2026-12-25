@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1456,6 +1456,205 @@ class RetrodexGamesTest < Minitest::Test
     list = [cmd.(101, "a"), cmd.(231, 1), cmd.(101, "Es recomendable"), cmd.(401, "la opci\u00f3n VSYNC"), cmd.(235, 1), cmd.(101, "b"), cmd.(0)]
     RetrodexAnil.no_vsync_notice(on.(list))
     assert_equal [["a"], ["b"], []], list.map(&:parameters)
+  end
+
+  # OneShot: The Pancake Episode. The scripts are made up, with the lines of the
+  # game that the preload changes.
+  ONESHOT = {
+    "Game_Oneshot" => "class Game_Oneshot; end\n",
+    "SaveLoad" => <<~'RUBY',
+      SAVE_FILE_NAME = Oneshot::SAVE_PATH + '/save.dat'
+      PERMA_FLAGS_NAME = Oneshot::SAVE_PATH + '/p-settings.dat'
+      def save
+        if ($game_variables[3] == 0) #don't save if intro variable isn't set
+          return
+        end
+        write_save(SAVE_FILE_NAME)
+      end
+      def write_save(filename)
+        if ($game_variables[3] == 0) #don't save if intro variable isn't set
+          return
+        end
+        File.open(filename, 'wb') { |f| Marshal.dump("x" * 40, f) }
+      end
+      def load(filename)
+        :the_game
+      end
+      def real_load
+      \t\t  File.delete(SAVE_FILE_NAME)
+      end
+      def save_exists
+        return FileTest.exist?(SAVE_FILE_NAME)
+      end
+      def quit_game_no_save
+        $scene = nil
+      end
+    RUBY
+    "Main" => "here = 1\n($oneshot_runs ||= []) << [self.to_s, binding.local_variables.include?(:other)]\nother = 2\n",
+  }.transform_values { |code| code.gsub("\\t", "\t") }
+
+  def with_oneshot_scripts(scripts = ONESHOT, listed: "")
+    require "zlib"
+    old = $RGSS_SCRIPTS
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "xScripts.rxdata")
+      IO.binwrite(file, Marshal.dump(scripts.map { |name, code| [0, name, Zlib::Deflate.deflate(code)] }))
+      $RGSS_SCRIPTS = [[0, "", "", listed]]
+      yield file, dir
+    end
+  ensure
+    $RGSS_SCRIPTS = old
+    RetrodexHiddenScripts.instance_variable_set(:@active, false)
+  end
+
+  def test_hidden_scripts_take_the_place_of_the_empty_one
+    with_oneshot_scripts do |file, _|
+      list = $RGSS_SCRIPTS
+      RetrodexHiddenScripts.run(file)
+      assert_same list, $RGSS_SCRIPTS
+      assert_equal ["Retrodex loader", *ONESHOT.keys], list.map { |s| s[1] }
+      assert_equal ONESHOT["Main"], list[-1][3]
+      assert_equal Encoding::UTF_8, list[-1][3].encoding
+      assert RetrodexOneShot.game?
+      # The engine runs the first one; after a reset, again.
+      list.replace([list[0], list[-1]])
+      $oneshot_runs = nil
+      2.times { eval(list[0][3]) }
+      assert_equal %w[main main], $oneshot_runs.map(&:first)
+      refute TOPLEVEL_BINDING.local_variable_defined?(:other)
+    end
+  end
+
+  def test_hidden_scripts_errors_name_the_script
+    with_oneshot_scripts({ "Broken" => "\n\nraise IOError, 'x'\n" }) do |file, _|
+      RetrodexHiddenScripts.run(file)
+      error = assert_raises(IOError) { eval($RGSS_SCRIPTS[0][3]) }
+      assert_equal "000:Broken:3", error.backtrace[0][/\A000:Broken:\d+/]
+      refute RetrodexOneShot.game?
+    end
+  end
+
+  def test_a_normal_game_keeps_its_scripts
+    with_oneshot_scripts(listed: "class Game_Temp; end") do |file, dir|
+      before = Marshal.dump($RGSS_SCRIPTS)
+      RetrodexHiddenScripts.run(file)
+      $RGSS_SCRIPTS[0][3] = ""
+      RetrodexHiddenScripts.run(File.join(dir, "none.rxdata"))
+      $RGSS_SCRIPTS[0][3] = "class Game_Temp; end"
+      assert_equal before, Marshal.dump($RGSS_SCRIPTS)
+      refute RetrodexHiddenScripts.active?
+      refute RetrodexOneShot.game?
+      RetrodexOneShot.run
+      refute Object.const_defined?(:Oneshot)
+    end
+  end
+
+  def test_oneshot_saves
+    code = RetrodexSource.apply(ONESHOT["SaveLoad"], RetrodexOneShot::SAVES, "test")
+    refute_includes code, "game_variables[3]"
+    assert_includes code, "SAVE_FILE_NAME + '.damaged'"
+    Dir.mktmpdir do |dir|
+      place = Module.new { const_set(:SAVE_PATH, dir) }
+      main = Object.new
+      main.singleton_class.const_set(:Oneshot, place)
+      main.singleton_class.class_eval(code)
+      file = File.join(dir, "save.rxdata")
+      map = Struct.new(:map_id).new(1)
+      $game_map, $data_system = map, Struct.new(:start_map_id).new(1)
+      main.save
+      refute File.exist?(file), "nothing to keep before the end of the introduction"
+      map.map_id = 53
+      main.save
+      assert main.save_exists
+      main.quit_game_no_save
+      assert File.exist?(file), "the cloud must see that the story ended"
+      refute main.save_exists
+      main.save
+      assert main.save_exists
+    end
+  ensure
+    $game_map = $data_system = nil
+  end
+
+  def test_oneshot_saves_when_an_event_ends
+    map = Class.new
+    Object.const_set(:Scene_Map, map)
+    running = false
+    interpreter = Object.new
+    interpreter.define_singleton_method(:running?) { running }
+    $game_system = Struct.new(:map_interpreter).new(interpreter)
+    $game_temp = Struct.new(:player_transferring).new(false)
+    $scene = map.new
+    saved = 0
+    TOPLEVEL_BINDING.receiver.define_singleton_method(:save) { saved += 1 }
+    [false, false, true, true, false, false, true, false].each { |r| running = r; RetrodexOneShot.autosave }
+    assert_equal 2, saved
+    TOPLEVEL_BINDING.receiver.define_singleton_method(:save) { raise Errno::ENOSPC }
+    [true, false].each { |r| running = r; RetrodexOneShot.autosave }
+    [true].each { |r| running = r; RetrodexOneShot.autosave }
+    $scene = nil
+    running = false
+    RetrodexOneShot.autosave
+    assert_equal 2, saved, "not when the game is closing"
+  ensure
+    TOPLEVEL_BINDING.receiver.singleton_class.send(:remove_method, :save) rescue nil
+    Object.send(:remove_const, :Scene_Map)
+    $game_system = $game_temp = $scene = nil
+  end
+
+  def test_oneshot_buttons
+    pad = Module.new { const_set(:A, 1); const_set(:B, 2); const_set(:C, 3); const_set(:X, 4); const_set(:Z, 6) }
+    RetrodexOneShot.add_input(pad)
+    assert_equal [3, 2, 1, 6, 2, 4], %i[ACTION CANCEL MENU ITEMS RUN DEACTIVATE].map { |n| pad.const_get(n) }
+    refute pad.quit?
+    assert_equal %w[en es fr it], RetrodexOneShot::ROWS.keys.sort
+    assert_equal [7], RetrodexOneShot::ROWS.values.map(&:length).uniq
+    %w[Graphics/Pictures/instruction1 Graphics/Pictures/zh_CN/instruction1.png].each { |f| assert_match RetrodexOneShot::CONTROLS_PICTURE, f }
+    refute_match RetrodexOneShot::CONTROLS_PICTURE, "Graphics/Pictures/instruction2"
+  end
+
+  def test_oneshot_language
+    { "it" => "en", "en" => "en", "es" => "es", "zh" => "zh_CN", "de" => "en", nil => "en" }.each do |app, game|
+      $RETRODEX_LANG = app
+      assert_equal game, RetrodexOneShot.language
+    end
+  ensure
+    $RETRODEX_LANG = nil
+  end
+
+  def test_oneshot_volumes
+    audio = Module.new do
+      class << self
+        attr_reader :log
+        %i[me_play bgs_play se_play bgs_stop bgs_fade bgm_set_volume].each { |m| define_method(m) { |*a| (@log ||= []) << [m, *a] } }
+      end
+    end
+    RetrodexOneShot::Volume.add(audio)
+    assert_equal [100, 100], [audio.bgm_volume, audio.sfx_volume]
+    audio.se_play("a")
+    audio.sfx_volume = 50
+    audio.bgm_volume = 130
+    audio.bgm_volume -= 71
+    audio.se_play("a", 80, 90)
+    audio.me_play("b", 80, 100)
+    audio.bgs_play("c", 100, 100)
+    audio.sfx_volume = -5
+    audio.bgs_stop
+    audio.sfx_volume = 10
+    assert_equal [29, 10], [audio.bgm_volume, audio.sfx_volume]
+    assert_equal [[:se_play, "a", 100], [:bgm_set_volume, 100], [:bgm_set_volume, 29], [:se_play, "a", 40, 90], [:me_play, "b", 23, 100],
+                  [:bgs_play, "c", 50, 100], [:bgs_play, "c", 0, 100], [:bgs_stop]], audio.log
+  end
+
+  def test_oneshot_settings
+    lines = ["ITEM_SPACING * i", "if @visible == false", RetrodexOneShot::NAME, RetrodexOneShot::NAME,
+             "@index = (@index - 1) % @data.size", "@index = (@index + 1) % @data.size"].join("\n")
+    out = RetrodexSource.apply(lines, RetrodexOneShot::SETTINGS, "test")
+    refute_includes out, ", @data[i])"
+    assert_equal [0, 1, 3, 4, 5, 6, 7, 0], 7.times.reduce([0]) { |a, _| a << RetrodexOneShot.step(a[-1], 1, 9) }
+    assert_equal 7, RetrodexOneShot.step(0, -1, 9)
+    assert_equal [0, 1, 2, 3, 4, 5, 6], [0, 1, 3, 4, 5, 6, 7].map { |i| RetrodexOneShot.row(i) }
+    assert_equal "Skip Text (R)", RetrodexOneShot.setting("Skip Text (R)")
   end
 
   # Pokemon Copper: the options, the texts and the phone's buttons.
