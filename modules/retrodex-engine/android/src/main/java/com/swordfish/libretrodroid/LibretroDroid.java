@@ -125,6 +125,8 @@ public class LibretroDroid {
     public static native void setShaderConfig(GLRetroShader shader);
     public static native void setViewport(float x, float y, float width, float height);
     public static native void setViewportAlignment(int viewportAlignment);
+    /** Retrodex: left, top, width, height of each screen stacked in the picture (parts of the view); empty = none. */
+    public static native void setScreens(float[] rects);
 
     public static native byte[] serializeState();
     public static native boolean unserializeState(byte[] state);

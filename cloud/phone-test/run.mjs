@@ -25,7 +25,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'retrodex-phone-'));
 const FILES = `/data/data/${APP}/files`;
 const save = () => sh(`cat "${FILES}/saves/Phone Test/Game.rxdata" 2>/dev/null || true`).trim();
 /** The spare sound bank is there, whole, and the engine was told where. */
-async function soundReady(seconds = 120) {
+async function soundReady(seconds = 200) {
   const file = `${FILES}/soundfont/GeneralUser-GS-2.0.3.sf2`;
   for (const end = Date.now() + seconds * 1000; ; await wait(1000)) {
     const size = Number(sh(`stat -c %s ${file} 2>/dev/null || true`));
@@ -150,6 +150,12 @@ try {
   sh(`echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome`);
   adb('push', zipFile, '/sdcard/Download/Phone Test.zip');
   adb('install', '-r', '--abi', 'arm64-v8a', process.argv[2]);
+
+  // The network of a slow emulator comes up late: an app that starts before it
+  // tries the bank again after 5, 30 and then 120 seconds.
+  const online = () => /Active default network: \d+/.test(sh('dumpsys connectivity | grep -m1 "Active default network" || true'));
+  for (const end = Date.now() + 90_000; !online() && Date.now() < end; await wait(1000));
+  console.log('network:', online() ? 'up' : 'still down');
 
   console.log('--- first phone, before the account');
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
