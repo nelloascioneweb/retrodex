@@ -224,7 +224,7 @@ class SpeedTest < Minitest::Test
       rows = code[/^\tROWS = (\{.*?^\t\})/m, 1] or next
       name unless eval(rows)['en'].any? { |_, text| text =~ RetrodexSpeed::OWN_ROW } # rubocop:disable all
     end
-    assert_equal %w[RetrodexXeno RetrodexTGOM RetrodexTGOMRankUp RetrodexUranium RetrodexSolar], free
+    assert_equal %w[RetrodexXeno RetrodexTGOM RetrodexTGOMRankUp RetrodexUranium RetrodexSolar RetrodexOneShot], free
     assert_match RetrodexSpeed::OWN_ROW, 'Hold it: the game goes faster'
   end
 end
