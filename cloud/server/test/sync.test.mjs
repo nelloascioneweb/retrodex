@@ -260,6 +260,19 @@ test('the playthrough is read from the save', () => {
   assert.equal(matchOf('Game.rxdata', ''), null);
 });
 
+test('OneShot: the number that Retrodex writes after the game, and the end of the story', () => {
+  const dump = (...values) => values.map((v) => Buffer.concat([Buffer.from([4, 8]), v]).toString('latin1')).join('');
+  const game = [num(1200), obj('Game_System', [['@save_count', num(3)]]), obj('Game_Oneshot', [['@player_name', str('Player')]])];
+  // A save without the number: cannot tell.
+  assert.equal(matchOf('save.rxdata', b64(dump(...game))), null);
+  for (const id of [1, 70_000, 0xfffffffe])
+    assert.equal(matchOf('save.rxdata', b64(dump(...game, obj('RetrodexOneShot::Trainer', [['@id', num(id)]])))), id.toString(16));
+  // What stays when the story is over: a save like the others, not a blank one.
+  const over = b64(dump(Buffer.from('0')));
+  assert.equal(isBlank('save.rxdata', over), false);
+  assert.equal(matchOf('save.rxdata', over), null);
+});
+
 const blank = (size) => Buffer.alloc(size, 0xff);
 /** One copy of a GBA save: 14 sectors, starting from any of them. */
 function sectors(b, copy, id, count, sign = 0x08012025, whole = 14) {

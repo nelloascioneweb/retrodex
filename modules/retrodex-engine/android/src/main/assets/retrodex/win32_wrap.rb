@@ -7537,49 +7537,35 @@ module RetrodexOneShot
 	# (BGS and SE). Kept here as whole numbers: the engine's own bgm_volume loses
 	# one now and then (29 comes back as 28) and the setting would not go up.
 	module Volume
+		# The old methods are held here and not under another name: on iPhone the
+		# next game finds the same Audio, with its own methods put back.
 		def self.add(audio)
-			audio.instance_variable_set(:@retrodex_volumes, { bgm: 100, sfx: 100 })
-			class << audio
-				%i[me bgs se].each do |kind|
-					old = :"retrodex_oneshot_#{kind}_play"
-					alias_method old, :"#{kind}_play"
-					define_method(:"#{kind}_play") do |file, volume = 100, *rest|
-						of = @retrodex_volumes[kind == :me ? :bgm : :sfx]
-						@retrodex_bgs = [file, volume, *rest] if kind == :bgs
-						send(old, file, (volume * of / 100).to_i, *rest)
-					end
+			volumes = { bgm: 100, sfx: 100 }
+			playing = nil
+			%i[me bgs se].each do |kind|
+				old = audio.method(:"#{kind}_play")
+				audio.define_singleton_method(:"#{kind}_play") do |file, volume = 100, *rest|
+					playing = [file, volume, *rest] if kind == :bgs
+					old.call(file, (volume * volumes[kind == :me ? :bgm : :sfx] / 100).to_i, *rest)
 				end
-
-				alias_method :retrodex_oneshot_bgs_stop, :bgs_stop
-				def bgs_stop
-					@retrodex_bgs = nil
-					retrodex_oneshot_bgs_stop
+			end
+			%i[bgs_stop bgs_fade].each do |name|
+				old = audio.method(name)
+				audio.define_singleton_method(name) do |*args|
+					playing = nil
+					old.call(*args)
 				end
-
-				alias_method :retrodex_oneshot_bgs_fade, :bgs_fade
-				def bgs_fade(time)
-					@retrodex_bgs = nil
-					retrodex_oneshot_bgs_fade(time)
-				end
-
-				def bgm_volume
-					@retrodex_volumes[:bgm]
-				end
-
-				def bgm_volume=(value)
-					@retrodex_volumes[:bgm] = value.to_i.clamp(0, 100)
-					bgm_set_volume(@retrodex_volumes[:bgm])
-				end
-
-				def sfx_volume
-					@retrodex_volumes[:sfx]
-				end
-
-				# Also the sound that is playing: the same file goes on, at the new volume.
-				def sfx_volume=(value)
-					@retrodex_volumes[:sfx] = value.to_i.clamp(0, 100)
-					bgs_play(*@retrodex_bgs) if @retrodex_bgs
-				end
+			end
+			audio.define_singleton_method(:bgm_volume) { volumes[:bgm] }
+			audio.define_singleton_method(:sfx_volume) { volumes[:sfx] }
+			audio.define_singleton_method(:bgm_volume=) do |value|
+				volumes[:bgm] = value.to_i.clamp(0, 100)
+				bgm_set_volume(volumes[:bgm])
+			end
+			# Also the sound that is playing: the same file goes on, at the new volume.
+			audio.define_singleton_method(:sfx_volume=) do |value|
+				volumes[:sfx] = value.to_i.clamp(0, 100)
+				bgs_play(*playing) if playing
 			end
 		end
 	end
@@ -7665,22 +7651,21 @@ module RetrodexOneShot
 			Object.const_set(name, mod) unless Object.const_defined?(name)
 		end
 		add_input(Input)
-		Volume.add(Audio) unless Audio.respond_to?(:sfx_volume)
+		Volume.add(Audio)
 		# Maps that go round: none in this episode.
 		Tilemap.send(:attr_accessor, :wrapping) unless Tilemap.method_defined?(:wrapping=)
 		# A puzzle of OneShot with the window's position, not in this episode.
 		Sprite.send(:attr_accessor, :obscured) unless Sprite.method_defined?(:obscured=)
-		add_texts(Bitmap) unless Bitmap.method_defined?(:retrodex_oneshot_draw_text)
+		add_texts(Bitmap)
 	end
 
 	# The game's translated texts are objects of its own that turn into strings when
 	# asked (to_str), as its engine did: ours wants the string.
 	def self.add_texts(bitmap)
 		%i[draw_text text_size].each do |name|
-			old = :"retrodex_oneshot_#{name}"
-			bitmap.send(:alias_method, old, name)
+			old = bitmap.instance_method(name)
 			bitmap.send(:define_method, name) do |*args|
-				send(old, *args.map { |a| !a.is_a?(String) && a.respond_to?(:to_str) ? a.to_str : a })
+				old.bind_call(self, *args.map { |a| !a.is_a?(String) && a.respond_to?(:to_str) ? a.to_str : a })
 			end
 		end
 	end
@@ -7707,7 +7692,21 @@ module RetrodexOneShot
 		},
 		["  return FileTest.exist?(SAVE_FILE_NAME)\n", "  return RetrodexOneShot.save?(SAVE_FILE_NAME)\n"],
 		["def quit_game_no_save\n", "def quit_game_no_save\n  RetrodexOneShot.finish(SAVE_FILE_NAME)\n"],
+		["  File.open(filename, 'wb') do |file|\n    # Wrire", "  retrodex_player = RetrodexOneShot::Trainer.of($game_oneshot)\n  File.open(filename, 'wb') do |file|\n    # Wrire"],
+		["    Marshal.dump($game_temp.footstep_sfx , file)\n  end\nend\n\ndef write_perma_flags", "    Marshal.dump($game_temp.footstep_sfx , file)\n    Marshal.dump(retrodex_player, file)\n  end\nend\n\ndef write_perma_flags"],
 	]
+
+	# The app's cloud tells two playthroughs apart by the number that Pokemon games
+	# give the player (src/cloud/core/match.ts), and this game has none. It gets
+	# one with the first save of a new game. It stays in an object that the game
+	# saves, as a plain number, and is written again after everything the game
+	# reads: the save also opens where this class does not exist.
+	class Trainer
+		def self.of(game)
+			id = game.instance_variable_get(:@retrodex_id) || game.instance_variable_set(:@retrodex_id, rand(1..0xfffffffe))
+			new.tap { |t| t.instance_variable_set(:@id, id) }
+		end
+	end
 	FRAME = [["      # Frame update\n      update\n", "      # Frame update\n      update\n      RetrodexOneShot.autosave\n"]]
 	# A damaged file of the settings stopped the game at every start.
 	SETTINGS_FILE = [['$persistent = Marshal.load(file)', '$persistent = (Marshal.load(file) rescue Persistent.new)']]

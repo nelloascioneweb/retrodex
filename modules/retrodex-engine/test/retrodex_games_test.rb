@@ -1475,7 +1475,15 @@ class RetrodexGamesTest < Minitest::Test
         if ($game_variables[3] == 0) #don't save if intro variable isn't set
           return
         end
-        File.open(filename, 'wb') { |f| Marshal.dump("x" * 40, f) }
+        File.open(filename, 'wb') do |file|
+          # Wrire frame count for measuring play time
+          Marshal.dump("x" * 40, file)
+          Marshal.dump($game_oneshot, file)
+          Marshal.dump($game_temp.footstep_sfx , file)
+        end
+      end
+
+      def write_perma_flags(filename)
       end
       def load(filename)
         ($oneshot_loaded ||= []) << File.basename(filename)
@@ -1511,6 +1519,9 @@ class RetrodexGamesTest < Minitest::Test
     RUBY
     "Main" => "here = 1\n($oneshot_runs ||= []) << [self.to_s, binding.local_variables.include?(:other)]\nother = 2\n",
   }.transform_values { |code| code.gsub("\\t", "\t") }
+
+  ONESHOT_GAME = Class.new
+  Object.const_set(:RetrodexTestOneShotGame, ONESHOT_GAME)
 
   def with_oneshot_scripts(scripts = ONESHOT, listed: "")
     require "zlib"
@@ -1623,6 +1634,7 @@ class RetrodexGamesTest < Minitest::Test
       file = File.join(dir, "save.rxdata")
       map = Struct.new(:map_id).new(1)
       $game_map, $data_system = map, Struct.new(:start_map_id).new(1)
+      $game_temp, $game_oneshot = Struct.new(:footstep_sfx).new(nil), ONESHOT_GAME.new
       main.save
       refute File.exist?(file), "nothing to keep before the end of the introduction"
       map.map_id = 53
@@ -1633,6 +1645,18 @@ class RetrodexGamesTest < Minitest::Test
       refute main.save_exists
       main.save
       assert main.save_exists
+      # The number of the playthrough: kept by this one, another for a new game.
+      read = lambda { File.open(file, 'rb') { |f| Array.new(4) { Marshal.load(f) }.tap { assert f.eof? } } }
+      _, game, _, trainer = read.call
+      id = trainer.instance_variable_get(:@id)
+      assert_kind_of RetrodexOneShot::Trainer, trainer
+      assert_includes 1..0xfffffffe, id
+      $game_oneshot = game
+      main.save
+      assert_equal id, read.call.last.instance_variable_get(:@id)
+      $game_oneshot = ONESHOT_GAME.new
+      main.save
+      refute_equal id, read.call.last.instance_variable_get(:@id)
     end
   ensure
     $game_map = $data_system = nil
@@ -1722,6 +1746,32 @@ class RetrodexGamesTest < Minitest::Test
     b.draw_text(:rect, "Exit")
     assert_equal [:rect, "Exit"], b.log
     assert_equal "Salir", b.text_size(text)
+  end
+
+  # iPhone: the next start finds the same classes, with the engine's own methods
+  # put back. Also when they are not, nothing calls itself forever.
+  def test_oneshot_second_start_in_the_same_ruby
+    log = []
+    audio = Module.new
+    bitmap = Class.new
+    engine = lambda do
+      %i[me_play bgs_play se_play bgs_stop bgs_fade bgm_set_volume].each { |m| audio.define_singleton_method(m) { |*a| log << [m, *a] } }
+      %i[draw_text text_size].each { |m| bitmap.define_method(m) { |*a| log << a } }
+    end
+    text = Class.new { def to_str = "Salir" }.new
+    [true, true, false].each do |put_back|
+      engine.call if put_back
+      RetrodexOneShot::Volume.add(audio)
+      RetrodexOneShot.add_texts(bitmap)
+      assert_equal 100, audio.sfx_volume
+      audio.sfx_volume = 50
+      log.clear
+      audio.se_play("a", 80)
+      bitmap.new.draw_text(1, text)
+      assert_equal [1, "Salir"], log.pop
+      assert_equal [[:se_play, "a", 40]], log if put_back
+      audio.sfx_volume = 100
+    end
   end
 
   def test_oneshot_settings
