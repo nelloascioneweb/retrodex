@@ -1,0 +1,96 @@
+# The notifications on an iPhone simulator, without Apple's servers and without
+# ours (engine/ios/test/notify).
+name: Notifications on iPhone
+
+on:
+  workflow_dispatch:
+  push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
+    paths:
+      - "engine/ios/test/notify/**"
+      - ".github/workflows/ios-notify.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-notify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
+    # Intel: a machine is free much sooner than with an Apple chip, which only
+    # the simulator needs. The app is built for Apple chips all the same.
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    env:
+      EXPO_PUBLIC_REPORTS_URL: http://127.0.0.1:8797
+      EXPO_PUBLIC_PUSH_TOKEN: ExponentPushToken[a-test-on-a-simulator]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Pick the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Install
+        run: npm ci
+      - name: Prebuild (iOS)
+        run: npx expo prebuild -p ios --no-install
+      # The app must stay the one just built instead of taking the published update.
+      - name: No updates in this test
+        run: /usr/libexec/PlistBuddy -c 'Set :EXUpdatesEnabled false' ios/Retrodex/Supporting/Expo.plist
+      - name: Pods
+        working-directory: ios
+        run: pod install
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Retrodex.xcworkspace -scheme Retrodex -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee ../xcodebuild.log | grep -E "error:|warning: .*Retrodex|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" ../xcodebuild.log || { grep -B5 -A20 "error:" ../xcodebuild.log | head -150; exit 1; }
+      - name: Pack the app
+        run: tar -czf Retrodex.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator Retrodex.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-notify-app
+          path: Retrodex.app.tar.gz
+
+  simulator:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ios-notify-app
+      - name: Start a simulator
+        run: |
+          tar -xzf Retrodex.app.tar.gz
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" Retrodex.app
+          gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj -v 1.27.0 --no-document
+      - name: Question, permission, notification, notice
+        run: node engine/ios/test/notify/run.mjs "$DEVICE" pictures
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ios-notify-pictures
+          path: pictures
+          if-no-files-found: ignore
