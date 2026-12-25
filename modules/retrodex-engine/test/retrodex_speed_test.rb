@@ -49,9 +49,11 @@ end
 RETRODEX_NATIVE_PRESS = Input.method(:press?)
 
 module RetrodexXeno
+  ROWS = { 'en' => [['L', 'Use the registered item']] }
   def self.game? = $game == :xeno
 end
 module RetrodexFireAsh
+  ROWS = { 'en' => [['Y', 'Game speed (1x, 2x, 3x)']] }
   def self.game? = $game == :fireash
 end
 module RetrodexKeysPage
@@ -201,10 +203,13 @@ class SpeedTest < Minitest::Test
     assert_equal 3, RetrodexSpeed.speed
   end
 
-  def test_the_list_of_games_is_real
-    names = SOURCE.scan(/^module (Retrodex\w+)/).flatten
-    assert_empty RetrodexSpeed::OWN - names
-    speed = names.select { |n| SOURCE[/^module #{n}\n.*?^end$/m] =~ /\['[LY]', ['"](Turbo|Game speed)/ }
-    assert_equal speed.sort, RetrodexSpeed::OWN.sort
+  # The games known today. A new one is told apart by the words of its page.
+  def test_which_games_have_their_own
+    free = SOURCE.scan(/^module (Retrodex\w+)\n(.*?)^end$/m).filter_map do |name, code|
+      rows = code[/^\tROWS = (\{.*?^\t\})/m, 1] or next
+      name unless eval(rows)['en'].any? { |_, text| text =~ RetrodexSpeed::OWN_ROW } # rubocop:disable all
+    end
+    assert_equal %w[RetrodexXeno RetrodexTGOM RetrodexTGOMRankUp RetrodexUranium RetrodexSolar], free
+    assert_match RetrodexSpeed::OWN_ROW, 'Hold it: the game goes faster'
   end
 end

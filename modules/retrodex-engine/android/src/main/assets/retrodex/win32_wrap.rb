@@ -8070,9 +8070,8 @@ end
 # start. A game with a speed of its own keeps that one: they would multiply.
 module RetrodexSpeed
 	MAX = 3
-	# With a speed or turbo key of their own (see their ROWS).
-	OWN = %w[RetrodexOpalo RetrodexReborn RetrodexFireAsh RetrodexUT RetrodexPokeZ RetrodexDesolation
-	         RetrodexGSVitro RetrodexReunion RetrodexAnil RetrodexInsurgence RetrodexAfricanvs RetrodexGadir RetrodexCopper]
+	# A game whose page of the controls names a speed or turbo key of its own.
+	OWN_ROW = /\bturbo\b|\bgame speed\b|\bgoes faster\b/i
 	# The same in a game that Retrodex does not know: what the usual scripts use.
 	OWN_CODE = /\$GameSpeed\b|\$CanToggle\b|\bSPEEDUP_STAGES\b/
 	# Drawn at least this often (seconds), on a phone that cannot keep up.
@@ -8103,7 +8102,7 @@ module RetrodexSpeed
 
 		def own?
 			game = RetrodexKeysPage.games.find { |m| m.game? }
-			return OWN.include?(game.name) if game
+			return game::ROWS['en'].any? { |_, text| text =~ OWN_ROW } if game
 			return true if Object.const_defined?(:SPEEDUP_STAGES)
 			$RGSS_SCRIPTS.is_a?(Array) && $RGSS_SCRIPTS.any? { |s| s.is_a?(Array) && s[3].is_a?(String) && s[3].b =~ OWN_CODE }
 		end
