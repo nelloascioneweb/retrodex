@@ -75,4 +75,20 @@
     <string name="pad_no_room">No room between %1$s and %2$s: move them apart first.</string>
     <string name="pad_taken">Another button is there now: move it, or use “Restore all”.</string>
     <string name="pad_not_saved">Storage full: layout not saved.</string>
+    <string name="pad_screens_title">Button and screen layout</string>
+    <string name="pad_screens_head">Buttons and screens</string>
+    <string name="pad_tab_screens">Screens</string>
+    <string name="pad_tab_buttons">Buttons</string>
+    <string name="pad_upper">Upper screen</string>
+    <string name="pad_touch">Lower screen</string>
+    <string name="pad_both">Both</string>
+    <string name="pad_flip">Swap</string>
+    <string name="pad_screen_covered">It covered the other screen: moved back to the last free spot.</string>
+    <string name="pad_screen_small">Any smaller and you could not see it.</string>
+    <string name="pad_screen_big">It is already as big as the phone.</string>
+    <string name="pad_screen_room">No room: move the other screen away or make it smaller first.</string>
+    <string name="pad_screens_restored">The screens are back in their original places</string>
+    <string name="pad_screens_restore_menu">Restore original layout</string>
+    <string name="pad_screens_restore_ask">Put buttons and screens back as they were?</string>
+    <string name="pad_screens_all_restored">Buttons and screens are back in their original places</string>
 </resources>

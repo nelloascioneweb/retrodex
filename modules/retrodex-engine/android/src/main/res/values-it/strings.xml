@@ -71,4 +71,20 @@
     <string name="pad_no_room">Non c\'è spazio tra %1$s e %2$s: prima allontanali.</string>
     <string name="pad_taken">Lì ora c\'è un altro tasto: spostalo o usa «Ripristina tutto».</string>
     <string name="pad_not_saved">Memoria piena: posizione non salvata.</string>
+    <string name="pad_screens_title">Posizione tasti e schermo</string>
+    <string name="pad_screens_head">Tasti e schermo</string>
+    <string name="pad_tab_screens">Schermi</string>
+    <string name="pad_tab_buttons">Tasti</string>
+    <string name="pad_upper">Schermo sopra</string>
+    <string name="pad_touch">Schermo sotto</string>
+    <string name="pad_both">Tutti e due</string>
+    <string name="pad_flip">Inverti</string>
+    <string name="pad_screen_covered">Copriva l\'altro schermo: rimesso nell\'ultimo punto libero.</string>
+    <string name="pad_screen_small">Più piccolo di così non si vede.</string>
+    <string name="pad_screen_big">È già grande quanto il telefono.</string>
+    <string name="pad_screen_room">Non c\'è spazio: prima sposta o rimpicciolisci l\'altro schermo.</string>
+    <string name="pad_screens_restored">Gli schermi sono tornati come in origine</string>
+    <string name="pad_screens_restore_menu">Ripristina tasti e schermo</string>
+    <string name="pad_screens_restore_ask">Rimettere tasti e schermi come in origine?</string>
+    <string name="pad_screens_all_restored">Tasti e schermi sono tornati come in origine</string>
 </resources>

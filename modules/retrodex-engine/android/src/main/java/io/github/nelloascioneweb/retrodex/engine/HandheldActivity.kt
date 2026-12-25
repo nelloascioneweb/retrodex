@@ -39,6 +39,7 @@ import com.mkxpz.R
 import com.mkxpz.gamepad.GamepadButton
 import com.mkxpz.gamepad.GamepadDPad
 import com.mkxpz.gamepad.PadEditor
+import com.mkxpz.gamepad.DsScreens
 import com.mkxpz.gamepad.PadLayout
 import com.mkxpz.gamepad.PadStore
 import com.swordfish.libretrodroid.ShaderConfig
@@ -68,8 +69,8 @@ import java.io.IOException
  *
  * On-screen buttons follow the console: GBA in landscape with the buttons in
  * the side bands; DS in portrait (two screens stacked, buttons below) or in
- * landscape (one big screen, the other small, swappable). Touches on the DS
- * touch screen go to the game.
+ * landscape (one big screen, the other small, swappable), or where the player
+ * puts them ([DsScreens]). Touches on the DS touch screen go to the game.
  *
  * Saves: the cartridge save (SRAM) is kept in files/saves/<game>/game.sav,
  * the raw format PC emulators use, written when the game is paused or closed
@@ -92,7 +93,8 @@ class HandheldActivity : Activity() {
   private lateinit var system: String
   private lateinit var saveDir: File
   private var mode = Mode.GBA
-  private var swapped = false
+  /** Where the two DS screens are, for the size and orientation of now. */
+  private var screens: DsScreens? = null
   private var started = false
   private var menuOpen = false
   private val padStore by lazy { PadStore(this) }
@@ -270,7 +272,8 @@ class HandheldActivity : Activity() {
       Variable("melonds_touch_mode", "touch"),
       Variable("melonds_show_cursor", "disabled"),
       Variable("melonds_number_of_screen_layouts", "1"),
-      Variable("melonds_screen_layout1", dsLayout()),
+      // Always one above the other: the app itself puts each screen in its place.
+      Variable("melonds_screen_layout1", "top-bottom"),
       Variable("melonds_hybrid_ratio", "3"),
       Variable("melonds_hybrid_small_screen", "one"),
       Variable("melonds_screen_gap", "0"),
@@ -307,11 +310,6 @@ class HandheldActivity : Activity() {
     return if (portrait) Mode.DS_PORTRAIT else Mode.DS_LANDSCAPE
   }
 
-  private fun dsLayout(): String = when (currentMode()) {
-    Mode.DS_LANDSCAPE -> if (swapped) "flipped-largescreen-bottom" else "flipped-largescreen-top"
-    else -> "top-bottom"
-  }
-
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     handler.post { relayout() }
@@ -323,32 +321,52 @@ class HandheldActivity : Activity() {
     val h = root.height.toFloat()
     if (w <= 0 || h <= 0) return
     mode = currentMode()
-    // Before the core is ready this is skipped; the Ready state calls relayout again.
-    if (system == "nds" && LibretroDroidSession.state.value is SessionState.Ready) {
-      setVariable("melonds_screen_layout1", dsLayout())
+    if (system == "nds") {
+      screens = dsScreens(w, h).apply { load(padStore.load(PadStore.screens(padKind()))) }
+      showScreens(w, h)
+    } else {
+      // GBA (3:2) centred, keeping room on both sides for the buttons.
+      val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
+      val fh = frame / (h * 3f / 2f)
+      LibretroDroidSession.viewport = RectF((1f - frame / w) / 2f, (1f - fh) / 2f, (1f + frame / w) / 2f, (1f + fh) / 2f)
     }
-    val s = h / 380f
-    LibretroDroidSession.viewport = when (mode) {
+    if (!leaving) buildControls(w, h)
+    padEditor?.let { showIn(it, w, h) }
+  }
+
+  /** The editor gets screens of its own: what the player moves there is not saved yet. */
+  private fun showIn(editor: PadEditor, w: Float, h: Float) =
+    editor.show(padKind(), padHome, if (system == "nds") dsScreens(w, h) else null)
+
+  private fun showScreens(w: Float, h: Float) {
+    val at = screens ?: return
+    LibretroDroidSession.screens = listOf(DsScreens.UPPER, DsScreens.TOUCH).flatMap { id ->
+      val r = at.get(id)
+      listOf((r.x / w).toFloat(), (r.y / h).toFloat(), (r.w / w).toFloat(), (r.h() / h).toFloat())
+    }.toFloatArray()
+  }
+
+  /** The two DS screens where the app puts them. */
+  private fun dsScreens(w: Float, h: Float): DsScreens {
+    if (mode == Mode.DS_LANDSCAPE) {
       // Big screen + small one at its left, centred in height (16:9), against
       // the left edge: buttons above and under the small screen and in the band on the right.
       // That band must hold the X/Y/A/B diamond: on narrow phones the game
       // gets a little smaller rather than going under the buttons.
-      Mode.DS_LANDSCAPE -> {
-        val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * s, w)
-        val top = dsTop(frame, h)
-        RectF(0f, top / h, frame / w, (top + frame * 9f / 16f) / h)
+      val s = h / 380f
+      val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * s, w)
+      val top = dsTop(frame, h)
+      return DsScreens(w.toDouble(), h.toDouble(), s.toDouble(), 0.0).apply {
+        setHome(DsScreens.UPPER, frame / 4.0, top.toDouble(), frame * 0.75)
+        setHome(DsScreens.TOUCH, 0.0, top + frame * 3.0 / 16, frame / 4.0)
       }
-      // GBA (3:2) centred, keeping room on both sides for the buttons.
-      Mode.GBA -> {
-        val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * s, w)
-        val fh = frame / (h * 3f / 2f)
-        RectF((1f - frame / w) / 2f, (1f - fh) / 2f, (1f + frame / w) / 2f, (1f + fh) / 2f)
-      }
-      // Both screens, one above the other, between the camera and the buttons.
-      Mode.DS_PORTRAIT -> dsUpright(w, h).run { RectF(left / w, top / h, right / w, bottom / h) }
     }
-    if (!leaving) buildControls(w, h)
-    padEditor?.show(padKind(), padHome, touchScreen(w, h))
+    // One above the other, between the camera and the buttons.
+    val at = dsUpright(w, h)
+    return DsScreens(w.toDouble(), h.toDouble(), w / 380.0, cutoutTop().toDouble()).apply {
+      setHome(DsScreens.UPPER, at.left.toDouble(), at.top.toDouble(), at.width().toDouble())
+      setHome(DsScreens.TOUCH, at.left.toDouble(), at.centerY().toDouble(), at.width().toDouble())
+    }
   }
 
   /**
@@ -379,18 +397,6 @@ class HandheldActivity : Activity() {
   /** Height of the camera or notch at the top of the game view, 0 without one. */
   private fun cutoutTop(): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) root.rootWindowInsets?.displayCutout?.safeInsetTop ?: 0 else 0
-
-  /** Where the DS touch screen is, or null. */
-  private fun touchScreen(w: Float, h: Float): RectF? = when (mode) {
-    Mode.GBA -> null
-    Mode.DS_PORTRAIT -> dsUpright(w, h).apply { top = centerY() }
-    Mode.DS_LANDSCAPE -> {
-      val frame = minOf(h * 16f / 9f, w - DS_RIGHT_BAND * h / 380f, w)
-      val fh = frame * 9f / 16f
-      val top = dsTop(frame, h)
-      if (swapped) RectF(frame / 4f, top, frame, top + fh) else RectF(0f, top + fh / 3f, frame / 4f, top + fh * 2f / 3f)
-    }
-  }
 
   private fun buildControls(w: Float, h: Float) {
     overlay.removeAllViews()
@@ -486,7 +492,7 @@ class HandheldActivity : Activity() {
   }
 
   private fun openPadEditor() {
-    val home = padHome ?: return
+    if (padHome == null) return
     val editor = PadEditor(this) {
       padEditor = null
       menuOpen = false
@@ -499,17 +505,25 @@ class HandheldActivity : Activity() {
     padEditor = editor
     overlay.visibility = View.INVISIBLE
     root.addView(editor, FrameLayout.LayoutParams(-1, -1))
-    editor.show(padKind(), home, touchScreen(root.width.toFloat(), root.height.toFloat()))
+    showIn(editor, root.width.toFloat(), root.height.toFloat())
+    if (system == "nds") scope.launch {
+      try {
+        editor.setPicture(LibretroDroidSession.takeScreenshot(PICTURE_MAX, PICTURE_MAX))
+      } catch (e: Throwable) {
+        Log.w(TAG, "No picture of the game for the layout page", e)
+      }
+    }
   }
 
   private fun askRestoreButtons() {
     show(
       AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle(R.string.pad_restore_ask)
+        .setTitle(if (system == "nds") R.string.pad_screens_restore_ask else R.string.pad_restore_ask)
         .setPositiveButton(R.string.pad_restore) { _, _ ->
           padStore.save(padKind(), "")
+          padStore.save(PadStore.screens(padKind()), "")
           relayout()
-          toast(getString(R.string.pad_restored))
+          toast(getString(if (system == "nds") R.string.pad_screens_all_restored else R.string.pad_restored))
         }
         .setNegativeButton(R.string.emu_cancel, null),
     )
@@ -555,11 +569,13 @@ class HandheldActivity : Activity() {
   }
 
   private fun swapScreens() {
-    swapped = !swapped
-    setVariable("melonds_screen_layout1", dsLayout())
+    val at = screens ?: return
+    at.flip()
+    padStore.save(PadStore.screens(padKind()), at.save())
+    showScreens(root.width.toFloat(), root.height.toFloat())
   }
 
-  /** DS touch screen: the core finds where the touch screen is in its layout. */
+  /** DS touch screen: LibretroDroid finds the point in the screen drawn there. */
   private fun onScreenTouch(v: View, e: MotionEvent): Boolean {
     if (leaving || system != "nds" || v.width == 0 || v.height == 0) return false
     when (e.actionMasked) {
@@ -630,8 +646,11 @@ class HandheldActivity : Activity() {
     )
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
-      items.add(getString(R.string.pad_title) to { openPadEditor() })
-      if (padStore.isChanged(padKind())) items.add(getString(R.string.pad_restore_menu) to { askRestoreButtons() })
+      val ds = system == "nds"
+      items.add(getString(if (ds) R.string.pad_screens_title else R.string.pad_title) to { openPadEditor() })
+      if (padStore.isChanged(padKind()) || (ds && padStore.isChanged(PadStore.screens(padKind())))) {
+        items.add(getString(if (ds) R.string.pad_screens_restore_menu else R.string.pad_restore_menu) to { askRestoreButtons() })
+      }
     }
     items.add(getString(R.string.emu_restart) to { confirmRestart() })
     items.add(getString(R.string.report_problem) to { reportProblem() })
@@ -828,7 +847,7 @@ class HandheldActivity : Activity() {
         put("rom_size", rom.length())
       }
       put("layout", mode.name)
-      put("screens_swapped", swapped)
+      screens?.let { put("screens", it.save()) }
       put("orientation", if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape")
       put("screen", "${root.width}x${root.height}")
       put("played_ms", ran())
@@ -1134,6 +1153,8 @@ class HandheldActivity : Activity() {
     private const val SLOTS = 3
     /** Largest side of a slot's picture, in pixels. */
     private const val THUMB_MAX = 320
+    /** The picture of the layout page: two DS screens, twice their size. */
+    private const val PICTURE_MAX = 768
     private const val BUTTON_ALPHA = 0.55f
     /** Width kept free at the right of the DS landscape picture (layout units of 380 = height). */
     private const val DS_RIGHT_BAND = 150f

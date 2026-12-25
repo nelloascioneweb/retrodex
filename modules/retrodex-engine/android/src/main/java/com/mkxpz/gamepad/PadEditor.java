@@ -3,10 +3,12 @@ package com.mkxpz.gamepad;
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -34,6 +36,10 @@ import java.util.Map;
  *
  * <p>When a DS game turns, the owner calls {@link #show} with the layout of
  * the other orientation: what was not saved yet waits in {@link #drafts}.</p>
+ *
+ * <p>DS games have a second page, for the two screens ({@link DsScreens}).
+ * There the page draws the game itself, from a picture taken when it opened:
+ * the real one stands still, and would stay where it was.</p>
  */
 @SuppressLint("ViewConstructor")
 public class PadEditor extends FrameLayout
@@ -45,7 +51,7 @@ public class PadEditor extends FrameLayout
 
     private static final int BACK = 0xFF1B1340, RAISED = 0xFF261B57, BORDER = 0xFF33266E, PRIMARY = 0xFF7A62F0;
     private static final int ACCENT = 0xFF7CFFC4, DARK = 0xFF160B3A, SOFT = 0xFFB9B0E0, BAD = 0xFFFF7A8A, BAD_FILL = 0xFF7D2036;
-    private static final int KEY_FILL = 0xEB2B2060, DISTANCE = 0xFFFFD166;
+    private static final int KEY_FILL = 0xEB2B2060, CHOSEN = 0xFF5B3FD9, DISTANCE = 0xFFFFD166;
 
     private final PadStore store;
     private final OnCloseListener onClose;
@@ -54,8 +60,13 @@ public class PadEditor extends FrameLayout
 
     private String kind;
     private PadLayout pad;
-    /** The touch screen of the DS: a button over it is allowed, with a note. */
-    private RectF touch;
+    /** The screens of a DS game; null for the others. */
+    private DsScreens screens;
+    /** The page of the screens is in front, not the one of the buttons. */
+    private boolean onScreens;
+    private int screen = DsScreens.BOTH;
+    /** The game, one screen above the other. */
+    private Bitmap picture;
     /** Not saved yet, by kind. */
     private final Map<String, String> drafts = new HashMap<>();
     private List<String> selected;
@@ -103,19 +114,33 @@ public class PadEditor extends FrameLayout
     }
 
     /** Opens on this layout (its buttons where the app puts them), or goes on with it after a turn. */
-    public void show(String kind, PadLayout pad, RectF touch)
+    public void show(String kind, PadLayout pad, DsScreens screens)
     {
         keepDraft();
         this.kind = kind;
         this.pad = pad;
-        this.touch = touch;
+        if (this.screens == null && screens != null)
+            onScreens = true; // the first time
+        this.screens = screens;
         store.loadOptions(pad);
         String draft = drafts.get(kind);
         pad.load(draft != null ? draft : store.load(kind));
+        if (screens != null) {
+            String place = drafts.get(PadStore.screens(kind));
+            screens.load(place != null ? place : store.load(PadStore.screens(kind)));
+        }
         selected = null;
+        screen = DsScreens.BOTH;
         pointer = -1;
         panel.setVisibility(VISIBLE);
         fill();
+        invalidate();
+    }
+
+    /** What the game shows now, to draw it where the player puts it. */
+    public void setPicture(Bitmap picture)
+    {
+        this.picture = picture;
         invalidate();
     }
 
@@ -125,13 +150,22 @@ public class PadEditor extends FrameLayout
             return;
         if (pointer >= 0) {
             pointer = -1;
-            pad.end();
+            if (onScreens)
+                screens.end();
+            else
+                pad.end();
         }
-        String now = pad.save();
-        if (now.equals(store.load(kind)))
-            drafts.remove(kind);
+        keepDraft(kind, pad.save());
+        if (screens != null)
+            keepDraft(PadStore.screens(kind), screens.save());
+    }
+
+    private void keepDraft(String name, String now)
+    {
+        if (now.equals(store.load(name)))
+            drafts.remove(name);
         else
-            drafts.put(kind, now);
+            drafts.put(name, now);
     }
 
     // ----------------------------------------------------------------- panel
@@ -233,7 +267,7 @@ public class PadEditor extends FrameLayout
 
         LinearLayout head = new LinearLayout(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(c.getString(R.string.pad_title), 16, 0xFFFFFFFF);
+        TextView title = text(c.getString(screens != null ? R.string.pad_screens_head : R.string.pad_title), 16, 0xFFFFFFFF);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title, small ? new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
                                   : new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -243,33 +277,30 @@ public class PadEditor extends FrameLayout
             small = !small;
             fill();
         }), lp);
-        add(head);
+        boolean wide = onScreens && pad.width > pad.height;
+        if (small || !wide)
+            add(head);
         placePanel();
         if (small)
             return;
-
-        TextView hint = text(c.getString(R.string.pad_hint), 12.5f, SOFT);
-        add(hint);
+        if (screens != null) {
+            Button one = tab(R.string.pad_tab_screens, true), two = tab(R.string.pad_tab_buttons, false);
+            if (onScreens) {
+                fillScreens(one, two, wide);
+                return;
+            }
+            row(one, two);
+        } else {
+            add(text(c.getString(R.string.pad_hint), 12.5f, SOFT));
+        }
 
         // Size of what is picked, or of every button.
         LinearLayout size = new LinearLayout(c);
         size.setGravity(Gravity.CENTER_VERTICAL);
         String who = selected == null ? c.getString(R.string.pad_all)
             : selected.size() > 1 ? TextUtils.join(" ", selected) : name(selected.get(0));
-        TextView label = text(who, 14, 0xFFFFFFFF);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
-        size.addView(label, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        Button less = button("−", RAISED, 0xFFFFFFFF, BORDER, () -> resize(-10));
-        less.setTextSize(20);
-        less.setContentDescription(c.getString(R.string.pad_smaller));
-        size.addView(less, new LinearLayout.LayoutParams(px(42), px(38)));
-        TextView percent = text(percent(), 13, 0xFFFFFFFF);
-        percent.setGravity(Gravity.CENTER);
-        size.addView(percent, new LinearLayout.LayoutParams(px(48), LayoutParams.WRAP_CONTENT));
-        Button more = button("+", RAISED, 0xFFFFFFFF, BORDER, () -> resize(10));
-        more.setTextSize(20);
-        more.setContentDescription(c.getString(R.string.pad_bigger));
-        size.addView(more, new LinearLayout.LayoutParams(px(42), px(38)));
+        addName(size, who);
+        addSizes(size, percent(), () -> resize(-10), () -> resize(10));
         if (selected != null) {
             Button one = plain(R.string.pad_restore, !pad.isHome(selected), () -> {
                 if (!pad.reset(selected))
@@ -301,6 +332,90 @@ public class PadEditor extends FrameLayout
             button(c.getString(R.string.pad_save), ACCENT, DARK, ACCENT, this::save));
     }
 
+    private void addName(LinearLayout row, String who)
+    {
+        TextView label = text(who, 14, 0xFFFFFFFF);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setMaxLines(2);
+        row.addView(label, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+    }
+
+    private void addSizes(LinearLayout row, String now, Runnable smaller, Runnable bigger)
+    {
+        Button less = button("−", RAISED, 0xFFFFFFFF, BORDER, smaller);
+        less.setTextSize(20);
+        less.setContentDescription(getContext().getString(R.string.pad_smaller));
+        row.addView(less, new LinearLayout.LayoutParams(px(42), px(38)));
+        TextView percent = text(now, 13, 0xFFFFFFFF);
+        percent.setGravity(Gravity.CENTER);
+        row.addView(percent, new LinearLayout.LayoutParams(px(48), LayoutParams.WRAP_CONTENT));
+        Button more = button("+", RAISED, 0xFFFFFFFF, BORDER, bigger);
+        more.setTextSize(20);
+        more.setContentDescription(getContext().getString(R.string.pad_bigger));
+        row.addView(more, new LinearLayout.LayoutParams(px(42), px(38)));
+    }
+
+    private Button tab(int text, boolean forScreens)
+    {
+        boolean on = onScreens == forScreens;
+        Button b = button(getContext().getString(text), on ? CHOSEN : RAISED, 0xFFFFFFFF, on ? ACCENT : BORDER, () -> {
+            onScreens = forScreens;
+            selected = null;
+            screen = DsScreens.BOTH;
+            note.setVisibility(GONE);
+            changed();
+        });
+        b.setSelected(on);
+        return b;
+    }
+
+    /** The page of the two screens; {@code wide}: a strip at the top of a phone held sideways. */
+    private void fillScreens(Button one, Button two, boolean wide)
+    {
+        Context c = getContext();
+        LinearLayout size = new LinearLayout(c);
+        size.setGravity(Gravity.CENTER_VERTICAL);
+        if (wide) {
+            for (Button b : new Button[] { one, two }) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(38), 1);
+                lp.rightMargin = px(6);
+                size.addView(b, lp);
+            }
+        } else {
+            row(one, two);
+        }
+        addName(size, c.getString(screen == DsScreens.BOTH ? R.string.pad_both : screen == DsScreens.UPPER ? R.string.pad_upper : R.string.pad_touch));
+        Button flip = plain(R.string.pad_flip, true, () -> {
+            screens.flip();
+            changed();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(76), px(38));
+        lp.rightMargin = px(6);
+        size.addView(flip, lp);
+        addSizes(size, screens.percent(screen) + "%", () -> resizeScreen(-5), () -> resizeScreen(5));
+        add(size);
+        row(plain(R.string.pad_undo, screens.canUndo(), () -> {
+                screens.undo();
+                changed();
+            }),
+            plain(R.string.pad_restore, !screens.isHome(), () -> {
+                screens.reset();
+                changed();
+                say(c.getString(R.string.pad_screens_restored));
+            }),
+            plain(R.string.pad_quit, true, this::back),
+            button(c.getString(R.string.pad_save), ACCENT, DARK, ACCENT, this::save));
+    }
+
+    private void resizeScreen(int percent)
+    {
+        int answer = screens.resize(screen, percent);
+        if (answer != DsScreens.DONE)
+            say(getContext().getString(answer == DsScreens.TOO_SMALL ? R.string.pad_screen_small
+                : answer == DsScreens.TOO_BIG ? R.string.pad_screen_big : R.string.pad_screen_room));
+        changed();
+    }
+
     private String percent()
     {
         int size = -1;
@@ -321,7 +436,19 @@ public class PadEditor extends FrameLayout
         // Away from the camera hole at the top of an upright phone.
         lp.topMargin = portrait ? px(36) : px(6);
         lp.bottomMargin = portrait ? 0 : px(6);
+        if (onScreens) {
+            // Upright over the buttons, sideways a strip: the corners of the screens stay free.
+            lp.gravity = (portrait ? Gravity.BOTTOM : Gravity.TOP) | Gravity.CENTER_HORIZONTAL;
+            lp.topMargin = lp.bottomMargin = px(portrait ? 14 : 6);
+            if (!portrait && !small)
+                lp.width = Math.min(px(640), (int) (pad.width * 0.96));
+        }
         panel.setLayoutParams(lp);
+        // The note keeps clear of the panel.
+        LayoutParams np = (LayoutParams) note.getLayoutParams();
+        np.gravity = (onScreens && portrait ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL;
+        np.topMargin = onScreens && portrait ? px(60) : 0;
+        note.setLayoutParams(np);
     }
 
     private void changed()
@@ -400,6 +527,20 @@ public class PadEditor extends FrameLayout
         switch (e.getActionMasked())
         {
             case MotionEvent.ACTION_DOWN: {
+                if (onScreens) {
+                    screen = screens.pick(e.getX(), e.getY(), screen);
+                    changed();
+                    if (screen == DsScreens.BOTH)
+                        return true;
+                    pointer = e.getPointerId(0);
+                    moved = false;
+                    downX = e.getX();
+                    downY = e.getY();
+                    screens.guides = pad.guides;
+                    screens.snap = pad.snap;
+                    screens.begin(screen, screens.onCorner(screen, downX, downY));
+                    return true;
+                }
                 String id = pad.pick(e.getX(), e.getY());
                 if (id == null) {
                     selected = null;
@@ -427,7 +568,10 @@ public class PadEditor extends FrameLayout
                     panel.setVisibility(INVISIBLE);
                     note.setVisibility(GONE);
                 }
-                pad.move(e.getX(i) + offX, e.getY(i) + offY);
+                if (onScreens)
+                    screens.move(e.getX(i) - downX, e.getY(i) - downY);
+                else
+                    pad.move(e.getX(i) + offX, e.getY(i) + offY);
                 invalidate();
                 return true;
             }
@@ -448,6 +592,13 @@ public class PadEditor extends FrameLayout
         if (pointer < 0)
             return;
         pointer = -1;
+        if (onScreens) {
+            panel.setVisibility(VISIBLE);
+            if (!screens.end())
+                say(getContext().getString(R.string.pad_screen_covered));
+            changed();
+            return;
+        }
         String pair = pad.end();
         panel.setVisibility(VISIBLE);
         if (pair != null) {
@@ -461,8 +612,10 @@ public class PadEditor extends FrameLayout
 
     private boolean overTouch()
     {
-        if (touch == null)
+        if (screens == null)
             return false;
+        // A button over the touch screen is allowed, with a note.
+        RectF touch = rect(screens.get(DsScreens.TOUCH));
         for (PadLayout.Key k : pad.keys)
             if (selected.contains(k.id) && RectF.intersects(touch, rect(k, -4 * dp)))
                 return true;
@@ -479,9 +632,12 @@ public class PadEditor extends FrameLayout
     @Override
     protected void onDraw(Canvas c)
     {
-        c.drawColor(0x9E0F0A24);
         if (pad == null)
             return;
+        if (screens != null)
+            drawScreens(c);
+        if (!onScreens)
+            c.drawColor(0x9E0F0A24);
         float w = (float) pad.width, h = (float) pad.height, step = (float) (20 * pad.unit);
         paint.setPathEffect(null);
         paint.setStyle(Paint.Style.STROKE);
@@ -493,10 +649,19 @@ public class PadEditor extends FrameLayout
             for (float y = h / 2 % step; y < h; y += step)
                 c.drawLine(0, y, w, y, paint);
         }
-        for (PadLayout.Key k : pad.keys)
-            draw(c, k);
+        if (onScreens) {
+            // The buttons stay in sight, for the measures.
+            c.saveLayerAlpha(0, 0, w, h, 0x55);
+            for (PadLayout.Key k : pad.keys)
+                draw(c, k);
+            c.restore();
+            drawFrames(c);
+        } else {
+            for (PadLayout.Key k : pad.keys)
+                draw(c, k);
+        }
         paint.setStyle(Paint.Style.STROKE);
-        for (PadLayout.Line l : pad.lines) {
+        for (PadLayout.Line l : onScreens ? screens.lines : pad.lines) {
             paint.setColor(l.type == 'd' ? DISTANCE : ACCENT);
             paint.setStrokeWidth((l.type == 'd' ? 3 : 1.5f) * dp);
             paint.setPathEffect(l.dashed ? new DashPathEffect(new float[] { 6 * dp, 5 * dp }, 0) : null);
@@ -511,6 +676,72 @@ public class PadEditor extends FrameLayout
             }
         }
         paint.setPathEffect(null);
+    }
+
+    private static RectF rect(DsScreens.Rect r)
+    {
+        return new RectF((float) r.x, (float) r.y, (float) r.right(), (float) r.bottom());
+    }
+
+    private void drawScreens(Canvas c)
+    {
+        c.drawColor(0xFF000000);
+        for (int id = 0; id < 2; id++) {
+            RectF r = rect(screens.get(id));
+            if (picture != null) {
+                int half = picture.getHeight() / 2;
+                c.drawBitmap(picture, new Rect(0, id * half, picture.getWidth(), (id + 1) * half), r, null);
+            } else {
+                paint.setPathEffect(null);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(RAISED);
+                c.drawRect(r, paint);
+            }
+        }
+    }
+
+    /** The frame, the name and the corner to pull of each screen; the picked one last, on top. */
+    private void drawFrames(Canvas c)
+    {
+        int last = screen == DsScreens.BOTH ? DsScreens.TOUCH : screen;
+        for (int id : new int[] { 1 - last, last }) {
+            RectF r = rect(screens.get(id));
+            boolean bad = screens.isBad(id), picked = screen == id;
+            if (bad) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0x737D2036);
+                c.drawRect(r, paint);
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth((picked ? 3 : 2) * dp);
+            paint.setColor(bad ? BAD : picked ? ACCENT : PRIMARY);
+            float in = dp;
+            c.drawRect(r.left + in, r.top + in, r.right - in, r.bottom - in, paint);
+
+            float s = 30 * dp;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(bad ? BAD : ACCENT);
+            Path corner = new Path();
+            corner.addRoundRect(new RectF(r.right - s, r.bottom - s, r.right, r.bottom), new float[] { s / 3, s / 3, 0, 0, 0, 0, 0, 0 }, Path.Direction.CW);
+            c.drawPath(corner, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(3 * dp);
+            paint.setColor(DARK);
+            float a = s * 0.28f, b = s * 0.68f;
+            c.drawLine(r.right - b, r.bottom - a, r.right - a, r.bottom - a, paint);
+            c.drawLine(r.right - a, r.bottom - b, r.right - a, r.bottom - a, paint);
+
+            String name = getContext().getString(id == DsScreens.UPPER ? R.string.pad_upper : R.string.pad_touch);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTextSize(13 * dp);
+            float x = r.left + 7 * dp, y = r.top + 7 * dp, tall = 22 * dp;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(DARK);
+            c.drawRoundRect(new RectF(x, y, x + paint.measureText(name) + 14 * dp, y + tall), 7 * dp, 7 * dp, paint);
+            paint.setColor(0xFFFFFFFF);
+            c.drawText(name, x + 7 * dp, y + tall / 2 - (paint.ascent() + paint.descent()) / 2, paint);
+        }
     }
 
     private void draw(Canvas c, PadLayout.Key k)
