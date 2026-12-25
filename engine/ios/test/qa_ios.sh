@@ -48,6 +48,7 @@ build_preload() { # $1 = parts
     case " $1 " in *" play "*|*" data "*|*" strip "*) cat "$QA/y_play.rb";; esac
     case " $1 " in *" audio "*|*" images "*) cat "$QA/y_media.rb";; esac
     case " $1 " in *" strip "*) cat "$QA/y_strip.rb";; esac
+    case " $1 " in *" speed "*) cat "$QA/speed.rb";; esac
     [ $NAME = uranium ] && cat "$QA/uranium.rb"
     [ $NAME = solar ] && cat "$QA/solar.rb"
     [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
@@ -81,7 +82,8 @@ launch() { # $1 = cfg options
 # Runs one group of parts until done.txt, restarting after a crash or a hang.
 # engine/ios/test/QA_ONLY (optional): only these parts, e.g. "gsave gsave2"
 # to check again only the saves after a change.
-ONLY=$(grep -v '^#' "$HERE/QA_ONLY" 2>/dev/null | tr '\n' ' ')
+# The environment wins (ios-speed.yml: QA_ONLY=speed).
+ONLY=${QA_ONLY:-$(grep -v '^#' "$HERE/QA_ONLY" 2>/dev/null | tr '\n' ' ')}
 run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
   if [ -n "${ONLY// /}" ] && [[ " $ONLY " != *" $1 "* ]]; then echo "== $SLUG $1: skipped (QA_ONLY)"; return 0; fi
   TAG=$1; local parts=$2 extra=$3 limit=$(( $4 * 60 )) start=$SECONDS tries=0
@@ -124,6 +126,8 @@ run play "play" "bmap: $BMAP, $WILD" 40
 if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "data audio images" "" 60; fi
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
+# Where the scripts' time goes (speed.txt), only when asked.
+[[ " $ONLY " == *" speed "* ]] && run speed "speed" "find: '${QA_FIND:-}'," 25
 # Saving, where the game's file has a check of its own (gsave.txt): Gadir
 # (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back).
 grep -qs "def part_gsave$" "$QA/$NAME.rb" && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
