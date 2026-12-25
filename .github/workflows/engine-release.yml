@@ -1,13 +1,16 @@
 # Freezes the latest successful engine build (pre-release "engine-build") as
 # "engine-<version>", the tag that modules/retrodex-engine downloads.
-# Bump engine/RELEASE to publish a new frozen version.
+# Bump engine/RELEASE on main (or start it by hand) to publish a new frozen version.
 name: Freeze mkxp-z engine release
 
 on:
   workflow_dispatch:
   push:
-    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
-    branches: ["**"]
+    # Only main: a push of any other branch whose last commit differs in this
+    # file (a branch moved onto main, a new branch) would publish a release of the engine
+    # from that branch. From a branch, start it by hand in the Actions tab.
+    # Not for a version's tag either: there GitHub ignores "paths" and would run them all.
+    branches: [main]
     paths:
       - "engine/RELEASE"
       - ".github/workflows/engine-release.yml"
