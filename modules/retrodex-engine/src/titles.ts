@@ -24,6 +24,12 @@ const BY_CRC: Record<string, string> = {
   BD59369C: 'Origin HeartGold',
   '57FB78BD': 'Boundless Black 2 DEFINITIVE',
   '4457580C': 'Boundless Black 2 STANDARD',
+  F2D16EBD: 'Rocket Edition',
+  // English 1.5 and before, Spanish 3.1, unofficial English 3.1.
+  CEC21496: 'Team Rocket Edition',
+  '67F564C6': 'Team Rocket Edition',
+  D8C8F65F: 'Team Rocket Edition',
+  '518ADBB7': 'Team Rocket Edition',
 };
 /** Hacks with a header code of their own: every version of them. */
 const BY_CODE: Record<string, { name: string; short: RegExp }> = {
