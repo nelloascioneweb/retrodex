@@ -53,6 +53,7 @@ build_preload() { # $1 = parts
     [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
     [ $NAME = africanvs ] && cat "$QA/africanvs.rb"
     [ $NAME = gadir ] && cat "$QA/gadir.rb"
+    [ $NAME = copper ] && cat "$QA/copper.rb"
     true
   } > "$PRE"
 }
@@ -120,8 +121,9 @@ run play "play" "bmap: $BMAP, $WILD" 40
 run media "data audio images" "" 60
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
-# Gadir: saving in Guardar, and a save next to Game.ini moved there (gsave.txt).
-[ $NAME = gadir ] && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
+# Saving, where the game's file has a check of its own (gsave.txt): Gadir
+# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back).
+grep -qs "def part_gsave$" "$QA/$NAME.rb" && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
 # A save check that found something wrong fails the game too.
 cat "$OUT"/gsave*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
 # A part that crashed, hung or ran out of time fails the game.
