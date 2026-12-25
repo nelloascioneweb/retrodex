@@ -31,7 +31,13 @@ end
 
 module Graphics
   class << self
-    attr_accessor :frame_count, :brightness, :script
+    attr_accessor :frame_count, :brightness, :script, :measured
+
+    def fixed_aspect_ratio = :kept
+    def fixed_aspect_ratio=(value)
+      raise "changed to #{value}" unless value == :kept
+      self.measured = measured.to_i + 1
+    end
 
     # One frame: the player's hands move, as the script says.
     def win32wrap_update
@@ -184,6 +190,20 @@ class KeysPageTest < Minitest::Test
     Input.mouse_y = 200
     play([:F1], [:F1], [], [], [38], [], [])
     assert_equal 3, RetrodexSpeed.speed
+  end
+
+  # The engine measures the finger again only when the aspect ratio is set.
+  def test_a_phone_measures_the_finger_again_after_the_game_changed_its_size
+    Graphics.measured = 0
+    RetrodexSpeed.free = true
+    play([:F1], [], [], [:C], [], [])
+    assert_equal 0, Graphics.measured, 'a window changes size by itself'
+    $RETRODEX_DESKTOP = false
+    play([:F1], [], [], [:C], [], [])
+    assert_equal 1, Graphics.measured
+    assert_equal :kept, Graphics.fixed_aspect_ratio
+  ensure
+    $RETRODEX_DESKTOP = true
   end
 
   def test_a_game_with_its_own_speed_has_no_row_and_no_arrows

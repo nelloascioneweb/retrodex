@@ -8724,6 +8724,7 @@ module RetrodexKeysPage
 		.map { |k, names| [k, names.map { |n| [n, k.instance_method(n)] }.to_h] }.to_h
 	KEY = Input.method(:pressex?)
 	MOUSE_Y = Input.method(:mouse_y)
+	ASPECT = %i[fixed_aspect_ratio fixed_aspect_ratio=].map { |n| Graphics.method(n) }
 	APPLE = RUBY_PLATFORM =~ /darwin/ ? true : false
 
 	def self.games
@@ -8750,6 +8751,16 @@ module RetrodexKeysPage
 		return false unless RetrodexSpeed.available? && RETRODEX_NATIVE_PRESS.call(Input::MOUSELEFT)
 		top, bottom = RetrodexControls.row_place(rows.length, rows.length - 1)
 		(top...bottom).cover?((MOUSE_Y.call - page_y) / zoom)
+	end
+
+	# A phone's window never changes size, so after a game's resize_screen (from
+	# 640x480 to 512x384 in Xenoverse) the engine went on measuring the finger on
+	# the old size: the row of the speed answered two rows higher. Setting the
+	# aspect ratio, to what it is, makes it measure again.
+	def self.measure_touch
+		return if $RETRODEX_DESKTOP || !RetrodexSpeed.available?
+		get, set = ASPECT
+		set.call(get.call)
 	end
 
 	# On a Mac F1 changes the brightness, unless Fn is held.
@@ -8808,6 +8819,7 @@ module RetrodexKeysPage
 	def self.show(first = false)
 		return if @open
 		@open = true
+		measure_touch
 		frames = Graphics.frame_count
 		light = Graphics.brightness
 		w = RetrodexScreen::WIDTH.call
