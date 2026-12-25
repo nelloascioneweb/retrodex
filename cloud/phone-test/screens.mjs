@@ -168,9 +168,30 @@ const kill = async () => {
   await wait(2500);
 };
 const rotate = (r) => sh(`settings put system accelerometer_rotation 0; settings put system user_rotation ${r}`);
+/**
+ * With the game open the display must follow. Android on the emulator sometimes
+ * loses a turn that comes in the middle of another one, or of a new display
+ * size: it is written down, and the phone turned again as a hand would.
+ */
+const follow = async (r) => {
+  const ok = () => {
+    const [w, h] = size();
+    return w > h === (r % 2 === 1);
+  };
+  if (!sh(`pidof ${APP}:emu || true`).trim() || ok()) return;
+  await wait(4000);
+  if (ok()) return;
+  console.log(`the turn to ${r} is lost: setting ${sh('settings get system user_rotation').trim()};`, sh("dumpsys window displays | grep -E 'mUserRotation|mRotation=|mLastOrientation|mCurrentAppOrientation|mDeferredRotationPauseCount' | head -12").replace(/\s+/g, ' '));
+  rotate(r ? 0 : 1);
+  await wait(3500);
+  rotate(r);
+  await wait(3500);
+  check(ok(), `the display is turned to ${r}`);
+};
 const turn = async (r) => {
   rotate(r);
   await wait(3500);
+  await follow(r);
 };
 const forget = () => sh(`rm -f ${FILES}/pad/ds-*`);
 const page = async () => {
@@ -351,14 +372,7 @@ try {
       rotate(r);
     }
     await wait(12_000);
-    // Four turns in three seconds: the emulator's Android may lose the last one and
-    // leave the whole display as it was. A hand would turn the phone again.
-    const [w, h] = size();
-    if (w > h !== (kind === SIDE)) {
-      console.log('Android lost the last turn:', sh("dumpsys window displays | grep -iE 'mRotation|mUserRotation|mLastOrientation|mDeferredRotation' | head -20"));
-      await turn(1 - last);
-      await turn(last);
-    }
+    await follow(last);
     await touch(`loading-${last}-${turns.length}`, await asSaved(`loading-${last}-${turns.length}`, kind));
   }
 
@@ -378,12 +392,12 @@ try {
   // ------------------------------------------------------ other phones
   const cutouts = 'com.android.internal.display.cutout.emulation';
   for (const [name, wide, tall, density, cutout] of [
-    ['notch', 1080, 2400, 420, 'tall'],
-    ['no-notch', 1080, 2400, 420, ''],
-    ['18-9', 1080, 2160, 420, 'tall'],
     ['16-9', 1080, 1920, 420, ''],
     ['small', 720, 1600, 320, ''],
     ['tablet', 1600, 2560, 320, ''],
+    ['notch', 1080, 2400, 420, 'tall'],
+    ['no-notch', 1080, 2400, 420, ''],
+    ['18-9', 1080, 2160, 420, 'tall'],
   ]) {
     console.log(`--- ${name}`);
     await kill();
@@ -394,6 +408,7 @@ try {
     if (cutout) sh(`cmd overlay enable-exclusive --category ${cutouts}.${cutout}`);
     await wait(4000);
     await open();
+    await follow(0);
     const b = await settled(DS_UP, 10);
     const now = await drawn(`${name}-upright`, false);
     // Never under the camera, nor under L and R where there is room for both.
