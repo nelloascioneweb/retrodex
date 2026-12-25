@@ -7,6 +7,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . || exit 1",
+  "git": { "deploymentEnabled": { "**": false, "main": true } },
   "headers": [
     {
       "source": "/(.*)",
