@@ -8306,10 +8306,10 @@ module RetrodexKeysPage
 	CLOSE = %i[C X RETURN ESCAPE SPACE F1]
 	# The last row, where the game has no speed of its own.
 	SPEED = {
-		'it' => { touch: "Velocit\u00e0: tocca qui, o sinistra e destra", pc: "Velocit\u00e0 1x, 2x, 3x (qui: frecce)" },
-		'en' => { touch: 'Speed: tap here, or left and right', pc: 'Speed 1x, 2x, 3x (here: arrows)' },
-		'es' => { touch: "Velocidad: toca aqu\u00ed, o izquierda y derecha", pc: "Velocidad 1x, 2x, 3x (aqu\u00ed: flechas)" },
-		'fr' => { touch: 'Vitesse : touche ici, ou gauche et droite', pc: "Vitesse 1x, 2x, 3x (ici : fl\u00e8ches)" },
+		'it' => { touch: "Velocit\u00e0: tocca qui, o frecce", pc: "Velocit\u00e0 1x, 2x, 3x (qui: frecce)" },
+		'en' => { touch: 'Speed: tap here, or arrows', pc: 'Speed 1x, 2x, 3x (here: arrows)' },
+		'es' => { touch: "Velocidad: toca aqu\u00ed, o flechas", pc: "Velocidad 1x, 2x, 3x (aqu\u00ed: flechas)" },
+		'fr' => { touch: "Vitesse : touche ici, ou fl\u00e8ches", pc: "Vitesse 1x, 2x, 3x (ici : fl\u00e8ches)" },
 	}
 	# Some games write their own Sprite and Viewport on top of these.
 	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= dispose], Viewport => %i[initialize z= dispose] }
