@@ -788,6 +788,12 @@ test('names and versions', () => {
   assert.equal(key('Pokémon Z'), 'z');
   assert.equal(key('Pokémon'), 'pokemon');
   assert.equal(key('ポケモン'), 'game');
+  // Two games without a title are two games; a later version is the same one.
+  const untitled = (source) => gameKey({ fp: 'x', system: 'rgss', iniTitle: 'Untitled', source }, 'Untitled');
+  assert.equal(untitled('OneShot The Pancake Episode v1-26-12-10-00.zip'), 'oneshotthepancakeepisode');
+  assert.equal(untitled('OneShot The Pancake Episode v1-27-01-02-00.zip'), 'oneshotthepancakeepisode');
+  assert.notEqual(untitled('Another.zip'), untitled('OneShot.zip'));
+  assert.equal(untitled(null), 'untitled');
   assert.equal(
     gameKey({ fp: 'x', system: 'gba', romCode: 'BPRE', romTitle: 'POKEMON FIRE' }, 'Unbound'),
     'bprepokemonfire',

@@ -1180,8 +1180,36 @@ module RetrodexHiddenScripts
 	# Each script has its own local variables, as in the engine. Errors go through
 	# with the script's name; after a reset (F12) the engine calls this again.
 	def self.play
+		keep_at_exit if one_ruby?
 		$RGSS_SCRIPTS.drop(1).each_with_index do |s, i|
 			eval(s[3], TOPLEVEL_BINDING.dup, format('%03d:%s', i, s[1]), 1)
+		end
+	ensure
+		run_at_exit
+	end
+
+	# On iPhone every game runs in the same Ruby (engine patch 0102), which does
+	# not end with the game: what the game leaves for at_exit (its save on
+	# closing) would never run. There it runs when the scripts end.
+	def self.one_ruby?
+		RUBY_PLATFORM =~ /darwin/ && !$RETRODEX_DESKTOP ? true : false
+	end
+
+	def self.keep_at_exit
+		@at_exit = []
+		kept = @at_exit
+		Kernel.send(:define_method, :at_exit) { |&block| kept << block; block }
+		Kernel.send(:private, :at_exit)
+	end
+
+	# The last one first, as Ruby does; one that fails does not stop the others.
+	def self.run_at_exit
+		while (block = @at_exit&.pop)
+			begin
+				block.call
+			rescue Exception => e
+				System.puts("[Retrodex] on closing: #{e.class}: #{e.message}") rescue nil
+			end
 		end
 	end
 end

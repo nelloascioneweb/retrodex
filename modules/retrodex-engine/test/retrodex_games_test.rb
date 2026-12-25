@@ -1553,6 +1553,24 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # iPhone: one Ruby for all the games, which does not end with this one.
+  def test_hidden_scripts_run_at_exit_where_ruby_goes_on
+    old = Kernel.instance_method(:at_exit)
+    $oneshot_closed = []
+    code = "at_exit { $oneshot_closed << :first }\nat_exit { $oneshot_closed << :broken; raise IOError }\nat_exit { $oneshot_closed << :last }\nraise SystemExit\n"
+    with_oneshot_scripts({ "Main" => code }) do |file, _|
+      RetrodexHiddenScripts.run(file)
+      RetrodexHiddenScripts.stub(:one_ruby?, true) do
+        assert_raises(SystemExit) { eval($RGSS_SCRIPTS[0][3]) }
+      end
+      assert_equal %i[last broken first], $oneshot_closed
+    end
+  ensure
+    Kernel.send(:define_method, :at_exit, old)
+    Kernel.send(:private, :at_exit)
+    $oneshot_closed = nil
+  end
+
   def test_a_normal_game_keeps_its_scripts
     with_oneshot_scripts(listed: "class Game_Temp; end") do |file, dir|
       before = Marshal.dump($RGSS_SCRIPTS)
