@@ -26,6 +26,10 @@ on:
         description: "Only import, leave and open again (quick)"
         type: boolean
         default: false
+      switch:
+        description: "Then play the games of each group in turn, without closing the app"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,6 +59,8 @@ jobs:
           # Game slugs = the encrypted zips (or rars) that are not patches.
           GH_TOKEN=$GAMES_TOKEN gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[].name' > names.txt
           ALL=$(sed -nE 's/^(.+)\.(zip|rar)\.enc(\.part00)?$/\1/p' names.txt | grep -v -- '-patch$' | sort -u)
+          # A wrong name must not end green with nothing tested.
+          for g in $WANTED; do echo "$ALL" | grep -qx "$g" || { echo "no such game: $g"; exit 1; }; done
           if [ -n "$WANTED" ]; then ALL=$(for g in $WANTED; do echo "$ALL" | grep -qx "$g" && echo "$g"; done); fi
           echo "games: $ALL"
           echo "games=$(echo "$ALL" | jq -R . | jq -sc 'map(select(length>0))')" >> "$GITHUB_OUTPUT"
@@ -130,12 +136,17 @@ jobs:
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
           LANE: ${{ matrix.games }}
           ONLY_REOPEN: ${{ inputs.reopen }}
+          KEEP: ${{ inputs.switch }}
         run: |
           failed=""
           for GAME in $LANE; do
             echo "=== $GAME"
             bash engine/ios/test/ios_game.sh "$GAME" || failed="$failed $GAME"
           done
+          if [ "$KEEP" = true ]; then
+            echo "=== one game after another"
+            bash engine/ios/test/ios_switch.sh $LANE || failed="$failed switch"
+          fi
           echo "failed:${failed:- none}"
           [ -z "$failed" ]
       - name: Clean up
