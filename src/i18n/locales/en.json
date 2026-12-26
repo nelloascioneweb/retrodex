@@ -446,6 +446,7 @@
     "behindStay": "Play anyway",
     "behindSafe": "If you go on with the one here nothing is lost: next time you choose which one to keep.",
     "checking": "Checking for a more recent save…",
+    "bringing": "Bringing the cloud save here…",
     "playNow": "Play now",
     "pickTitle": "You have two saves of {{title}}",
     "pickText": "You played on two devices. Which one do you want to continue?",
