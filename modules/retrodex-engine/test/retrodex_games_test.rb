@@ -1304,6 +1304,13 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexKeyTexts.instance_variable_set(:@table, RetrodexKeyTexts::COMMON + RetrodexKeyTexts::GAMES.values.flatten(1))
     assert_equal "Presionar\nB para cancelar o A para confirmar. teclado", f.("Presionar\nESC para cancelar o INTRO para confirmar. teclado")
     assert_equal "\bFeeling slow? Press Y.", f.("\bFeeling slow? Press the 'F' or 'F7' key.")
+    assert_equal "\\bTi senti lento? Premi Y.", f.("\\bTi senti lento? Premi il tasto 'F' o 'F7'.")
+    assert_equal "\\bVuoi salvare pi\u00f9 in fretta? Premi L.", f.("\\bVuoi salvare pi\u00f9 in fretta? Premi il tasto 'Alt' sinistro.")
+    assert_equal "Premi A per altri dettagli.", f.("Premi Invio per altri dettagli.")
+    assert_equal "Vedi Passiva - Premi A.\n", f.("Vedi Passiva - Premi Usa/Interagisci.\n")
+    assert_equal "Sempre che tu non chiuda il gioco perch\u00e9", f.("Sempre che tu non prema F12 perch\u00e9")
+    assert_equal "Dr\u00fccke Y.", f.("Dr\u00fccke 'F' oder 'F7'."), "a translation we do not know"
+    assert_equal "Se premi il tasto X puoi aprire il men\u00f9", RetrodexXeno.phone_keys("Se premi il tasto X puoi aprire il men\u00f9")
     assert_equal "Try pressing L or \nR in battle to inspect", f.("Try pressing Q or \nW in battle to inspect")
     assert_equal "Es f\u00e1cil, aprietas el \nbot\u00f3n A.", f.("Es f\u00e1cil, aprietas la \ntecla C.")
     mt = Module.new do

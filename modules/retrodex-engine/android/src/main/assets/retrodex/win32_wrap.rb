@@ -4312,10 +4312,6 @@ module RetrodexFireAsh
 		 "      elsif Input.trigger?(Input::JUMPDOWN) || Input.trigger?(Input::L)\n        if @raidlist.length>1 && pkmn!=@raidlist.last\n"],
 	]
 
-	# The details open with USE (phone A); this one line skips _INTL, so
-	# RetrodexKeyTexts does not see it.
-	ENEMY_BUFFS = [['desc = "Press Enter for more details."', 'desc = RetrodexControls.keys("Press {A} for more details.")']]
-
 	def self.swap(key)
 		return Input::R if key == Input::Z
 		return Input::Z if key == Input::R
@@ -4334,7 +4330,6 @@ module RetrodexFireAsh
 			end
 		end
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
-		RetrodexSource.patch_script('UI_EnemyBuffs', 'Fire Ash: enemy buffs details on A', ENEMY_BUFFS)
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
 			RetrodexSource.patch_plugins(data, [['Fire Ash: L next species in the Raid Database', RAID_DB]])
 		end
@@ -4638,6 +4633,7 @@ module RetrodexXeno
 		[/with the F5-key/, 'with the {L} button'],
 		[/premere il tasto Z(\s+)per correre/, 'tenere premuto il tasto {B}\1per correre'],
 		[/hold Z-key to run/, 'hold the {B} button to run'],
+		[/Se premi il tasto X(\s+)puoi/, 'Se premi il tasto {X}\1puoi'],
 		[/basta premere Z!/, 'basta premere {X}!'],
 		[/moved by pressing Z!/, 'moved by pressing {X}!'],
 		[/il processo premendo X\./, 'il processo premendo {B}.'],
@@ -10195,6 +10191,21 @@ module RetrodexKeyTexts
 			[/Press the left 'Alt' key\./, 'Press L.'],
 			[/Appuie sur la touche 'Alt' gauche\./, 'Appuie sur L.'],
 			[/Pulsa la tecla 'Alt' izquierda\./, 'Pulsa L.'],
+			# The Italian translation is a separate file made by fans, italian.dat.
+			[/Premi Invio per altri dettagli\./, 'Premi A per altri dettagli.'],
+			[/Premi il tasto 'F' o 'F7'\./, 'Premi Y.'],
+			[/Premi il tasto 'Alt' sinistro\./, 'Premi L.'],
+			# Any other translation: the key names stay between quotes.
+			[/'F'\s+\S+\s+'F7'/, 'Y'],
+			[/'Alt'/, 'L'],
+			# The passive's page opens with USE, phone A.
+			[%r{Press Use/Interact\.}, 'Press A.'],
+			[%r{Pulsa Usar/Interactuar\.}, 'Pulsa A.'],
+			[%r{Premi Usa/Interagisci\.}, 'Premi A.'],
+			# F12 restarts the game on a PC.
+			[/if you don't hit F12 because/, "if you don't close the game because"],
+			[/siempre que no pulses F12 porque/, 'siempre que no cierres el juego porque'],
+			[/che tu non prema F12/, 'che tu non chiuda il gioco'],
 		],
 		# Turbo on Y, fishing with A.
 		'RetrodexOpalo' => [
