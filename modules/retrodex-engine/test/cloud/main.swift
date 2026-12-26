@@ -1,4 +1,4 @@
-// swiftc ios/RetrodexCloudSaves.swift test/cloud/main.swift -o t && ./t <games> <expected.txt> <empty folder>
+// swiftc ios/RetrodexCloudSaves.swift ios/RetrodexSaveFolders.swift test/cloud/main.swift -o t && ./t <games> <expected.txt> <empty folder>
 import Foundation
 
 var checks = 0
@@ -187,4 +187,50 @@ let ahead = RetrodexCloudSaves(game: root.appendingPathComponent("games/Ahead"),
                                backups: root.appendingPathComponent("backups/Ahead"), handheld: false, installedAt: now + 86_400_000)
 try write(file(ahead.game, "Game.rxdata"), "played", now)
 ok(ahead.list().count == 1, "seen even if the import looks like tomorrow")
+
+// Games with the same folder name inside (SaveFolders): each has its own saves.
+let files = root.appendingPathComponent("files"), gameRoot = files.appendingPathComponent("games")
+func at(_ path: String) -> URL { files.appendingPathComponent(path) }
+func installedGames() -> [URL] {
+  ((try? FileManager.default.contentsOfDirectory(atPath: gameRoot.path)) ?? []).sorted().map { top in
+    let dir = gameRoot.appendingPathComponent(top)
+    let inside = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+    return inside.contains("Game.ini") ? dir : dir.appendingPathComponent(inside.first ?? "")
+  }
+}
+func folders() -> RetrodexSaveFolders { RetrodexSaveFolders(root: files, gameRoot: gameRoot, installed: installedGames) }
+func add(_ path: String) throws -> URL {
+  try write(at("games/\(path)/Game.ini"), "[Game]", t)
+  return at("games/\(path)")
+}
+let red = try add("Red/Game"), blue = try add("Blue/Game"), alone = try add("Alone")
+try write(at("saves/Game/Game.rxdata"), "shared", t)
+try write(at("saves/Game/retrodex-placed.txt"), "6 \(Int(t)) Game.rxdata", t)
+try write(at("save-backups/Game/123/Game.rxdata"), "older", t - 1000)
+try write(at("art/Game/hero-1.png"), "picture", t)
+try write(at("saves/Alone/Game.rxdata"), "alone", t)
+ok(try folders().of(alone) == "Alone", "a game with a name of its own keeps its folder")
+ok(try folders().of(blue) == "Game" && folders().of(red) == "Game 2", "two games, two folders")
+for n in ["Game", "Game 2"] {
+  let saved = at("saves/\(n)/Game.rxdata")
+  ok(read(saved) == "shared" && read(at("saves/\(n)/retrodex-placed.txt")) != nil, "\(n): nothing lost")
+  let date = try FileManager.default.attributesOfItem(atPath: saved.path)[.modificationDate] as? Date
+  ok(date.map { Int($0.timeIntervalSince1970) } == Int(t / 1000), "\(n): with its date")
+  ok(read(at("save-backups/\(n)/123/Game.rxdata")) == "older" && read(at("art/\(n)/hero-1.png")) == "picture", "\(n): copies and pictures")
+}
+let green = try add("Green/Game")
+ok(try folders().of(green) == "Game 3" && !FileManager.default.fileExists(atPath: at("saves/Game 3").path), "a new game starts with no saves of others")
+_ = try add("Yellow/Game 4")
+let pink = try add("Pink/Game")
+ok(try folders().of(pink) == "Game 5", "never the name of another game")
+// Deleted, with its saves: the same game finds its folder again.
+try FileManager.default.removeItem(at: at("games/Red"))
+try FileManager.default.removeItem(at: at("saves/Game 2"))
+ok(try folders().of(add("Red/Game")) == "Game 2", "added again")
+try FileManager.default.removeItem(at: at("games/Blue"))
+ok(try folders().of(add("White/Game")) == "Game 6", "saves still there are never given away")
+try FileManager.default.removeItem(at: at("saves/Game"))
+ok(try folders().of(add("Black/Game")) == "Game", "the name of a deleted game is free")
+ok(try folders().of(add("Blue/Game")) == "Game 7", "and no longer of that one")
+ok(folders().isOwn(red) && !folders().isOwn(at("games/Never/Game")), "own")
 print("\(checks) checks passed")

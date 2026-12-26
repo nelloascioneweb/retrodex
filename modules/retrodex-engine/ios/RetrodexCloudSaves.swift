@@ -284,6 +284,9 @@ struct RetrodexCloudSaves {
     try keep(list())
   }
 
+  /// Saves of another version of this game: a safety copy, which the app offers when it has none.
+  func offer(_ others: [Item]) throws { try keep(others) }
+
   /// The safety copies, newest first.
   func copies() -> [Int64] {
     ((try? FileManager.default.contentsOfDirectory(atPath: backups.path)) ?? []).compactMap { Int64($0) }.sorted(by: >)

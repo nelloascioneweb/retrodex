@@ -34,6 +34,7 @@ import android.util.Log;
 import android.util.TypedValue;
 import java.util.Locale;
 import io.github.nelloascioneweb.retrodex.engine.GameSaves;
+import io.github.nelloascioneweb.retrodex.engine.InstalledGames;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.File;
@@ -782,13 +783,15 @@ public class MainActivity extends SDLActivity
     }
 
     /**
-     * Retrodex: each game keeps its saves in files/saves/<game folder name>/
-     * (the engine's System.data_directory). Without this every game would
-     * share the app's files folder and overwrite the others' saves.
+     * Retrodex: each game keeps its saves in a folder of its own inside
+     * files/saves/ (the engine's System.data_directory), see SaveFolders.
+     * Without this every game would share the app's files folder and
+     * overwrite the others' saves.
      */
     public static File saveDirFor(Context context, String gamePath)
     {
-        return new File(new File(context.getFilesDir(), "saves"), new File(gamePath).getName());
+        return new File(new File(context.getFilesDir(), "saves"),
+            InstalledGames.saveFolders(context).of(new File(gamePath)));
     }
 
     /**
