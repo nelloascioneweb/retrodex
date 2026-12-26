@@ -331,6 +331,24 @@ if $RETRODEX_DESKTOP && Input.respond_to?(:gets) && Input.respond_to?(:text_inpu
 	end
 end
 
+# >>> retrodex-typing (tested by modules/retrodex-engine/test/retrodex_typing_test.rb)
+# iPhone and iPad: games ask for the keyboard again on every frame while a name
+# is typed (Xenoverse), and each time the engine throws away the letters the
+# game has not read yet: some were lost. An open keyboard is left alone; when
+# the player closes it, text_input goes off by itself and the next frame opens
+# it again. Android keeps the engine's way: there it can be hidden and still on.
+if RUBY_PLATFORM =~ /darwin/ && !$RETRODEX_DESKTOP && Input.respond_to?(:text_input=)
+	module Input
+		class << self
+			alias_method(:retrodex_native_text_input=, :text_input=)
+			def text_input=(on)
+				self.retrodex_native_text_input = on unless on && text_input
+			end
+		end
+	end
+end
+# <<< retrodex-typing
+
 # The engine's own press?, kept for the mouse buttons below: games that
 # redefine Input.press? on top of GetAsyncKeyState would otherwise recurse.
 RETRODEX_NATIVE_PRESS = Input.method(:press?)
@@ -684,7 +702,8 @@ begin
 			# Old Essentials' picture cache looks for pictures already freed: normal,
 			# and each has its own number, so they alone would fill the list.
 			next if e.is_a?(RangeError) && e.message =~ /recycled object|is not id value/
-			where = (e.backtrace || [])[0, 1].join
+			# Not from the backtrace: making it is slow, and some games raise on every frame.
+			where = "#{tp.path}:#{tp.lineno}"
 			key = "#{e.class}|#{e.message.to_s[0, 200]}|#{where}"
 			next if $retrodex_raise_seen[key]
 			$retrodex_raise_seen[key] = true
@@ -887,6 +906,41 @@ module RetrodexPath
 		path
 	end
 
+	# Games ask for the same pictures again and again, some on every frame
+	# (Xenoverse: about 30% of its scripts' time went here, and it ran slowly on
+	# an iPhone). For the game's own pictures, sounds and archives the answer
+	# is kept for a moment; anything the scripts write or rename clears it.
+	KEEP = 1.0
+	ASSET = /\A(?:\.[\\\/])?(?:(?:Graphics|Audio|Fonts)[\\\/]|Game\.rgss)/i
+	@known = {}
+	@known_until = 0.0
+
+	def self.forget
+		@known = {}
+	end
+
+	# [path to use, exists?] for one of those files, nil for any other path.
+	def self.asset(path)
+		return nil unless path.is_a?(String) && ASSET.match?(path)
+		now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		if now >= @known_until || @known.size > 5000
+			@known = {}
+			@known_until = now + KEEP
+		end
+		@known[path] ||= begin
+			to = real(path)
+			[to.dup.freeze, File.retrodex_exact_exist?(to)].freeze
+		end
+	rescue ArgumentError, EncodingError
+		nil
+	end
+
+	# real(path), remembered for the game's own files.
+	def self.real_known(path)
+		known = asset(path)
+		known ? known[0] : real(path)
+	end
+
 	# For files being written: if only the folder differs in case, write
 	# into the real folder (a new file keeps the name the game asked for).
 	def self.real_for_write(path)
@@ -907,13 +961,14 @@ class << File
 	alias_method :retrodex_exact_directory?, :directory?
 	alias_method :retrodex_exact_mtime, :mtime
 	def exist?(p)
-		retrodex_exact_exist?(RetrodexPath.real(p))
+		known = RetrodexPath.asset(p)
+		known ? known[1] : retrodex_exact_exist?(RetrodexPath.real(p))
 	end
 	def file?(p)
-		retrodex_exact_file?(RetrodexPath.real(p))
+		retrodex_exact_file?(RetrodexPath.real_known(p))
 	end
 	def directory?(p)
-		retrodex_exact_directory?(RetrodexPath.real(p))
+		retrodex_exact_directory?(RetrodexPath.real_known(p))
 	end
 	# Read-only queries that take a path.
 	[:size, :size?, :zero?, :empty?, :readable?, :mtime, :atime, :ctime,
@@ -966,7 +1021,8 @@ module RetrodexFileOpen
 			if !writing && !a.first.is_a?(Hash) && a.length <= 1
 				k = RetrodexTextMode.read_options(p, mode, k) || k
 			end
-			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real(p)
+			RetrodexPath.forget if writing
+			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real_known(p)
 			# Windows refuses to open a folder (EACCES), Linux opens it and fails
 			# on read (EISDIR); Essentials' pbGetFileChar only rescues the former.
 			raise Errno::EACCES, p.to_s if !writing && File.retrodex_exact_directory?(p)
@@ -975,6 +1031,41 @@ module RetrodexFileOpen
 	end
 end
 File.prepend(RetrodexFileOpen)
+
+# What changes files, or the folder that names start from, clears what
+# RetrodexPath remembers.
+# Aliases, not prepended modules: a game that wraps one of these in the same
+# way would call itself for ever.
+module RetrodexPathForget
+	def self.on(owner, names)
+		names.each do |m|
+			next unless owner.method_defined?(m)
+			before = "retrodex_#{m}_before_forget"
+			owner.send(:alias_method, before, m)
+			owner.send(:define_method, m) do |*a, **k, &b|
+				begin
+					send(before, *a, **k, &b)
+				ensure
+					RetrodexPath.forget
+				end
+			end
+		end
+	end
+end
+RetrodexPathForget.on(File.singleton_class, [:delete, :unlink, :rename, :symlink, :link])
+RetrodexPathForget.on(IO.singleton_class, [:write, :binwrite, :copy_stream])
+RetrodexPathForget.on(Dir.singleton_class, [:mkdir, :rmdir, :delete, :unlink])
+# Pictures that the engine itself writes.
+RetrodexPathForget.on(Bitmap, [:to_file]) if defined?(Bitmap)
+class << Dir
+	alias_method :retrodex_chdir_before_forget, :chdir
+	def chdir(*a, &b)
+		return retrodex_chdir_before_forget(*a) { |*d| RetrodexPath.forget; b.call(*d) } if b
+		retrodex_chdir_before_forget(*a)
+	ensure
+		RetrodexPath.forget
+	end
+end
 
 class << FileTest
 	def exist?(p); File.exist?(p); end
@@ -3732,6 +3823,11 @@ module RetrodexXeno
 	]
 	RUN = [["    return Input.press?(Input::A) &&\n", "    return Input.press?(Input::B) &&\n"]]
 
+	# The depth of the bush a character stands in was never noted down: the
+	# game loaded the picture of each such character again on every frame.
+	BUSH = [["      @character_hue = @character.character_hue\n      if @tile_id >= 384\n        @charbitmap.dispose",
+		"      @character_hue = @character.character_hue\n      @oldbushdepth = @character.bush_depth\n      if @tile_id >= 384\n        @charbitmap.dispose"]]
+
 	# Names and passwords are typed on a PC keyboard only (no letter grid in
 	# this game): the phone keyboard types, gamepad A confirms and B cancels
 	# (Enter and Esc as before), and the help line says so.
@@ -4110,6 +4206,7 @@ module RetrodexXeno
 		RetrodexSource.patch_file('145_PSystem_System.rb', 'Xenoverse: screen captures by the engine', NO_SNAP)
 		RetrodexSource.patch_file('048_Scene_Map.rb', 'Xenoverse: X/START menu, L registered item', SCENE_MAP)
 		RetrodexSource.patch_file('021_Walk_Run.rb', 'Xenoverse: hold B to run', RUN)
+		RetrodexSource.patch_file('022_Sprite_Character.rb', 'Xenoverse: pictures in bushes loaded once', BUSH)
 		RetrodexSource.patch_file('046_TextEntry.rb', 'Xenoverse: A confirms typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('225_NewNameEntry.rb', 'Xenoverse: typing help', TEXT_HELP)
 		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: PC item storage Withdraw/Toss', NEW_BAG)
@@ -9037,6 +9134,56 @@ module RetrodexKeysPage
 end
 # <<< retrodex-keys-page
 
+# >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
+# How fast the game really runs, in the log that "Report a problem" sends: a
+# test computer cannot tell for a player's phone. At most a line a minute, and
+# only while the game is slower than it should be.
+module RetrodexSpeedLog
+	EVERY = 60.0
+	# Longer than this between two frames: the app was away, or a loading.
+	PAUSE = 0.5
+	@frames = 0
+	@time = @scripts = 0.0
+
+	def self.now
+		Process.clock_gettime(Process::CLOCK_MONOTONIC)
+	end
+
+	# from, to: when the engine started and finished this frame.
+	def self.frame(from, to)
+		last, @last = @last, to
+		return if last.nil? || to - last > PAUSE
+		@frames += 1
+		@time += to - last
+		@scripts += from - last
+		return if @time < EVERY
+		fps = @frames / @time
+		want = Graphics.frame_rate
+		if fps < want * 0.9
+			System.puts(format('[Retrodex] slow: %.0f of %d frames per second, scripts %.1f ms a frame', fps, want, @scripts / @frames * 1000))
+		end
+		@frames = 0
+		@time = @scripts = 0.0
+	end
+
+	# An alias, not a prepended module: games wrap Graphics.update the same way,
+	# and over a prepended one theirs would call itself for ever.
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_speed_log, :update
+			def update(*args)
+				from = RetrodexSpeedLog.now
+				done = retrodex_update_before_speed_log(*args)
+				RetrodexSpeedLog.frame(from, RetrodexSpeedLog.now)
+				done
+			end
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] speed not measured: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-speed-log
+
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
@@ -9068,3 +9215,4 @@ RetrodexOneShot.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run
+RetrodexSpeedLog.run

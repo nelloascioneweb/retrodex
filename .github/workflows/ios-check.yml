@@ -17,8 +17,10 @@ on:
       - "engine/IOS_RELEASE"
       - "emulators/IOS_RELEASE"
       - "engine/ios/test/**"
-      # Only for ios-add-game.yml.
+      # Only for ios-add-game.yml, ios-games.yml and ios-speed.yml.
       - "!engine/ios/test/add/**"
+      - "!engine/ios/test/compat/**"
+      - "!engine/ios/test/SPEED"
 
 permissions:
   contents: write

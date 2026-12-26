@@ -1,0 +1,113 @@
+Retrodex (iOS): where a frame's time goes, once a minute in the log.
+
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -775,6 +775,60 @@
+     }
+ };
+ 
++#ifdef MKXPZ_BUILD_IOS
++/* Retrodex: where a frame's time goes, in the log once a minute. A slow game on
++ * a real iPhone says nothing by its frame rate alone: scripts, drawing calls,
++ * showing the picture (the graphics chip being late ends up here) and the pause
++ * that keeps the game at its own speed are told apart. */
++struct FrameTimes {
++    enum Part { Scripts, Draw, Wait, Show, Parts };
++    
++    uint64_t mark = 0;      /* end of the part before */
++    uint64_t started = 0;   /* start of the minute */
++    uint64_t sum[Parts] = {};
++    uint64_t frame[Parts] = {};
++    unsigned frames = 0, pauses = 0;
++    bool drawing = false;   /* a transition also shows pictures: not counted */
++    
++    void add(Part part) {
++        uint64_t now = SDL_GetPerformanceCounter();
++        frame[part] = mark ? now - mark : 0;
++        mark = now;
++    }
++    
++    void frameDone(int wanted) {
++        const uint64_t freq = SDL_GetPerformanceFrequency();
++        uint64_t total = 0;
++        for (uint64_t t : frame) total += t;
++        
++        /* A map being loaded or the app in the background is not a slow frame */
++        if (total > freq / 4) {
++            ++pauses;
++        } else {
++            for (int i = 0; i < Parts; ++i) sum[i] += frame[i];
++            ++frames;
++        }
++        
++        if (!started) started = mark;
++        if (mark - started < 60 * freq || !frames) return;
++        
++        const double ms = 1000.0 / freq / frames;
++        const double all = (sum[Scripts] + sum[Draw] + sum[Wait] + sum[Show]) * ms;
++        char line[200];
++        snprintf(line, sizeof(line),
++                 "[Retrodex] frame: %.1f of %d per second; ms: scripts %.1f, "
++                 "draw %.1f, show %.1f, spare %.1f; pauses %u",
++                 all > 0 ? 1000.0 / all : 0.0, wanted, sum[Scripts] * ms,
++                 sum[Draw] * ms, sum[Show] * ms, sum[Wait] * ms, pauses);
++        Debug() << line;
++        
++        for (uint64_t &t : sum) t = 0;
++        frames = pauses = 0;
++        started = mark;
++    }
++};
++#endif
++
+ struct GraphicsPrivate {
+     /* Screen resolution, ie. the resolution at which
+      * RGSS renders at (settable with Graphics.resize_screen).
+@@ -810,6 +864,9 @@
+     
+     
+     FPSLimiter fpsLimiter;
++#ifdef MKXPZ_BUILD_IOS
++    FrameTimes frameTimes;
++#endif
+     
+     // Can be set from Ruby. Takes priority over config setting.
+     bool useFrameSkip;
+@@ -1002,8 +1059,22 @@
+     }
+     
+     void swapGLBuffer() {
++#ifdef MKXPZ_BUILD_IOS
++        if (frameTimes.drawing) {
++            frameTimes.add(FrameTimes::Draw);
++            fpsLimiter.delay();
++            frameTimes.add(FrameTimes::Wait);
++            SDL_GL_SwapWindow(threadData->window);
++            frameTimes.add(FrameTimes::Show);
++            frameTimes.frameDone(frameRate);
++        } else {
++            fpsLimiter.delay();
++            SDL_GL_SwapWindow(threadData->window);
++        }
++#else
+         fpsLimiter.delay();
+         SDL_GL_SwapWindow(threadData->window);
++#endif
+         
+         ++frameCount;
+         
+@@ -1227,7 +1298,14 @@
+     }
+     
+     p->checkResize();
++#ifdef MKXPZ_BUILD_IOS
++    p->frameTimes.add(FrameTimes::Scripts);
++    p->frameTimes.drawing = true;
++#endif
+     p->redrawScreen();
++#ifdef MKXPZ_BUILD_IOS
++    p->frameTimes.drawing = false;
++#endif
+ }
+ 
+ void Graphics::freeze() {

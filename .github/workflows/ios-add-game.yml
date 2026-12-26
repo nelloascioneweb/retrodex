@@ -11,6 +11,13 @@ on:
         description: The other pages too (much longer)
         type: boolean
         default: true
+      main:
+        description: On main's app, to see a test fail without this branch's native part
+        type: boolean
+        default: false
+      only:
+        description: Only on devices with this in their name (iPad), for a quick look
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -26,7 +33,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ios-add-game-${{ github.ref }}
+  group: ios-add-game-${{ github.ref }}-${{ inputs.main }}-${{ inputs.only }}
   cancel-in-progress: true
 
 jobs:
@@ -48,9 +55,13 @@ jobs:
       - name: The last app built for main
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.main && 'main' || github.ref_name }}
+          COMMIT: ${{ inputs.main && 'none' || github.sha }}
         run: |
+          # Or this branch's own, when ios-check.yml has built one: for a change to the native
+          # part, run this again once that build is done.
           ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-simulator-app&per_page=100" \
-            --jq '[.artifacts[] | select(.workflow_run.head_branch == "main" and (.expired | not))][0].id')
+            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0].id")
           [ "$ID" != null ] || { echo "::error::run ios-check.yml on main first"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > app.zip
           unzip -q app.zip && mv Retrodex.app.tar.gz js/
@@ -80,6 +91,7 @@ jobs:
       - name: Import, menus, Settings, buttons of a game
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
+          ADD_ONLY: ${{ inputs.only }}
         run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
