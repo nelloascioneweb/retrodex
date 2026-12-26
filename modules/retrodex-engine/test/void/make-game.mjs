@@ -79,7 +79,7 @@ export function makeGame(dir, { files = FILES(), change = (x) => x } = {}) {
 
   const made = change({ pak, exe });
   mkdirSync(join(dir, 'Graphics/Characters'), { recursive: true });
-  writeFileSync(join(dir, 'Game.ini'), '[Game]\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Packed\r\n');
+  writeFileSync(join(dir, 'Game.ini'), '[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Packed\r\n');
   writeFileSync(join(dir, 'Graphics/Characters/loose.png'), 'loose');
   writeFileSync(join(dir, 'Graphics/Characters/HERO é “1”.png'), 'old');
   writeFileSync(join(dir, 'Game.rgssad'), made.pak);
