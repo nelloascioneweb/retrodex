@@ -207,8 +207,13 @@ final class AddGameTests: XCTestCase {
     let keyboard = app.keyboards.firstMatch
     for time in 1...3 {
       // The first time the iPad is held upright, then on its side.
-      if time == 2 { XCUIDevice.shared.orientation = .landscapeLeft }
       let there = keyboard.waitForExistence(timeout: 30)
+      if time == 2 {
+        // Time for run.sh to take the screen itself, still upright.
+        try Data().write(to: URL(fileURLWithPath: "\(env["ADD_PICTURES"]!)/\(env["ADD_NAME"]!)-upright"))
+        sleep(20)
+        XCUIDevice.shared.orientation = .landscapeLeft
+      }
       sleep(2)
       XCTAssertEqual(app.state, .runningForeground, "The app closed with the keyboard, time \(time)")
       try picture("keyboard-\(time)")

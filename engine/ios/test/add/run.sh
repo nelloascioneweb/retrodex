@@ -54,10 +54,8 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && echo "$NAME: a zip in Files"
     done
     # The screen itself, next to the pictures of the test.
-    (for T in 1 2; do
-      for _ in $(seq 1 900); do [ -f "$OUT/$NAME-keyboard-$T.png" ] && break; sleep 1; done
-      xcrun simctl io "$DEVICE" screenshot "$OUT/$NAME-keyboard-screen-$T.png"
-    done) >/dev/null 2>&1 & SCREEN=$!
+    (for _ in $(seq 1 900); do [ -f "$OUT/$NAME-upright" ] && break; sleep 1; done
+      xcrun simctl io "$DEVICE" screenshot "$OUT/$NAME-keyboard-screen.png") >/dev/null 2>&1 & SCREEN=$!
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
