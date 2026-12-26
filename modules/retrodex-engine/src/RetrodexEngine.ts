@@ -3,6 +3,8 @@ import { requireOptionalNativeModule, type EventSubscription } from 'expo-module
 import { PRELOAD_SOURCE } from './preload.generated';
 import { romName, rpgName } from './titles';
 
+export { hackOfCode } from './titles';
+
 /** Which engine runs a game: RPG Maker (mkxp-z) or a handheld emulator. */
 export type GameSystem = 'rgss' | 'gba' | 'gb' | 'gbc' | 'nds';
 
