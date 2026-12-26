@@ -1,0 +1,75 @@
+# GBA 128 KB flash saves after a save state, on an ARM64 machine like the
+# phones (no Mac needed): flash-bank.gba takes a state half way through its
+# save, loads it and finishes. mGBA as the phones build it (with
+# emulators/patches/mgba) must keep the save in the right half of the flash,
+# and the same mGBA without our patches must fail, so the check is known to
+# see the fault. If a new mGBA fixes it upstream, the second part tells.
+name: GBA flash save check (ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/gba-flash-check.yml"
+      - "emulators/versions.env"
+      - "emulators/patches/mgba/**"
+      - "engine/handheld/test/flash-bank*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gba-flash-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q binutils-arm-none-eabi ninja-build
+      - name: Test program and checker
+        run: |
+          arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/flash-bank.s -o flash-bank.o
+          arm-none-eabi-objcopy -O binary flash-bank.o flash-bank.gba
+          cc -O1 -Wall -Werror -o flash-bank-check engine/handheld/test/flash-bank-check.c -ldl
+      - name: mGBA, with and without our patches
+        run: |
+          set -a; . emulators/versions.env; set +a
+          for i in 1 2 3; do
+            rm -rf mgba && git init -q mgba && git -C mgba fetch -q --depth 1 "$MGBA_REPO" "$MGBA_REF" && break
+            sleep 15
+          done
+          git -C mgba checkout -q FETCH_HEAD
+          for v in plain ours; do
+            cp -r mgba src-$v
+            if [ $v = ours ]; then
+              for p in emulators/patches/mgba/*.patch; do
+                [ -e "$p" ] || continue
+                echo "Applying $p"; git -C src-$v apply --verbose "$GITHUB_WORKSPACE/$p"
+              done
+            fi
+            cmake -S src-$v -B build-$v -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_LIBRETRO=ON -DBUILD_SHARED=OFF -DBUILD_STATIC=OFF \
+              -DBUILD_QT=OFF -DBUILD_SDL=OFF -DBUILD_GL=OFF -DBUILD_GLES2=OFF -DBUILD_GLES3=OFF \
+              -DBUILD_LTO=OFF -DSKIP_GIT=ON \
+              -DUSE_DEBUGGERS=OFF -DUSE_GDB_STUB=OFF -DUSE_EDITLINE=OFF -DUSE_FFMPEG=OFF \
+              -DUSE_ZLIB=OFF -DUSE_PNG=OFF -DUSE_LIBZIP=OFF -DUSE_MINIZIP=OFF -DUSE_SQLITE3=OFF \
+              -DUSE_ELF=OFF -DUSE_LZMA=OFF -DUSE_EPOXY=OFF -DUSE_DISCORD_RPC=OFF -DUSE_LUA=OFF \
+              -DUSE_JSON_C=OFF -DENABLE_SCRIPTING=OFF -DM_CORE_GB=OFF -DM_CORE_GBA=ON
+            cmake --build build-$v --target mgba_libretro
+          done
+      - name: The save stays in the right half
+        run: |
+          uname -m
+          ./flash-bank-check build-ours/mgba_libretro.so flash-bank.gba
+      - name: The check sees the fault in mGBA without our patches
+        run: |
+          if ./flash-bank-check build-plain/mgba_libretro.so flash-bank.gba; then
+            echo "::error::plain mGBA passes: the check no longer sees the fault, or mGBA fixed it upstream (then drop 0001-flash-bank-after-a-state.patch)"
+            exit 1
+          fi
