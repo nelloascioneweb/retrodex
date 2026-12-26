@@ -156,8 +156,7 @@ final class AddGameTests: XCTestCase {
     XCTAssertTrue(menu.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
     sleep(4)
     try picture("pad")
-    // They have no names for accessibility: they are drawn before the menu button, in this order.
-    guard let keys = try siblings(of: "Menu", in: app.snapshot()), keys.count >= 9 else {
+    guard let keys = try padKeys() else {
       return XCTFail("The buttons of the pad are not there\n\(app.debugDescription)")
     }
     let origin = app.coordinate(withNormalizedOffset: .zero)
@@ -168,8 +167,7 @@ final class AddGameTests: XCTestCase {
     for (x, y) in [(0.5, 0.15), (0.5, 0.85), (0.15, 0.5), (0.85, 0.5)] { press(pad, x, y) }
     for r in keys[1..<9] { press(r, 0.5, 0.5) }
     // 1x, under START: 2x, 3x and 1x again (speeds.txt, read by run.sh).
-    XCTAssertEqual(keys.count, 10, "No speed button")
-    XCTAssertGreaterThan(keys[9].minY, keys[7].maxY, "The speed button is not under START")
+    guard keys.count == 10 else { return XCTFail("Not ten buttons, with the speed's: \(keys)") }
     XCTAssertTrue(app.frame.contains(keys[9]), "The speed button is off the screen")
     for n in 1...3 {
       press(keys[9], 0.5, 0.5)
@@ -241,15 +239,30 @@ final class AddGameTests: XCTestCase {
     }
   }
 
-  /// From the d-pad: the nine buttons, then the speed's where the game has it.
-  func siblings(of label: String, in node: XCUIElementSnapshot) throws -> [CGRect]? {
-    if let i = node.children.firstIndex(where: { $0.label == label && $0.elementType == .button }), i >= 9 {
-      let all = node.children[..<i].map(\.frame)
-      // The d-pad is square, and much larger than A, which follows it.
-      let pad = [i - 10, i - 9].first { $0 >= 0 && abs(all[$0].width - all[$0].height) < 2 && all[$0].width > 1.5 * all[$0 + 1].width }
-      return Array(all[(pad ?? i - 9)...])
+  /// The buttons over a game: the d-pad, the eight others in any order, then
+  /// the speed's where the game has it. They have no names for accessibility,
+  /// and how the system nests or sorts them is its own business: they are known
+  /// by their shape.
+  func padKeys() throws -> [CGRect]? {
+    let window = app.frame
+    var found: [CGRect] = []
+    func look(_ node: XCUIElementSnapshot) {
+      let f = node.frame
+      if node.children.isEmpty, node.label.isEmpty, f.width > 10, f.height > 10,
+         f.width < window.width / 3, f.height < window.height / 1.5, window.contains(f), !found.contains(f) { found.append(f) }
+      node.children.forEach(look)
     }
-    for c in node.children { if let found = try siblings(of: label, in: c) { return found } }
-    return nil
+    look(try app.snapshot())
+    print("add test: shapes over the game \(found)")
+    guard found.count >= 9, let pad = found.filter({ abs($0.width - $0.height) < 2 }).max(by: { $0.width < $1.width }) else {
+      // One line each, for the log of run.sh.
+      for line in app.debugDescription.split(separator: "\n").prefix(80) { print("add test: tree \(line)") }
+      return nil
+    }
+    var rest = found.filter { $0 != pad }
+    // R, START and 1x are the long ones on the right: 1x is the lowest.
+    let right = rest.filter { $0.width > $0.height * 1.3 && $0.midX > window.midX }.sorted { $0.minY < $1.minY }
+    if right.count == 3 { rest = rest.filter { $0 != right[2] } + [right[2]] }
+    return [pad] + rest
   }
 }
