@@ -1,5 +1,5 @@
-# A game in a folder with an accent ("Ópalo V2.10") closed at the start on every
-# Android phone: Ruby called itself without end (see engine/android/ruby). This
+# A game in a folder with an accent ("Ópalo V2.10") could close at the start on
+# Android: Ruby called itself without end (see engine/android/ruby). This
 # builds the engine's Ruby with the settings of the Android build that caused
 # it, with and without our patches, and starts it from such folders. The plain
 # one must fail, so the check is known to see the fault. No Mac, no phone.

@@ -1,11 +1,12 @@
 /**
  * Games whose folder has accents ("Ópalo V2.10"), picked as a zip in the app
- * and played: before engine 0.1.19 they closed at the start on every Android
- * phone. Saves already on the phone must go on, and a game without accents
- * must work as always.
+ * and played. Before engine 0.1.19 the first require called itself until the
+ * stack ended: some phones closed the game, others (this emulator too) went on
+ * without Zlib and with errors on such paths. Saves already on the phone must
+ * go on, and a game without accents must work as always.
  *   node cloud/phone-test/accents.mjs app.apk
  */
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,44 +92,11 @@ for (const game of GAMES) {
     sh(`am force-stop ${APP}`);
     sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath '${folder}'`);
     await plays(game, 'plays 6');
+    if (/Could not load Zlib/.test(adb('logcat', '-d'))) throw new Error('The engine could not load Zlib');
   } catch (e) {
     failed++;
     console.log(`FAILED ${game}: ${e.stack}`);
     shot('failed');
-    // TRIAL: what a correction without a new engine could do.
-    try {
-      sh(`am force-stop ${APP}`);
-      const folder = sh(`find ${FILES}/games -name Game.ini`).split('\n').find((l) => l.trim().endsWith(`/${game}/Game.ini`)).trim().replace(/\/Game\.ini$/, '');
-      const conf = join(tmp, 'mkxp.json');
-      const own = sh(`cat "${FILES}/saves/${game}/mkxp.json" 2>/dev/null || true`).trim();
-      console.log('own conf', own, '| save', saveOf(game));
-      const json = JSON.stringify({ ...JSON.parse(own || '{}'), rubyLoadpath: [folder] });
-      writeFileSync(conf, json.replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
-      adb('push', conf, `${FILES}/saves/${game}/mkxp.json`);
-      const owner = sh(`stat -c %U ${FILES}`).trim();
-      sh(`mkdir -p "${FILES}/saves/${game}"; [ -s "${FILES}/saves/${game}/Game.rxdata" ] || printf 'plays 4' > "${FILES}/saves/${game}/Game.rxdata"; chown -R ${owner}:${owner} ${FILES}/saves; restorecon -R ${FILES}/saves`);
-      const pre = join(tmp, 'pre.rb');
-      const ota = `${FILES}/retrodex/win32_wrap.ota.rb`;
-      const text = readFileSync(join(root, 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb'), 'utf8');
-      {
-        writeFileSync(pre, `# TRIAL
-class << Dir
-	alias retrodex_plain_pwd pwd
-	def pwd
-		dir = retrodex_plain_pwd
-		utf8 = dir.dup.force_encoding('UTF-8')
-		utf8.valid_encoding? ? utf8 : dir
-	end
-	alias getwd pwd
-end if Encoding.find('filesystem') == Encoding::US_ASCII
-` + text);
-        adb('push', pre, ota);
-        sh(`chown ${owner}:${owner} ${ota}; restorecon ${ota}`);
-      }
-      sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath '${folder}'`);
-      await plays(game, 'plays 5');
-      console.log('TRIAL works with rubyLoadpath');
-    } catch (x) { console.log('TRIAL failed: ' + x.stack); shot('trial'); }
     console.log(sh(`tail -c 6000 ${FILES}/.engine-stderr 2>/dev/null || true`).split('\n').slice(0, 60).join('\n'));
     console.log(adb('logcat', '-d').split('\n').filter((l) => /mkxp|ReactNativeJS|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-60).join('\n'));
   }

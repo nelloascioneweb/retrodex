@@ -7,11 +7,10 @@ def check(what, ok)
 end
 begin
   dir = Dir.pwd
-  # The spare way for older engines (rubyLoadpath) leaves this name in bytes.
   check 'whole path', File.read(File.join(dir, 'Game.ini')).include?('Title=')
   check 'whole path with accents', File.read(File.join(dir, 'Data/Città.txt')) == 'ciao'
   check 'relative path', File.exist?('Data/Città.txt')
-  check 'glob', Dir.glob('Data/*.txt').map { |f| f.dup.force_encoding('UTF-8') } == ['Data/Città.txt']
+  check 'glob', Dir.glob('Data/*.txt') == ['Data/Città.txt']
   check 'load_data', load_data('Data/Città.rxdata') == [1, 2]
   check 'zlib', Zlib::Inflate.inflate(Zlib::Deflate.deflate('ciao')) == 'ciao'
   File.write('Data/Però.rb', '$loaded = true')
