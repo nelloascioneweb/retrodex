@@ -182,6 +182,7 @@ final class AddGameTests: XCTestCase {
   /// A game that asks for a name: the phone's keyboard opens by itself, its
   /// letters reach the game (typed.txt, read by run.sh) and A closes it.
   func test7Keyboard() throws {
+    XCUIDevice.shared.orientation = .portrait
     showKeyboard()
     try add("ADD_TYPE", "type")
     tab("Libreria").tap()
@@ -205,6 +206,8 @@ final class AddGameTests: XCTestCase {
     XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
     let keyboard = app.keyboards.firstMatch
     for time in 1...3 {
+      // The first time the iPad is held upright, then on its side.
+      if time == 2 { XCUIDevice.shared.orientation = .landscapeLeft }
       let there = keyboard.waitForExistence(timeout: 30)
       sleep(2)
       XCTAssertEqual(app.state, .runningForeground, "The app closed with the keyboard, time \(time)")
