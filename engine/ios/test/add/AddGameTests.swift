@@ -18,10 +18,9 @@ final class AddGameTests: XCTestCase {
   func add(_ files: String, _ name: String) throws {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
     app.launch()
-    let library = app.tabBars.buttons["Libreria"].firstMatch
     // The guide of the first start.
     let skip = app.buttons["Salta"].firstMatch
-    for _ in 0..<60 where !skip.exists && !library.isHittable { sleep(1) }
+    for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     if skip.waitForExistence(timeout: 5) { skip.tap() }
 
     var link = URLComponents(string: "retrodex:///add")!
@@ -47,13 +46,34 @@ final class AddGameTests: XCTestCase {
   func test1Game() throws { try add("ADD_GAME", "game") }
   func test2GameAndPatch() throws { try add("ADD_GAME_PATCH", "patch") }
 
+  /// The keyboard on the screen even with the Mac's one attached (as WebDriverAgent does).
+  func showKeyboard() {
+    let set = NSSelectorFromString("setAutomaticMinimizationEnabled:")
+    guard let kind = NSClassFromString("UIKeyboardImpl") as? NSObject.Type,
+          let shared = kind.perform(NSSelectorFromString("sharedInstance"))?.takeUnretainedValue() as? NSObject,
+          shared.responds(to: set) else { return print("add test: no keyboard setting") }
+    typealias Setter = @convention(c) (NSObject, Selector, Bool) -> Void
+    unsafeBitCast(shared.method(for: set), to: Setter.self)(shared, set, false)
+  }
+
+  /// A page's tab: on iPad the bar is at the top and is not a "tab bar" for the tests.
+  func tab(_ name: String) -> XCUIElement {
+    let below = app.tabBars.buttons[name].firstMatch
+    return below.exists ? below : app.buttons[name].firstMatch
+  }
+
+  /// The options of a game, by holding its card: the small "⋯" on it is one element with the card.
+  func menu(of name: String) {
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+    reach(card, "the card of \(name)", scroll: true).press(forDuration: 1.2)
+  }
+
   /// The app on its Library, with the guide out of the way.
   func open() {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
     app.launch()
     let skip = app.buttons["Salta"].firstMatch
-    let library = app.tabBars.buttons["Libreria"].firstMatch
-    for _ in 0..<60 where !skip.exists && !library.isHittable { sleep(1) }
+    for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     if skip.waitForExistence(timeout: 3) { skip.tap() }
   }
 
@@ -74,7 +94,7 @@ final class AddGameTests: XCTestCase {
   /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
   func test3FilePicker() throws {
     open()
-    app.tabBars.buttons["Aggiungi"].firstMatch.tap()
+    tab("Aggiungi").tap()
     reach(app.buttons["Scegli file"].firstMatch, "choose a file").tap()
     let file = app.cells.matching(NSPredicate(format: "label CONTAINS 'Picked'")).firstMatch
     if !file.waitForExistence(timeout: 15) {
@@ -93,8 +113,8 @@ final class AddGameTests: XCTestCase {
   /// Every action of a game's menu, and the way out of it.
   func test4GameMenu() throws {
     open()
-    app.tabBars.buttons["Libreria"].firstMatch.tap()
-    reach(app.buttons["Opzioni"].firstMatch, "options of the game").tap()
+    tab("Libreria").tap()
+    menu(of: "Test")
     reach(app.buttons["Rinomina"].firstMatch, "rename")
     let delete = app.buttons["Elimina gioco"].firstMatch
     reach(app.buttons["Annulla"].firstMatch, "close the menu")
@@ -108,7 +128,7 @@ final class AddGameTests: XCTestCase {
   /// Settings down to its last line, and the page of the account.
   func test5Settings() throws {
     open()
-    app.tabBars.buttons["Impostazioni"].firstMatch.tap()
+    tab("Impostazioni").tap()
     try picture("settings")
     let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Account'")).firstMatch
     if account.waitForExistence(timeout: 10) {
@@ -129,7 +149,7 @@ final class AddGameTests: XCTestCase {
   /// the keys it gets (touch_game.rb) and run.sh reads them.
   func test6Pad() throws {
     try add("ADD_TOUCH", "touch")
-    app.tabBars.buttons["Libreria"].firstMatch.tap()
+    tab("Libreria").tap()
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Touch Test'")).firstMatch
     reach(game, "the game", scroll: true).tap()
     let menu = app.buttons["Menu"].firstMatch
@@ -147,20 +167,84 @@ final class AddGameTests: XCTestCase {
     let pad = keys[0]
     for (x, y) in [(0.5, 0.15), (0.5, 0.85), (0.15, 0.5), (0.85, 0.5)] { press(pad, x, y) }
     for r in keys[1..<9] { press(r, 0.5, 0.5) }
-    print("add test: pad \(keys[0..<9]) window \(app.frame)")
+    // 1x, under START: 2x, 3x and 1x again (speeds.txt, read by run.sh).
+    XCTAssertEqual(keys.count, 10, "No speed button")
+    XCTAssertGreaterThan(keys[9].minY, keys[7].maxY, "The speed button is not under START")
+    XCTAssertTrue(app.frame.contains(keys[9]), "The speed button is off the screen")
+    for n in 1...3 {
+      press(keys[9], 0.5, 0.5)
+      sleep(2)
+      if n == 2 { try picture("speed-3x") }
+    }
+    print("add test: pad \(keys) window \(app.frame)")
     menu.tap()
     reach(app.buttons["Segnala un problema"].firstMatch, "report from the game")
     reach(app.buttons["Chiudi"].firstMatch, "close the game's menu")
     try picture("game-menu")
     reach(app.buttons["Torna alla libreria"].firstMatch, "back to the Library").tap()
-    XCTAssertTrue(app.tabBars.buttons["Libreria"].firstMatch.waitForExistence(timeout: 60), "Not back in the Library")
+    for _ in 0..<60 where !tab("Libreria").exists { sleep(1) }
+    XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
     sleep(2)
     try picture("back")
   }
 
+  /// A game that asks for a name: the phone's keyboard opens by itself, its
+  /// letters reach the game (typed.txt, read by run.sh) and A closes it.
+  func test7Keyboard() throws {
+    showKeyboard()
+    try add("ADD_TYPE", "type")
+    tab("Libreria").tap()
+    // First in a page of the app: does this simulator show a keyboard at all?
+    menu(of: "Type Test")
+    reach(app.buttons["Rinomina"].firstMatch, "rename").tap()
+    let field = app.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 15), "No field for the name\n\(app.debugDescription)")
+    if !app.keyboards.firstMatch.waitForExistence(timeout: 8) { field.tap() }
+    let works = app.keyboards.firstMatch.waitForExistence(timeout: 8)
+    try picture("keyboard-app")
+    XCTAssertTrue(works, "This simulator shows no keyboard: the test says nothing about games")
+    print("add test: keyboard in the app \(app.keyboards.firstMatch.frame)")
+    // The same taps in a field of iOS itself: what is wrong here too is not the game's.
+    for letter in ["c", "i", "a", "o"] { app.keyboards.firstMatch.keys[letter].firstMatch.tap() }
+    print("add test: typed in the app '\(field.value ?? "")'")
+    app.buttons["Annulla"].firstMatch.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "The keyboard of the app stays")
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Type Test'")).firstMatch
+    reach(game, "the game", scroll: true).tap()
+    XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    let keyboard = app.keyboards.firstMatch
+    for time in 1...3 {
+      let there = keyboard.waitForExistence(timeout: 30)
+      sleep(2)
+      XCTAssertEqual(app.state, .runningForeground, "The app closed with the keyboard, time \(time)")
+      try picture("keyboard-\(time)")
+      XCTAssertTrue(there, "The keyboard does not open, time \(time)")
+      print("add test: keyboard \(time) \(keyboard.frame) window \(app.frame)")
+      XCTAssertTrue(app.frame.contains(CGPoint(x: keyboard.frame.midX, y: keyboard.frame.midY)) && keyboard.frame.height > 100, "The keyboard is off the screen")
+      // A new simulator explains sliding over the keys first.
+      let tip = app.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Continua'}")).firstMatch
+      if tip.exists { tip.tap() }
+      for letter in ["c", "i", "a", "o"] {
+        let key = keyboard.keys[letter].firstMatch
+        print("add test: key \(letter) \(key.frame)")
+        key.tap()
+      }
+      try picture("typed-\(time)")
+      XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
+      // The game takes the name when nothing more comes, and closes the keyboard.
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 40), "The keyboard stays open, time \(time)")
+      sleep(1)
+      if time == 1 { try picture("keyboard-closed") }
+    }
+  }
+
+  /// From the d-pad: the nine buttons, then the speed's where the game has it.
   func siblings(of label: String, in node: XCUIElementSnapshot) throws -> [CGRect]? {
     if let i = node.children.firstIndex(where: { $0.label == label && $0.elementType == .button }), i >= 9 {
-      return node.children[(i - 9)..<i].map(\.frame)
+      let all = node.children[..<i].map(\.frame)
+      // The d-pad is square, and much larger than A, which follows it.
+      let pad = [i - 10, i - 9].first { $0 >= 0 && abs(all[$0].width - all[$0].height) < 2 && all[$0].width > 1.5 * all[$0 + 1].width }
+      return Array(all[(pad ?? i - 9)...])
     }
     for c in node.children { if let found = try siblings(of: label, in: c) { return found } }
     return nil

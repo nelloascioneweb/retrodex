@@ -3,21 +3,22 @@
 # player does) with a small and a big iPhone and an iPad, on every iOS version
 # of this Mac.
 #   engine/ios/test/add/run.sh <Retrodex.app> <folder for the pictures>
-# Only "Add game", unless ADD_ALL=1: the other pages take much longer.
+# Only "Add game" and typing a name in a game, unless ADD_ALL=1: the other pages take much longer.
 # ADD_ONLY="iPhone SE" tries just the devices with that in their name.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$1" && pwd)
 mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 ID=io.github.nelloascioneweb.retrodex
-WORK=$(mktemp -d); FAILED=
-TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch)
+WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
+TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
 mkdir -p "$WORK/patch/Data" && echo "a translation" > "$WORK/patch/Data/patch-test.txt"
 (cd "$WORK" && zip -qr AddGame.zip AddGame && cd patch && zip -qr ../Patch.zip Data)
 ruby "$HERE/touch_game.rb" "$WORK/TouchTest" && (cd "$WORK" && zip -qr TouchTest.zip TouchTest)
+ruby "$HERE/touch_game.rb" "$WORK/TypeTest" type && (cd "$WORK" && zip -qr TypeTest.zip TypeTest)
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/build" ARCHS=arm64 > "$OUT/build.log" 2>&1 ||
@@ -35,9 +36,14 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+    # A simulator has the Mac's keyboard attached: without this no app ever
+    # shows the one on the screen, whatever it does.
+    for D in com.apple.keyboard.preferences com.apple.Preferences; do
+      xcrun simctl spawn "$DEVICE" defaults write $D AutomaticMinimizationEnabled -bool false
+    done
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
-    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$DATA/tmp/"
+    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$DATA/tmp/"
     # The first start on a new simulator can take longer than the test waits.
     xcrun simctl launch "$DEVICE" $ID >/dev/null; sleep 20; xcrun simctl terminate "$DEVICE" $ID
     # What the Files app shows as "On My iPhone".
@@ -48,20 +54,45 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && echo "$NAME: a zip in Files"
     done
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
-    TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" \
+    TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
     CODE=$?
     grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
+    # What closed the app, if something did.
+    for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
+      echo "::warning::$NAME: the app crashed"
+      ruby -rjson -e 'a = JSON.parse(File.read(ARGV[0]).split("\n", 2)[1]); puts "crash: #{a["exception"]} #{a["termination"]} #{a["asi"]}"
+        frame = ->(f) { "#{a["usedImages"][f["imageIndex"]]["name"]} #{f["symbol"]} +#{f["symbolLocation"] || f["imageOffset"]}" }
+        a["threads"].each_with_index { |t, i|
+          f = t["frames"] || []
+          # Idle threads say nothing.
+          next unless i == a["faultingThread"] || i == 0 || f.any? { |x| a["usedImages"][x["imageIndex"]]["name"] =~ /Retrodex|GL|QuartzCore/ }
+          puts "crash: thread #{i} #{t["name"]} #{t["queue"]}#{" CRASHED" if i == a["faultingThread"]}"
+          f.first(30).each { |x| puts "crash:   #{frame[x]}" } }
+        r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
+    done
+    touch "$WORK/started"
+    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-pad.png "$OUT/$NAME"-speed*.png; do
+      [ -f "$P" ] || continue
+      sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
+        echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
+    done
     GAMES="$DATA/Library/Application Support/retrodex/games"
     N=$(find "$GAMES" -name Game.ini | wc -l | tr -d ' '); P=$(find "$GAMES" -name patch-test.txt | wc -l | tr -d ' ')
     echo "$NAME: $N games, $P with the patch"
-    [ $CODE -eq 0 ] && [ "$N" -ge 1 ] && [ "$P" -eq 1 ] || { echo "::error::$NAME: the game was not added"; FAILED=1; }
+    [ $CODE -eq 0 ] && [ "$N" -ge 1 ] && [ "$P" -eq 1 ] || { echo "::error::$NAME: a test failed or the game was not added"; FAILED=1; }
+    TYPED=$(find "$DATA/Library/Application Support/retrodex/saves" -name typed.txt -exec cat {} + 2>/dev/null)
+    echo "$NAME: typed in the game: '$TYPED'"
+    [ "$TYPED" = "ciao ciao ciao " ] || { echo "::error::$NAME: typing a name in a game does not work"; FAILED=1; }
     if [ "${ADD_ALL:-}" = 1 ]; then
       KEYS=$(find "$DATA/Library/Application Support/retrodex/saves" -name touches.txt -exec cat {} + | sort -u | tr '\n' ' ')
       echo "$NAME: keys the game got: $KEYS"
       # X and START send the same key.
       [ "$KEYS" = "A C D DOWN LEFT Q RIGHT UP W X Z " ] || { echo "::error::$NAME: some buttons do not reach the game"; FAILED=1; }
+      SPEEDS=$(find "$DATA/Library/Application Support/retrodex/saves" -name speeds.txt -exec cat {} + | tr '\n' ' ')
+      echo "$NAME: speeds: $SPEEDS"
+      [ "$SPEEDS" = "1x 2x 3x 1x " ] || { echo "::error::$NAME: the speed button does not go 2x, 3x, 1x"; FAILED=1; }
     fi
     xcrun simctl delete "$DEVICE"
   done
