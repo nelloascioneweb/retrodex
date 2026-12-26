@@ -87,11 +87,14 @@ const press = async (b) => {
 function apart(buttons, w, h) {
   const all = Object.entries(buttons);
   for (const [k, b] of all) check(b.x - b.w / 2 >= -1 && b.x + b.w / 2 <= w + 1 && b.y - b.h / 2 >= -1 && b.y + b.h / 2 <= h + 1, `${k} is on the screen`);
+  // The cross is its two arms: SELECT sits in the corner they leave free, as under a DS.
+  const parts = (k, b) => (k === '+' ? [{ ...b, h: b.h / 3 }, { ...b, w: b.w / 3 }] : [b]);
+  const meet = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 - 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - 2;
   for (const [k, a] of all)
     for (const [j, b] of all)
-      if (k < j && Math.abs(a.x - b.x) < (a.w + b.w) / 2 - 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - 2) {
+      if (k < j && parts(k, a).some((p) => parts(j, b).some((q) => meet(p, q)))) {
         // Round buttons side by side in a diamond: their boxes meet at the corners, they do not.
-        const round = a.w === a.h && b.w === b.h && Math.hypot(a.x - b.x, a.y - b.y) >= (a.w + b.w) / 2 - 2;
+        const round = k !== '+' && j !== '+' && a.w === a.h && b.w === b.h && Math.hypot(a.x - b.x, a.y - b.y) >= (a.w + b.w) / 2 - 2;
         if (!round) throw new Error(`${k} is over ${j}: ${JSON.stringify(a)} ${JSON.stringify(b)}`);
       }
   console.log('ok: no button is over another');

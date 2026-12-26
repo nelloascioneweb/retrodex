@@ -68,7 +68,8 @@ import java.io.IOException
  * process-wide singleton, so the process ends with the game.
  *
  * On-screen buttons follow the console: GBA in landscape with the buttons in
- * the side bands; DS in portrait (two screens stacked, buttons below) or in
+ * the side bands, or upright when chosen in the Settings (the picture above,
+ * the buttons below, and never turning with the phone); DS in portrait (two screens stacked, buttons below) or in
  * landscape (one big screen, the other small, swappable), or where the player
  * puts them ([DsScreens]). Touches on the DS touch screen go to the game.
  *
