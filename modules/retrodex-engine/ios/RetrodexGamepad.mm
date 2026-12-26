@@ -3,6 +3,7 @@
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#include <atomic>
 #include <math.h>
 #include <stdlib.h>
 
@@ -614,6 +615,23 @@ static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
   });
 }
 
+// When the screen was last refreshed and how often it is: the engine draws the
+// movement of a 40 frames game at the screen's own 60 (engine/ios/patches/0112).
+static CADisplayLink *sScreenLink;
+static std::atomic<double> sLastRefresh, sRefreshPeriod;
+
+extern "C" bool RetrodexVsync(double *last, double *period)
+{
+#if TARGET_OS_SIMULATOR
+  if (getenv("RETRODEX_TEST_NO_SMOOTH"))
+    return false;
+#endif
+  *last = sLastRefresh;
+  *period = sRefreshPeriod;
+  // A link that stopped (the app is in the background) says nothing.
+  return *period > 0 && CACurrentMediaTime() - *last < 0.5;
+}
+
 #if TARGET_OS_SIMULATOR
 static CFTimeInterval sGameStart;
 #endif
@@ -794,9 +812,17 @@ static BOOL RetrodexTurn(const char *way)
 }
 #endif
 
++ (void)screenRefreshed:(CADisplayLink *)link
+{
+  sRefreshPeriod = link.duration;
+  sLastRefresh = link.timestamp;
+}
+
 + (void)start
 {
   [self stop];
+  sScreenLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(screenRefreshed:)];
+  [sScreenLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 #if TARGET_OS_SIMULATOR
   sGameStart = CACurrentMediaTime();
 #endif
@@ -813,6 +839,9 @@ static BOOL RetrodexTurn(const char *way)
 {
   [sTimer invalidate];
   sTimer = nil;
+  [sScreenLink invalidate];
+  sScreenLink = nil;
+  sRefreshPeriod = 0;
   [sView removeFromSuperview];
   sView = nil;
   sAppWindow.hidden = NO;
