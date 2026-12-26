@@ -1,6 +1,10 @@
 package io.github.nelloascioneweb.retrodex.engine
 
 import android.app.Activity
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -62,6 +66,14 @@ class RetrodexEngineModule : Module() {
   /** The player holds the phone upright for RPG and GBA games (Settings, "Games screen"). */
   private var upright = false
   private var pendingCover: Pair<Promise, String>? = null
+
+  /** A screen that can be held upright, with buttons to touch: not a TV, not a Chromebook. */
+  private fun canStand(): Boolean {
+    val mode = (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType
+    val features = context.packageManager
+    return mode != Configuration.UI_MODE_TYPE_TELEVISION && features.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) &&
+      !features.hasSystemFeature("org.chromium.arc.device_management")
+  }
 
   private class CountingStream(input: InputStream) : FilterInputStream(input) {
     var count = 0L
@@ -1939,7 +1951,10 @@ class RetrodexEngineModule : Module() {
     }
 
     // Settings, "Games screen": RPG and GBA games with the phone upright. Said before each launchGame.
-    Function("setUpright") { on: Boolean -> upright = on }
+    Function("setUpright") { on: Boolean -> upright = on && canStand() }
+
+    // Where the Settings offer it.
+    Function("canPlayUpright") { canStand() }
 
     Function("launchGame") { path: String ->
       val dir = File(path)

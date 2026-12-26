@@ -487,7 +487,7 @@ class HandheldActivity : Activity() {
         button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 84f), y(DS_BUTTONS_TOP), 84 * s, 30 * s, square = true)
         dpad(24 * s, y(626f), 120 * s)
         button("A", KeyEvent.KEYCODE_BUTTON_A, right(18f, 56f), y(640f), 56 * s, 56 * s)
-        button("B", KeyEvent.KEYCODE_BUTTON_B, right(78f, 56f), y(690f), 56 * s, 56 * s)
+        button("B", KeyEvent.KEYCODE_BUTTON_B, right(70f, 56f), y(690f), 56 * s, 56 * s)
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 132 * s, y(722f), 54 * s, 24 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, 194 * s, y(722f), 54 * s, 24 * s, square = true)
       }

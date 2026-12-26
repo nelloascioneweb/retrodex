@@ -124,7 +124,7 @@
     <com.mkxpz.gamepad.GamepadButton
         android:id="@+id/button_SPEED"
         android:layout_width="@dimen/_44sdp"
-        android:layout_height="@dimen/_19sdp"
+        android:layout_height="@dimen/_21sdp"
         android:layout_alignParentStart="true"
         android:layout_alignParentBottom="true"
         android:layout_marginStart="@dimen/_128sdp"

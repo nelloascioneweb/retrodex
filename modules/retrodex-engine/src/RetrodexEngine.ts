@@ -200,6 +200,8 @@ export type NativeEngine = {
   setPreload?(source: string): void;
   /** Phones and tablets from 0.2.22: RPG and GBA games with the device upright. */
   setUpright?(on: boolean): void;
+  /** Android: false on a TV or a Chromebook, whose screen cannot stand. */
+  canPlayUpright?(): boolean;
   setOnlineSession?(json: string): void;
   engineTag?(): string;
   listErrorReports?(): { id: string; json: string }[];
@@ -567,7 +569,7 @@ export function launchGame(
 
 /** True where games can be played with the device upright: phones and tablets from 0.2.22. */
 export function canPlayUpright(): boolean {
-  return !!native?.setUpright;
+  return !!native?.setUpright && (native.canPlayUpright?.() ?? true);
 }
 
 /**
