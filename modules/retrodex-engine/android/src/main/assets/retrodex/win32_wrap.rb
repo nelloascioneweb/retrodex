@@ -1020,33 +1020,96 @@ module RetrodexPath
 		path
 	end
 
-	# Games ask for the same pictures again and again, some on every frame
-	# (Xenoverse: about 30% of its scripts' time went here, and it ran slowly on
-	# an iPhone). For the game's own pictures, sounds and archives the answer
-	# is kept for a moment; anything the scripts write or rename clears it.
+	# Games ask for the same pictures and sounds again and again, some on every
+	# frame (Xenoverse: about 30% of its scripts' time went here, and it ran
+	# slowly on an iPhone). For the game's own pictures, sounds and archives the
+	# answer is kept for a moment; anything the scripts write or rename has it
+	# checked again.
 	KEEP = 1.0
 	ASSET = /\A(?:\.[\\\/])?(?:(?:Graphics|Audio|Fonts)[\\\/]|Game\.rgss)/i
+	# A file straight in one of those folders, with a plain name: letters
+	# outside ASCII, "~" and a last dot or space can stand for another name.
+	PLAIN = /\A((?:Graphics|Audio|Fonts)(?:[\\\/][\w \-]*[\w\-])*)[\\\/]([\x20-\x7d&&[^\\\/:*?"<>|]]*[\x21-\x7d&&[^\\\/:*?"<>|.]])\z/i
+	# Two changes this near each other can leave a folder with the same time.
+	SAME_TIME = 2.0
+	Folder = Struct.new(:real, :stamp, :names, :known, :checked)
 	@known = {}
 	@known_until = 0.0
+	@folders = {}
 
-	def self.forget
+	# With the paths that were written, when known: a save changes none of the
+	# game's own folders. All is listed again, not only what has a new time: on
+	# a FAT card a folder keeps its time when a file is added.
+	def self.forget(*paths)
 		@known = {}
+		return if !paths.empty? && paths.none? { |p| /graphics|audio|fonts/i.match?(p.to_s) }
+		@folders = {}
+		@listings = {}
+	rescue ArgumentError, EncodingError
+		@folders = {}
+		@listings = {}
+	end
+
+	# A folder of the game and what was found in it. While its time does not
+	# change no file has come or gone, so all of that still holds: one look at
+	# the folder a second, instead of several at the disk for every name. Games
+	# try each sound with .mid, .midi, .ogg... at every step (Re:Union).
+	def self.folder(dir, now)
+		f = @folders[dir]
+		return f if f && f.checked && now - f.checked < KEEP
+		@folders = {} if @folders.size > 300
+		f ||= (@folders[dir] = Folder.new)
+		f.real ||= retrodex_folder(dir)
+		stamp = f.real && (File.retrodex_exact_mtime(f.real) rescue nil)
+		unless stamp && f.names && f.stamp == stamp
+			f.real = retrodex_folder(dir)
+			stamp = f.real && (File.retrodex_exact_mtime(f.real) rescue nil)
+			f.names = nil
+			if stamp && Time.now - stamp > SAME_TIME
+				names = listing(f.real)
+				kept = @listings[f.real]
+				f.names = names if kept && kept[0] == stamp && kept[1].equal?(names)
+			end
+			f.stamp = stamp
+			f.known = {}
+		end
+		f.checked = now
+		f
+	end
+
+	def self.retrodex_folder(dir)
+		to = real(dir)
+		File.retrodex_exact_directory?(to) ? to : nil
 	end
 
 	# [path to use, exists?] for one of those files, nil for any other path.
 	def self.asset(path)
 		return nil unless path.is_a?(String) && ASSET.match?(path)
 		now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		if (plain = PLAIN.match(path))
+			f = folder(plain[1], now)
+			f.known = {} if f.known.size > 5000
+			return f.known[path] ||= begin
+				if f.names && !f.names.key?(plain[2].downcase)
+					log_miss(path)
+					[path.dup.freeze, false].freeze
+				else
+					look_up(path)
+				end
+			end
+		end
 		if now >= @known_until || @known.size > 5000
 			@known = {}
 			@known_until = now + KEEP
 		end
-		@known[path] ||= begin
-			to = real(path)
-			[to.dup.freeze, File.retrodex_exact_exist?(to)].freeze
-		end
+		@known[path] ||= look_up(path)
 	rescue ArgumentError, EncodingError
 		nil
+	end
+
+	def self.look_up(path)
+		to = real(path)
+		[to.dup.freeze, File.retrodex_exact_exist?(to)].freeze
 	end
 
 	# real(path), remembered for the game's own files.
@@ -1135,13 +1198,15 @@ module RetrodexFileOpen
 			if !writing && !a.first.is_a?(Hash) && a.length <= 1
 				k = RetrodexTextMode.read_options(p, mode, k) || k
 			end
-			RetrodexPath.forget if writing
+			RetrodexPath.forget(p) if writing
 			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real_known(p)
 			# Windows refuses to open a folder (EACCES), Linux opens it and fails
 			# on read (EISDIR); Essentials' pbGetFileChar only rescues the former.
 			raise Errno::EACCES, p.to_s if !writing && File.retrodex_exact_directory?(p)
 		end
 		super(p, *a, **k, &b)
+	ensure
+		RetrodexPath.forget(p) if writing
 	end
 end
 File.prepend(RetrodexFileOpen)
@@ -1160,7 +1225,7 @@ module RetrodexPathForget
 				begin
 					send(before, *a, **k, &b)
 				ensure
-					RetrodexPath.forget
+					RetrodexPath.forget(*a)
 				end
 			end
 		end
