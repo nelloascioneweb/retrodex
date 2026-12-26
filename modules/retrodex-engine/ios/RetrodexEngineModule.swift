@@ -36,6 +36,10 @@ public class RetrodexEngineModule: Module {
             testLog("[retrodex] game zip: inner=\(String(describing: gp["inner"] ?? nil)) kind=\(gi["kind"] ?? "") files=\(gi["files"] ?? "")")
             let path = try RetrodexEngineModule.importAny(uri: gameUri, name: gameName) { _, _, _ in }
             RetrodexImport.release(gameUri)
+            let began = Date()
+            if try RetrodexEngineModule.openArchive(path, progress: { _, _ in }) {
+              testLog("[retrodex] archive ok: opened in \(Int(Date().timeIntervalSince(began))) s")
+            }
             testLog("[retrodex] import ok: \(path)")
             imported = path
             if parts.count > 1 {
@@ -186,19 +190,8 @@ public class RetrodexEngineModule: Module {
     // Takes the files out of an archive only the game's own program reads
     // (RetrodexVoidArchive). False when the game has none.
     AsyncFunction("openArchive") { (gamePath: String) -> Bool in
-      let game = URL(fileURLWithPath: gamePath)
-      guard RetrodexHandheld.isGameDir(game) else {
-        throw Exception(name: "ERR_NO_GAME", description: "Not a game: \(gamePath)", code: "ERR_NO_GAME")
-      }
-      if RetrodexHandheld.isHandheldGame(game) { return false }
-      do {
-        return try RetrodexEngineModule.keepingSaves(game) {
-          try RetrodexVoidArchive.unpack(game) { done, total in
-            self.sendEvent("onExtractProgress", ["path": gamePath, "done": Double(done), "total": Double(total), "files": 0])
-          }
-        }
-      } catch let e as RetrodexVoidArchive.Stop {
-        throw Exception(name: e.code, description: e.message, code: e.code)
+      try RetrodexEngineModule.openArchive(gamePath) { done, total in
+        self.sendEvent("onExtractProgress", ["path": gamePath, "done": Double(done), "total": Double(total), "files": 0])
       }
     }
 
@@ -442,6 +435,19 @@ public class RetrodexEngineModule: Module {
         return try RetrodexHandheld.applyRomPatch(uri: uri, pickedName: name, game: game, progress: progress)
       }
       return try RetrodexImport.applyPatch(uri: uri, pickedName: name, gamePath: gamePath, progress: progress)
+    }
+  }
+
+  static func openArchive(_ gamePath: String, progress: (Int64, Int64) -> Void) throws -> Bool {
+    let game = URL(fileURLWithPath: gamePath)
+    guard RetrodexHandheld.isGameDir(game) else {
+      throw Exception(name: "ERR_NO_GAME", description: "Not a game: \(gamePath)", code: "ERR_NO_GAME")
+    }
+    if RetrodexHandheld.isHandheldGame(game) || !RetrodexVoidArchive.isThere(game) { return false }
+    do {
+      return try keepingSaves(game) { try RetrodexVoidArchive.unpack(game, progress: progress) }
+    } catch let e as RetrodexVoidArchive.Stop {
+      throw Exception(name: e.code, description: e.message, code: e.code)
     }
   }
 

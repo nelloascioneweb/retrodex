@@ -6,7 +6,7 @@
 // and RetrodexVoidArchive.swift, tested with the same invented archive
 // (modules/retrodex-engine/test/void).
 import { createHmac } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statfsSync } from 'node:fs';
 import { type FileHandle, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -31,6 +31,20 @@ const noKey = (why: string) => new CodedError('ERR_ARCHIVE_KEY', why);
 
 /** The name on the disk of `name` in `dir`, whatever its letter case. */
 const at = (names: string[], name: string) => names.find((n) => n.toLowerCase() === name.toLowerCase());
+
+/** True when the game has an archive of this kind. */
+export function hasVoidArchive(game: string): boolean {
+  const name = at(readdirSync(game), 'Game.rgssad');
+  if (!name) return false;
+  const file = openSync(join(game, name), 'r');
+  try {
+    const first = Buffer.alloc(8);
+    readSync(file, first, 0, 8, 0);
+    return first.toString('latin1') === 'VOIDPAK1';
+  } finally {
+    closeSync(file);
+  }
+}
 
 /** False when the game has no such archive. It goes only at the end: after an interruption it is done again. */
 export async function openVoidArchive(game: string, progress: (done: number, total: number) => void): Promise<boolean> {

@@ -44,6 +44,14 @@ enum RetrodexVoidArchive {
     func at(_ name: String) -> URL { dir.appendingPathComponent(before[name.lowercased()] ?? name) }
   }
 
+  /// True when the game has an archive of this kind.
+  static func isThere(_ game: URL) -> Bool {
+    guard let name = Folder(game).before["game.rgssad"],
+          let input = try? FileHandle(forReadingFrom: game.appendingPathComponent(name)) else { return false }
+    defer { try? input.close() }
+    return (try? input.read(upToCount: 8)) == Data("VOIDPAK1".utf8)
+  }
+
   /// False when the game has no such archive. It goes only at the end: after
   /// an interruption it is done again from the start.
   static func unpack(_ game: URL, progress: (Int64, Int64) -> Void) throws -> Bool {

@@ -15,9 +15,10 @@ let good = root.appendingPathComponent("good")
 func there(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) }
 
 var last: (Int64, Int64) = (0, 0)
+ok(RetrodexVoidArchive.isThere(good), "found")
 ok(try RetrodexVoidArchive.unpack(good) { last = ($0, $1) }, "opened")
 ok(last.0 == last.1 && last.1 > 0, "progress reaches the end")
-ok(!there("good/Game.rgssad"), "the archive is gone")
+ok(!there("good/Game.rgssad") && !RetrodexVoidArchive.isThere(good), "the archive is gone")
 for line in try String(contentsOf: root.appendingPathComponent("expected.txt"), encoding: .utf8).split(separator: "\n") {
   let name = String(line.dropFirst(65))
   let sha = SHA256.hash(data: try Data(contentsOf: good.appendingPathComponent(name))).map { String(format: "%02x", $0) }.joined()
