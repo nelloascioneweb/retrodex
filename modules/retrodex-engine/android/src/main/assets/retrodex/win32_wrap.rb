@@ -9515,6 +9515,81 @@ module RetrodexSpeedLog
 end
 # <<< retrodex-speed-log
 
+# >>> retrodex-far-sprites (tested by modules/retrodex-engine/test/retrodex_far_sprites_test.rb)
+# Pokemon Essentials updates the picture of every character of the map on every
+# frame, also of the ones nobody can see: on the big maps of Xenoverse and
+# Re:Union that was half the time of the scripts, and on an iPad single frames
+# came late while walking (measured with "walk" in engine/ios/test/compat/ingame).
+# A character far off the screen keeps its picture as it is until it comes near.
+module RetrodexFarSprites
+	# Pixels around the screen, besides the size of the picture: shadows,
+	# reflections and what else a game puts next to a character.
+	MARGIN = 128
+
+	module Picture
+		def update
+			# Once more after it has left, so that it waits where nobody sees it.
+			far = RetrodexFarSprites.far?(self)
+			return if far && @retrodex_far
+			@retrodex_far = far
+			super
+		end
+	end
+
+	def self.far?(sprite)
+		return false if @off
+		char = sprite.character
+		return false unless char.is_a?(Game_Event)
+		# An animation has its sounds, and an end that the event may wait for.
+		return false if char.animation_id != 0 || sprite.effect?
+		# Another picture may be larger than this one.
+		name = char.character_name
+		if name != sprite.instance_variable_get(:@retrodex_far_name)
+			sprite.instance_variable_set(:@retrodex_far_name, name)
+			return false
+		end
+		view = sprite.viewport
+		rect = sprite.src_rect
+		x = char.screen_x - (view ? view.ox : 0)
+		w = rect.width * sprite.zoom_x + MARGIN
+		return true if x < -w || x > Graphics.width + w
+		y = char.screen_y - (view ? view.oy : 0)
+		y < -MARGIN || y > Graphics.height + rect.height * sprite.zoom_y + MARGIN
+	rescue StandardError => e
+		# A game made differently: as it was, from now on.
+		@off = true
+		System.puts("[Retrodex] far characters updated too: #{e.class}: #{e.message}") rescue nil
+		false
+	end
+
+	# In front of the game's own class, on the map: every script that changes it
+	# is in by then. An alias made over this module would call itself for ever.
+	def self.install
+		@installed = true
+		klass = Object.const_get(:Sprite_Character)
+		return unless defined?(Game_Event) && klass.method_defined?(:update) && klass.method_defined?(:character) && klass.method_defined?(:effect?)
+		klass.prepend(Picture)
+	end
+
+	def self.frame
+		return if @installed || !defined?(Scene_Map) || !defined?(Sprite_Character)
+		install if $scene.is_a?(Scene_Map)
+	rescue StandardError
+		@installed = true
+	end
+
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_far_sprites, :update
+			def update(*args)
+				RetrodexFarSprites.frame
+				retrodex_update_before_far_sprites(*args)
+			end
+		end
+	end
+end
+# <<< retrodex-far-sprites
+
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
@@ -9547,4 +9622,5 @@ RetrodexOneShot.run
 RetrodexEssentialsFixes.run
 RetrodexSpeed.run
 RetrodexKeysPage.run
+RetrodexFarSprites.run
 RetrodexSpeedLog.run

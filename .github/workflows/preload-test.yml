@@ -33,6 +33,7 @@ jobs:
       - run: ruby -c modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb
       - run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_speed_log_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_far_sprites_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_typing_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_whole_save_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_names_test.rb

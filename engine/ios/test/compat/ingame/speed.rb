@@ -109,9 +109,9 @@ end
 #   how long the scripts of a frame take: the usual one, one in 20, one in 100,
 #   the longest; how many are over 3 times the usual, how many of those had
 #   Ruby freeing memory, and how many came at the end of a step.
-# Then what the pictures of the characters cost: how many are updated a frame,
-# how many of those are far off the screen, and the same walk leaving those out
-# (rounds of both in turn, so that a busy computer slows both down).
+# Then the same walk with and without the characters far off the screen
+# (retrodex-far-sprites in the preload), in turn, so that a busy computer slows
+# both down.
 # Then the same walk with every call timed (slower, so only to compare calls):
 # what the longest frames were doing.
 module QA
@@ -152,61 +152,35 @@ module QA
 			$qa_dir = nil
 		end
 
-		# Put in front of the game's own Sprite_Character, once its scripts are in.
-		module WalkSprites
-			def update
-				n = $qa_sprites or return super
-				n[:all] += 1
-				far = QA.far_sprite?(self)
-				n[:far] += 1 if far
-				# Once more after leaving, so that it stays where it cannot be seen.
-				return if far && @qa_far && $qa_skip
-				@qa_far = far
-				from = QA.speed_clock
-				super
-				n[far ? :far_ms : :near_ms] += (QA.speed_clock - from) * 1000
-			end
-		end
-
-		def far_sprite?(sprite)
-			char = sprite.character
-			return false unless char.is_a?(Game_Event) && char.animation_id == 0
-			view = sprite.viewport
-			x = char.screen_x - (view ? view.ox : 0)
-			y = char.screen_y - (view ? view.oy : 0)
-			w = sprite.src_rect.width + 128
-			h = sprite.src_rect.height + 128
-			x < -w || y < -128 || x > Graphics.width + w || y > Graphics.height + h
-		end
-
 		def walk_sprites
-			Sprite_Character.prepend(WalkSprites) unless Sprite_Character.ancestors.include?(WalkSprites)
 			times = { false => [], true => [] }
-			counts = { false => Hash.new(0), true => Hash.new(0) }
 			6.times do |i|
-				$qa_skip = i.odd?
-				$qa_sprites = counts[$qa_skip]
-				times[$qa_skip].concat(walk_frames(180).map(&:first))
+				RetrodexFarSprites.instance_variable_set(:@off, i.even?)
+				times[i.odd?].concat(walk_frames(180).map(&:first))
 			end
 			times.each do |skip, list|
 				list.sort!
-				n = counts[skip]
-				log('walk', format('  %s: scripts %.1f ms, one in 20 %.1f, one in 100 %.1f; a frame %.1f sprites, %.1f far; %.2f ms near, %.2f ms far',
-					skip ? 'far sprites left out' : 'all sprites', list[list.size / 2], list[list.size * 95 / 100], list[list.size * 99 / 100],
-					*[:all, :far, :near_ms, :far_ms].map { |k| n[k].to_f / list.size }))
+				log('walk', format('  %s: scripts %.1f ms, one in 20 %.1f, one in 100 %.1f',
+					skip ? 'far characters left alone' : 'every character updated', *[2, 1.0 / 0.95, 1.0 / 0.99].map { |n| list[(list.size / n).to_i] }))
 			end
 		ensure
-			$qa_skip = $qa_sprites = nil
+			RetrodexFarSprites.instance_variable_set(:@off, false)
 		end
 
 		def walk_calls(count)
 			main, stack, totals, kept = Thread.current, [], nil, []
+			# Over all the frames: time in the method itself, and how many calls.
+			own, calls = Hash.new(0), Hash.new(0)
 			tp = TracePoint.new(:call, :c_call, :return, :c_return) do |e|
 				next unless totals && Thread.current == main
 				if e.event == :call || e.event == :c_call
-					stack << speed_clock
-				elsif (from = stack.pop)
+					stack << [speed_clock, 0]
+				elsif (from, inside = stack.pop)
 					ms = (speed_clock - from) * 1000
+					stack[-1][1] += ms if stack[-1]
+					key = [e.defined_class, e.method_id]
+					own[key] += ms - inside
+					calls[key] += 1
 					totals["#{e.defined_class}##{e.method_id}"] += ms if ms > 0.2
 				end
 			end
@@ -225,7 +199,11 @@ module QA
 			ensure
 				tp.disable
 			end
-			frames.each_index.sort_by { |i| -frames[i][0] }.first(6).each do |i|
+			log('walk', '  a frame, in the method itself (slower than in play):')
+			own.sort_by { |_, v| -v }.first(30).each do |k, v|
+				log('walk', format('    %6.2f ms %7.1f calls  %s#%s', v / count, calls[k].to_f / count, *k))
+			end
+			frames.each_index.sort_by { |i| -frames[i][0] }.first(2).each do |i|
 				log('walk', format('  frame %d: %.1f ms, memory %d ms%s', i, *frames[i].first(2), frames[i][2] ? ', end of a step' : ''))
 				kept[i].sort_by { |_, v| -v }.first(14).each { |k, v| log('walk', format('    %6.1f ms  %s', v, k)) }
 			end
