@@ -3179,6 +3179,12 @@ module RetrodexMapLayer
 		["    @nowshown=false\n    @autotiles.changed=false\n",
 		 "    retrodex_ground_out_of_sight\n    @nowshown=false\n    @autotiles.changed=false\n"],
 	]
+	# Some games draw their tallest tilesets, cut in columns, with a second copy
+	# of that method (VWrap). Xenoverse does so on its large outdoor maps.
+	WRAPPED = [
+		["      return old_rlayer0(autotiles) if @tileset.width <= VWrap::TILESET_WIDTH\n      if autotiles\n        return true if !shown?\n      end\n",
+		 "      return old_rlayer0(autotiles) if @tileset.width <= VWrap::TILESET_WIDTH\n      if autotiles\n        return true if !shown?\n        return true if is_a?(RetrodexMapLayer) && retrodex_moving_ground\n      elsif is_a?(RetrodexMapLayer)\n        retrodex_follow\n      end\n"],
+	]
 
 	def retrodex_layer_ready?
 		!@retrodex_as_before && !@firsttime && !@usedsprites && !@diffsizes && !@tilesetChanged && !@autotiles.changed &&
@@ -3252,7 +3258,11 @@ module RetrodexMapLayer
 				else
 					rect.set(((id - 384) & 7) * TILE, ((id - 384) >> 3) * TILE, TILE, TILE)
 				end
-				bitmap.blt(px, py, tileset, rect)
+				if defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
+					VWrap.blitVWrappedPixels(px, py, bitmap, tileset, rect) # changes the rect
+				else
+					bitmap.blt(px, py, tileset, rect)
+				end
 			else
 				tile = @autotileInfo[id]
 				if !tile
@@ -4519,6 +4529,7 @@ module RetrodexXeno
 			RetrodexSource.patch_file(file, "Xenoverse: #{what}", [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]])
 		end
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
+		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: ground of the large maps drawn a row at a time', RetrodexMapLayer::WRAPPED)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
 		RetrodexSource.patch_file('191_Advanced_Fullbox.rb', 'Xenoverse: phone keys in dialogues', FULLBOX)
 		RetrodexSource.patch_file('229_NewCommandScreen.rb', 'Xenoverse: phone controls screen', CMD_SCREEN)

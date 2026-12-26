@@ -174,6 +174,32 @@ class RetrodexMapLayerTest < Minitest::Test
     assert_operator most, :<, 80
   end
 
+  # The tallest tilesets, cut in columns side by side: the game's own copy.
+  module Columns
+    TILESET_WIDTH = 256
+    def self.blitVWrappedPixels(x, y, bitmap, tileset, rect)
+      bitmap.blt(x, y, tileset, Rect.new(rect.x + rect.y / 32 * 256, 0, 32, 32))
+      rect.set(0, 0, 0, 0)
+    end
+  end
+
+  def test_a_tileset_cut_in_columns_shows_the_same
+    map, tileset, water = @parts
+    wide = Bitmap.new(512, 32)
+    2.times { |i| wide.blt(i * 256, 0, tileset, Rect.new(0, i * 32, 256, 32)) }
+    Object.const_set(:VWrap, Columns)
+    right, quick = Ground.new(map, tileset, water, false), QuickGround.new(map, wide, water, false)
+    quick.define_singleton_method(:whole) { @tileset = tileset; super(); @tileset = wide }
+    30.times do |i|
+      Graphics.frame_count += 1
+      [right, quick].each { |g| g.at(40 + i * 8, 40 + i * 4) }
+      assert right.seen == quick.seen, "step #{i}"
+    end
+    assert_equal 1, quick.wholes
+  ensure
+    Object.send(:remove_const, :VWrap)
+  end
+
   def test_an_error_leaves_it_to_the_game
     quick = QuickGround.new(*@parts, true)
     quick.at(40, 40)
