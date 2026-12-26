@@ -30,6 +30,10 @@ on:
         description: "Then play the games of each group in turn, without closing the app"
         type: boolean
         default: false
+      only:
+        description: "Only these parts of qa_ios.sh (such as walk), empty = all"
+        required: false
+        default: ""
       app_run:
         description: "Run of this workflow whose app to use, instead of building one"
         required: false
@@ -147,6 +151,8 @@ jobs:
           LANE: ${{ matrix.games }}
           ONLY_REOPEN: ${{ inputs.reopen }}
           KEEP: ${{ inputs.switch }}
+          QA_ONLY: ${{ inputs.only }}
+          QA_LINES: ${{ inputs.only && 400 || 60 }}
         run: |
           failed=""
           for GAME in $LANE; do

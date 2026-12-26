@@ -111,7 +111,7 @@ RESULT=${RESULT:-0}
 # The player leaves the game from its menu and opens it again from the Library:
 # on iPhone the same Ruby runs every start. A is pressed, so the game gets past
 # its title. Nello's iPad closed the app here (26/12): no test had done it.
-if [ $RESULT = 0 ] && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
+if [ $RESULT = 0 ] && [ -z "${QA_ONLY:-}" ] && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
   TIMES=${REOPEN_TIMES:-6}
   step "leave and open again, $TIMES times"
   xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
@@ -155,7 +155,7 @@ if [ $RESULT = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
     rm -f "$OUT/qa-app.log"
     echo "--- problems"; cat "$OUT/qa/problems.txt" 2>/dev/null || echo none
     # What the artifact holds, also in the job log: errors, the flight speed.
-    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt "$OUT"/qa/*/speed.txt "$OUT"/qa/speed/fatal.txt; do
+    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt "$OUT"/qa/*/speed.txt "$OUT"/qa/*/walk.txt "$OUT"/qa/speed/fatal.txt; do
       [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -${QA_LINES:-60} "$f"; }
     done
     find "$OUT/qa" \( -name 'flight_*.png' -o -name 'speed_*.png' \) | while read -r png; do

@@ -48,7 +48,7 @@ build_preload() { # $1 = parts
     case " $1 " in *" play "*|*" data "*|*" strip "*) cat "$QA/y_play.rb";; esac
     case " $1 " in *" audio "*|*" images "*) cat "$QA/y_media.rb";; esac
     case " $1 " in *" strip "*) cat "$QA/y_strip.rb";; esac
-    case " $1 " in *" speed "*) cat "$QA/speed.rb";; esac
+    case " $1 " in *" speed "*|*" walk "*) cat "$QA/speed.rb";; esac
     [ $NAME = uranium ] && cat "$QA/uranium.rb"
     [ $NAME = solar ] && cat "$QA/solar.rb"
     [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
@@ -150,6 +150,8 @@ if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "dat
 [ $NAME = insurgence ] && run flight "flight" "" 10
 # Where the scripts' time goes (speed.txt), only when asked.
 [[ " $ONLY " == *" speed "* ]] && run speed "speed" "find: '${QA_FIND:-}'," 25
+# Single late frames while walking (walk.txt), only when asked.
+[[ " $ONLY " == *" walk "* ]] && run walk "walk" "" 25
 # The same on a slow phone, and both with the preload in QA_WRAP_OLD (main's).
 [[ " $ONLY " == *" speedslow "* ]] && SLOW=6 run speedslow "speed" "find: '${QA_FIND:-}'," 25
 [[ " $ONLY " == *" speedold "* ]] && WRAP=$QA_WRAP_OLD run speedold "speed" "find: '${QA_FIND:-}'," 25

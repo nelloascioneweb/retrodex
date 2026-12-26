@@ -101,3 +101,108 @@ module QA
 		end
 	end
 end
+
+# Single frames that come late while the player walks, seen as a jerk ("walk").
+# The average hides them: Opalo on Nello's iPad ran at 36.5-39 of 40 frames per
+# second with half of each frame to spare. Results in walk.txt, for the first
+# map and the ones with the most events:
+#   how long the scripts of a frame take: the usual one, one in 20, one in 100,
+#   the longest; how many are over 3 times the usual, how many of those had
+#   Ruby freeing memory, and how many came at the end of a step.
+# Then the same walk with every call timed (slower, so only to compare calls):
+# what the longest frames were doing.
+module QA
+	class << self
+		def walk_maps
+			most = map_ids.sort_by { |i| -load_data(format('Data/Map%03d.rxdata', i)).events.size }.first(3)
+			[$game_map.map_id, *most].uniq
+		end
+
+		def walk_to(id)
+			map = load_data(format('Data/Map%03d.rxdata', id))
+			$game_temp.player_new_map_id = id
+			$game_temp.player_new_x = map.width / 2
+			$game_temp.player_new_y = map.height / 2
+			$game_temp.player_new_direction = 2
+			$scene.transfer_player
+			$game_temp.transition_processing = false
+			Graphics.transition(0)
+		end
+
+		# Each frame: [ms of the scripts, ms freeing memory, end of a step?]
+		def walk_frames(count)
+			$game_player.instance_variable_set(:@through, true)
+			frames = Array.new(count)
+			count.times do |i|
+				$qa_dir = (i / 90).even? ? 4 : 6
+				Graphics.qa_update
+				Input.update
+				at = [$game_player.x, $game_player.y]
+				gc, t = GC.stat(:time), speed_clock
+				yield true if block_given?
+				$scene.update
+				yield false if block_given?
+				frames[i] = [(speed_clock - t) * 1000, GC.stat(:time) - gc, at != [$game_player.x, $game_player.y]]
+			end
+			frames
+		ensure
+			$qa_dir = nil
+		end
+
+		def walk_calls(count)
+			main, stack, totals, kept = Thread.current, [], nil, []
+			tp = TracePoint.new(:call, :c_call, :return, :c_return) do |e|
+				next unless totals && Thread.current == main
+				if e.event == :call || e.event == :c_call
+					stack << speed_clock
+				elsif (from = stack.pop)
+					ms = (speed_clock - from) * 1000
+					totals["#{e.defined_class}##{e.method_id}"] += ms if ms > 0.2
+				end
+			end
+			begin
+				frames = walk_frames(count) do |start|
+					if start
+						stack.clear
+						totals = Hash.new(0)
+						tp.enable
+					else
+						tp.disable
+						kept << totals
+						totals = nil
+					end
+				end
+			ensure
+				tp.disable
+			end
+			frames.each_index.sort_by { |i| -frames[i][0] }.first(6).each do |i|
+				log('walk', format('  frame %d: %.1f ms, memory %d ms%s', i, *frames[i].first(2), frames[i][2] ? ', end of a step' : ''))
+				kept[i].sort_by { |_, v| -v }.first(14).each { |k, v| log('walk', format('    %6.1f ms  %s', v, k)) }
+			end
+		end
+
+		def part_walk
+			setup_game
+			Object.class_eval { def pbGetTimeNow; Time.local(2026, 12, 25, 12, 30, 0); end }
+			Input.singleton_class.prepend(Module.new do
+				%i[dir4 dir8].each { |m| define_method(m) { $qa_dir || super() } }
+			end)
+			walk_maps.each do |id|
+				log('cur', "walk #{id}")
+				walk_to(id)
+				walk_frames(60)
+				frames = walk_frames(900)
+				times = frames.map(&:first).sort
+				usual = times[times.size / 2]
+				late = frames.select { |f| f[0] > [usual * 3, 10].max }
+				log('walk', format("map %d, %d events: scripts %.1f ms, one in 20 %.1f, one in 100 %.1f, longest %.1f; late %d of %d, %d freeing memory (to %d ms), %d at the end of a step",
+					id, $game_map.events.size, usual, times[times.size * 95 / 100], times[times.size * 99 / 100], times[-1],
+					late.size, frames.size, late.count { |f| f[1] > 3 }, frames.map { |f| f[1] }.max, late.count { |f| f[2] }))
+				log('cur', "walk calls #{id}")
+				walk_calls(270)
+			end
+		ensure
+			$qa_dir = nil
+		end
+	end
+end
