@@ -9324,6 +9324,116 @@ module RetrodexEmptyTiles
 end
 # <<< retrodex-empty-tiles
 
+# >>> retrodex-battle-pictures (tested by modules/retrodex-engine/test/retrodex_battle_pictures_test.rb)
+# The Pokemon of the Elite Battle scripts (Re:Union, Sevii, Xenoverse and
+# others): on every frame the game drew the current step of the animation on a
+# bitmap again and made two new copies of it, one for the Pokemon and one for
+# its shadow, also when the step was the same. Four new textures a frame, left
+# to Ruby to free. Now a step already on the bitmap is not drawn again, and
+# each sprite keeps its copy of every step.
+# What draws on a source, on that bitmap or on a copy is counted there: a
+# picture changed by a move's animation is never taken for the game's.
+module RetrodexBattlePictures
+	# Points kept by one sprite (6 MB); past them only the last step is kept.
+	ROOM = 1_500_000
+	Made = Struct.new(:from, :from_count, :how, :count)
+	Kept = Struct.new(:from, :from_count, :how, :copy, :count)
+	Set = Struct.new(:buffer, :list, :full)
+
+	# Added to the bitmaps used here only, not to the class Bitmap.
+	module Counted
+		attr_accessor :retrodex_made
+
+		def retrodex_count
+			@retrodex_count ||= 0
+		end
+
+		%i[blt stretch_blt fill_rect gradient_fill_rect clear clear_rect set_pixel hue_change
+		   draw_text blur radial_blur raw_data= replace_raw mask play goto_and_play goto_and_stop
+		   add_frame remove_frame next_frame previous_frame hires=].each do |m|
+			next unless Bitmap.method_defined?(m)
+			define_method(m) do |*a, **k, &b|
+				@retrodex_count = retrodex_count + 1
+				k.empty? ? super(*a, &b) : super(*a, **k, &b)
+			end
+		end
+	end
+
+	REDRAW = /^([ \t]*)(@tempBmp|@actualBitmap)\.clear[ \t]*(\r?\n)((?:[ \t]*(?:#[^\n]*|x, y, w, h = self\.box[ \t]*\r?)\n)*)([ \t]*)\2\.(blt|stretch_blt)\(([^\n]*)\)[ \t]*(?=\r?$)/
+	COPY = /(?<![\w@])(@sprite|@shadow|self)\.bitmap[ \t]*=[ \t]*(@bitmap|@substitute|@animatedBitmap)\.bitmap\.clone\b/
+
+	class << self
+		def fix(src)
+			return nil if !src.is_a?(String) || src.include?('RetrodexBattlePictures')
+			out = src.gsub(REDRAW) { "#{$3}#{$4}#{$5}RetrodexBattlePictures.redraw(#{$2}, :#{$6}, #{$7})" }
+			out = out.gsub(COPY) { "#{$1}.bitmap = RetrodexBattlePictures.copy(#{$2}.bitmap, #{$1})" }
+			out == src ? nil : out
+		end
+
+		# The bitmap emptied and drawn, unless that is what it already shows.
+		def redraw(buffer, how, *args)
+			from = args.find { |a| a.is_a?(Bitmap) }
+			known = plain?(buffer) && plain?(from) && !from.equal?(buffer)
+			if known
+				count(buffer)
+				count(from)
+				note = [how] + args.map { |a| a.equal?(from) ? nil : a.is_a?(Rect) ? [a.x, a.y, a.width, a.height] : a }
+				made = made(buffer)
+				return if made && made.from.equal?(from) && made.how == note
+			end
+			buffer.clear
+			buffer.__send__(how, *args)
+			buffer.retrodex_made = Made.new(from, from.retrodex_count, note, buffer.retrodex_count) if known
+		end
+
+		# The sprite's own copy of what the bitmap shows now.
+		def copy(buffer, sprite)
+			return buffer.clone unless plain?(buffer) && sprite
+			count(buffer)
+			made = made(buffer) || Made.new(buffer, buffer.retrodex_count, nil, 0)
+			set = sprite.instance_variable_get(:@retrodex_pictures)
+			set = sprite.instance_variable_set(:@retrodex_pictures, Set.new(buffer, [], false)) unless set && set.buffer.equal?(buffer)
+			set.list.reject! { |k| !good?(k) }
+			kept = set.list.find { |k| k.from.equal?(made.from) && k.how == made.how }
+			unless kept
+				copy = buffer.clone
+				count(copy)
+				kept = Kept.new(made.from, made.from_count, made.how, copy, copy.retrodex_count)
+				# The copies dropped are left to Ruby, as the game does: something else may show them.
+				set.list.pop if set.full
+				set.full = (set.list.size + 1) * buffer.width * buffer.height > ROOM
+				set.list.push(kept)
+			end
+			# The engine does nothing when given the bitmap it has; a new one shows all of itself.
+			sprite.src_rect.set(0, 0, kept.copy.width, kept.copy.height) if sprite.bitmap.equal?(kept.copy)
+			kept.copy
+		end
+
+		private
+
+		def plain?(bitmap)
+			bitmap.is_a?(Bitmap) && !bitmap.disposed? && !(bitmap.respond_to?(:animated?) && bitmap.animated?) &&
+				!(bitmap.respond_to?(:hires) && bitmap.hires)
+		end
+
+		def count(bitmap)
+			bitmap.extend(Counted) unless bitmap.is_a?(Counted)
+		end
+
+		# How the bitmap was drawn, if nothing touched it or its source since.
+		def made(buffer)
+			made = buffer.retrodex_made
+			made if made && made.count == buffer.retrodex_count && !made.from.disposed? && made.from_count == made.from.retrodex_count
+		end
+
+		def good?(kept)
+			!kept.copy.disposed? && kept.count == kept.copy.retrodex_count &&
+				!kept.from.disposed? && kept.from_count == kept.from.retrodex_count
+		end
+	end
+end
+# <<< retrodex-battle-pictures
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # >>> retrodex-steady-waiter (tested by modules/retrodex-engine/test/retrodex_steady_waiter_test.rb)
 # Elite Battle: DX (Re:Union and others) paces its battle animations by the
@@ -9573,6 +9683,10 @@ module RetrodexEssentialsFixes
 	def self.fix_bush(src); RetrodexBush.fix(src); end
 	def self.fix_empty_tiles(src); RetrodexEmptyTiles.fix(src); end
 
+	def self.fix_battle_pictures(src)
+		RetrodexBattlePictures.fix(src)
+	end
+
 	def self.fix_battle_waiter(src)
 		RetrodexSteadyWaiter.fix(src)
 	end
@@ -9593,6 +9707,7 @@ module RetrodexEssentialsFixes
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
 		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
+		[:fix_battle_pictures, 'battle pictures copied once for each step'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
