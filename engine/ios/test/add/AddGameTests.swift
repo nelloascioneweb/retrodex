@@ -62,6 +62,12 @@ final class AddGameTests: XCTestCase {
     return below.exists ? below : app.buttons[name].firstMatch
   }
 
+  /// The options of a game, by holding its card: the small "⋯" on it is one element with the card.
+  func menu(of name: String) {
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+    reach(card, "the card of \(name)", scroll: true).press(forDuration: 1.2)
+  }
+
   /// The app on its Library, with the guide out of the way.
   func open() {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
@@ -108,7 +114,7 @@ final class AddGameTests: XCTestCase {
   func test4GameMenu() throws {
     open()
     tab("Libreria").tap()
-    reach(app.buttons["Opzioni"].firstMatch, "options of the game").tap()
+    menu(of: "Test")
     reach(app.buttons["Rinomina"].firstMatch, "rename")
     let delete = app.buttons["Elimina gioco"].firstMatch
     reach(app.buttons["Annulla"].firstMatch, "close the menu")
@@ -180,7 +186,7 @@ final class AddGameTests: XCTestCase {
     try add("ADD_TYPE", "type")
     tab("Libreria").tap()
     // First in a page of the app: does this simulator show a keyboard at all?
-    reach(app.buttons["Opzioni"].firstMatch, "options of the game").tap()
+    menu(of: "Type Test")
     reach(app.buttons["Rinomina"].firstMatch, "rename").tap()
     let field = app.textFields.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 15), "No field for the name\n\(app.debugDescription)")
