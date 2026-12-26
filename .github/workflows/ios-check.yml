@@ -270,6 +270,7 @@ jobs:
       - name: Moving the on-screen buttons
         run: engine/ios/test/pad.sh "$DEVICE" iphone
       - name: Smooth movement
+        if: ${{ !cancelled() }}
         run: |
           # The test game runs at 40 frames per second on a 60 Hz screen: the
           # engine draws what moves at every refresh (engine/ios/patches/0112),
