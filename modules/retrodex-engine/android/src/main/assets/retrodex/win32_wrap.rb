@@ -8807,6 +8807,7 @@ module RetrodexSlotKeys
 end
 # <<< retrodex-slot-keys
 
+# >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # >>> retrodex-steady-waiter (tested by modules/retrodex-engine/test/retrodex_steady_waiter_test.rb)
 # Elite Battle: DX (Re:Union and others) paces its battle animations by the
 # clock, and draws only when it is ahead of it. A phone that needs more than
@@ -8861,7 +8862,6 @@ module RetrodexSteadyWaiter
 end
 # <<< retrodex-steady-waiter
 
-# >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # The leaning shadows of the battles made with the Elite Battle scripts
 # (Xenoverse, Opalo and others): on every picture the game copied both Pokemon
 # twice and drew each shadow again one row of pixels at a time, hundreds of
