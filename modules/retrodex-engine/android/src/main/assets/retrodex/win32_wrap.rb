@@ -7652,6 +7652,179 @@ module RetrodexCopper
 end
 # <<< retrodex-copper
 
+# >>> retrodex-void (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Void Redux 1.0.0 (Game.ini title "Pokemon Void 0.1.5", scripts title
+# "Pokemon Void", Essentials 21.1, English only). Its keys are Essentials' own,
+# except S: the battle's Scan reads it raw, and it is the page down of lists,
+# Boxes and summaries. No phone button sends it: R does it. Texts and pictures
+# name the phone's buttons.
+module RetrodexVoid
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', "Indietro. Tienilo premuto: cambi velocit\u00e0"],
+			['X', 'Menu. Attacchi: Sync. Mappa: vola'],
+			['Y', 'Menu rapido. In lotta: info. Squadra: Box'],
+			['L', "Velocit\u00e0 del gioco (1x, 1,5x, 2x)"],
+			['R', "In lotta: Scan. Elenchi: pagina gi\u00f9"],
+			['SELECT', 'Attacchi: cambia Sync. Elenchi: pagina su'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to change speed'],
+			['X', 'Menu. Fight menu: Sync. Map: fly'],
+			['Y', 'Ready menu. In battle: info. Party: Boxes'],
+			['L', 'Game speed (1x, 1.5x, 2x)'],
+			['R', 'In battle: Scan. Lists: page down'],
+			['SELECT', 'Fight menu: switch Sync. Lists: page up'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo para cambiar de velocidad"],
+			['X', "Men\u00fa. Ataques: Sync. Mapa: volar"],
+			['Y', "Men\u00fa r\u00e1pido. Combate: info. Equipo: Cajas"],
+			['L', 'Velocidad del juego (1x, 1,5x, 2x)'],
+			['R', "En combate: Scan. Listas: p\u00e1gina abajo"],
+			['SELECT', "Ataques: cambiar Sync. Listas: p\u00e1gina arriba"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour changer de vitesse'],
+			['X', 'Menu. Attaques : Sync. Carte : voler'],
+			['Y', "Menu rapide. Combat : infos. \u00c9quipe : Bo\u00eetes"],
+			['L', 'Vitesse du jeu (1x, 1,5x, 2x)'],
+			['R', 'En combat : Scan. Listes : page suivante'],
+			['SELECT', "Attaques : changer Sync. Listes : page pr\u00e9c\u00e9dente"],
+		],
+	}
+
+	MOVEMENT = [['Hold Back while moving to move at the other speed.")', 'Hold Back while moving to move at the other speed.").sub("Back") { RetrodexControls.label("B") }']]
+
+	# Plugin name in the log => its changes. The names in the texts are read
+	# when the game starts.
+	def self.key(name)
+		"\#{RetrodexControls.label('#{name}')}"
+	end
+
+	PLUGINS = [
+		['Void: help pages', [
+			['press <a>USE</a> to see its quests', "press <a>#{key('A')}</a> to see its quests"],
+			['Press <a>USE</a> when a fish', "Press <a>#{key('A')}</a> when a fish"],
+			['MASH USE to pull the marker up', "MASH #{key('A')} to pull the marker up"],
+			['press <a>Z</a> to arm Sync-Tune <g>(A switches', "press <a>#{key('X')}</a> to arm Sync-Tune <g>(#{key('SELECT')} switches"],
+			['press <a>Z</a> in the Fight menu', "press <a>#{key('X')}</a> in the Fight menu"],
+		]],
+		['Void: fishing', [
+			['press USE to hook it', "press #{key('A')} to hook it"],
+			['MASH USE to reel it in', "MASH #{key('A')} to reel it in"],
+		]],
+		['Void: the wheel', [["Press Use when the needle's on a number", "Press #{key('A')} when the needle's on a number"]]],
+		['Void: credits', [['Hold Action to speed up', "Hold #{key('X')} to speed up"], ['Back to skip")', "#{key('B')} to skip\")"]]],
+		['Void: character choice', [['BACK_HINT_TEXT = "X to go back"', "BACK_HINT_TEXT = \"#{key('B')} to go back\""]]],
+		['Void: character editor', [['"X for Done / Cancel" : "X for Done / Back"', "\"#{key('B')} for Done / Cancel\" : \"#{key('B')} for Done / Back\""]]],
+		['Void: registered items', [['mid, KEY_LABEL)', 'mid, RetrodexControls.label("Y"))']]],
+		['Void: tutorial', [["def pbVoidSpotlight(targets, text, opts = {})\n", "def pbVoidSpotlight(targets, text, opts = {})\n  text = text.gsub(/(?<=press )USE\\b/i) { RetrodexControls.label('A') } if text.is_a?(String)\n"]]],
+	]
+
+	# The keys' letters in the game's pictures are a few pixels high: no font
+	# draws them well.
+	GLYPHS = {
+		'R4' => %w[###. #..# #..# ###. #.#. #..#],
+		'X4' => %w[#..# #..# .##. .##. #..# #..#],
+		'b' => %w[#... ###. #..# #..# ###.],
+		'B5' => %w[####. #...# #...# ####. #...# #...# #...# ####.],
+		'SELECT' => ['.##.###.#...###..##.###', '#...#...#...#...#....#.', '.#..##..#...##..#....#.', '..#.#...#...#...#....#.', '..#.#...#...#...#....#.', '##..###.###.###..##..#.'],
+	}
+	CLEAR = Color.new(0, 0, 0, 0)
+
+	def self.glyph(b, x, y, name, color, shadow = nil)
+		[[shadow, 1], [color, 0]].each do |c, down|
+			next unless c
+			GLYPHS[name].each_with_index do |row, j|
+				row.each_char.with_index { |ch, i| b.fill_rect(x + i, y + j + down, 1, 1, c) if ch == '#' }
+			end
+		end
+	end
+
+	# "[ Z ] - Activate" and "[ A ] - Cycle" beside the Sync button.
+	def self.gimmick(b)
+		white, shadow = b.get_pixel(2, 271), b.get_pixel(2, 276)
+		b.fill_rect(9, 269, 5, 7, CLEAR)
+		glyph(b, 9, 269, 'X4', white, shadow)
+		b.fill_rect(0, 278, 23, 8, CLEAR)
+		glyph(b, 0, 278, 'SELECT', white, shadow)
+	end
+
+	# The X over BACK at the top right of a page.
+	def self.back(b, y)
+		white = b.get_pixel(486, y)
+		b.fill_rect(486, y, 5, 8, b.get_pixel(484, y))
+		glyph(b, 486, y, 'B5', white)
+	end
+
+	PICTURES = {
+		'UI/Scanning/fixed pos/s to scan' => lambda do |b|
+			white = b.get_pixel(17, 5)
+			RetrodexAnil.cover(b, 20, 2, 4, 6, 19)
+			glyph(b, 20, 2, 'R4', white)
+		end,
+		'UI/Scanning/fixed pos/close prompt' => lambda do |b|
+			white = b.get_pixel(458, 12)
+			b.fill_rect(458, 11, 4, 5, CLEAR)
+			glyph(b, 458, 11, 'b', white)
+		end,
+		'UI/Help/help_page' => ->(b) { back(b, 19) },
+		'UI/Trainer Card/Card BG' => ->(b) { back(b, 15) },
+	}
+	['mega evo', 'sync break', 'sync tune'].product(%w[active inactive]) { |n, s| PICTURES["UI/Gimmick Cycle/#{n}_#{s}"] = ->(b) { gimmick(b) } }
+	['Titles/start', 'UI/Naming/overlay_controls', 'UI/Battle/cursor_mega', 'UI/Battle/cursor_shift', 'UI/Voltorb Flip/Voltorb Flip bg'].each { |n| PICTURES[n] = RetrodexCopper::PICTURES[n] }
+
+	# R is also the key S, for the battle's Scan.
+	def self.add_buttons(input)
+		RetrodexCopper.add_buttons(input)
+		input.singleton_class.class_eval do
+			%i[triggerex? pressex? repeatex?].each do |m|
+				old = :"retrodex_void_#{m}"
+				next if method_defined?(old) || private_method_defined?(old)
+				alias_method old, m
+				define_method(m) { |k, *rest| send(old, k, *rest) || (k == :S ? send(old, :W, *rest) : false) }
+			end
+		end
+	end
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Void( \d[\d.]*)?\z/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		add_buttons(Input)
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('UI_Options', 'Void: no PC options', RetrodexCopper::OPTIONS)
+		patch.call('UI_Options', 'Void: other speed with B', MOVEMENT)
+		patch.call('UI_TextEntry', 'Void: names with the letters on screen', RetrodexCopper::TEXT_ENTRY)
+		patch.call('UI_ReadyMenu', 'Void: Ready menu on Y', RetrodexCopper::READY)
+		patch.call('UI_Party', 'Void: Boxes with Y', RetrodexCopper::PARTY)
+		patch.call('UI_RegionMap', 'Void: fly with X', RetrodexCopper::REGION_MAP)
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		if patch.call('UI_Controls', 'Void: phone controls page', replace: RetrodexCopper::CONTROLS)
+			RetrodexControls.replace_picture(RetrodexCopper::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		end
+		PICTURES.each do |name, draw|
+			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
+			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+		end
+		RetrodexSource.log('Void: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Void controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-void
+
 # >>> retrodex-sevii (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Pokemon HGSS: Sevii Islands Final 1.2.0 (Essentials 16.2, English only). Its
 # own page to set the keys leaves L, R, Y and SELECT of the phone without a job,
@@ -8708,6 +8881,9 @@ module RetrodexKeyTexts
 			[/press D to access your(\s+)PC/, 'press Y to access your\1PC'],
 			[/(?<=hold )ESC\b|\bESC(?=\s+to close)/, 'B'],
 		],
+		'RetrodexVoid' => [
+			[/hitting the enter button/, 'pressing A'],
+		],
 		# The mining game and the tile puzzles.
 		'RetrodexSevii' => [
 			[/Press Z(?= to toggle between)/, 'Press X'],
@@ -9194,7 +9370,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexSevii, RetrodexOneShot]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexOneShot]
 	end
 
 	def self.rows
@@ -9462,6 +9638,7 @@ RetrodexSolar.run
 RetrodexAfricanvs.run
 RetrodexGadir.run
 RetrodexCopper.run
+RetrodexVoid.run
 RetrodexSevii.run
 RetrodexOneShot.run
 # After the games' own changes, which look for the original code.

@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1791,6 +1791,56 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal 7, RetrodexOneShot.step(0, -1, 9)
     assert_equal [0, 1, 2, 3, 4, 5, 6], [0, 1, 3, 4, 5, 6, 7].map { |i| RetrodexOneShot.row(i) }
     assert_equal "Skip Text (R)", RetrodexOneShot.setting("Skip Text (R)")
+  end
+
+  # Pokemon Void: R is the page down and the battle's Scan (raw key S).
+  def test_void_buttons
+    pad = Module.new do
+      def self.down=(k) @down = k end
+      %i[trigger? press? repeat? release? triggerex? pressex? repeatex?].each { |m| define_singleton_method(m) { |b, *_| @down == b } }
+    end
+    2.times { RetrodexVoid.add_buttons(pad) }
+    pad.down = Input::R
+    assert pad.trigger?(Input::Y)
+    pad.down = :W
+    assert pad.triggerex?(:S)
+    assert pad.pressex?(:S)
+    assert pad.triggerex?(:W)
+    refute pad.triggerex?(:D)
+    pad.down = :S
+    assert pad.triggerex?(:S)
+    refute pad.triggerex?(:W)
+  end
+
+  def test_void_texts
+    line = {
+      'Void: help pages' => ['x = "press <a>USE</a> to see its quests. Press <a>USE</a> when a fish. MASH USE to pull the marker up. press <a>Z</a> to arm Sync-Tune <g>(A switches. press <a>Z</a> in the Fight menu"',
+                             "press <a>A</a> to see its quests. Press <a>A</a> when a fish. MASH A to pull the marker up. press <a>X</a> to arm Sync-Tune <g>(SELECT switches. press <a>X</a> in the Fight menu"],
+      'Void: fishing' => ['x = "press USE to hook it. MASH USE to reel it in"', "press A to hook it. MASH A to reel it in"],
+      'Void: the wheel' => [%q(x = "Press Use when the needle's on a number"), "Press A when the needle's on a number"],
+      'Void: character choice' => ['BACK_HINT_TEXT = "X to go back"', "B to go back"],
+      'Void: character editor' => ['@room_mode ? "X for Done / Cancel" : "X for Done / Back"', "B for Done / Back"],
+      'Void: credits' => ['x = ("Hold Action to speed up - Back to skip")', "Hold X to speed up - B to skip"],
+    }
+    plugins = RetrodexVoid::PLUGINS.to_h
+    line.each { |name, (code, out)| assert_equal out, eval(RetrodexSource.apply(code, plugins[name], "test")), name }
+    out = RetrodexSource.apply("def pbVoidSpotlight(targets, text, opts = {})\n  text\nend\n", plugins['Void: tutorial'], "test")
+    obj = Object.new
+    obj.instance_eval(out.sub('def ', 'def self.'))
+    assert_equal "Walk up to a Quest Board and press A to see it. Use it.", obj.pbVoidSpotlight(2, "Walk up to a Quest Board and press USE to see it. Use it.")
+    assert_nil obj.pbVoidSpotlight(2, nil)
+    move = '_INTL("Choose your movement speed. Hold Back while moving to move at the other speed.")'
+    def obj._INTL(t) t end
+    assert_equal "Choose your movement speed. Hold B while moving to move at the other speed.", obj.instance_eval(RetrodexSource.apply(move, RetrodexVoid::MOVEMENT, "test"))
+  end
+
+  def test_void_page_and_pictures
+    assert_equal %w[en es fr it], RetrodexVoid::ROWS.keys.sort
+    assert_equal [RetrodexCopper::ROWS['en'].map(&:first)], RetrodexVoid::ROWS.values.map { |r| r.map(&:first) }.uniq
+    assert_equal 15, RetrodexVoid::PICTURES.length
+    assert RetrodexVoid::PICTURES.values.all? { |d| d.respond_to?(:call) }
+    RetrodexVoid::GLYPHS.each { |n, g| assert_equal 1, g.map(&:length).uniq.length, n }
+    refute RetrodexVoid.game?
   end
 
   # Pokemon Copper: the options, the texts and the phone's buttons.
