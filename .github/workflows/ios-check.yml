@@ -6,6 +6,11 @@ name: iOS simulator check
 
 on:
   workflow_dispatch:
+    inputs:
+      app_run:
+        description: "Run of this workflow whose app to use, instead of building one (only the tests changed)"
+        required: false
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -24,6 +29,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # the app of another run (input app_run)
 
 concurrency:
   group: ios-check-${{ github.ref }}
@@ -57,6 +63,7 @@ jobs:
             engine/ios/test/handheld/ds/flash-bank.gba
 
   build:
+    if: ${{ !inputs.app_run }}
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
     # Intel: a machine is free much sooner than with an Apple chip, which only
     # the simulator needs. The app is built for Apple chips all the same.
@@ -103,7 +110,7 @@ jobs:
 
   simulator:
     needs: [ds-rom, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run) }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -111,6 +118,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ios-simulator-app
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Unpack the app
         run: |
           mkdir -p ios/build/Build/Products/Release-iphonesimulator
@@ -166,25 +175,6 @@ jobs:
           echo "--- app log (filtered)"
           grep -vE "\((CoreFoundation|AudioToolbox|AudioToolboxCore|libEmbeddedSystemAUs.dylib|CoreAudio|caulk|UIKitCore|FrontBoardServices|RunningBoardServices|BaseBoard|CFNetwork|libsystem_info.dylib|Network|CoreMotion|GameController)\)" app.log | tail -150 || true
           [ -z "$FAILED" ]
-      - name: Smooth movement
-        run: |
-          # The test game runs at 40 frames per second on a 60 Hz screen: the
-          # engine draws what moves at every refresh (engine/ios/patches/0112),
-          # so more pictures than frames. It counts them once a minute.
-          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
-          SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_FRAMES=3600 \
-            xcrun simctl launch --stdout="$PWD/shots/smooth-stdout.txt" --stderr="$PWD/shots/smooth-stderr.txt" \
-            "$DEVICE" io.github.nelloascioneweb.retrodex
-          LINE=
-          for i in $(seq 1 40); do
-            sleep 3
-            LINE=$(grep -h "\[Retrodex\] frame:" shots/smooth-stdout.txt shots/smooth-stderr.txt | tail -1 || true)
-            [ -z "$LINE" ] || break
-          done
-          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
-          echo "${LINE:-no line with the frame times}"
-          SMOOTH=$(sed -n 's/.*smooth \([0-9]*\),.*/\1/p' <<<"$LINE")
-          [ "${SMOOTH:-0}" -gt 2600 ] || { echo "::error::the movement does not follow the screen"; tail -40 shots/smooth-stdout.txt shots/smooth-stderr.txt; exit 1; }
       - name: Error dialog becomes a report
         run: |
           # A Ruby error that stops the game shows the engine's error dialog;
@@ -279,6 +269,28 @@ jobs:
           PY
       - name: Moving the on-screen buttons
         run: engine/ios/test/pad.sh "$DEVICE" iphone
+      - name: Smooth movement
+        run: |
+          # The test game runs at 40 frames per second on a 60 Hz screen: the
+          # engine draws what moves at every refresh (engine/ios/patches/0112),
+          # so more pictures than frames. It counts them once a minute. Drawn
+          # without a GPU, a picture as sharp as the phone's takes longer than a
+          # refresh (18 ms) and the engine rightly gives up: fewer points here.
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_FRAMES=3600 \
+          SIMCTL_CHILD_SDL_VIDEO_HIGHDPI_DISABLED=1 \
+            xcrun simctl launch --stdout="$PWD/shots/smooth-stdout.txt" --stderr="$PWD/shots/smooth-stderr.txt" \
+            "$DEVICE" io.github.nelloascioneweb.retrodex
+          LINE=
+          for i in $(seq 1 40); do
+            sleep 3
+            LINE=$(grep -h "\[Retrodex\] frame:" shots/smooth-stdout.txt shots/smooth-stderr.txt | tail -1 || true)
+            [ -z "$LINE" ] || break
+          done
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          echo "${LINE:-no line with the frame times}"
+          SMOOTH=$(sed -n 's/.*smooth \([0-9]*\),.*/\1/p' <<<"$LINE")
+          [ "${SMOOTH:-0}" -gt 2600 ] || { echo "::error::the movement does not follow the screen"; tail -40 shots/smooth-stdout.txt shots/smooth-stderr.txt; exit 1; }
       - name: iPad
         if: ${{ !cancelled() }}
         run: |
