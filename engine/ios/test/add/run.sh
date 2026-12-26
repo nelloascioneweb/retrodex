@@ -34,6 +34,7 @@ xcrun simctl list runtimes
 for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts JSON.parse(STDIN.read)["runtimes"].select{|r| r["platform"]=="iOS"}.group_by{|r| r["version"].to_i}.values.map{|v| v.max_by{|r| Gem::Version.new(r["version"])}["identifier"]}'); do
   for TYPE in "iPhone SE (3rd generation)" "iPhone 16 Pro Max" "iPad (10th generation)"; do
     [[ $TYPE == *"${ADD_ONLY:-}"* ]] || continue
+    TRIED=1
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
@@ -103,4 +104,5 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     xcrun simctl delete "$DEVICE"
   done
 done
+[ -n "${TRIED:-}" ] || { echo "::error::no device has \"${ADD_ONLY:-}\" in its name"; exit 1; }
 [ -z "$FAILED" ]
