@@ -38,6 +38,9 @@ module RetrodexReload
 		done.size
 	end
 end
+# A game that watches a global variable (trace_var, see RetrodexSolar::BUGS)
+# leaves its watcher behind too, and it would run in the next game.
+global_variables.each { |g| untrace_var(g) rescue nil }
 begin
 	n = RetrodexReload.clean
 	System.puts("[Retrodex] hooks of the previous game switched off: #{n}") if n > 0 && defined?(System)
@@ -6772,7 +6775,10 @@ module RetrodexSolar
 		['PItem_ItemEffects', [['if !scene.pbIsOpposing?(attacker.index)', 'if !battler.battle.pbIsOpposing?(battler.index)']]],
 		# Its own error window expects RPG Maker's names in the trace and failed
 		# here, hiding what went wrong: the engine's window shows it.
-		['Marin Scripting Utilities', [["  trace = ex.backtrace || caller\n  script_id =", "  raise ex\n  trace = ex.backtrace || caller\n  script_id ="]]],
+		['Marin Scripting Utilities', [["  trace = ex.backtrace || caller\n  script_id =", "  raise ex\n  trace = ex.backtrace || caller\n  script_id ="],
+			# It looks at every new $scene. "break" ended this proc in Ruby 1.8;
+			# now it is an error, which stopped the game when $scene became nil.
+			["trace_var(:$scene, proc do |object|\n  break unless object\n", "trace_var(:$scene, proc do |object|\n  next unless object\n"]]],
 		# Deleting a Pokemon from the storage by box and place.
 		['Pokemon_Storage', [['getCurrentStorage.pbDelete(pkmn)', 'getCurrentStorage.pbDelete(box,index)']]],
 		# Summary of a Pokemon met in a place without a name.
@@ -6916,7 +6922,13 @@ module RetrodexAfricanvs
 		 "      if !@button.bitmap || @retrodex_turbo != bitmap_path\n        @button.bitmap = Bitmap.new(bitmap_path)\n        @retrodex_turbo = bitmap_path\n      end\n"],
 	]
 
+	# Luka's title screen: when its music ended the game was reset, which loads
+	# all its scripts again in the same Ruby. They are not made for that (the
+	# game stopped with an error): the title stays and its music goes on.
+	TITLE = [["RESTART_TITLE = true\n", "RESTART_TITLE = false\n"]]
+
 	BUGS = [
+		['pantalla de titulo luka', TITLE],
 		# Random mode: its moves, with a name that Ruby 1.8 looked for outside too.
 		['Random pokes', [['rand(PBMoves::PBMoves.maxValue', 'rand(PBMoves.maxValue']] * 4],
 		# Ruby 1.8's size of a text was in bytes: today's is in letters.
@@ -7658,6 +7670,8 @@ module RetrodexSevii
 	BUGS = [
 		# Its own error window hides what went wrong: the engine's shows it.
 		["Marin's Utilities", RetrodexSolar::BUGS.assoc('Marin Scripting Utilities')[1]],
+		# Left alone on the title until its music ended, the game closed.
+		['Title Screen', RetrodexAfricanvs::TITLE],
 		# Guard Spec. used in battle.
 		['PItem_ItemEffects', RetrodexSolar::BUGS.assoc('PItem_ItemEffects')[1]],
 		# Deleting a Pokemon from the storage by box and place.

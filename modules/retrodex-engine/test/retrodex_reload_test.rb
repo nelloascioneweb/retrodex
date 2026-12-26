@@ -40,6 +40,18 @@ class RetrodexReloadTest < Minitest::Test
     reset_after_game rescue nil
   end
 
+  # A variable watched by the first game is not watched in the second one.
+  def test_watchers_of_the_first_game_are_gone
+    seen = []
+    trace_var(:$rdx_watched, proc { |v| seen << v })
+    $rdx_watched = 1
+    eval(SECTION, TOPLEVEL_BINDING, PRELOAD)
+    $rdx_watched = 2
+    assert_equal [1], seen
+  ensure
+    untrace_var(:$rdx_watched)
+  end
+
   def test_live_modules_are_kept
     m = Module.new { def rdx_live; 1 end }
     Object.const_set(:RdxLive, m)

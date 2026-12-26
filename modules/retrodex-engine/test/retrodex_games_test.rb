@@ -1861,6 +1861,30 @@ class RetrodexGamesTest < Minitest::Test
     }.each { |old, new| assert_equal new, fix.(old) }
   end
 
+  # Sevii Islands, Solar Light: the proc that looks at every new $scene ended
+  # with "break", an error in current Ruby when $scene becomes nil.
+  def test_scene_watcher_accepts_nil
+    changes = RetrodexSolar::BUGS.assoc("Marin Scripting Utilities")[1]
+    assert_same changes, RetrodexSevii::BUGS.assoc("Marin's Utilities")[1]
+    src = "  trace = ex.backtrace || caller\n  script_id = 1\ntrace_var(:$scene, proc do |object|\n  break unless object\n  $rdx_seen = object\nend)\n"
+    watcher = ->(code) { code[/^trace_var.*/m].gsub("$scene", "$rdx_scene") }
+    eval(watcher.(src))
+    assert_raises(LocalJumpError) { $rdx_scene = nil }
+    untrace_var(:$rdx_scene)
+    eval(watcher.(RetrodexSource.apply(src, changes, "test")))
+    $rdx_scene = 5
+    $rdx_scene = nil
+    assert_equal 5, $rdx_seen
+  ensure
+    untrace_var(:$rdx_scene)
+  end
+
+  def test_title_does_not_reset
+    assert_same RetrodexAfricanvs::TITLE, RetrodexSevii::BUGS.assoc("Title Screen")[1]
+    assert_same RetrodexAfricanvs::TITLE, RetrodexAfricanvs::BUGS.assoc("pantalla de titulo luka")[1]
+    assert_equal "RESTART_TITLE = false\n", RetrodexSource.apply("RESTART_TITLE = true\n", RetrodexAfricanvs::TITLE, "test")
+  end
+
   # HGSS Sevii Islands: buttons, options, music and the game's own errors.
   def test_sevii_changes
     out = RetrodexSource.apply("    def buttonToKey(button)\n      [1]\n    end\n", RetrodexSevii::CONTROLS, "test")
@@ -2020,7 +2044,7 @@ class RetrodexGamesTest < Minitest::Test
     summary = "x\n mapname = INTL(\"a\")\n mapname = INTL(\"b\")\n"
     bugs = RetrodexSolar::BUGS.to_h
     refute_match(/= INTL\(/, RetrodexSource.apply(summary, bugs["PScreen_Summary"], "test"))
-    assert_includes RetrodexSource.apply("  trace = ex.backtrace || caller\n  script_id = 1", bugs["Marin Scripting Utilities"], "test"), "raise ex\n"
+    assert_includes RetrodexSource.apply("  trace = ex.backtrace || caller\n  script_id = 1", bugs["Marin Scripting Utilities"][0, 1], "test"), "raise ex\n"
     assert_includes RetrodexSource.apply("getCurrentStorage.pbDelete(pkmn)", bugs["Pokemon_Storage"], "test"), "(box,index)"
     assert_includes RetrodexSource.apply("if !scene.pbIsOpposing?(attacker.index)", bugs["PItem_ItemEffects"], "test"), "battler.battle"
     refute RetrodexSolar.game?
