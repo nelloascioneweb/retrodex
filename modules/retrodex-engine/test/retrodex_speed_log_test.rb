@@ -26,7 +26,7 @@ class RetrodexSpeedLogTest < Minitest::Test
   def setup
     System::LOG.clear
     RetrodexSpeed.speed = 1
-    RetrodexSpeedLog.instance_eval { @last = nil; @frames = @late = @late_gc = 0; @time = @scripts = @longest = @longest_gc = 0.0 }
+    RetrodexSpeedLog.instance_eval { @last = @walk = nil; @walks = 0; @frames = @late = @late_gc = 0; @time = @scripts = @longest = @longest_gc = 0.0 }
   end
 
   # seconds of play at that speed, with that time in the scripts.
@@ -74,6 +74,13 @@ class RetrodexSpeedLogTest < Minitest::Test
       end
     end
     assert_equal ["[Retrodex] late frames: 5 in a minute, the longest 120 ms; 2 while Ruby freed memory, to 80 ms"], System::LOG
+  end
+
+  def test_walking_is_noted_after_a_few_steps
+    RetrodexSpeedLog.stub(:walking?, true) do
+      play(30, 30, 0.03)
+    end
+    assert_equal ["[Retrodex] walking: 30 of 40 frames per second, scripts 30.0 ms a frame (most 30, engine 3); 0 of 300 late, 0 by the scripts"] * 2, System::LOG
   end
 
   def test_update_still_answers_when_the_game_wraps_it

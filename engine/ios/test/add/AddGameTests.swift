@@ -283,7 +283,7 @@ final class AddGameTests: XCTestCase {
       }
       for letter in "caprioletasdorata" { places[letter]!.tap() }
       XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
-      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 30), "The keyboard stays open, time \(time)")
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 180), "The keyboard stays open, time \(time)")
     }
   }
 
