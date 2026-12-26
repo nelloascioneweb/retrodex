@@ -18,6 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'accents-'));
 const FILES = `/data/data/${APP}/files`;
 // The app sees the save that is already there, and asks.
 const RESUME = 'Go on from there';
+const PLAY = /^\W*(play|continue)\W*$/i;
 const GAMES = ['Ópalo V2.10', 'Pokémon Añil çüß', 'Plain Game'];
 
 const saveOf = (game) => sh(`cat "${FILES}/saves/${game}/Game.rxdata" 2>/dev/null || true`).trim();
@@ -83,6 +84,7 @@ for (const game of GAMES) {
     const folder = await add(game);
     console.log('imported in', folder);
     await tap(RESUME);
+    await tap(PLAY);
     await plays(game, 'plays 5');
     await wait(6000);
     sh(`am force-stop ${APP}`);
@@ -104,6 +106,24 @@ for (const game of GAMES) {
       adb('push', conf, `${FILES}/saves/${game}/mkxp.json`);
       const owner = sh(`stat -c %U ${FILES}`).trim();
       sh(`mkdir -p "${FILES}/saves/${game}"; [ -s "${FILES}/saves/${game}/Game.rxdata" ] || printf 'plays 4' > "${FILES}/saves/${game}/Game.rxdata"; chown -R ${owner}:${owner} ${FILES}/saves; restorecon -R ${FILES}/saves`);
+      const pre = join(tmp, 'pre.rb');
+      const ota = `${FILES}/retrodex/win32_wrap.ota.rb`;
+      const text = sh(`cat ${ota}`);
+      if (!text.startsWith('# TRIAL')) {
+        writeFileSync(pre, `# TRIAL
+class << Dir
+	alias retrodex_plain_pwd pwd
+	def pwd
+		dir = retrodex_plain_pwd
+		utf8 = dir.dup.force_encoding('UTF-8')
+		utf8.valid_encoding? ? utf8 : dir
+	end
+	alias getwd pwd
+end if Encoding.find('filesystem') == Encoding::US_ASCII
+` + text);
+        adb('push', pre, ota);
+        sh(`chown ${owner}:${owner} ${ota}; restorecon ${ota}`);
+      }
       sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath '${folder}'`);
       await plays(game, 'plays 5');
       console.log('TRIAL works with rubyLoadpath');
