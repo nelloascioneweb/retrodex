@@ -7721,6 +7721,14 @@ module RetrodexVoid
 		['Void: fishing', [
 			['press USE to hook it', "press #{key('A')} to hook it"],
 			['MASH USE to reel it in', "MASH #{key('A')} to reel it in"],
+			['Mash USE to reel it in', "Mash #{key('A')} to reel it in"],
+			['"BACK: let it go"', "\"#{key('B')}: let it go\""],
+		]],
+		['Void: the whisk', [['Mash the Use button to whisk', "Mash #{key('A')} to whisk"], ['WHISK! Mash Use!', "WHISK! Mash #{key('A')}!"]]],
+		['Void: Pokedex forms', [
+			['[["Z", _INTL("Forms")]]', "[[\"#{key('X')}\", _INTL(\"Forms\")]]"],
+			['[["Z", _INTL("Shiny / Anomaly")]]', "[[\"#{key('X')}\", _INTL(\"Shiny / Anomaly\")]]"],
+			['["USE", _INTL("Browse")]', "[\"#{key('A')}\", _INTL(\"Browse\")]"],
 		]],
 		['Void: the wheel', [["Press Use when the needle's on a number", "Press #{key('A')} when the needle's on a number"]]],
 		['Void: credits', [['Hold Action to speed up', "Hold #{key('X')} to speed up"], ['Back to skip")', "#{key('B')} to skip\")"]]],

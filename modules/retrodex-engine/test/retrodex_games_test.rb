@@ -1816,7 +1816,9 @@ class RetrodexGamesTest < Minitest::Test
     line = {
       'Void: help pages' => ['x = "press <a>USE</a> to see its quests. Press <a>USE</a> when a fish. MASH USE to pull the marker up. press <a>Z</a> to arm Sync-Tune <g>(A switches. press <a>Z</a> in the Fight menu"',
                              "press <a>A</a> to see its quests. Press <a>A</a> when a fish. MASH A to pull the marker up. press <a>X</a> to arm Sync-Tune <g>(SELECT switches. press <a>X</a> in the Fight menu"],
-      'Void: fishing' => ['x = "press USE to hook it. MASH USE to reel it in"', "press A to hook it. MASH A to reel it in"],
+      'Void: fishing' => ['x = "press USE to hook it. MASH USE to reel it in. Mash USE to reel it in! " + "BACK: let it go"', "press A to hook it. MASH A to reel it in. Mash A to reel it in! B: let it go"],
+      'Void: the whisk' => ['x = "Mash the Use button to whisk! WHISK! Mash Use!"', "Mash A to whisk! WHISK! Mash A!"],
+      'Void: Pokedex forms' => ['def _INTL(t) t end; [["Z", _INTL("Forms")]] + [["Z", _INTL("Shiny / Anomaly")]] + [["USE", _INTL("Browse")]]', [["X", "Forms"], ["X", "Shiny / Anomaly"], ["A", "Browse"]]],
       'Void: the wheel' => [%q(x = "Press Use when the needle's on a number"), "Press A when the needle's on a number"],
       'Void: character choice' => ['BACK_HINT_TEXT = "X to go back"', "B to go back"],
       'Void: character editor' => ['@room_mode ? "X for Done / Cancel" : "X for Done / Back"', "B for Done / Back"],
