@@ -1,12 +1,16 @@
 # Measures the engine's speed on real iPhones (AWS Device Farm, Nello's
 # account) with our own heavy test game. Somebody else's game never goes there.
-# Only by hand, from main: minutes on those phones can cost money. run.py starts
+# By hand from main, or by changing engine/ios/test/farm/IPHONES on the branch
+# that is preparing it: minutes on those phones can cost money. run.py starts
 # nothing once the free ones are nearly over, and the account's role
 # "retrodex-iphone" can use the farm and nothing else.
 # Secret: AWS_ACCOUNT, the account's 12 digits.
 name: Speed on real iPhones
 
 on:
+  push:
+    branches: ["claude/project-thread-qwvmg5"]
+    paths: ["engine/ios/test/farm/IPHONES"]
   workflow_dispatch:
     inputs:
       iphones:
@@ -25,7 +29,7 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ inputs.iphones && !inputs.app_run }}
+    if: ${{ github.event_name == 'push' || (inputs.iphones && !inputs.app_run) }}
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -67,7 +71,7 @@ jobs:
 
   iphones:
     needs: build
-    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run || !inputs.iphones) && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run || !inputs.iphones) && (github.ref == 'refs/heads/main' || github.event_name == 'push') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -76,7 +80,7 @@ jobs:
       id-token: write # to become the account's role, without any stored key
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - if: ${{ inputs.iphones }}
+      - if: ${{ needs.build.result == 'success' || inputs.app_run }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: farm
@@ -94,6 +98,7 @@ jobs:
           curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
           export AWS_ROLE_ARN="arn:aws:iam::$AWS_ACCOUNT:role/retrodex-iphone"
+          [ "$GITHUB_EVENT_NAME" != push ] || IPHONES=$(grep -v '^#' engine/ios/test/farm/IPHONES)
           IFS=, read -ra MODELS <<< "$IPHONES"
           if [ ${#MODELS[@]} = 0 ]; then
             python3 engine/ios/test/farm/run.py --devices
@@ -101,7 +106,7 @@ jobs:
             python3 engine/ios/test/farm/run.py farm results "${MODELS[@]}"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ always() && inputs.iphones }}
+        if: ${{ always() && (inputs.iphones || github.event_name == 'push') }}
         with:
           name: results
           path: results

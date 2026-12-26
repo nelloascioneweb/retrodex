@@ -9,8 +9,8 @@ final class FarmTests: XCTestCase {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
     app.launchEnvironment = ["RETRODEX_IMPORT_ZIP": "data:GAME", "RETRODEX_AUTOPLAY": "@imported"]
     app.launch()
-    // Five parts of 12 seconds, twice, after the import.
-    for minute in 1...5 {
+    // The single calls, then five parts of 12 seconds, twice, after the import.
+    for minute in 1...7 {
       sleep(30)
       let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
       picture.name = "speed-\(minute)"

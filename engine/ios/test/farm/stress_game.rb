@@ -1,7 +1,8 @@
 # A small game of our own that is as heavy as the big ones, to measure a real
 # iPhone without anybody else's game: no assets, only shapes drawn here.
 #   ruby stress_game.rb <output folder>
-# Five parts of 12 seconds, over and over, with the speed on the screen and in
+# First what single calls cost ("one call"), then
+# five parts of 12 seconds, over and over, with the speed on the screen and in
 # stress.txt in the saves folder:
 #   empty    nothing but the counter
 #   rows     two slanted shadows redrawn on every frame, one row at a time
@@ -90,6 +91,55 @@ main = <<~'RUBY'
   end
 
   say "== start ruby #{RUBY_VERSION} #{RUBY_PLATFORM} screen #{Graphics.width}x#{Graphics.height}"
+  # What one call costs: the time in the call, and with the picture that ends it
+  # (the phone may do the work only then). Real games make hundreds in a frame.
+  big = Bitmap.new(832, 704)
+  big.fill_rect(0, 0, 832, 704, Color.new(40, 90, 60))
+  tile = Bitmap.new(32, 32)
+  tile.fill_rect(0, 0, 32, 32, Color.new(200, 90, 60))
+  glass = Bitmap.new(32, 32)
+  glass.fill_rect(4, 4, 24, 24, Color.new(20, 90, 160, 120))
+  mon = Bitmap.new(192, 192)
+  mon.fill_rect(30, 30, 130, 130, Color.new(220, 60, 90))
+  all = Rect.new(0, 0, 32, 32)
+  at = ->(i) { [(i * 37) % 800, (i * 53) % 670] }
+  shown = Sprite.new
+  shown.bitmap = big
+  ops = {
+    'copy tile on ground' => [400, ->(i) { big.blt(*at[i], tile, all) }],
+    'copy glass on ground' => [400, ->(i) { big.blt(*at[i], glass, all) }],
+    'copy glass, half opacity' => [400, ->(i) { big.blt(*at[i], glass, all, 128) }],
+    'copy on an empty picture' => [400, ->(i) { mon.clear if i % 30 == 0; mon.blt((i % 5) * 32, (i % 30) / 5 * 32, tile, all) }],
+    'copy in turn on two pictures' => [400, ->(i) { (i.odd? ? big : mon).blt((i * 37) % 160, (i * 53) % 160, glass, all) }],
+    'stretch copy' => [200, ->(i) { x, y = at[i]; big.stretch_blt(Rect.new(x, y, 48, 48), glass, all) }],
+    'fill a line' => [400, ->(i) { big.fill_rect(*at[i], 60, 1, Color.new(i % 255, 0, 0)) }],
+    'new picture 192x192' => [100, ->(i) { b = Bitmap.new(192, 192); b.blt(0, 0, mon, mon.rect); b.dispose }],
+    'write 10 letters' => [60, ->(i) { big.draw_text(*at[i], 200, 30, "Letters #{i}") }],
+    'read a pixel, unchanged' => [2000, ->(i) { mon.get_pixel(i % 192, 90) }],
+    'read a pixel, small, changed' => [60, ->(i) { mon.blt(0, 0, glass, all); mon.get_pixel(i, 90) }],
+    'read a pixel, large, changed' => [60, ->(i) { big.blt(0, 0, glass, all); big.get_pixel(i, 90) }],
+    'set a pixel' => [400, ->(i) { mon.set_pixel(i % 192, 50, Color.new(1, 2, 3)) }],
+    'all pixels of 192x192' => [30, ->(_) { mon.blt(0, 0, glass, all); mon.raw_data }],
+    'change the hue 192x192' => [30, ->(_) { mon.hue_change(30) }]
+  }
+  ops.each do |name, (times, op)|
+    show["one call: #{name}"]
+    3.times { Graphics.update }
+    done = 0
+    a = now
+    while done < times && now - a < 2
+      op[done]
+      done += 1
+    end
+    b = now
+    Graphics.update
+    say format('one call: %s: %.3f ms (with the picture %.3f), %d calls', name, (b - a) * 1000 / done, (now - a) * 1000 / done, done)
+  rescue StandardError => e
+    say "one call: #{name}: #{e.class}: #{e.message[0, 80]}"
+  end
+  shown.dispose
+  [big, tile, glass, mon].each(&:dispose)
+
   round = 0
   loop do
     round += 1
