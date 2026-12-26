@@ -58,6 +58,8 @@ public class RetrodexEngineModule: Module {
             testLog("[retrodex] import failed: \(item): \(error)")
           }
         }
+        // RETRODEX_TEST_UPRIGHT: as with "Upright" chosen in the Settings.
+        if env["RETRODEX_TEST_UPRIGHT"] != nil { RetrodexGameLauncher.upright = true }
         if let auto = env["RETRODEX_AUTOPLAY"], !auto.isEmpty {
           // "@imported" = the game just imported above. Several games, one per
           // line, are started in turn.
@@ -154,6 +156,11 @@ public class RetrodexEngineModule: Module {
 
     Function("saveErrorReport") { (json: String) in
       RetrodexReports.save(json)
+    }
+
+    // The choice in the Settings, told before each start.
+    Function("setUpright") { (on: Bool) in
+      RetrodexGameLauncher.upright = on
     }
 
     Function("launchGame") { (path: String) in

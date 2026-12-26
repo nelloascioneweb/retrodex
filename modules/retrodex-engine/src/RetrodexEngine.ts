@@ -200,6 +200,10 @@ export type NativeEngine = {
   extractArchive?(path: string): Promise<string>;
   launchGame(path: string): void;
   setPreload?(source: string): void;
+  /** Phones and tablets from 0.2.22: RPG and GBA games with the device upright. */
+  setUpright?(on: boolean): void;
+  /** Android: false on a TV or a Chromebook, whose screen cannot stand. */
+  canPlayUpright?(): boolean;
   setOnlineSession?(json: string): void;
   engineTag?(): string;
   listErrorReports?(): { id: string; json: string }[];
@@ -547,11 +551,13 @@ export async function deleteGame(path: string): Promise<void> {
  * inside the game, such as the phone controls, use it. `firstTime`: never
  * played on this device, so the game opens on the page of its controls. `keys`:
  * the names of the keys on this computer's keyboard, by phone button.
+ * `upright`: the player holds the phone upright (not for DS games, which turn
+ * with it).
  */
 export function launchGame(
   path: string,
   language?: string,
-  { firstTime = false, keys = {} }: { firstTime?: boolean; keys?: Record<string, string> } = {}
+  { firstTime = false, keys = {}, upright = false }: { firstTime?: boolean; keys?: Record<string, string>; upright?: boolean } = {}
 ): void {
   if (!native) throw new Error('Engine not available in this build');
   // Hand the engine the preload script from this JS bundle, so fixes to it
@@ -564,7 +570,13 @@ export function launchGame(
     `$RETRODEX_KEYS = {${names.map(([button, key]) => `'${button}' => '${key}'`).join(', ')}}`,
   ];
   native.setPreload?.(`${start.join('\n')}\n${PRELOAD_SOURCE}`);
+  native.setUpright?.(upright);
   native.launchGame(path);
+}
+
+/** True where games can be played with the device upright: phones and tablets from 0.2.22. */
+export function canPlayUpright(): boolean {
+  return !!native?.setUpright && (native.canPlayUpright?.() ?? true);
 }
 
 /**

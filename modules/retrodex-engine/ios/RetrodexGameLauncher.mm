@@ -9,6 +9,7 @@ extern "C" int SDL_main(int argc, char *argv[]);
 extern "C" void SDL_SetMainReady(void);
 
 static BOOL sRunning = NO;
+static BOOL sUpright = NO;
 
 @implementation RetrodexGameLauncher
 
@@ -16,6 +17,9 @@ static BOOL sRunning = NO;
 {
   return sRunning;
 }
+
++ (BOOL)upright { return sUpright; }
++ (void)setUpright:(BOOL)upright { sUpright = upright; }
 
 + (void)setEngineEnv:(NSString *)name value:(NSString *)value
 {
@@ -32,9 +36,12 @@ static BOOL sRunning = NO;
   sRunning = YES;
   [self setEngineEnv:@"RETRODEX_GAME_PATH" value:path];
   // SDL's view controller allows only these (SDL reads hints from the
-  // environment): games are landscape, on iPad too.
+  // environment): games are landscape, on iPad too, unless the player chose
+  // to hold the phone upright.
   if (!getenv("RETRODEX_TEST_NO_ORIENT"))
-    [self setEngineEnv:@"SDL_IOS_ORIENTATIONS" value:@"LandscapeLeft LandscapeRight"];
+    [self setEngineEnv:@"SDL_IOS_ORIENTATIONS" value:sUpright ? @"Portrait" : @"LandscapeLeft LandscapeRight"];
+  // What the game before said of its picture.
+  unsetenv("RETRODEX_SIZE");
 
   // The React Native window, shown again when the game ends.
   UIWindow *appWindow = nil;

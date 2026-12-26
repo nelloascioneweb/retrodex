@@ -85,4 +85,11 @@
     <string name="pad_screens_restore_menu">Rétablir boutons et écran</string>
     <string name="pad_screens_restore_ask">Remettre boutons et écrans comme à l\'origine ?</string>
     <string name="pad_screens_all_restored">Boutons et écrans ont repris leur place d\'origine</string>
+    <!-- A game with one picture, played with the phone upright. -->
+    <string name="pad_screen_head">Boutons et écran</string>
+    <string name="pad_tab_screen">Écran</string>
+    <string name="pad_picture">Image du jeu</string>
+    <string name="pad_picture_restored">L\'image a repris sa place d\'origine</string>
+    <string name="pad_screen_restore_ask">Remettre boutons et écran comme à l\'origine ?</string>
+    <string name="pad_screen_all_restored">Boutons et écran ont repris leur place d\'origine</string>
 </resources>

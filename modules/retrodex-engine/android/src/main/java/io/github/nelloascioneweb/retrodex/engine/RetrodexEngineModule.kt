@@ -1,6 +1,10 @@
 package io.github.nelloascioneweb.retrodex.engine
 
 import android.app.Activity
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -59,7 +63,17 @@ class RetrodexEngineModule : Module() {
     return name.replace('\\', '/')
   }
   private var pendingSaves: Pair<Promise, String>? = null
+  /** The player holds the phone upright for RPG and GBA games (Settings, "Games screen"). */
+  private var upright = false
   private var pendingCover: Pair<Promise, String>? = null
+
+  /** A screen that can be held upright, with buttons to touch: not a TV, not a Chromebook. */
+  private fun canStand(): Boolean {
+    val mode = (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType
+    val features = context.packageManager
+    return mode != Configuration.UI_MODE_TYPE_TELEVISION && features.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) &&
+      !features.hasSystemFeature("org.chromium.arc.device_management")
+  }
 
   private class CountingStream(input: InputStream) : FilterInputStream(input) {
     var count = 0L
@@ -1950,6 +1964,12 @@ class RetrodexEngineModule : Module() {
       com.mkxpz.ErrorReports.save(context, JSONObject(json))
     }
 
+    // Settings, "Games screen": RPG and GBA games with the phone upright. Said before each launchGame.
+    Function("setUpright") { on: Boolean -> upright = on && canStand() }
+
+    // Where the Settings offer it.
+    Function("canPlayUpright") { canStand() }
+
     Function("launchGame") { path: String ->
       val dir = File(path)
       try {
@@ -1965,6 +1985,7 @@ class RetrodexEngineModule : Module() {
           .putExtra(HandheldActivity.EXTRA_SYSTEM, meta.optString("system"))
           .putExtra(HandheldActivity.EXTRA_ROM, File(dir, meta.optString("rom")).absolutePath)
           .putExtra(HandheldActivity.EXTRA_TITLE, meta.optString("title", dir.name))
+          .putExtra(HandheldActivity.EXTRA_UPRIGHT, upright)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         return@Function
@@ -1974,6 +1995,7 @@ class RetrodexEngineModule : Module() {
       }
       val intent = Intent(context, MainActivity::class.java)
         .putExtra(MainActivity.EXTRA_GAME_PATH, dir.absolutePath)
+        .putExtra(MainActivity.EXTRA_UPRIGHT, upright)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(intent)
     }

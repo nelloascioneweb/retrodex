@@ -138,6 +138,13 @@ public class SideMenu
         mOnExportSavesListener = listener;
     }
 
+    /** With the phone upright the page moves the picture of the game too. */
+    public void setPadTitles(boolean withScreen)
+    {
+        mMoveButtons.setText(withScreen ? R.string.pad_screens_title : R.string.pad_title);
+        mRestoreButtons.setText(withScreen ? R.string.pad_screens_restore_menu : R.string.pad_restore_menu);
+    }
+
     public void setPadListener(PadListener listener)
     {
         mPadListener = listener;
