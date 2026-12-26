@@ -1,5 +1,5 @@
 # The code that opens Pokémon Void's archive, on an invented one with a random
-# key: the Android and the iPhone copy (the computers' is in desktop/test).
+# key: the Android and the iPhone copy. The one for computers is in desktop/test.
 name: Void archive tests
 
 on:
