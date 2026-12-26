@@ -1,7 +1,8 @@
 # A tiny game that writes down the keys it gets from the buttons on the screen.
 #   ruby touch_game.rb <output folder>
 # With "type" after the folder: one that asks for a name, as games do (on
-# every frame), and writes down what was typed when A is pressed.
+# every frame), and writes down what was typed once nothing more comes.
+# Both skip the page with the controls that waits for A at a first start.
 require 'zlib'
 require 'fileutils'
 
@@ -10,6 +11,7 @@ FileUtils.mkdir_p(File.join(out, 'Data'))
 File.write(File.join(out, 'Game.ini'),
            "[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=#{ARGV[1] == 'type' ? 'Type' : 'Touch'} Test\r\n")
 main = <<~'RUBY'
+  $RETRODEX_FIRST_TIME = false
   dir = ENV['RETRODEX_SAVE_DIR'].to_s
   dir = '.' if dir.empty?
   s = Sprite.new
@@ -24,6 +26,7 @@ main = <<~'RUBY'
   exit
 RUBY
 type = <<~'RUBY'
+  $RETRODEX_FIRST_TIME = false
   dir = ENV['RETRODEX_SAVE_DIR'].to_s
   dir = '.' if dir.empty?
   s = Sprite.new
@@ -31,6 +34,7 @@ type = <<~'RUBY'
   s.bitmap.fill_rect(0, 0, 640, 480, Color.new(20, 140, 120))
   s.bitmap.fill_rect(40, 40, 560, 100, Color.new(255, 255, 255))
   text = ''
+  quiet = 0
   12000.times do |i|
     Graphics.update
     Input.update
@@ -38,8 +42,8 @@ type = <<~'RUBY'
     Input.text_input = true
     more = Input.gets.to_s
     text += more
-    # The letter C is also the key that button A sends.
-    if more.empty? && Input.triggerex?(:C) && text.size >= 3
+    quiet = more.empty? ? quiet + 1 : 0
+    if quiet > 300 && text.size >= 3
       File.write(File.join(dir, 'typed.txt'), text)
       Input.text_input = false
       s.bitmap.fill_rect(40, 40, 560, 100, Color.new(91, 63, 217))
