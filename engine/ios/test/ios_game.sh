@@ -7,6 +7,8 @@
 #
 # Needs DEVICE, GAMES_REPO, GAMES_TOKEN, KEY, KEY2 and Retrodex.app in the
 # current folder. The app is installed fresh, so every game starts clean.
+#
+# KEEP=true leaves the app and its games installed, for ios_switch.sh.
 set -uo pipefail
 GAME=$1
 APP=io.github.nelloascioneweb.retrodex
@@ -19,6 +21,7 @@ DATA=
 cleanup() {
   # Never keep the game files.
   rm -rf "$ROOT/games" "$ROOT/enc" "$ROOT"/key*.txt
+  if [ "${KEEP:-}" = true ]; then [ -n "$DATA" ] && rm -rf "$DATA/tmp"/*; return 0; fi
   [ -n "$DATA" ] && rm -rf "$DATA/tmp" "$DATA/Library/Application Support/retrodex/games"
   xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
 }
@@ -54,8 +57,10 @@ for z in games/*; do shasum -a 256 "$z"; done
 endstep
 
 step "import and play"
-xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
-xcrun simctl install "$DEVICE" Retrodex.app
+if [ "${KEEP:-}" != true ] || ! xcrun simctl get_app_container "$DEVICE" $APP >/dev/null 2>&1; then
+  xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
+  xcrun simctl install "$DEVICE" Retrodex.app
+fi
 xcrun simctl launch "$DEVICE" $APP; sleep 8
 xcrun simctl terminate "$DEVICE" $APP || true
 DATA=$(xcrun simctl get_app_container "$DEVICE" $APP data)
@@ -98,6 +103,7 @@ echo "--- stderr"; tail -100 "$SHOTS/stderr.txt" || true
 echo "--- app log (Retrodex lines)"; grep -i "retrodex\|ruby\|error" "$OUT/app.log" | tail -150 || true
 rm -rf "$DATA/tmp"/*.zip "$DATA/tmp"/*.rar
 GAME_PATH=$(sed -n 's/^\[retrodex\] import ok: //p' "$SHOTS/stdout.txt" | tail -1)
+echo "$GAME_PATH" > "$OUT/path.txt"
 endstep
 grep -q "import ok" "$SHOTS/stdout.txt" || { echo "$GAME: import failed"; RESULT=1; }
 
@@ -120,6 +126,10 @@ if [ $RESULT = 0 ] && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/nul
     pgrep -f "Retrodex.app/Retrodex" >/dev/null || break
   done
   echo "$GAME: opened and left $ENDS of $TIMES times"
+  # A game that stops with an error can still be left: it is a failure too.
+  if grep -hE '\([A-Z][A-Za-z:]*Error\)$' "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt" | sort | uniq -c; then
+    echo "$GAME: stopped with an error"; RESULT=1
+  fi
   if [ "$ENDS" -lt "$TIMES" ]; then
     RESULT=1
     pgrep -f "Retrodex.app/Retrodex" >/dev/null && echo "$GAME: stuck while opening it again" || echo "$GAME: the app closed while opening it again"

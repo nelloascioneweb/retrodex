@@ -53,10 +53,12 @@ public class RetrodexEngineModule: Module {
           }
         }
         if let auto = env["RETRODEX_AUTOPLAY"], !auto.isEmpty {
-          // "@imported" = the game just imported above.
-          let game = auto == "@imported" ? (imported ?? "") : RetrodexPaths.resolveGame(auto)
+          // "@imported" = the game just imported above. Several games, one per
+          // line, are started in turn.
+          let games = auto == "@imported" ? [imported ?? ""]
+            : auto.split(separator: "\n").map { RetrodexPaths.resolveGame(String($0)) }
           DispatchQueue.main.async {
-            RetrodexEngineModule.autoplay(game, times: Int(env["RETRODEX_AUTOPLAY_TIMES"] ?? "") ?? 1)
+            RetrodexEngineModule.autoplay(games, times: Int(env["RETRODEX_AUTOPLAY_TIMES"] ?? "") ?? 1)
           }
         }
       }
@@ -385,11 +387,11 @@ public class RetrodexEngineModule: Module {
     return info
   }
 
-  static func autoplay(_ path: String, times: Int) {
-    guard times > 0 else { return }
+  static func autoplay(_ games: [String], times: Int) {
+    guard times > 0, let path = games.first else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
       NSLog("[Retrodex] autoplay %@ (%d left)", path, times)
-      try? startGame(path: path) { autoplay(path, times: times - 1) }
+      try? startGame(path: path) { autoplay(Array(games.dropFirst()) + [path], times: times - 1) }
     }
   }
 
