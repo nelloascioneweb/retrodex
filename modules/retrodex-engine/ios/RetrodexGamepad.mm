@@ -2,6 +2,7 @@
 #import "RetrodexPadEditor.h"
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -582,6 +583,37 @@ static __weak UIWindow *sAppWindow;
   return nil;
 }
 
+// SDL moves the game's view when the keyboard opens or closes by setting its
+// frame. With the view scaled (iPad, see RetrodexGameScale) that changes its
+// size too: the picture grew under the buttons, and its surface was replaced
+// while the game was drawing on it. Scaled, the view is only moved: up into the
+// free space above it, as far as the keyboard covers it.
+static void (*sUpdateKeyboard)(id, SEL);
+static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
+{
+  UIView *view = self.view;
+  if (!view.window || CGAffineTransformIsIdentity(view.transform)) {
+    sUpdateKeyboard(self, _cmd);
+    return;
+  }
+  CGRect window = view.window.bounds;
+  // SDL keeps the height in the coordinates of the scaled view.
+  CGFloat keyboard = [[self valueForKey:@"keyboardHeight"] doubleValue] * view.transform.d;
+  CGFloat margin = (window.size.height - view.frame.size.height) / 2;
+  CGFloat up = MAX(0, MIN(margin, keyboard - margin));
+  view.center = CGPointMake(CGRectGetMidX(window), CGRectGetMidY(window) - up);
+}
+
++ (void)keepSizeWithKeyboard
+{
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Method method = class_getInstanceMethod(NSClassFromString(@"SDL_uikitviewcontroller"), NSSelectorFromString(@"updateKeyboard"));
+    if (method)
+      sUpdateKeyboard = (void (*)(id, SEL))method_setImplementation(method, (IMP)RetrodexUpdateKeyboard);
+  });
+}
+
 // SDL creates its window once the game starts, and may replace its view: keep
 // the gamepad on top of whatever SDL shows.
 + (void)tick
@@ -679,6 +711,7 @@ static __weak UIWindow *sAppWindow;
 + (void)start
 {
   [self stop];
+  [self keepSizeWithKeyboard];
   sTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { [RetrodexGamepad tick]; }];
   [NSRunLoop.mainRunLoop addTimer:sTimer forMode:NSRunLoopCommonModes];
 }

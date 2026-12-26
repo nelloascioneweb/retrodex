@@ -159,6 +159,31 @@ class RetrodexRuby18Test < Minitest::Test
     assert_equal Encoding::UTF_8, out.encoding
   end
 
+  # Easy Questing Interface: the lines act on sprites that may not exist.
+  def test_rescue_after_operator_assignment
+    src = <<~'RUBY'
+      @s["è"].x += 1 rescue nil
+      @s["char"].opacity -= 32 rescue nil if i > 1
+      @s["a#{i}"].src_rect.x += (@s["a"].w / 4).round rescue nil
+      a[0] ||= 5 rescue nil
+      n += 1 rescue nil
+      ok.y -= 1 # no rescue here
+      b.c = 1 rescue nil
+    RUBY
+    out, n = RetrodexRuby18.fix_rescues(src)
+    assert_equal 4, n
+    assert compiles?(out)
+    lines = out.lines.map(&:chomp)
+    assert_equal '(@s["char"].opacity -= 32) rescue nil if i > 1', lines[1]
+    assert_equal '(@s["a#{i}"].src_rect.x += (@s["a"].w / 4).round) rescue nil', lines[2]
+    assert_equal src.lines.map(&:chomp)[4..-1], lines[4..-1]
+    assert_equal Encoding::UTF_8, out.encoding
+    @s = {}
+    i = 2
+    assert_nil eval(lines[1])
+    assert_nil RetrodexRuby18.fix_rescues("begin\n  a.b += 1\nrescue\nend\n")
+  end
+
   def test_procs_with_return_and_no_arguments
     src = "A = proc{ return $x > 0 }\nB = proc { 5 }\nC = proc { |*a| return a }\nD = proc {\n  # return\n  6\n}\n"
     out, n = RetrodexRuby18.fix_procs(src)
@@ -256,6 +281,25 @@ class RetrodexRuby18Test < Minitest::Test
     assert_includes fixed.to_s, "q(1, _INTL(\"Ruta XII\"), 2)"
     assert_nil RetrodexRuby18.fix_paren_arg("foo(a, not (b))\n")
     assert_nil RetrodexRuby18.fix_paren_arg("# foo(a, b (c))\n")
+  end
+
+  # HGSS Sevii Islands' Cable Club: Ruby 1.8 ran the else part after the rest.
+  def test_else_without_rescue
+    src = "def f(log)\n  begin\n    if log\n      log << 1\n    else\n      return\n    end\n  else\n    log << 2\n  ensure\n    log << 3\n  end\nend\n"
+    out = fix(src)
+    assert compiles?(out)
+    assert_equal src.lines.length, out.lines.length
+    assert_equal src.sub("  end\n  else\n", "  end\n  \n"), out
+    log = []
+    Object.new.instance_eval("#{out}\nf(log)", __FILE__, __LINE__)
+    assert_equal [1, 2, 3], log
+    assert_nil fix("begin\n  a\nrescue\n  b\nelse\n  c\nend\n")
+  end
+
+  def test_else_without_rescue_twice
+    out = fix("begin\n  a\nelse\n  b\nend\nx = begin\n  c\nelse d\nend\n")
+    assert compiles?(out)
+    assert_equal "begin\n  a\n\n  b\nend\nx = begin\n  c\n d\nend\n", out
   end
 
   def test_event_script_hook_on_interpreter

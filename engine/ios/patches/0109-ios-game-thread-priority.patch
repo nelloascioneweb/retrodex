@@ -1,0 +1,25 @@
+Retrodex (iOS): the game's thread runs at the priority of what is on screen.
+
+diff --git a/src/main.cpp b/src/main.cpp
+index 2b4a45d..d7f8c09 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -202,6 +202,7 @@ int rgssThreadFun(void *userdata) {
+  * long-lived "rgss" thread, one after the other: the app goes back to its
+  * Library when a game ends, and can start another one. */
+ #include <pthread.h>
++#include <pthread/qos.h>
+ #include <mutex>
+ #include <condition_variable>
+ 
+@@ -216,6 +217,10 @@ struct RgssWorker {
+   static void *loop(void *self) {
+     RgssWorker *w = static_cast<RgssWorker *>(self);
+     pthread_setname_np("rgss");
++    /* The game is what the player looks at and touches: without a class of its
++     * own the thread is an ordinary one for iOS, which may run it slowly or on
++     * the small cores. */
++    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+     for (;;) {
+       RGSSThreadData *job;
+       {

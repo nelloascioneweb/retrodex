@@ -78,7 +78,10 @@ SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
 for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 5; done
 grep "import\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
 if grep -q "import ok" "$SHOTS/stdout.txt"; then
-  for i in $(seq -w 1 30); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
+  for i in $(seq -w 1 ${QA_SHOTS:-30}); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
+  # Two minutes later the app must still be open: closed, the pictures only show
+  # the Home screen and the parts below, each with its own launch, can pass.
+  pgrep -f "Retrodex.app/Retrodex" >/dev/null || CLOSED=yes
 fi
 kill $LOGPID 2>/dev/null || true
 # Pictures of the game in the job log (the artifact needs a download): the
@@ -114,10 +117,10 @@ if [ $RESULT = 0 ]; then
     rm -f "$OUT/qa-app.log"
     echo "--- problems"; cat "$OUT/qa/problems.txt" 2>/dev/null || echo none
     # What the artifact holds, also in the job log: errors, the flight speed.
-    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt; do
-      [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -60 "$f"; }
+    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt "$OUT"/qa/*/speed.txt "$OUT"/qa/speed/fatal.txt; do
+      [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -${QA_LINES:-60} "$f"; }
     done
-    find "$OUT/qa" -name 'flight_*.png' | while read -r png; do
+    find "$OUT/qa" \( -name 'flight_*.png' -o -name 'speed_*.png' \) | while read -r png; do
       sips -s format jpeg -s formatOptions 50 -Z 480 "$png" --out /tmp/qa-shot.jpg >/dev/null 2>&1 && \
         echo "picture $(basename "$png" .png): $(base64 < /tmp/qa-shot.jpg | tr -d '\n')"
     done
@@ -133,6 +136,7 @@ if [ $RESULT = 0 ]; then
   fi
   endstep
 fi
+[ "${CLOSED:-no}" = yes ] && { echo "$GAME: the app closed while the game was left alone after the import"; RESULT=1; }
 
 step "crash reports"
 mkdir -p "$SHOTS/crashes"

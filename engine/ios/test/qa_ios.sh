@@ -41,19 +41,21 @@ esac
 build_preload() { # $1 = parts
   {
     echo "\$RETRODEX_LANG = 'it'"
-    cat "$ROOT/modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb"
+    cat "${WRAP:-$ROOT/modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb}"
     [ $NAME = xeno ] && cat "$QA/xeno/qa_extra.rb"
     cat "$QA/qa_core.rb" "$QA/x_maps.rb"
     [ $NAME = xeno ] && cat "$QA/xeno/qa_late.rb"
     case " $1 " in *" play "*|*" data "*|*" strip "*) cat "$QA/y_play.rb";; esac
     case " $1 " in *" audio "*|*" images "*) cat "$QA/y_media.rb";; esac
     case " $1 " in *" strip "*) cat "$QA/y_strip.rb";; esac
+    case " $1 " in *" speed "*) cat "$QA/speed.rb";; esac
     [ $NAME = uranium ] && cat "$QA/uranium.rb"
     [ $NAME = solar ] && cat "$QA/solar.rb"
     [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
     [ $NAME = africanvs ] && cat "$QA/africanvs.rb"
     [ $NAME = gadir ] && cat "$QA/gadir.rb"
     [ $NAME = copper ] && cat "$QA/copper.rb"
+    [ $NAME = sevii ] && cat "$QA/sevii.rb"
     [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
   } > "$PRE"
@@ -78,10 +80,27 @@ launch() { # $1 = cfg options
   return 1
 }
 
+# A slow phone: stops the app for SLOW ms in every 10 (a Mac's own processor is
+# much faster than a phone's, and the simulator has no Low Power Mode).
+slow_down() {
+  ruby -e '
+    off = ARGV[0].to_f / 1000
+    loop do
+      pid = `pgrep -f Retrodex.app/Retrodex`.to_i
+      (sleep 0.5; next) if pid == 0
+      begin
+        loop { Process.kill("STOP", pid); sleep off; Process.kill("CONT", pid); sleep 0.010 - off }
+      rescue Errno::ESRCH
+      end
+    end' "$1" &
+  SLOW_PID=$!
+}
+
 # Runs one group of parts until done.txt, restarting after a crash or a hang.
 # engine/ios/test/QA_ONLY (optional): only these parts, e.g. "gsave gsave2"
 # to check again only the saves after a change.
-ONLY=$(grep -v '^#' "$HERE/QA_ONLY" 2>/dev/null | tr '\n' ' ')
+# The environment wins (ios-speed.yml: QA_ONLY=speed).
+ONLY=${QA_ONLY:-$(grep -v '^#' "$HERE/QA_ONLY" 2>/dev/null | tr '\n' ' ')}
 run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
   if [ -n "${ONLY// /}" ] && [[ " $ONLY " != *" $1 "* ]]; then echo "== $SLUG $1: skipped (QA_ONLY)"; return 0; fi
   TAG=$1; local parts=$2 extra=$3 limit=$(( $4 * 60 )) start=$SECONDS tries=0
@@ -90,6 +109,7 @@ run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
   build_preload "$parts"
   echo "== $SLUG $TAG ($parts)"
   launch "parts: [$list], scene: true, pl: 0, pics: 1, $extra"
+  [ -n "${SLOW:-}" ] && slow_down "$SLOW"
   local last= same=0 st=
   while :; do
     sleep 10
@@ -110,6 +130,10 @@ run() { # $1 = tag, $2 = parts, $3 = extra cfg, $4 = minutes allowed
     st=; same=0; last=
     launch "parts: [:maps,], scene: true, pl: 0, pics: 1, append: true, from: $((cur + 1)), $extra"
   done
+  if [ -n "${SLOW_PID:-}" ]; then
+    kill "$SLOW_PID"; wait "$SLOW_PID" 2>/dev/null || true; SLOW_PID=
+    kill -CONT "$(app_pid)" 2>/dev/null || true
+  fi
   xcrun simctl io "$DEVICE" screenshot "$OUT/$TAG-end.png" >/dev/null 2>&1 || true
   xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
   rm -rf "$OUT/$TAG"; cp -R "$QDIR/$NAME" "$OUT/$TAG" 2>/dev/null || mkdir -p "$OUT/$TAG"
@@ -124,8 +148,14 @@ run play "play" "bmap: $BMAP, $WILD" 40
 if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "data audio images" "" 60; fi
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
+# Where the scripts' time goes (speed.txt), only when asked.
+[[ " $ONLY " == *" speed "* ]] && run speed "speed" "find: '${QA_FIND:-}'," 25
+# The same on a slow phone, and both with the preload in QA_WRAP_OLD (main's).
+[[ " $ONLY " == *" speedslow "* ]] && SLOW=6 run speedslow "speed" "find: '${QA_FIND:-}'," 25
+[[ " $ONLY " == *" speedold "* ]] && WRAP=$QA_WRAP_OLD run speedold "speed" "find: '${QA_FIND:-}'," 25
+[[ " $ONLY " == *" speedoldslow "* ]] && WRAP=$QA_WRAP_OLD SLOW=6 run speedoldslow "speed" "find: '${QA_FIND:-}'," 25
 # Saving, where the game's file has a check of its own (gsave.txt): Gadir
-# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back).
+# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back), Sevii Islands.
 grep -qs "def part_gsave$" "$QA/$NAME.rb" && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
 # The game closes itself as when the player goes back to the Library, and starts
 # again in the same app: on iPhone the same Ruby runs both.

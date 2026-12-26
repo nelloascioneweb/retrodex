@@ -49,7 +49,10 @@ static BOOL sRunning = NO;
   // Leave the current React Native call first: SDL_main only returns when
   // the game ends, and pumps the main run loop meanwhile (UI, timers and
   // React Native keep working).
-  dispatch_async(dispatch_get_main_queue(), ^{
+  // From the run loop, not from the main queue: a queue runs one block at a
+  // time, so a game started from it would hold back everything iOS sends
+  // there until it ends (the keyboard never opened to type a name).
+  CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
     SDL_SetMainReady();
     static char arg0[] = "retrodex";
     char *argv[] = { arg0, NULL };
@@ -71,6 +74,7 @@ static BOOL sRunning = NO;
     if (completion)
       completion(code);
   });
+  CFRunLoopWakeUp(CFRunLoopGetMain());
   return YES;
 }
 
