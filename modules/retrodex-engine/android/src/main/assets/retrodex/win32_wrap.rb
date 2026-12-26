@@ -8807,6 +8807,60 @@ module RetrodexSlotKeys
 end
 # <<< retrodex-slot-keys
 
+# >>> retrodex-steady-waiter (tested by modules/retrodex-engine/test/retrodex_steady_waiter_test.rb)
+# Elite Battle: DX (Re:Union and others) paces its battle animations by the
+# clock, and draws only when it is ahead of it. A phone that needs more than
+# 25 ms for a step never gets ahead: the animation went on, with the picture
+# standing still for seconds. Now lost time is not run after, and a late step
+# shows its picture too.
+module RetrodexSteadyWaiter
+	LATE = 0.1 # seconds behind the clock that are still caught up
+	OLD = 0.05 # a picture older than this is drawn again, late or not
+
+	def self.fix(src)
+		return nil unless src.is_a?(String) && src.include?('class EbdxWaiter') && src.include?('@timer_end')
+		return nil if src.include?('RetrodexSteadyWaiter')
+		out = src.sub(/^([ \t]*class EbdxWaiter)([ \t]*(?:#[^\n]*)?\r?\n)/) { "#{$1}; prepend RetrodexSteadyWaiter#{$2}" }
+		out == src ? nil : out
+	end
+
+	def wait(frames = 1, accept_input = true, intro_anim = true)
+		retrodex_steady(frames) do
+			Graphics.update
+			Input.update if accept_input
+			pbUpdateSceneMap if intro_anim
+		end
+		super
+		retrodex_drawn?
+	end
+
+	def graphics_update(frames = 1)
+		retrodex_steady(frames) { Graphics.update }
+		super
+		retrodex_drawn?
+	end
+
+	# Before the game's own wait, which adds the step's time to @timer_end and
+	# draws until then.
+	def retrodex_steady(frames)
+		return unless @timer_end.is_a?(Numeric) && @each_duration.is_a?(Numeric)
+		retrodex_drawn?
+		step = frames * @each_duration
+		late = System.uptime - (@timer_end + step)
+		return if late < 0
+		@timer_end += late if late > LATE
+		yield if System.uptime - @retrodex_drawn_at > OLD
+	end
+
+	# Remembers when the last picture was drawn, by whoever asked for it.
+	def retrodex_drawn?
+		return if @retrodex_count == Graphics.frame_count
+		@retrodex_count = Graphics.frame_count
+		@retrodex_drawn_at = System.uptime
+	end
+end
+# <<< retrodex-steady-waiter
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # The leaning shadows of the battles made with the Elite Battle scripts
 # (Xenoverse, Opalo and others): on every picture the game copied both Pokemon
@@ -8966,7 +9020,12 @@ module RetrodexEssentialsFixes
 		RetrodexLeanShadow.fix(src)
 	end
 
+	def self.fix_battle_waiter(src)
+		RetrodexSteadyWaiter.fix(src)
+	end
+
 	FIXES = [
+		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
