@@ -11,8 +11,8 @@ on:
         description: The other pages too (much longer)
         type: boolean
         default: true
-      why:
-        description: Only look into the app while a game asks for the keyboard
+      main:
+        description: On main's app, to see a test fail without this branch's native part
         type: boolean
         default: false
   push:
@@ -30,7 +30,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ios-add-game-${{ github.ref }}
+  group: ios-add-game-${{ github.ref }}-${{ inputs.main }}
   cancel-in-progress: true
 
 jobs:
@@ -52,11 +52,13 @@ jobs:
       - name: The last app built for main
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.main && 'main' || github.ref_name }}
+          COMMIT: ${{ inputs.main && 'none' || github.sha }}
         run: |
           # Or this branch's own, when ios-check.yml has built one: for a change to the native
           # part, run this again once that build is done.
           ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-simulator-app&per_page=100" \
-            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$GITHUB_SHA\")) + map(select(.workflow_run.head_branch == \"$GITHUB_REF_NAME\")) + map(select(.workflow_run.head_branch == \"main\")))[0].id")
+            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0].id")
           [ "$ID" != null ] || { echo "::error::run ios-check.yml on main first"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > app.zip
           unzip -q app.zip && mv Retrodex.app.tar.gz js/
@@ -86,9 +88,7 @@ jobs:
       - name: Import, menus, Settings, buttons of a game
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
-        run: |
-          if [ "${{ inputs.why }}" = true ]; then exec engine/ios/test/add/keyboard_why.sh Retrodex.app; fi
-          engine/ios/test/add/run.sh Retrodex.app pictures
+        run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

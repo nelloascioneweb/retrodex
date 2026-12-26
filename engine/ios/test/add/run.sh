@@ -10,7 +10,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$1" && pwd)
 mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 ID=io.github.nelloascioneweb.retrodex
-WORK=$(mktemp -d); FAILED=
+WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
 TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 
@@ -36,6 +36,11 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+    # A simulator has the Mac's keyboard attached: without this no app ever
+    # shows the one on the screen, whatever it does.
+    for D in com.apple.keyboard.preferences com.apple.Preferences; do
+      xcrun simctl spawn "$DEVICE" defaults write $D AutomaticMinimizationEnabled -bool false
+    done
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
     mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$DATA/tmp/"
@@ -54,6 +59,18 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
     CODE=$?
     grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
+    # What closed the app, if something did.
+    for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
+      echo "::warning::$NAME: the app crashed"
+      ruby -rjson -e 'a = JSON.parse(File.read(ARGV[0]).split("\n", 2)[1]); puts "crash: #{a["exception"]} #{a["termination"]}"
+        (a["threads"][a["faultingThread"]]["frames"] || []).first(25).each { |f| puts "crash:   #{a["usedImages"][f["imageIndex"]]["name"]} #{f["symbol"]} +#{f["symbolLocation"] || f["imageOffset"]}" }' "$C"
+    done
+    touch "$WORK/started"
+    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png; do
+      [ -f "$P" ] || continue
+      sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
+        echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
+    done
     GAMES="$DATA/Library/Application Support/retrodex/games"
     N=$(find "$GAMES" -name Game.ini | wc -l | tr -d ' '); P=$(find "$GAMES" -name patch-test.txt | wc -l | tr -d ' ')
     echo "$NAME: $N games, $P with the patch"

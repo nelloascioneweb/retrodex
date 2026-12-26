@@ -46,6 +46,16 @@ final class AddGameTests: XCTestCase {
   func test1Game() throws { try add("ADD_GAME", "game") }
   func test2GameAndPatch() throws { try add("ADD_GAME_PATCH", "patch") }
 
+  /// The keyboard on the screen even with the Mac's one attached (as WebDriverAgent does).
+  func showKeyboard() {
+    let set = NSSelectorFromString("setAutomaticMinimizationEnabled:")
+    guard let kind = NSClassFromString("UIKeyboardImpl") as? NSObject.Type,
+          let shared = kind.perform(NSSelectorFromString("sharedInstance"))?.takeUnretainedValue() as? NSObject,
+          shared.responds(to: set) else { return print("add test: no keyboard setting") }
+    typealias Setter = @convention(c) (NSObject, Selector, Bool) -> Void
+    unsafeBitCast(shared.method(for: set), to: Setter.self)(shared, set, false)
+  }
+
   /// A page's tab: on iPad the bar is at the top and is not a "tab bar" for the tests.
   func tab(_ name: String) -> XCUIElement {
     let below = app.tabBars.buttons[name].firstMatch
@@ -166,8 +176,21 @@ final class AddGameTests: XCTestCase {
   /// A game that asks for a name: the phone's keyboard opens by itself, its
   /// letters reach the game (typed.txt, read by run.sh) and A closes it.
   func test7Keyboard() throws {
+    showKeyboard()
     try add("ADD_TYPE", "type")
     tab("Libreria").tap()
+    // First in a page of the app: does this simulator show a keyboard at all?
+    reach(app.buttons["Opzioni"].firstMatch, "options of the game").tap()
+    reach(app.buttons["Rinomina"].firstMatch, "rename").tap()
+    let field = app.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 15), "No field for the name\n\(app.debugDescription)")
+    if !app.keyboards.firstMatch.waitForExistence(timeout: 8) { field.tap() }
+    let works = app.keyboards.firstMatch.waitForExistence(timeout: 8)
+    try picture("keyboard-app")
+    XCTAssertTrue(works, "This simulator shows no keyboard: the test says nothing about games")
+    print("add test: keyboard in the app \(app.keyboards.firstMatch.frame)")
+    app.buttons["Annulla"].firstMatch.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "The keyboard of the app stays")
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Type Test'")).firstMatch
     reach(game, "the game", scroll: true).tap()
     XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
@@ -184,6 +207,7 @@ final class AddGameTests: XCTestCase {
     for letter in ["c", "i", "a", "o"] { keyboard.keys[letter].firstMatch.tap() }
     sleep(1)
     try picture("typed")
+    XCTAssertEqual(app.state, .runningForeground, "The app closed while typing")
     guard let keys = try siblings(of: "Menu", in: app.snapshot()), keys.count >= 9 else {
       return XCTFail("The buttons of the pad are not there\n\(app.debugDescription)")
     }
