@@ -154,6 +154,9 @@ final class AddGameTests: XCTestCase {
     reach(game, "the game", scroll: true).tap()
     let menu = app.buttons["Menu"].firstMatch
     XCTAssertTrue(menu.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    // Games are played on their side. Upright, iPadOS 26 cuts them off at the
+    // right, buttons included: that is test7Keyboard's first picture.
+    XCUIDevice.shared.orientation = .landscapeLeft
     sleep(4)
     try picture("pad")
     guard let keys = try padKeys() else {
@@ -188,6 +191,7 @@ final class AddGameTests: XCTestCase {
     reach(close, "close the game's menu")
     for _ in 0..<5 where !library.isHittable { drag(0.3, 0.8) }
     reach(library, "back to the Library").tap()
+    XCUIDevice.shared.orientation = .portrait
     for _ in 0..<60 where !tab("Libreria").exists { sleep(1) }
     XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
     sleep(2)
