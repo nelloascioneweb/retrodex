@@ -325,6 +325,7 @@ module Graphics
 			win32wrap_update
 			$win32KeyStates = nil
 			$retrodex_frames_without_input += 1
+			RetrodexOldPresses.frame
 		end
 	end
 end
@@ -341,10 +342,77 @@ module Input
 		def update
 			$retrodex_frames_without_input = 0
 			$win32KeyStates = nil
-			retrodex_native_update
+			RetrodexOldPresses.update
 		end
 	end
 end
+
+# >>> retrodex-old-presses (tested by modules/retrodex-engine/test/retrodex_old_presses_test.rb)
+# The engine keeps the presses made between two Input.update and hands them
+# over later, one after the other, so that a quick tap is never lost. But while
+# a game plays an animation without reading the buttons (Xenoverse: half a
+# second while the battle menu opens, more on a slow phone), those are presses
+# that on Windows it never sees: here two of them, made to go on with the
+# messages, chose Fight and then the move as soon as the menus were ready. After
+# such a pause only the buttons still held down count.
+module RetrodexOldPresses
+	FRAMES = 3 # pictures without reading the buttons; fewer is a quick tap to keep
+	MOST = 600 # the engine keeps at most 255 presses of a key
+	BUTTONS = [2, 4, 6, 8, *11..18, *21..29].freeze
+	@unread = 0
+	@due = []
+
+	class << self
+		def frame
+			@unread += 1
+		end
+
+		def update
+			pause = @unread > FRAMES
+			@unread = 0
+			@due = [] unless @due.empty?
+			Input.retrodex_native_update
+			drop if pause
+		end
+
+		# A press that is over goes up at the next update, a held one stays down:
+		# when nothing changes any more only the held ones are left. They were new
+		# at the first update, and for the game they still are.
+		def drop
+			now = Input.raw_key_states
+			return if now.none? { |k| k && k != 0 }
+			fresh = BUTTONS.select { |b| Input.retrodex_native_trigger?(b) }
+			MOST.times do
+				before = now
+				Input.retrodex_native_update
+				break if (now = Input.raw_key_states) == before
+			end
+			@due = fresh.select { |b| Input.retrodex_native_press?(b) }
+		end
+
+		def due?(button)
+			return false if @due.empty?
+			button = Input.const_get(button) if button.is_a?(Symbol) && Input.const_defined?(button)
+			@due.include?(button)
+		end
+	end
+end
+
+module Input
+	class << self
+		alias_method(:retrodex_native_press?, :press?)
+		alias_method(:retrodex_native_trigger?, :trigger?)
+		def trigger?(button)
+			RetrodexOldPresses.due?(button) || retrodex_native_trigger?(button)
+		end
+
+		alias_method(:retrodex_native_repeat?, :repeat?)
+		def repeat?(button)
+			RetrodexOldPresses.due?(button) || retrodex_native_repeat?(button)
+		end
+	end
+end
+# <<< retrodex-old-presses
 
 # Windows app: the engine only collects typed letters while Input.text_input is
 # on, and some games read them (Input.gets) without ever turning it on: in
@@ -401,7 +469,7 @@ RETRODEX_NATIVE_PRESS = Input.method(:press?)
 
 def get_raw_keystates
 	if $win32KeyStates == nil
-		Input.retrodex_native_update if $retrodex_frames_without_input > 3
+		RetrodexOldPresses.update if $retrodex_frames_without_input > 3
 		$win32KeyStates = Input.raw_key_states
 	end
 
