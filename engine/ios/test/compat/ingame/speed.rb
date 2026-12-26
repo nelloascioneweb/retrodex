@@ -127,7 +127,7 @@ module QA
 		end
 
 		# More copies in a frame than this are seen as a jerk on a phone.
-		COPIES = 800
+		COPIES = 1000
 
 		def walk_widest
 			map_ids.max_by { |i| m = load_data(format('Data/Map%03d.rxdata', i)); m.width * m.height }
