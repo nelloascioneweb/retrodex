@@ -1,0 +1,541 @@
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index 3df5c9e..96accb9 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -19,6 +19,7 @@
+  ** along with mkxp.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "motion.h"
+ #include "graphics.h"
+ 
+ #include "alstream.h"
+@@ -671,6 +672,11 @@ private:
+ /* Nanoseconds per second */
+ #define NS_PER_S 1000000000
+ 
++namespace Motion {
++    unsigned int frame = 1;
++    float back = 0;
++}
++
+ struct FPSLimiter {
+     uint64_t lastTickCount;
+     
+@@ -782,6 +788,10 @@ private:
+ };
+ 
+ #ifdef MKXPZ_BUILD_IOS
++/* Retrodex: when the screen was last refreshed and how often it is, in seconds.
++ * Defined in the Expo module (RetrodexGamepad.mm); false = not known. */
++extern "C" bool RetrodexVsync(double *last, double *period) __attribute__((weak));
++
+ /* Retrodex: where a frame's time goes, in the log once a minute. A slow game on
+  * a real iPhone says nothing by its frame rate alone: scripts, drawing calls,
+  * showing the picture (the graphics chip being late ends up here) and the pause
+@@ -793,12 +803,14 @@ struct FrameTimes {
+     uint64_t started = 0;   /* start of the minute */
+     uint64_t sum[Parts] = {};
+     uint64_t frame[Parts] = {};
+-    unsigned frames = 0, pauses = 0;
++    unsigned frames = 0, pauses = 0, slow = 0;
++    uint64_t worst[2] = {};  /* longest scripts and drawing of the slow ones */
++    unsigned inBetween = 0, missed = 0;  /* see motion.h */
+     bool drawing = false;   /* a transition also shows pictures: not counted */
+     
+     void add(Part part) {
+         uint64_t now = SDL_GetPerformanceCounter();
+-        frame[part] = mark ? now - mark : 0;
++        frame[part] += mark ? now - mark : 0;
+         mark = now;
+     }
+     
+@@ -813,23 +825,33 @@ struct FrameTimes {
+         } else {
+             for (int i = 0; i < Parts; ++i) sum[i] += frame[i];
+             ++frames;
++            /* Seen as a jerk: which part was it? */
++            if (total > freq / 20) {
++                ++slow;
++                worst[0] = std::max(worst[0], frame[Scripts]);
++                worst[1] = std::max(worst[1], frame[Draw]);
++            }
+         }
++        for (uint64_t &t : frame) t = 0;
+         
+         if (!started) started = mark;
+         if (mark - started < 60 * freq || !frames) return;
+         
+         const double ms = 1000.0 / freq / frames;
+         const double all = (sum[Scripts] + sum[Draw] + sum[Wait] + sum[Show]) * ms;
+-        char line[200];
++        char line[300];
+         snprintf(line, sizeof(line),
+                  "[Retrodex] frame: %.1f of %d per second; ms: scripts %.1f, "
+-                 "draw %.1f, show %.1f, spare %.1f; pauses %u",
++                 "draw %.1f, show %.1f, spare %.1f; pauses %u; slow %u (scripts "
++                 "to %.0f, draw to %.0f); smooth %u, missed %u",
+                  all > 0 ? 1000.0 / all : 0.0, wanted, sum[Scripts] * ms,
+-                 sum[Draw] * ms, sum[Show] * ms, sum[Wait] * ms, pauses);
++                 sum[Draw] * ms, sum[Show] * ms, sum[Wait] * ms, pauses, slow,
++                 worst[0] * 1000.0 / freq, worst[1] * 1000.0 / freq, inBetween, missed);
+         Debug() << line;
+         
+         for (uint64_t &t : sum) t = 0;
+-        frames = pauses = 0;
++        frames = pauses = slow = inBetween = missed = 0;
++        worst[0] = worst[1] = 0;
+         started = mark;
+     }
+ };
+@@ -872,6 +894,13 @@ struct GraphicsPrivate {
+     FPSLimiter fpsLimiter;
+ #ifdef MKXPZ_BUILD_IOS
+     FrameTimes frameTimes;
++    
++    /* Movement at the rate of the screen (motion.h) */
++    Motion::Pacer pacer;
++    /* When the picture being drawn is to be shown, 0 = as the limiter says */
++    double presentAt = 0;
++    /* Too slow a phone, or a heavy place: plain frames for a while */
++    unsigned checked = 0, late = 0, rest = 0;
+ #endif
+     
+     // Can be set from Ruby. Takes priority over config setting.
+@@ -1064,8 +1093,75 @@ struct GraphicsPrivate {
+         scriptBinding->terminate();
+     }
+     
++#ifdef MKXPZ_BUILD_IOS
++    static double seconds() {
++        return (double) SDL_GetPerformanceCounter() / SDL_GetPerformanceFrequency();
++    }
++    
++    /* True when this frame was shown (or left out) at the screen's rate */
++    bool redrawSmooth() {
++        double sync, period;
++        
++        ++Motion::frame;
++        
++        if (!RetrodexVsync || !RetrodexVsync(&sync, &period) || fpsLimiter.disabled ||
++            !Motion::Pacer::wanted(1 / period, frameRate) || rest) {
++            if (rest) --rest;
++            pacer.reset();
++            return false;
++        }
++        
++        const unsigned drawnBefore = pacer.drawn, missedBefore = pacer.missed;
++        double at;
++        
++        pacer.begin(seconds(), 1.0 / frameRate);
++        
++        while (pacer.next(seconds(), sync, period, at, Motion::back)) {
++            const double from = seconds();
++            presentAt = at;
++            drawnIn = from;
++            redrawScreen();
++            pacer.cost += (drawnIn - from - pacer.cost) / 8;
++            RetrodexVsync(&sync, &period);
++        }
++        
++        presentAt = 0;
++        Motion::back = 0;
++        
++        frameTimes.inBetween += pacer.drawn - drawnBefore;
++        frameTimes.missed += pacer.missed - missedBefore;
++        late += pacer.missed != missedBefore;
++        if (++checked == 80) {
++            if (late > 24) rest = 400;
++            checked = late = 0;
++        }
++        
++        frameTimes.frameDone(frameRate);
++        fpsLimiter.resetFrameAdjust();
++        ++frameCount;
++        threadData->ethread->notifyFrame();
++        updateAvgFPS();
++        return true;
++    }
++    
++    double drawnIn = 0;
++#endif
++    
+     void swapGLBuffer() {
+ #ifdef MKXPZ_BUILD_IOS
++        if (presentAt) {
++            frameTimes.add(FrameTimes::Draw);
++            drawnIn = seconds();
++            const double wait = presentAt - drawnIn;
++            if (wait > 0) {
++                struct timespec req = { 0, (long) (std::min(wait, 0.1) * NS_PER_S) };
++                while (nanosleep(&req, &req) == -1 && errno == EINTR) {}
++            }
++            frameTimes.add(FrameTimes::Wait);
++            SDL_GL_SwapWindow(threadData->window);
++            frameTimes.add(FrameTimes::Show);
++            return;
++        }
+         if (frameTimes.drawing) {
+             frameTimes.add(FrameTimes::Draw);
+             fpsLimiter.delay();
+@@ -1229,6 +1325,11 @@ struct GraphicsPrivate {
+     }
+ 
+     void updateAvgFPS() {
++#ifdef MKXPZ_BUILD_IOS
++        /* Counted once per frame of the game, not per picture */
++        if (presentAt)
++            return;
++#endif
+         SDL_LockMutex(avgFPSLock);
+         if (avgFPSData.size() > 40)
+             avgFPSData.erase(avgFPSData.begin());
+@@ -1307,10 +1408,11 @@ void Graphics::update(bool checkForShutdown) {
+ #ifdef MKXPZ_BUILD_IOS
+     p->frameTimes.add(FrameTimes::Scripts);
+     p->frameTimes.drawing = true;
+-#endif
+-    p->redrawScreen();
+-#ifdef MKXPZ_BUILD_IOS
++    if (!p->redrawSmooth())
++        p->redrawScreen();
+     p->frameTimes.drawing = false;
++#else
++    p->redrawScreen();
+ #endif
+ }
+ 
+diff --git a/src/display/motion.h b/src/display/motion.h
+new file mode 100644
+index 0000000..fce6320
+--- /dev/null
++++ b/src/display/motion.h
+@@ -0,0 +1,112 @@
++/*
++** motion.h
++**
++** Retrodex: smooth movement on screens whose refresh rate is not a multiple of
++** the game's frame rate. An RPG Maker XP game runs at 40 frames per second; a
++** 60 Hz screen shows two of them for one refresh each, then one twice: the map
++** moves, moves and stands still, and walking looks jerky at full speed.
++**
++** Each game frame is drawn once per refresh it covers, with what moved placed
++** in between the frame before and this one. The game's own time, speed and
++** state do not change.
++*/
++
++#ifndef MOTION_H
++#define MOTION_H
++
++#include <math.h>
++
++namespace Motion
++{
++	/* Number of the game frame being drawn */
++	extern unsigned int frame;
++	/* How much of the last movement is still to be made: 0 = the frame as the
++	 * game wants it, 0.5 = half way from the frame before */
++	extern float back;
++
++	/* Further than this between two frames is a jump (a sprite used again for
++	 * something else, a map entered), not a movement */
++	const float maxStep = 16;
++
++	/* Where something was on screen in the last two game frames */
++	struct Point
++	{
++		float x = 0, y = 0, lastX = 0, lastY = 0;
++		unsigned int seen = 0;
++
++		void set(float newX, float newY)
++		{
++			if (seen != frame)
++			{
++				bool moving = seen && seen + 1 == frame;
++				lastX = moving ? x : newX;
++				lastY = moving ? y : newY;
++				if (fabsf(newX - lastX) > maxStep || fabsf(newY - lastY) > maxStep)
++				{
++					lastX = newX;
++					lastY = newY;
++				}
++				seen = frame;
++			}
++			x = newX;
++			y = newY;
++		}
++
++		/* To be added to the position. Whole pixels, and the same for all that
++		 * moves together: people do not tremble on the map. */
++		int offX() const { return back ? (int) lroundf((lastX - x) * back) : 0; }
++		int offY() const { return back ? (int) lroundf((lastY - y) * back) : 0; }
++	};
++
++	/* Which refreshes of the screen a game frame covers. Times in seconds. */
++	struct Pacer
++	{
++		double start = 0, end = 0, shown = 0;
++		/* Time a drawing takes, to skip a refresh that can't be met */
++		double cost = 0;
++		unsigned int drawn = 0, missed = 0;
++
++		static bool wanted(double refresh, double frameRate)
++		{
++			double ratio = refresh / frameRate;
++			return ratio > 1.05 && ratio < 4 && fabs(ratio - round(ratio)) > 0.08;
++		}
++
++		void reset() { start = end = shown = 0; }
++
++		void begin(double now, double length)
++		{
++			/* Late by more than a frame: the game slows down, as always */
++			start = (!end || now > end + length || now < end - 2 * length) ? now : end;
++			end = start + length;
++		}
++
++		/* The next refresh of this frame. 'sync' is the time of any refresh of
++		 * the screen: pictures are handed over a quarter after one, away from
++		 * the moment that decides which refresh shows them. */
++		bool next(double now, double sync, double period, double &at, float &toGo)
++		{
++			double after = start;
++			if (shown && shown + period / 2 > after && shown < now + 1)
++				after = shown + period / 2;
++			double first = sync + period / 4;
++			double s = first + (floor((after - first) / period) + 1) * period;
++
++			while (s <= end)
++			{
++				if (now + cost <= s + period / 2)
++				{
++					at = shown = s;
++					toGo = (float) ((end - s) / (end - start));
++					++drawn;
++					return true;
++				}
++				++missed;
++				s += period;
++			}
++			return false;
++		}
++	};
++}
++
++#endif // MOTION_H
+diff --git a/src/display/plane.cpp b/src/display/plane.cpp
+index fb698de..ed96034 100644
+--- a/src/display/plane.cpp
++++ b/src/display/plane.cpp
+@@ -19,6 +19,7 @@
+ ** along with mkxp.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include "motion.h"
+ #include "plane.h"
+ 
+ #include "sharedstate.h"
+@@ -65,6 +66,10 @@ struct PlanePrivate
+ 
+ 	bool quadSourceDirty;
+ 
++	/* Retrodex: see motion.h */
++	Motion::Point motion;
++	Vec2i motionOffset;
++
+ 	SimpleQuadArray qArray;
+ 
+ 	EtcTemps tmp;
+@@ -113,8 +118,8 @@ struct PlanePrivate
+ 		if (gl.npot_repeat)
+ 		{
+ 			FloatRect srcRect;
+-			srcRect.x = (sceneGeo.orig.x + ox) / zoomX;
+-			srcRect.y = (sceneGeo.orig.y + oy) / zoomY;
++			srcRect.x = (sceneGeo.orig.x + ox - motionOffset.x) / zoomX;
++			srcRect.y = (sceneGeo.orig.y + oy - motionOffset.y) / zoomY;
+ 			srcRect.w = sceneGeo.rect.w / zoomX;
+ 			srcRect.h = sceneGeo.rect.h / zoomY;
+ 
+@@ -132,8 +137,8 @@ struct PlanePrivate
+ 		float sh = bitmap->height() * zoomY;
+ 
+ 		/* Plane offset wrapped by scaled bitmap dims */
+-		float wox = fwrap(ox, sw);
+-		float woy = fwrap(oy, sh);
++		float wox = fwrap(ox - motionOffset.x, sw);
++		float woy = fwrap(oy - motionOffset.y, sh);
+ 
+ 		/* Viewport dimensions */
+ 		int vpw = sceneGeo.rect.w;
+@@ -221,6 +226,14 @@ struct PlanePrivate
+ 		if (!isVisible)
+ 			return;
+ 		
++		motion.set(-(sceneGeo.orig.x + ox), -(sceneGeo.orig.y + oy));
++		const Vec2i offset(motion.offX(), motion.offY());
++		if (offset != motionOffset)
++		{
++			motionOffset = offset;
++			quadSourceDirty = true;
++		}
++
+ 		if (quadSourceDirty)
+ 		{
+ 			updateQuadSource();
+diff --git a/src/display/sprite.cpp b/src/display/sprite.cpp
+index e6d945b..4987448 100644
+--- a/src/display/sprite.cpp
++++ b/src/display/sprite.cpp
+@@ -19,6 +19,7 @@
+  ** along with mkxp.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "motion.h"
+ #include "sprite.h"
+ 
+ #include "sharedstate.h"
+@@ -69,6 +70,10 @@ struct SpritePrivate
+     Quad quad;
+     Transform trans;
+     
++    /* Retrodex: see motion.h */
++    Motion::Point motion;
++    float shownMatrix[16];
++    
+     FloatRect srcRect;
+     FloatRect adjustedSrcRect;
+     sigslot::connection srcRectCon;
+@@ -615,6 +620,21 @@ struct SpritePrivate
+         wave.qArray.commit();
+     }
+     
++    /* The sprite's place at this refresh of the screen */
++    const float *getShownMatrix()
++    {
++        const float *mat = trans.getMatrix();
++        const int x = motion.offX(), y = motion.offY();
++        
++        if (!x && !y)
++            return mat;
++        
++        memcpy(shownMatrix, mat, sizeof(shownMatrix));
++        shownMatrix[12] += x;
++        shownMatrix[13] += y;
++        return shownMatrix;
++    }
++    
+     void prepare()
+     {
+         // Skip preparations and drawing if the bitmap is disposed or the sprite or viewport is invisible
+@@ -630,6 +650,9 @@ struct SpritePrivate
+ 
+         updateChild();
+         
++        const float *mat = trans.getMatrix();
++        motion.set(mat[12], mat[13]);
++        
+         updateVisibility();
+         
+         if (!isVisible)
+@@ -1010,7 +1033,7 @@ void Sprite::draw()
+         
+         shader.bind();
+         shader.applyViewportProj();
+-        shader.setSpriteMat(p->trans.getMatrix());
++        shader.setSpriteMat(p->getShownMatrix());
+         
+         shader.setTone(p->tone->norm);
+         shader.setOpacity(p->opacity.norm);
+@@ -1056,7 +1079,7 @@ void Sprite::draw()
+         AlphaSpriteShader &shader = shState->shaders().alphaSprite;
+         shader.bind();
+         
+-        shader.setSpriteMat(p->trans.getMatrix());
++        shader.setSpriteMat(p->getShownMatrix());
+         shader.setAlpha(p->opacity.norm);
+         shader.applyViewportProj();
+         base = &shader;
+@@ -1072,7 +1095,7 @@ void Sprite::draw()
+ 
+             shader.setTexSize(Vec2i(sourceWidthHires, sourceHeightHires));
+             shader.setSharpness(shState->config().bicubicSharpness);
+-            shader.setSpriteMat(p->trans.getMatrix());
++            shader.setSpriteMat(p->getShownMatrix());
+             shader.applyViewportProj();
+             base = &shader;
+         }
+@@ -1083,7 +1106,7 @@ void Sprite::draw()
+             shader.bind();
+             
+             shader.setTexSize(Vec2i(sourceWidthHires, sourceHeightHires));
+-            shader.setSpriteMat(p->trans.getMatrix());
++            shader.setSpriteMat(p->getShownMatrix());
+             shader.applyViewportProj();
+             base = &shader;
+         }
+@@ -1096,7 +1119,7 @@ void Sprite::draw()
+ 
+             shader.setTexSize(Vec2i(sourceWidthHires, sourceHeightHires));
+             shader.setTargetScale(Vec2((float)(shState->config().xbrzScalingFactor), (float)(shState->config().xbrzScalingFactor)));
+-            shader.setSpriteMat(p->trans.getMatrix());
++            shader.setSpriteMat(p->getShownMatrix());
+             shader.applyViewportProj();
+             base = &shader;
+         }
+@@ -1107,7 +1130,7 @@ void Sprite::draw()
+             SimpleSpriteShader &shader = shState->shaders().simpleSprite;
+             shader.bind();
+ 
+-            shader.setSpriteMat(p->trans.getMatrix());
++            shader.setSpriteMat(p->getShownMatrix());
+             shader.applyViewportProj();
+             base = &shader;
+         }
+diff --git a/src/display/tilemap.cpp b/src/display/tilemap.cpp
+index bef8746..6de5f22 100644
+--- a/src/display/tilemap.cpp
++++ b/src/display/tilemap.cpp
+@@ -19,6 +19,7 @@
+ ** along with mkxp.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include "motion.h"
+ #include "tilemap.h"
+ 
+ #include "viewport.h"
+@@ -274,6 +275,10 @@ struct TilemapPrivate
+ 	/* Map viewport position */
+ 	Vec2i viewpPos;
+ 
++	/* Retrodex: see motion.h */
++	Motion::Point motion;
++	Vec2i motionOffset;
++
+ 	/* Ground layer vertices */
+ 	SVVector groundVert;
+ 
+@@ -1013,7 +1018,7 @@ struct TilemapPrivate
+ 
+ 	void updateMapViewport()
+ 	{
+-		const Vec2i combOrigin = origin + elem.sceneGeo.orig;
++		const Vec2i combOrigin = origin + elem.sceneGeo.orig - motionOffset;
+ 		const Vec2i mvpPos = getTilePos(combOrigin);
+ 
+ 		if (mvpPos != viewpPos)
+@@ -1049,6 +1054,14 @@ struct TilemapPrivate
+ 			atlasDirty = false;
+ 		}
+ 
++		motion.set(-(origin.x + elem.sceneGeo.orig.x), -(origin.y + elem.sceneGeo.orig.y));
++		const Vec2i offset(motion.offX(), motion.offY());
++		if (offset != motionOffset)
++		{
++			motionOffset = offset;
++			mapViewportDirty = true;
++		}
++
+ 		if (mapViewportDirty)
+ 		{
+ 			updateMapViewport();

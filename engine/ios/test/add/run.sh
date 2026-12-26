@@ -13,7 +13,7 @@ mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
 TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard
-  -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard)
+  -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9Fast -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
@@ -24,6 +24,7 @@ ruby "$HERE/touch_game.rb" "$WORK/TypeTest" type && (cd "$WORK" && zip -qr TypeT
 # The same two for the phone upright, with saves of their own.
 ruby "$HERE/touch_game.rb" "$WORK/UprightTouch" touch "Upright Touch" && (cd "$WORK" && zip -qr UprightTouch.zip UprightTouch)
 ruby "$HERE/touch_game.rb" "$WORK/UprightType" type "Upright Type" && (cd "$WORK" && zip -qr UprightType.zip UprightType)
+ruby "$HERE/touch_game.rb" "$WORK/FastTest" fast && (cd "$WORK" && zip -qr FastTest.zip FastTest)
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/build" ARCHS=arm64 > "$OUT/build.log" 2>&1 ||
@@ -38,6 +39,7 @@ xcrun simctl list runtimes
 for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts JSON.parse(STDIN.read)["runtimes"].select{|r| r["platform"]=="iOS"}.group_by{|r| r["version"].to_i}.values.map{|v| v.max_by{|r| Gem::Version.new(r["version"])}["identifier"]}'); do
   for TYPE in "iPhone SE (3rd generation)" "iPhone 16 Pro Max" "iPad (10th generation)"; do
     [[ $TYPE == *"${ADD_ONLY:-}"* ]] || continue
+    TRIED=1
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
@@ -48,7 +50,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
-    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$DATA/tmp/"
+    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$DATA/tmp/"
     # The first start on a new simulator can take longer than the test waits.
     xcrun simctl launch "$DEVICE" $ID >/dev/null; sleep 20; xcrun simctl terminate "$DEVICE" $ID
     # What the Files app shows as "On My iPhone".
@@ -60,7 +62,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
-    TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" \
+    TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
     CODE=$?
@@ -93,6 +95,11 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     TYPED=$(said TypeTest typed.txt)
     echo "$NAME: typed in the game: '$TYPED'"
     [ "$TYPED" = "ciao ciao ciao " ] || { echo "::error::$NAME: typing a name in a game does not work"; FAILED=1; }
+    FAST=$(said FastTest fast.txt)
+    echo "$NAME: words typed fast: $(echo "$FAST" | grep -cx caprioletasdorata) of 12 right"
+    [ "$(echo "$FAST" | grep -cx caprioletasdorata)" = 12 ] || {
+      echo "::error::$NAME: letters are lost while typing fast"; FAILED=1; echo "$FAST"
+      xcrun simctl spawn "$DEVICE" log show --last 20m --style compact --predicate 'eventMessage CONTAINS "[Retrodex] typing"' 2>/dev/null | grep -o "typing .*"; }
     TYPED=$(said UprightType typed.txt)
     echo "$NAME: typed in the game, upright: '$TYPED'"
     [ "$TYPED" = "ciao ciao ciao " ] || { echo "::error::$NAME: typing a name in a game played upright does not work"; FAILED=1; }
@@ -108,4 +115,5 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     xcrun simctl delete "$DEVICE"
   done
 done
+[ -n "${TRIED:-}" ] || { echo "::error::no device has \"${ADD_ONLY:-}\" in its name"; exit 1; }
 [ -z "$FAILED" ]

@@ -30,6 +30,11 @@ main = <<~'RUBY'
     log << "platform #{System.platform rescue '?'}"
     log << "zlib #{Zlib::ZLIB_VERSION rescue 'missing'}"
     log << "preload #{defined?(Win32API) ? 'Win32API ok' : 'no Win32API'}"
+    # What the start before left in Ruby (see the end) is thrown away now, with
+    # that game's screen long gone: the app closed here (Nello's iPad, 26/12).
+    log << "kept from before: #{(Kernel.instance_variable_get(:@retrodex_kept) || []).size}"
+    Kernel.instance_variable_set(:@retrodex_kept, nil)
+    GC.start
     bg = Sprite.new
     bg.bitmap = Bitmap.new(640, 480)
     bg.bitmap.fill_rect(0, 0, 640, 480, Color.new(91, 63, 217))
@@ -58,6 +63,10 @@ main = <<~'RUBY'
         snap.to_file(File.join(dir.empty? ? '.' : dir, 'snap.png')) rescue log << "to_file #{$!.message}"
       end
     end
+    view = Viewport.new(0, 0, 64, 64)
+    kept = [view, Sprite.new(view), Plane.new, Tilemap.new(view), Window.new]
+    20.times { kept << Sprite.new.tap { |k| k.bitmap = Bitmap.new(32, 32) } }
+    Kernel.instance_variable_set(:@retrodex_kept, kept)
     log << "frames #{frames} in #{(Time.now - t0).round(2)} s"
     log << "screen #{Graphics.width}x#{Graphics.height}"
     log << "draw_text calls #{$retrodex_test_draws}"

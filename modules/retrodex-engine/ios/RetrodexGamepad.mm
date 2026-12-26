@@ -4,6 +4,7 @@
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#include <atomic>
 #include <math.h>
 #include <stdlib.h>
 
@@ -813,6 +814,27 @@ static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
   });
 }
 
+// When the screen was last refreshed and how often it is: the engine draws the
+// movement of a 40 frames game at the screen's own 60 (engine/ios/patches/0112).
+static CADisplayLink *sScreenLink;
+static std::atomic<double> sLastRefresh, sRefreshPeriod;
+
+extern "C" bool RetrodexVsync(double *last, double *period)
+{
+#if TARGET_OS_SIMULATOR
+  if (getenv("RETRODEX_TEST_NO_SMOOTH"))
+    return false;
+#endif
+  *last = sLastRefresh;
+  *period = sRefreshPeriod;
+  // A link that stopped (the app is in the background) says nothing.
+  return *period > 0 && CACurrentMediaTime() - *last < 0.5;
+}
+
+#if TARGET_OS_SIMULATOR
+static CFTimeInterval sGameStart;
+#endif
+
 // SDL creates its window once the game starts, and may replace its view: keep
 // the gamepad on top of whatever SDL shows.
 + (void)tick
@@ -863,6 +885,13 @@ static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
       if (ticks % 8 == 0) SDL_SendKeyboardKey(1, kScanC);
       else if (ticks % 8 == 1) SDL_SendKeyboardKey(0, kScanC);
     }
+  }
+  // RETRODEX_TEST_RPG_EXIT = seconds after each start: "Back to library", as
+  // from the menu (with RETRODEX_AUTOPLAY_TIMES the game is then opened again).
+  const char *leave = getenv("RETRODEX_TEST_RPG_EXIT");
+  if (leave && sView && sGameStart && CACurrentMediaTime() - sGameStart > atof(leave)) {
+    sGameStart = 0;
+    [sView backToLibrary];
   }
   // RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
   // RETRODEX_TEST_MENU = seconds after the start: opens the menu.
@@ -920,9 +949,40 @@ static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
   sAppWindow = appWindow;
 }
 
+#if TARGET_OS_SIMULATOR
+// What the keyboard itself sends, to tell a letter lost on the way to the game
+// from one that was never typed (engine/ios/test/add).
++ (void)logTyping
+{
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    for (NSNotificationName name in @[UITextFieldTextDidChangeNotification, UIKeyboardWillShowNotification, UIKeyboardWillHideNotification])
+      [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) {
+        NSString *text = [n.object isKindOfClass:UITextField.class] ? [[n.object text] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] : @"";
+        NSLog(@"[Retrodex] typing %.3f %@ '%@'", CACurrentMediaTime(), name, text.length > 24 ? [text substringFromIndex:text.length - 24] : text);
+      }];
+  });
+}
+#endif
+
++ (void)screenRefreshed:(CADisplayLink *)link
+{
+  sRefreshPeriod = link.duration;
+  sLastRefresh = link.timestamp;
+}
+
 + (void)start
 {
   [self stop];
+  sScreenLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(screenRefreshed:)];
+  [sScreenLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+#if TARGET_OS_SIMULATOR
+  sGameStart = CACurrentMediaTime();
+#endif
+#if TARGET_OS_SIMULATOR
+  if (getenv("RETRODEX_TEST_TYPING"))
+    [self logTyping];
+#endif
   [self keepSizeWithKeyboard];
   sTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { [RetrodexGamepad tick]; }];
   [NSRunLoop.mainRunLoop addTimer:sTimer forMode:NSRunLoopCommonModes];
@@ -932,6 +992,9 @@ static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
 {
   [sTimer invalidate];
   sTimer = nil;
+  [sScreenLink invalidate];
+  sScreenLink = nil;
+  sRefreshPeriod = 0;
   [sView removeFromSuperview];
   sView = nil;
   sAppWindow.hidden = NO;
