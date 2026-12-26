@@ -965,16 +965,21 @@ class RetrodexEngineModule : Module() {
 
   /**
    * [game] is another version of one that stays installed (same folder name
-   * inside, same title): its saves are offered as a safety copy.
+   * inside, and same title if that is just "Game"): its saves are offered as
+   * a safety copy.
    */
-  private fun offerSavesOfOtherVersion(game: File) {
-    val title = readTitle(File(game, "Game.ini")) ?: return
+  private fun offerSavesOfOtherVersion(game: File) = try {
+    val any = !game.name.equals("Game", true)
+    val title = readTitle(File(game, "Game.ini"))
     InstalledGames.all(context)
-      .filter { it.canonicalFile != game.canonicalFile && it.name == game.name && !isHandheldGame(it) && readTitle(File(it, "Game.ini")) == title }
+      .filter { it.canonicalFile != game.canonicalFile && it.name == game.name && !isHandheldGame(it) && (any || readTitle(File(it, "Game.ini")) == title) }
       .map { cloudSaves(it).list() }
       .filter { it.isNotEmpty() }
       .maxByOrNull { saves -> saves.values.maxOf { it.lastModified() } }
       ?.let { cloudSaves(game).offer(it) }
+  } catch (e: Exception) {
+    // The game is installed all the same, and the other one keeps its saves.
+    android.util.Log.w("Retrodex", "Saves of the other version not offered", e)
   }
 
   /** What titles.ts names a GBA/GB/DS game from. */

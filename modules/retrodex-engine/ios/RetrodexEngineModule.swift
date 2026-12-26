@@ -428,21 +428,23 @@ public class RetrodexEngineModule: Module {
       saves.installed([])
       let game = URL(fileURLWithPath: path)
       if RetrodexPaths.saveFolders.isOwn(game) { try saves.shelve() }
-      try offerSavesOfOtherVersion(game)
+      // Without them the game is installed all the same, and the other one keeps its saves.
+      do { try offerSavesOfOtherVersion(game) } catch { NSLog("[Retrodex] saves of the other version not offered: %@", "\(error)") }
     }
     return path
   }
 
   /// [game] is another version of one that stays installed (same folder name
-  /// inside, same title): its saves are offered as a safety copy.
+  /// inside, and same title if that is just "Game"): its saves are offered as
+  /// a safety copy.
   private static func offerSavesOfOtherVersion(_ game: URL) throws {
     func title(_ g: URL) -> String? { RetrodexPaths.readTitle(g.appendingPathComponent("Game.ini")) }
-    guard let name = title(game) else { return }
+    let any = game.lastPathComponent.lowercased() != "game", name = title(game)
     let own = game.standardizedFileURL.path
     let others = try RetrodexImport.installedGames()
       .filter {
         $0.standardizedFileURL.path != own && $0.lastPathComponent == game.lastPathComponent
-          && !RetrodexHandheld.isHandheldGame($0) && title($0) == name
+          && !RetrodexHandheld.isHandheldGame($0) && (any || title($0) == name)
       }
       .map { try cloudSaves($0.path).list() }
       .filter { !$0.isEmpty }

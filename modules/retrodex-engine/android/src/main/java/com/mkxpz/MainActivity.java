@@ -800,8 +800,10 @@ public class MainActivity extends SDLActivity
      */
     private void installSaveDir()
     {
+        // Outside the try: with no folder of its own the game would start from
+        // zero and save elsewhere. Better that it does not start.
+        File saves = saveDirFor(this, GAME_PATH);
         try {
-            File saves = saveDirFor(this, GAME_PATH);
             if (!saves.isDirectory()) {
                 if (!saves.mkdirs())
                     throw new IOException("cannot create " + saves);

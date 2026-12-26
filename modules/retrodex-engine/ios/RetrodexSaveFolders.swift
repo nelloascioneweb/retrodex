@@ -62,9 +62,14 @@ struct RetrodexSaveFolders {
         var to = name
         if isTaken || i > 0 {
           to = free(name, names, games)
-          if !isTaken { for kind in Self.kinds { try copy(folder(kind, name), to: folder(kind, to)) } }
+          if !isTaken {
+            try copyAll(name, to: to)
+          } else if !inUse(name, names, games) {
+            // Only the safety copies of a deleted game are there: maybe the new one is another version of it.
+            try copy(folder("save-backups", name), to: folder("save-backups", to))
+          }
         } else {
-          // Of a deleted game: its safety copies are offered to the new one, which may be the same.
+          // Of a deleted game that left nothing.
           names = names.filter { $0.value != name }
         }
         names[ids[i]] = to
@@ -84,11 +89,32 @@ struct RetrodexSaveFolders {
     return games
   }
 
-  /// A deleted game takes its saves with it.
+  /// By a game, or by the safety copies that a deleted one left and finds again when it comes back.
   private func taken(_ name: String, _ names: [String: String], _ games: [String: URL]) -> Bool {
-    names.contains { id, folder in
-      folder == name && (games[id] != nil || FileManager.default.fileExists(atPath: self.folder(Self.kinds[0], name).path))
+    inUse(name, names, games) || (names.values.contains(name) && exists("save-backups", name))
+  }
+
+  /// A deleted game takes its saves with it.
+  private func inUse(_ name: String, _ names: [String: String], _ games: [String: URL]) -> Bool {
+    names.contains { id, folder in folder == name && (games[id] != nil || exists("saves", name)) }
+  }
+
+  private func exists(_ kind: String, _ name: String) -> Bool {
+    FileManager.default.fileExists(atPath: folder(kind, name).path)
+  }
+
+  /// All that the games shared, or nothing: what is left half way would fill the storage at every new try.
+  private func copyAll(_ name: String, to: String) throws {
+    do {
+      try copy(folder("saves", name), to: folder("saves", to))
+      try copy(folder("save-backups", name), to: folder("save-backups", to))
+    } catch {
+      try? FileManager.default.removeItem(at: folder("saves", to))
+      try? FileManager.default.removeItem(at: folder("save-backups", to))
+      throw error
     }
+    // Only pictures: the app finds them again.
+    try? copy(folder("art", name), to: folder("art", to))
   }
 
   private func free(_ name: String, _ names: [String: String], _ games: [String: URL]) -> String {
@@ -96,7 +122,7 @@ struct RetrodexSaveFolders {
     while true {
       let next = "\(name) \(n)"
       if !names.values.contains(next), !games.values.contains(where: { $0.lastPathComponent == next }),
-         !Self.kinds.contains(where: { FileManager.default.fileExists(atPath: folder($0, next).path) }) { return next }
+         !Self.kinds.contains(where: { exists($0, next) }) { return next }
       n += 1
     }
   }

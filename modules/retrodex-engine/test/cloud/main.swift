@@ -230,7 +230,30 @@ ok(try folders().of(add("Red/Game")) == "Game 2", "added again")
 try FileManager.default.removeItem(at: at("games/Blue"))
 ok(try folders().of(add("White/Game")) == "Game 6", "saves still there are never given away")
 try FileManager.default.removeItem(at: at("saves/Game"))
-ok(try folders().of(add("Black/Game")) == "Game", "the name of a deleted game is free")
-ok(try folders().of(add("Blue/Game")) == "Game 7", "and no longer of that one")
+ok(try folders().of(add("Black/Game")) == "Game 7" && read(at("save-backups/Game 7/123/Game.rxdata")) == "older",
+   "safety copies of a deleted game: offered to a new one")
+ok(try folders().of(add("Blue/Game")) == "Game" && read(at("save-backups/Game/123/Game.rxdata")) == "older", "and still there when it comes back")
+try FileManager.default.removeItem(at: at("games/Blue"))
+try FileManager.default.removeItem(at: at("save-backups/Game"))
+ok(try folders().of(add("Violet/Game")) == "Game", "the name of a deleted game that left nothing is free")
 ok(folders().isOwn(red) && !folders().isOwn(at("games/Never/Game")), "own")
+
+// Not readable, or no space: nothing is guessed, nothing half done stays, and the next time goes on.
+let half = root.appendingPathComponent("half"), halfGames = half.appendingPathComponent("games")
+let a = halfGames.appendingPathComponent("A/Game"), b = halfGames.appendingPathComponent("B/Game")
+for g in [a, b] { try write(g.appendingPathComponent("Game.ini"), "[Game]", t) }
+try write(half.appendingPathComponent("saves/Game/Game.rxdata"), "shared", t)
+let later = RetrodexSaveFolders(root: half, gameRoot: halfGames) { [a, b] }
+let list = half.appendingPathComponent(RetrodexSaveFolders.listFile)
+try write(list.appendingPathComponent("x"), "in the way", t)
+ok((try? later.of(a)) == nil, "a list that cannot be read is never guessed")
+try FileManager.default.removeItem(at: list)
+let closed = half.appendingPathComponent("save-backups/Game")
+try write(closed.appendingPathComponent("5/Game.rxdata"), "older", t)
+try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: closed.path)
+for _ in 0..<3 { ok(try later.of(a) == "Game" && later.of(b) == "Game" && !later.isOwn(a), "shared as before") }
+try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: closed.path)
+ok(try FileManager.default.contentsOfDirectory(atPath: half.appendingPathComponent("saves").path) == ["Game"], "nothing left behind")
+ok(try later.of(b) == "Game 2" && later.of(a) == "Game", "goes on")
+ok(read(half.appendingPathComponent("saves/Game 2/Game.rxdata")) == "shared", "complete")
 print("\(checks) checks passed")

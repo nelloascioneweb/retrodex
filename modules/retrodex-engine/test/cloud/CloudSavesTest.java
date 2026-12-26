@@ -360,8 +360,13 @@ public class CloudSavesTest {
         delete(new File(games, "Blue"));
         ok(folders.of(add(games, "White/Game")).equals("Game 7"), "saves still there are never given away");
         delete(new File(files, "saves/Game"));
-        ok(folders.of(add(games, "Black/Game")).equals("Game"), "the name of a deleted game is free");
-        ok(folders.of(add(games, "Blue/Game")).equals("Game 8"), "and no longer of that one");
+        ok(folders.of(add(games, "Black/Game")).equals("Game 8") && read(new File(files, "save-backups/Game 8/123/Game.rxdata")).equals("older"),
+            "safety copies of a deleted game: offered to a new one");
+        ok(folders.of(add(games, "Blue/Game")).equals("Game") && read(new File(files, "save-backups/Game/123/Game.rxdata")).equals("older"),
+            "and still there when it comes back");
+        delete(new File(games, "Blue"));
+        delete(new File(files, "save-backups/Game"));
+        ok(folders.of(add(games, "Violet/Game")).equals("Game"), "the name of a deleted game that left nothing is free");
         ok(folders.isOwn(red) && !folders.isOwn(new File(games, "Never/Game")), "own");
 
         // One writes, or puts a save back with other slots: the other does not notice.
@@ -385,6 +390,13 @@ public class CloudSavesTest {
             ok(read(new File(half, "saves/Game/Game.rxdata")).equals("shared"), "untouched");
         }
         delete(blocked);
+        // A safety copy that cannot be read: nothing half done stays, at any try.
+        File broken = new File(half, "save-backups/Game/5/Game.rxdata");
+        broken.getParentFile().mkdirs();
+        Files.createSymbolicLink(broken.toPath(), new File(half, "missing").toPath());
+        for (int i = 0; i < 3; i++) ok(later.of(a).equals("Game") && later.of(b).equals("Game") && !later.isOwn(a), "shared as before");
+        ok(new File(half, "saves").list().length == 1 && new File(half, "save-backups").list().length == 1, "nothing left behind");
+        delete(broken);
         write(new File(half, "saves/Game 2.part/Game.rxdata"), "left half way", t);
         ok(later.of(b).equals("Game 2") && later.of(a).equals("Game"), "goes on");
         ok(read(new File(half, "saves/Game 2/Game.rxdata")).equals("shared"), "complete");

@@ -99,9 +99,11 @@ public final class SaveFolders {
                 String to = name;
                 if (taken || i > 0) {
                     to = free(name, names, games);
-                    if (!taken) for (String kind : KINDS) copy(new File(new File(root, kind), name), new File(new File(root, kind), to));
+                    if (!taken) copyAll(name, to);
+                    // Only the safety copies of a deleted game are there: maybe the new one is another version of it.
+                    else if (!inUse(name, names, games)) copy(in("save-backups", name), in("save-backups", to));
                 } else {
-                    // Of a deleted game: its safety copies are offered to the new one, which may be the same.
+                    // Of a deleted game that left nothing.
                     names.values().remove(name);
                 }
                 names.put(ids.get(i), to);
@@ -118,11 +120,37 @@ public final class SaveFolders {
         return games;
     }
 
-    /** A deleted game takes its saves with it. With the saves there it may be on a storage not in reach now. */
+    /** By a game, or by the safety copies that a deleted one left and finds again when it comes back. */
     private boolean taken(String name, Map<String, String> names, Map<String, File> games) {
+        return inUse(name, names, games) || (names.containsValue(name) && in("save-backups", name).exists());
+    }
+
+    /** A deleted game takes its saves with it. With the saves there it may be on a storage not in reach now. */
+    private boolean inUse(String name, Map<String, String> names, Map<String, File> games) {
         for (Map.Entry<String, String> e : names.entrySet())
-            if (e.getValue().equals(name) && (games.containsKey(e.getKey()) || new File(new File(root, KINDS[0]), name).exists())) return true;
+            if (e.getValue().equals(name) && (games.containsKey(e.getKey()) || in("saves", name).exists())) return true;
         return false;
+    }
+
+    private File in(String kind, String name) {
+        return new File(new File(root, kind), name);
+    }
+
+    /** All that the games shared, or nothing: what is left half way would fill the storage at every new try. */
+    private void copyAll(String name, String to) throws IOException {
+        try {
+            copy(in("saves", name), in("saves", to));
+            copy(in("save-backups", name), in("save-backups", to));
+        } catch (IOException e) {
+            delete(in("saves", to));
+            delete(in("save-backups", to));
+            throw e;
+        }
+        try {
+            copy(in("art", name), in("art", to));
+        } catch (IOException e) {
+            // Only pictures: the app finds them again.
+        }
     }
 
     private String free(String name, Map<String, String> names, Map<String, File> games) {
@@ -130,7 +158,7 @@ public final class SaveFolders {
             String next = name + " " + n;
             boolean used = names.containsValue(next);
             for (File g : games.values()) used |= g.getName().equals(next);
-            for (String kind : KINDS) used |= new File(new File(root, kind), next).exists();
+            for (String kind : KINDS) used |= in(kind, next).exists();
             if (!used) return next;
         }
     }
