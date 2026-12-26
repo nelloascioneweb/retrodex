@@ -4059,9 +4059,21 @@ module RetrodexXeno
 	# super would call the wrapper for ever (stack level too deep): called from
 	# inside a load, go straight to the engine's Marshal.load.
 	ENGINE_LOAD = Marshal.singleton_class.instance_method(:load)
+	# On iPhone and iPad the next game starts in the same Ruby, and there the
+	# engine reads the game's scripts with Marshal.load before this file runs
+	# (so before retrodex-reload). This module is still in front of
+	# Marshal.load, and the engine keeps Ruby's own load under a second name by
+	# taking the first "load" it finds: this one. The two called each other for
+	# ever and the app closed one second after the game was opened again
+	# (Nello's iPad, 26/12). After its game, go to Ruby's own load.
+	RUBY_LOAD = %i[_mkxp_load_alias load].find { |n| Marshal.singleton_class.method_defined?(n) }
+	                                     .then { |n| Marshal.singleton_class.instance_method(n) }
 
 	module XvdLoad
 		def load(src, *args, **kw)
+			if Thread.current[:retrodex_marshal_load] && !(defined?(::RetrodexXeno::XvdLoad) && ::RetrodexXeno::XvdLoad.equal?(XvdLoad))
+				return RUBY_LOAD.bind_call(self, src, *args, **kw)
+			end
 			return ENGINE_LOAD.bind_call(self, src, *args, **kw) if Thread.current[:retrodex_marshal_load]
 			begin
 				Thread.current[:retrodex_marshal_load] = true
@@ -4069,7 +4081,7 @@ module RetrodexXeno
 			ensure
 				Thread.current[:retrodex_marshal_load] = nil
 			end
-			if src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
+			if defined?(::RetrodexXeno) && src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
 				RetrodexXeno.fix_xvd(data)
 			end
 			data
