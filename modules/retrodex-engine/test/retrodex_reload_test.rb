@@ -81,6 +81,60 @@ class RetrodexReloadTest < Minitest::Test
     assert_equal "ok", out, err[0, 600]
   end
 
+  # The engine's own Ruby around each game (patches 0105 and 0106).
+  def engine_ruby(name)
+    text = %w[0105-ios-reset-ruby-between-games 0106-ios-keep-zlib-between-games].map { |f|
+      File.read(File.expand_path("../../../engine/ios/patches/#{f}.patch", __dir__))
+    }.first.lines.grep(/^[+ ]/).map { |l| l[1..] }.join
+    text[/\*#{name} =\n(.*?);\n/m, 1].scan(/"((?:[^"\\]|\\.)*)"/).map { |m| eval("\"#{m[0].gsub("#", "\\#")}\"") }.join
+  end
+
+  # What Essentials games do (Opalo: 050_SpriteWindow, 178_Titulo), one after
+  # another in the same Ruby. The first one also has a $mouse.
+  def test_another_essentials_game
+    game = <<~'RUBY'
+      module ::Marshal
+        class << self
+          if !@oldloadAliased
+            alias oldload load
+            @oldloadAliased = true
+          end
+          def neverload; @@neverload; end
+          @@neverload = false
+          def load(port, *arg) = oldload(port, *arg)
+        end
+      end
+      Marshal.load(Marshal.dump([1])) == [1] or abort "wrong data"
+    RUBY
+    code = <<~RUBY
+      $VERBOSE = nil
+      SECTION = #{SECTION.dump}
+      GAME = #{game.dump}
+      FORGET = #{engine_ruby("retrodexForgetGame").dump}
+      #{engine_ruby("retrodexRecordBaseline")}
+      # Which start already has this correction (an update can arrive between two games).
+      from = ARGV[0].to_i
+      4.times do |i|
+        section, game, forget = SECTION, GAME, FORGET
+        section = section.sub(/^\\tn = RetrodexReload\\.forget.*$/, "") if i < from
+        eval(section, TOPLEVEL_BINDING)
+        abort "$mouse still there in start \#{i}" if defined?($mouse) && $mouse.leftClick?
+        eval(game, TOPLEVEL_BINDING)
+        $mouse = Struct.new(:leftClick?).new(false) if i == 0
+        eval(forget, TOPLEVEL_BINDING)
+        Object.const_set(:SECTION, section) unless defined?(SECTION)
+        Object.const_set(:GAME, game) unless defined?(GAME)
+        Object.const_set(:FORGET, forget) unless defined?(FORGET)
+      end
+      print "ok"
+    RUBY
+    require "open3"
+    2.times do |from|
+      out, err, = Open3.capture3(RbConfig.ruby, "-", from.to_s, stdin_data: code)
+      assert_equal "ok", out, err[0, 600]
+    end
+  end
+
   # A variable watched by the first game is not watched in the second one.
   def test_watchers_of_the_first_game_are_gone
     seen = []
