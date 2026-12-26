@@ -1,0 +1,60 @@
+# Test only, not to merge: engines that refuse textures over 16383, as some
+# Mali chips do, with and without the two corrections.
+name: Test texture limit
+on:
+  push:
+    paths: [".github/workflows/test-gl-limit.yml", "gltest/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GALLIUM_DRIVER: llvmpipe
+      SDL_AUDIODRIVER: dummy
+      ALSOFT_DRIVERS: "null"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: mingw64
+          cache: false
+          install: mingw-w64-x86_64-mesa
+      - name: Engines of our own two builds
+        shell: bash
+        run: |
+          gh run download 52017422364 -R "$GITHUB_REPOSITORY" -n engine-windows -D refused
+          gh run download 52017428065 -R "$GITHUB_REPOSITORY" -n engine-windows -D refused-fixed
+          sed -n '/^# >>> retrodex-tall-copies/,/^# <<< retrodex-tall-copies/p' gltest/preload-section.rb > fix.rb
+          python - <<'P'
+          import zlib,struct
+          w,h=256,20032
+          raw=bytearray()
+          for y in range(h):
+              raw.append(0)
+              for x in range(w): raw+=bytes((x, y&255, (y>>8)*3&255, 255))
+          c=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+          open('tall.png','wb').write(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+c(b'IDAT',zlib.compress(bytes(raw)))+c(b'IEND',b''))
+          P
+      - name: Software OpenGL
+        shell: msys2 {0}
+        run: |
+          for e in refused refused-fixed; do ( cd $e; cp /mingw64/bin/opengl32.dll .
+            for round in 1 2 3 4; do for f in *.dll; do ldd "$f" | awk '$3 ~ /^\/mingw64\//{print $3}' | while read -r d; do cp -n "$d" .; done; done; done ); done
+      - name: Three runs
+        shell: bash
+        run: |
+          run() {
+            cp -r "$1" "t-$2"; cd "t-$2"
+            cp ../gltest/test.rb ../tall.png .
+            [ "$3" = fix ] && cp ../fix.rb .
+            echo '{"rgssVersion":1,"customScript":"test.rb","maxTextureSize":16383,"subImageFix":true,"enableBlitting":false,"defScreenW":512,"defScreenH":384}' > mkxp.json
+            timeout 120 ./mkxp-z.exe > log.txt 2>&1 || echo "exit $?"
+            echo "=== $2"; cat result.txt || true; grep -a TEST log.txt | sort | uniq -c || true; tail -15 log.txt; cd ..
+          }
+          run refused A-as-the-phone-today
+          run refused B-with-the-OTA fix
+          run refused-fixed C-with-the-engine-correction
