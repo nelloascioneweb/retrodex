@@ -2,6 +2,8 @@
 
 NSString *const RetrodexPadRPG = @"rpg";
 NSString *const RetrodexPadGBA = @"gba";
+NSString *const RetrodexPadRPGPortrait = @"rpg-portrait";
+NSString *const RetrodexPadGBAPortrait = @"gba-portrait";
 NSString *const RetrodexPadDSPortrait = @"ds-portrait";
 NSString *const RetrodexPadDSLandscape = @"ds-landscape";
 static NSString *const kOptions = @"options";
@@ -44,6 +46,11 @@ NSString *RetrodexPadText(NSString *key)
         @"screens_restore_menu": @"Ripristina tasti e schermo",
         @"screens_restore_ask": @"Rimettere tasti e schermi come in origine?",
         @"screens_all_restored": @"Tasti e schermi sono tornati come in origine",
+        @"tab_screen": @"Schermo",
+        @"picture": @"Immagine del gioco",
+        @"picture_restored": @"L'immagine è tornata come in origine",
+        @"screen_restore_ask": @"Rimettere tasti e schermo come in origine?",
+        @"screen_all_restored": @"Tasti e schermo sono tornati come in origine",
       },
       @"en": @{
         @"title": @"Button layout", @"restore_menu": @"Restore original buttons",
@@ -74,6 +81,11 @@ NSString *RetrodexPadText(NSString *key)
         @"screens_restore_menu": @"Restore original layout",
         @"screens_restore_ask": @"Put buttons and screens back as they were?",
         @"screens_all_restored": @"Buttons and screens are back in their original places",
+        @"tab_screen": @"Screen",
+        @"picture": @"Game picture",
+        @"picture_restored": @"The picture is back in its original place",
+        @"screen_restore_ask": @"Put buttons and screen back as they were?",
+        @"screen_all_restored": @"Buttons and screen are back in their original places",
       },
       @"es": @{
         @"title": @"Posición de los botones", @"restore_menu": @"Restaurar los botones originales",
@@ -104,6 +116,11 @@ NSString *RetrodexPadText(NSString *key)
         @"screens_restore_menu": @"Restaurar botones y pantalla",
         @"screens_restore_ask": @"¿Volver a dejar botones y pantallas como al principio?",
         @"screens_all_restored": @"Botones y pantallas han vuelto a su sitio original",
+        @"tab_screen": @"Pantalla",
+        @"picture": @"Imagen del juego",
+        @"picture_restored": @"La imagen ha vuelto a su sitio original",
+        @"screen_restore_ask": @"¿Volver a dejar botones y pantalla como al principio?",
+        @"screen_all_restored": @"Botones y pantalla han vuelto a su sitio original",
       },
       @"fr": @{
         @"title": @"Position des boutons", @"restore_menu": @"Rétablir les boutons d'origine",
@@ -134,6 +151,11 @@ NSString *RetrodexPadText(NSString *key)
         @"screens_restore_menu": @"Rétablir boutons et écran",
         @"screens_restore_ask": @"Remettre boutons et écrans comme à l'origine ?",
         @"screens_all_restored": @"Boutons et écrans ont repris leur place d'origine",
+        @"tab_screen": @"Écran",
+        @"picture": @"Image du jeu",
+        @"picture_restored": @"L'image a repris sa place d'origine",
+        @"screen_restore_ask": @"Remettre boutons et écran comme à l'origine ?",
+        @"screen_all_restored": @"Boutons et écran ont repris leur place d'origine",
       },
     };
   });
@@ -144,6 +166,8 @@ NSString *RetrodexPadText(NSString *key)
 
 NSString *RetrodexPadScreens(NSString *kind) { return [kind stringByAppendingString:@"-screens"]; }
 static BOOL IsDS(NSString *kind) { return [kind hasPrefix:@"ds-"]; }
+// A game played upright has its one picture to place.
+static BOOL IsUpright(NSString *kind) { return [kind isEqualToString:RetrodexPadRPGPortrait] || [kind isEqualToString:RetrodexPadGBAPortrait]; }
 
 static NSString *StoreKey(NSString *kind) { return [@"retrodex.pad." stringByAppendingString:kind]; }
 
@@ -160,14 +184,14 @@ void RetrodexPadSave(NSString *kind, const std::string &text)
 
 UIAlertController *RetrodexPadRestoreAlert(NSString *kind, void (^done)(void), void (^cancelled)(void))
 {
-  UIAlertController *ask = [UIAlertController alertControllerWithTitle:RetrodexPadText(IsDS(kind) ? @"screens_restore_ask" : @"restore_ask") message:nil
+  UIAlertController *ask = [UIAlertController alertControllerWithTitle:RetrodexPadText(IsDS(kind) ? @"screens_restore_ask" : IsUpright(kind) ? @"screen_restore_ask" : @"restore_ask") message:nil
                                                         preferredStyle:UIAlertControllerStyleAlert];
   [ask addAction:[UIAlertAction actionWithTitle:RetrodexPadText(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
     if (cancelled) cancelled();
   }]];
   [ask addAction:[UIAlertAction actionWithTitle:RetrodexPadText(@"restore") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     RetrodexPadSave(kind, "");
-    if (IsDS(kind)) RetrodexPadSave(RetrodexPadScreens(kind), "");
+    if (IsDS(kind) || IsUpright(kind)) RetrodexPadSave(RetrodexPadScreens(kind), "");
     done();
   }]];
   return ask;
@@ -188,7 +212,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
   void (^_onClose)(void);
   NSString *_kind;
   retrodex::PadLayout _pad;
-  retrodex::DsScreens _screens; // of a DS game
+  retrodex::DsScreens _screens; // of a DS game, or the picture of an upright one
   BOOL _hasScreens;
   BOOL _onPage;                 // the page of the screens is in front, not the one of the buttons
   int _screen;                  // the one picked there
@@ -313,9 +337,14 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
   else _drafts[name.UTF8String] = now;
 }
 
+// One picture to place, not the two screens of a DS.
+- (BOOL)alone { return _hasScreens && _screens.count == 1; }
+
 // Upright what is not picked is both screens; sideways the big one, the only one worth resizing there.
 - (int)unpicked
 {
+  if (self.alone)
+    return retrodex::DsScreens::kUpper;
   return _hasScreens && _area.size.width > _area.size.height ? _screens.main() : retrodex::DsScreens::kBoth;
 }
 
@@ -433,7 +462,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
     return;
 
   if (_hasScreens) {
-    NSArray *tabs = @[[self tab:@"tab_screens" page:YES], [self tab:@"tab_buttons" page:NO]];
+    NSArray *tabs = @[[self tab:self.alone ? @"tab_screen" : @"tab_screens" page:YES], [self tab:@"tab_buttons" page:NO]];
     if (_onPage) {
       [self fillScreens:tabs wide:wide];
       return;
@@ -547,10 +576,13 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
   } else {
     [_content addArrangedSubview:[self row:tabs equal:YES]];
   }
-  [size addObject:[self nameLabel:RetrodexPadText(_screen == DsScreens::kBoth ? @"both" : _screen == DsScreens::kUpper ? @"upper" : @"touch")]];
-  UIButton *flip = [self plain:@"flip" enabled:YES action:^{ [weak flipScreens]; }];
-  [flip.widthAnchor constraintEqualToConstant:72].active = YES;
-  [size addObject:flip];
+  BOOL alone = self.alone;
+  [size addObject:[self nameLabel:RetrodexPadText(alone ? @"picture" : _screen == DsScreens::kBoth ? @"both" : _screen == DsScreens::kUpper ? @"upper" : @"touch")]];
+  if (!alone) {
+    UIButton *flip = [self plain:@"flip" enabled:YES action:^{ [weak flipScreens]; }];
+    [flip.widthAnchor constraintEqualToConstant:72].active = YES;
+    [size addObject:flip];
+  }
   [size addObjectsFromArray:[self sizes:[NSString stringWithFormat:@"%d%%", _screens.percent(_screen)]
                                 smaller:^{ [weak resizeScreen:-5]; } bigger:^{ [weak resizeScreen:5]; }]];
   [_content addArrangedSubview:[self row:size equal:NO]];
@@ -559,7 +591,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
     [self option:RetrodexPadText(@"snap") on:_pad.snap flip:^(RetrodexPadEditor *me) { me->_pad.snap = !me->_pad.snap; }],
   ] mutableCopy];
   // Sideways the two are not alike: one is big, the other small.
-  if (!wide)
+  if (!wide && !alone)
     [options addObject:[self option:RetrodexPadText(@"mirror") on:_screens.isMirror() flip:^(RetrodexPadEditor *me) { me->_screens.setMirror(!me->_screens.isMirror()); }]];
   [_content addArrangedSubview:[self row:options equal:YES]];
   [_content addArrangedSubview:[self row:@[
@@ -576,7 +608,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
       me->_screens.reset();
       if (wide) me->_screen = [me unpicked];
       [me changed];
-      [me say:RetrodexPadText(@"screens_restored")];
+      [me say:RetrodexPadText(alone ? @"picture_restored" : @"screens_restored")];
     }],
     [self plain:@"quit" enabled:YES action:^{ [weak back]; }],
     [self button:RetrodexPadText(@"save") fill:kAccent ink:kDark stroke:kAccent action:^{ [weak save]; }],
@@ -778,7 +810,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
 
 - (BOOL)overTouch
 {
-  if (!_hasScreens)
+  if (!_hasScreens || self.alone)
     return NO;
   // A button over the touch screen is allowed, with a note.
   CGRect touch = [self rectOfScreen:retrodex::DsScreens::kTouch];
@@ -853,7 +885,8 @@ static void Line(CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2, CGFloat width, 
     CGContextRestoreGState(c);
     // The picked screen last, on top.
     int last = _screen == retrodex::DsScreens::kBoth ? retrodex::DsScreens::kTouch : _screen;
-    [self drawScreen:1 - last];
+    if (!self.alone)
+      [self drawScreen:1 - last];
     [self drawScreen:last];
   } else {
     for (const retrodex::PadKey &k : _pad.keys)
@@ -901,7 +934,7 @@ static void Line(CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2, CGFloat width, 
   Line(right - b, bottom - a, right - a, bottom - a, 3, NO);
   Line(right - a, bottom - b, right - a, bottom - a, 3, NO);
 
-  NSString *name = RetrodexPadText(id == retrodex::DsScreens::kUpper ? @"upper" : @"touch");
+  NSString *name = RetrodexPadText(self.alone ? @"picture" : id == retrodex::DsScreens::kUpper ? @"upper" : @"touch");
   NSDictionary *attrs = @{ NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightBold], NSForegroundColorAttributeName: UIColor.whiteColor };
   CGSize text = [name sizeWithAttributes:attrs];
   CGRect tag = CGRectMake(r.origin.x + 7, r.origin.y + 7, text.width + 14, 22);
@@ -971,6 +1004,23 @@ static void Line(CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2, CGFloat width, 
     CGFloat unit = MIN(me->_area.size.width, me->_area.size.height) / 10;
     auto middle = [&](int id) { CGRect r = [me rectOfScreen:id]; return CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r)); };
     const int upper = retrodex::DsScreens::kUpper, touch = retrodex::DsScreens::kTouch;
+    if (me.alone && step < 0) { // the one picture smaller, then lower and to the right
+      if (step == -3) {
+        for (int i = 0; i < 6; i++) [me resizeScreen:-5];
+        CGPoint from = middle(upper);
+        [me fingerDown:from];
+        [me fingerMoved:CGPointMake(from.x + 0.4 * unit, from.y + 0.9 * unit)];
+      } else if (step == -2) {
+        [me fingerUp];
+      } else {
+        printf("pad test: %s picture moved %s\n", me->_kind.UTF8String,
+               me->_screens.percent(upper) < 100 && !me->_screens.isHome() &&
+               CGRectContainsRect(CGRectInset(me->_area, -1, -1), [me rectOfScreen:upper]) ? "ok" : "WRONG");
+        [me openPage:NO];
+      }
+      step++;
+      return;
+    }
     switch (step++) {
       case -3: { // both smaller and swapped, then the touch screen a little to the right
         CGPoint a = middle(upper), b = middle(touch);

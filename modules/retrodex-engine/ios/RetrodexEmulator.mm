@@ -13,6 +13,7 @@
 // buffer to AVAudioEngine, whose fill level also paces the core.
 #import "RetrodexEmulator.h"
 #import "RetrodexEmuSpeed.h"
+#import "RetrodexGameLauncher.h"
 #import "RetrodexPadEditor.h"
 
 #import <AVFoundation/AVFoundation.h>
@@ -1240,7 +1241,8 @@ static NSString *SavedAt(NSDate *date)
 
 #pragma mark - The game screen
 
-typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuModeDSPortrait, RetrodexEmuModeDSLandscape };
+// GBAPortrait: a GBA or Game Boy game with the phone upright, the choice of the Settings.
+typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuModeGBAPortrait, RetrodexEmuModeDSPortrait, RetrodexEmuModeDSLandscape };
 
 @interface RetrodexEmuViewController : UIViewController
 @property (nonatomic, copy) NSString *system;
@@ -1269,7 +1271,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   BOOL _menuOpen;
   BOOL _exiting;
   CGRect _gameRect;             // GBA: where the picture may go
-  retrodex::DsScreens _dsHome;  // DS: the screens where the app puts them, in _area
+  retrodex::DsScreens _dsHome;  // DS: the screens where the app puts them, in _area; upright GBA: its picture
   retrodex::DsScreens _ds;      // and where they are
   CADisplayLink *_link;
   NSTimer *_autosave;
@@ -1285,6 +1287,10 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 }
 
 - (BOOL)isDS { return [_system isEqualToString:@"nds"]; }
+// The other games, when the player chose to hold the phone upright.
+- (BOOL)isUpright { return !self.isDS && RetrodexGameLauncher.upright; }
+// The player can move the picture: the two screens of a DS, the one of an upright game.
+- (BOOL)placesScreens { return self.isDS || self.isUpright; }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
@@ -1292,7 +1298,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   if (gTestTurn) return gTestTurn;
   if (getenv("RETRODEX_TEST_TURN")) return UIInterfaceOrientationMaskLandscape;
 #endif
-  // GBA in landscape (either way); DS turns freely, like on Android.
+  // GBA in landscape (either way), or upright by choice; DS turns freely, like on Android.
+  if (self.isUpright)
+    return UIInterfaceOrientationMaskPortrait;
   if (self.isDS)
     return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? UIInterfaceOrientationMaskAll
                                                                                 : UIInterfaceOrientationMaskAllButUpsideDown;
@@ -1374,7 +1382,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 - (RetrodexEmuMode)currentMode
 {
   if (!self.isDS)
-    return RetrodexEmuModeGBA;
+    return self.isUpright ? RetrodexEmuModeGBAPortrait : RetrodexEmuModeGBA;
   CGSize s = self.view.bounds.size;
   return s.height >= s.width ? RetrodexEmuModeDSPortrait : RetrodexEmuModeDSLandscape;
 }
@@ -1424,6 +1432,26 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self speedButton:CGRectMake(right(32, 60), oy + 60 * s, 60 * s, 26 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = CGRectMake(ox + w / 2 - m / 2, oy + 4 * s, m, m);
+      break;
+    }
+    case RetrodexEmuModeGBAPortrait: {
+      // The buttons of a DS held upright, without X and Y; the picture above them.
+      CGFloat s = w / 380;
+      auto y = ^CGFloat(CGFloat top) { return oy + h - (780 - top) * s; };
+      auto right = ^CGFloat(CGFloat x, CGFloat size) { return ox + w - (x + size) * s; };
+      // A Game Boy is almost square.
+      _dsHome = retrodex::DsScreens::upright(w, h, 0, [_system isEqualToString:@"gba"] ? 2.0 / 3 : 0.9);
+      [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, y(584), 84 * s, 30 * s) round:NO];
+      [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 84), y(584), 84 * s, 30 * s) round:NO];
+      [self dpad:CGRectMake(ox + 24 * s, y(626), 120 * s, 120 * s)];
+      [self button:@"A" key:RETRO_DEVICE_ID_JOYPAD_A frame:CGRectMake(right(18, 56), y(640), 56 * s, 56 * s) round:YES];
+      [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(78, 56), y(690), 56 * s, 56 * s) round:YES];
+      [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 132 * s, y(722), 54 * s, 24 * s) round:NO];
+      [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(ox + 194 * s, y(722), 54 * s, 24 * s) round:NO];
+      [self speedButton:CGRectMake(ox + 162 * s, y(640), 56 * s, 26 * s)];
+      CGFloat m = 30 * s;
+      _menuButton.frame = controller ? CGRectMake(ox + w - m - 6, oy + 6, m, m)
+                                     : CGRectMake(ox + w / 2 - m / 2, y(584), m, m);
       break;
     }
     case RetrodexEmuModeDSPortrait: {
@@ -1485,20 +1513,22 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       break;
     }
   }
-  if (self.isDS) {
+  if (self.placesScreens) {
     _ds = _dsHome;
     _ds.load(RetrodexPadSaved(RetrodexPadScreens([self padKind])));
     [self placeScreens];
   }
   _shownW = 0; // place the picture again
   [self placeImage];
-  [self putButtonsIn:safe unit:(mode == RetrodexEmuModeDSPortrait ? w : h) / 380 controller:controller];
+  BOOL tall = mode == RetrodexEmuModeDSPortrait || mode == RetrodexEmuModeGBAPortrait;
+  [self putButtonsIn:safe unit:(tall ? w : h) / 380 controller:controller];
 }
 
 - (NSString *)padKind
 {
   switch (_mode) {
     case RetrodexEmuModeGBA: return RetrodexPadGBA;
+    case RetrodexEmuModeGBAPortrait: return RetrodexPadGBAPortrait;
     case RetrodexEmuModeDSPortrait: return RetrodexPadDSPortrait;
     case RetrodexEmuModeDSLandscape: return RetrodexPadDSLandscape;
   }
@@ -1540,12 +1570,20 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 
 - (void)showEditor
 {
-  [_editor showKind:[self padKind] layout:_home area:_area screens:self.isDS ? &_dsHome : nullptr];
+  [_editor showKind:[self padKind] layout:_home area:_area screens:self.placesScreens ? &_dsHome : nullptr];
 }
 
-// The two screens of a DS game, each in its place.
+// The two screens of a DS game, each in its place; upright, the room for the
+// picture of another game.
 - (void)placeScreens
 {
+  if (!self.isDS) {
+    const retrodex::DsRect &r = _ds.get(retrodex::DsScreens::kUpper);
+    _gameRect = CGRectMake(_area.origin.x + r.x, _area.origin.y + r.y, r.w, r.h());
+    _shownW = 0;
+    [self placeImage];
+    return;
+  }
   // On whole pixels: sharper, and no line between two screens that touch.
   CGFloat scale = UIScreen.mainScreen.scale;
   auto pixel = ^CGFloat(CGFloat v) { return round(v * scale) / scale; };
@@ -1592,7 +1630,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   UIAlertController *ask = RetrodexPadRestoreAlert([self padKind], ^{
     [weak relayout];
     [weak closeMenu];
-    [weak toast:RetrodexPadText(weak.isDS ? @"screens_all_restored" : @"restored")];
+    [weak toast:RetrodexPadText(weak.isDS ? @"screens_all_restored" : weak.isUpright ? @"screen_all_restored" : @"restored")];
   }, ^{ [weak closeMenu]; });
   [self presentViewController:ask animated:YES completion:nil];
 }
@@ -1896,11 +1934,11 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [weak closeMenu];
     }]];
   }
-  [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(self.isDS ? @"screens_title" : @"title") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+  [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(self.placesScreens ? @"screens_title" : @"title") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak moveButtons];
   }]];
-  if (!RetrodexPadSaved([self padKind]).empty() || (self.isDS && !RetrodexPadSaved(RetrodexPadScreens([self padKind])).empty())) {
-    [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(self.isDS ? @"screens_restore_menu" : @"restore_menu") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+  if (!RetrodexPadSaved([self padKind]).empty() || (self.placesScreens && !RetrodexPadSaved(RetrodexPadScreens([self padKind])).empty())) {
+    [menu addAction:[UIAlertAction actionWithTitle:RetrodexPadText(self.placesScreens ? @"screens_restore_menu" : @"restore_menu") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
       [weak restoreButtons];
     }]];
   }
@@ -1928,8 +1966,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
     @"title": _gameTitle ?: @"",
     @"rom_name": gRomName ?: @"",
     @"rom_size": @(gRomBytes),
-    @"layout": _mode == RetrodexEmuModeGBA ? @"GBA" : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
-    @"screens": [self isDS] ? @(_ds.save().c_str()) : @"",
+    @"layout": _mode == RetrodexEmuModeGBA ? @"GBA" : _mode == RetrodexEmuModeGBAPortrait ? @"GBA_PORTRAIT"
+               : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
+    @"screens": self.placesScreens ? @(_ds.save().c_str()) : @"",
     @"speed": @(gSpeed.load()),
     @"orientation": b.size.width > b.size.height ? @"landscape" : @"portrait",
     @"screen": [NSString stringWithFormat:@"%.0fx%.0f", b.size.width, b.size.height],
@@ -2223,6 +2262,8 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_SPEED = seconds after the start: the speed button, twice (3x);
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
 //   RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
+//   RETRODEX_TEST_UPRIGHT = 1: the other games with the phone upright, as chosen
+//     in the Settings (RetrodexEngineModule.swift);
 //   RETRODEX_TEST_TURN = 1: a DS game on its side;
 //   RETRODEX_TEST_TURNS = 1: a DS game turned again and again, from the start
 //     and with "Button and screen layout" open.
@@ -2326,6 +2367,15 @@ static void WarnNotSaved(void)
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(pad * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       RetrodexEmuViewController *me = weak;
       if (!me) return;
+      if (me.isUpright) { // RETRODEX_TEST_UPRIGHT: the phone stands, the picture is whole and above L and R
+        CGRect all = me.view.bounds, f = me->_screen.frame;
+        CGFloat buttons = CGRectGetMaxY(me->_area) - retrodex::DsScreens::kButtons * me->_area.size.width / 380;
+        BOOL tall = all.size.height > all.size.width;
+        BOOL placed = f.size.width > all.size.width * 0.8 && CGRectContainsRect(CGRectInset(me->_gameRect, -1, -1), f) &&
+                      CGRectContainsRect(CGRectInset(all, -1, -1), f) && CGRectGetMaxY(f) <= buttons + 1;
+        printf("upright test: start %s tall %d placed %d window %.0fx%.0f picture %.0f,%.0f %.0fx%.0f\n", tall && placed ? "ok" : "WRONG", tall, placed,
+               all.size.width, all.size.height, f.origin.x, f.origin.y, f.size.width, f.size.height);
+      }
       me->_menuOpen = YES;
       [me setGamePaused:YES];
       [me moveButtons];
@@ -2553,10 +2603,12 @@ static void CoreOptions(NSString *system)
   if (@available(iOS 16.0, *)) {
     [vc setNeedsUpdateOfSupportedInterfaceOrientations];
     if (![system isEqualToString:@"nds"]) {
-      UIWindowSceneGeometryPreferencesIOS *prefs =
-        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+      // Upright by choice: an iPad that lies on its side is asked to stand.
+      BOOL upright = RetrodexGameLauncher.upright;
+      UIWindowSceneGeometryPreferencesIOS *prefs = [[UIWindowSceneGeometryPreferencesIOS alloc]
+        initWithInterfaceOrientations:upright ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape];
       [window.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *e) {
-        EmuLog(@"landscape request failed: %@", e);
+        EmuLog(@"%s request failed: %@", upright ? "portrait" : "landscape", e);
       }];
     }
   }
