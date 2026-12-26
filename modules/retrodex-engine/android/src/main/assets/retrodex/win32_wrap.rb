@@ -9446,13 +9446,23 @@ end
 # >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
 # How fast the game really runs, in the log that "Report a problem" sends: a
 # test computer cannot tell for a player's phone. At most a line a minute, and
-# only while the game is slower than it should be.
+# only while the game is slower than it should be, or when single frames come
+# late (seen as a jerk), with how many of them had Ruby freeing memory.
 module RetrodexSpeedLog
 	EVERY = 60.0
 	# Longer than this between two frames: the app was away, or a loading.
 	PAUSE = 0.5
 	@frames = 0
 	@time = @scripts = 0.0
+	@late = @late_gc = 0
+	@longest = @longest_gc = 0.0
+
+	# Seconds Ruby has spent freeing memory (Ruby 3.1 and later).
+	def self.gc_time
+		GC.stat(:time) / 1000.0
+	rescue ArgumentError
+		0.0
+	end
 
 	def self.now
 		Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -9461,19 +9471,30 @@ module RetrodexSpeedLog
 	# from, to: when the engine started and finished this frame.
 	def self.frame(from, to)
 		last, @last = @last, to
+		gc_last, @gc_last = @gc_last, gc_time
 		return if last.nil? || to - last > PAUSE
 		return if RetrodexSpeed.speed > 1 # more frames than it draws
 		@frames += 1
 		@time += to - last
 		@scripts += from - last
+		if to - last > 2.5 / Graphics.frame_rate
+			gc = @gc_last - gc_last.to_f
+			@late += 1
+			@late_gc += 1 if gc > 0.01
+			@longest = [@longest, to - last].max
+			@longest_gc = [@longest_gc, gc].max
+		end
 		return if @time < EVERY
 		fps = @frames / @time
 		want = Graphics.frame_rate
 		if fps < want * 0.9
 			System.puts(format('[Retrodex] slow: %.0f of %d frames per second, scripts %.1f ms a frame', fps, want, @scripts / @frames * 1000))
 		end
-		@frames = 0
-		@time = @scripts = 0.0
+		if @late >= 3
+			System.puts(format('[Retrodex] late frames: %d in a minute, the longest %.0f ms; %d while Ruby freed memory, to %.0f ms', @late, @longest * 1000, @late_gc, @longest_gc * 1000))
+		end
+		@frames = @late = @late_gc = 0
+		@time = @scripts = @longest = @longest_gc = 0.0
 	end
 
 	# An alias, not a prepended module: games wrap Graphics.update the same way,

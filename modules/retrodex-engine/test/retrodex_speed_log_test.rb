@@ -1,6 +1,7 @@
 # Tests for the speed line in the log (win32_wrap.rb, section retrodex-speed-log).
 # Run: ruby modules/retrodex-engine/test/retrodex_speed_log_test.rb
 require "minitest/autorun"
+require "minitest/mock"
 
 module System
   LOG = []
@@ -25,7 +26,7 @@ class RetrodexSpeedLogTest < Minitest::Test
   def setup
     System::LOG.clear
     RetrodexSpeed.speed = 1
-    RetrodexSpeedLog.instance_eval { @last = nil; @frames = 0; @time = @scripts = 0.0 }
+    RetrodexSpeedLog.instance_eval { @last = nil; @frames = @late = @late_gc = 0; @time = @scripts = @longest = @longest_gc = 0.0 }
   end
 
   # seconds of play at that speed, with that time in the scripts.
@@ -58,6 +59,21 @@ class RetrodexSpeedLogTest < Minitest::Test
     play(50, 40, 0.01)
     play(50, 40, 0.01, 5000.0)
     assert_empty System::LOG
+  end
+
+  # A minute at full speed with a jerk every ten seconds, half of them while
+  # Ruby freed memory.
+  def test_jerks_at_full_speed_are_noted
+    gc = 0.0
+    RetrodexSpeedLog.stub(:gc_time, -> { gc }) do
+      t = 100.0
+      2500.times do |i|
+        t += i % 400 == 399 ? 0.12 : 0.025
+        gc += 0.08 if i % 800 == 799
+        RetrodexSpeedLog.frame(t - 0.01, t)
+      end
+    end
+    assert_equal ["[Retrodex] late frames: 5 in a minute, the longest 120 ms; 2 while Ruby freed memory, to 80 ms"], System::LOG
   end
 
   def test_update_still_answers_when_the_game_wraps_it

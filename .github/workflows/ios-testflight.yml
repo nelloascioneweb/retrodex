@@ -117,6 +117,12 @@ jobs:
             "${SIGNING[@]}" COMPILER_INDEX_STORE_ENABLE=NO archive 2>&1 | tee ../archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" ../archive.log || { grep -B5 -A20 "error:" ../archive.log | head -150; exit 1; }
           du -sh "$RUNNER_TEMP/Retrodex.xcarchive/Products/Applications/"*.app
+      # Turn the "library +offset" lines of a crash report into names.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: symbols
+          path: ${{ runner.temp }}/Retrodex.xcarchive/dSYMs
+          retention-days: 90
       - name: Upload to TestFlight
         if: env.SIGN == 'yes'
         env:
