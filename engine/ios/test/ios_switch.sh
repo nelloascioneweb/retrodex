@@ -36,7 +36,7 @@ done
 RESULT=0
 echo "one game after another: $ENDS of $TIMES starts"
 grep -h "autoplay\|previous game" "$OUT/out.txt" "$OUT/err.txt" || true
-if grep -hE '\([A-Z][A-Za-z:]*Error\)$' "$OUT/out.txt" "$OUT/err.txt" | sort | uniq -c; then
+if "$(dirname "$0")/game_errors.sh" "$OUT/out.txt" "$OUT/err.txt"; then
   echo "a game stopped with an error"; RESULT=1
 fi
 if [ "$ENDS" -lt "$TIMES" ]; then

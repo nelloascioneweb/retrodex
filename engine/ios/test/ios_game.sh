@@ -128,7 +128,7 @@ if [ $RESULT = 0 ] && [ -z "${QA_ONLY:-}" ] && ! grep -q '"system"' "$GAME_PATH/
   done
   echo "$GAME: opened and left $ENDS of $TIMES times"
   # A game that stops with an error can still be left: it is a failure too.
-  if grep -hE '\([A-Z][A-Za-z:]*Error\)$' "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt" | sort | uniq -c; then
+  if "$(dirname "$0")/game_errors.sh" "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt"; then
     echo "$GAME: stopped with an error"; RESULT=1
   fi
   if [ "$ENDS" -lt "$TIMES" ]; then
