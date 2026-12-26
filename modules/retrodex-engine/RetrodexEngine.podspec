@@ -16,7 +16,7 @@ repo_dir = File.expand_path('../..', module_dir)
 # On GitHub Actions, a branch other than main uses its own build of the engine
 # or emulators when it made one (engine-ios.yml / emulators-ios.yml publish it
 # as <tag>--<branch>), and otherwise main's.
-def retrodex_branch_tag(tag, asset)
+retrodex_branch_tag = lambda do |tag, asset|
   ref = ENV['GITHUB_REF'].to_s
   return tag unless ref.start_with?('refs/heads/') && ref != 'refs/heads/main'
   branch_tag = "#{tag}--#{ENV['GITHUB_REF_NAME'].to_s.gsub(/[^A-Za-z0-9._-]/, '-')}"
@@ -28,7 +28,7 @@ rescue StandardError
 end
 
 engine_tag = ENV['RETRODEX_IOS_ENGINE_TAG'] ||
-  retrodex_branch_tag("engine-ios-#{File.read(File.join(repo_dir, 'engine', 'IOS_RELEASE')).strip}", 'engine-ios-sim.tar.gz')
+  retrodex_branch_tag.call("engine-ios-#{File.read(File.join(repo_dir, 'engine', 'IOS_RELEASE')).strip}", 'engine-ios-sim.tar.gz')
 engine_dir = File.join(module_dir, 'ios', 'Engine')
 xcframework = File.join(engine_dir, 'RetrodexMkxpz.xcframework')
 stamp = File.join(engine_dir, '.tag')
@@ -77,7 +77,7 @@ end
 # built by .github/workflows/emulators-ios.yml: the release named in
 # emulators/IOS_RELEASE. RETRODEX_IOS_EMU_DIR = a local folder instead.
 emu_tag = ENV['RETRODEX_IOS_EMU_TAG'] ||
-  retrodex_branch_tag(File.read(File.join(repo_dir, 'emulators', 'IOS_RELEASE')).strip, 'emu-ios.tar.gz')
+  retrodex_branch_tag.call(File.read(File.join(repo_dir, 'emulators', 'IOS_RELEASE')).strip, 'emu-ios.tar.gz')
 emu_dir = File.join(module_dir, 'ios', 'Emu')
 emu_stamp = File.join(emu_dir, '.tag')
 emu_frameworks = %w[mgba_libretro melondsds_libretro rdxtools].map { |n| "ios/Emu/#{n}.xcframework" }
