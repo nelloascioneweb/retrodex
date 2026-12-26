@@ -28,3 +28,6 @@ Two differences that are the game's own, not ours:
 - Fire Ash forgets which moving tiles it has kept, and shows old ones for a few
   frames; without the `@visibleAutotileIds = {}` line in refreshLayer0 its own
   pictures match ours.
+
+`MAX_TEX` is the largest picture the pretended GPU takes (8192 when not given):
+games that fold their tall tilesets have to show the same ground with any value.

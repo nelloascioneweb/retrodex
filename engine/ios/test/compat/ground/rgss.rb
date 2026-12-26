@@ -76,8 +76,8 @@ class Bitmap
   def rect = Rect.new(0, 0, width, height)
   def clone = (b = Bitmap.new(width, height); C.bput(b.ptr, raw); b)
   def get_pixel(x, y) = (v = C.bpx(ptr, x, y); Color.new(v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24))
-  def self.max_size = 8192
-  def mega? = false
+  def self.max_size = (ENV["MAX_TEX"] || 8192).to_i
+  def mega? = height > Bitmap.max_size || width > Bitmap.max_size
   def draw_text(*) = nil
   def text_size(*) = Rect.new
 end
