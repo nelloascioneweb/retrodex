@@ -211,6 +211,9 @@ final class AddGameTests: XCTestCase {
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "The keyboard of the app stays")
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Type Test'")).firstMatch
     reach(game, "the game", scroll: true).tap()
+    // On its side, as games are played. An iPad with iPadOS 26 held upright shows
+    // the game cut off, with or without a keyboard: a fault of its own.
+    XCUIDevice.shared.orientation = .landscapeLeft
     XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
     let keyboard = app.keyboards.firstMatch
     for time in 1...3 {
