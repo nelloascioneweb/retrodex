@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -489,6 +489,17 @@ class RetrodexGamesTest < Minitest::Test
     end
     assert_nil RetrodexEssentialsFixes.fix_script(fixed, "again")
     assert_equal fixed.gsub("\n", "\r\n").delete("\r"), RetrodexLeanShadow.fix(SHADOW_GAME.gsub("\n", "\r\n")).delete("\r")
+    # As Sevii Islands and Africanvs write the same loop.
+    other = SHADOW_GAME.sub("x=i/Math.tan(angle)", "x = (angle == 90) ? 0 : i/Math.tan(angle)")
+    refute_equal SHADOW_GAME, other
+    theirs, ours = Module.new, Module.new
+    theirs.module_eval(other)
+    ours.module_eval(RetrodexEssentialsFixes.fix_script(other, "Sprites"))
+    [45, 74, 89, 90].each do |angle|
+      a, b = [theirs, ours].map { |m| s = m::LeanSprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s.skew(angle); s.bitmap }
+      assert_equal a.rows, b.rows, "angle #{angle}"
+      assert_operator b.copies, :<, a.copies / 3 if angle >= 74
+    end
   end
 
   # Written for this test, as Elite Battle: DX's utilities sway a sprite.
