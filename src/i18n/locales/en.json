@@ -145,7 +145,7 @@
     "errorFileAccess": "Retrodex can no longer read this file. Choose it again and retry.",
     "errorFilePending": "This file isn't ready yet: it's either still downloading or in the trash. Wait for the download to finish (or restore it from the trash) and choose it again.",
     "errorGameInstaller": "This is the program that installs the game on Windows, not the game itself: a phone can't open it. Go back to the page you downloaded it from and get the version without an installer, often called \"Zip Version\". If there isn't one, install the game on a Windows PC, compress the installed folder into a .zip and pick that.",
-    "errorInstaller": "This patch is a Windows installer (.bat, .ps1 or .exe files), not a set of files to copy: it can't be applied from the phone yet.",
+    "errorInstaller": "This is only the patch's install program (.bat, .ps1 or .exe): its other files are missing. Download the whole patch and pick its zip as it is, without extracting it. If the zip is already complete, Retrodex doesn't know this kind of installer yet.",
     "errorPatchAlready": "This game is already translated with this patch: there's no need to apply it again.",
     "errorPatchWrongGame": "This patch doesn't recognise the chosen game: check that you matched it with the right game. The game was not changed.",
     "errorPatchVersion": "This version of the game is too different from the one the patch was made for. The game was not changed.",
@@ -547,7 +547,7 @@
     "add": {
       "intro": "You need the game file. If there is a patch (a translation or a modified game), pick that too. Download them from the creators' official pages. You can also drag them into this window. Already have the game in a folder? Pick its Game.exe.",
       "errorGameInstaller": "This is the program that installs the game, not the game itself. Run it on a Windows PC and, when it's done, pick the .exe that starts the game here, in the installed folder. Or download the version without an installer, often called \"Zip Version\".",
-      "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
+      "errorInstaller": "This is only the patch's install program (.bat, .ps1 or .exe): its other files are missing. Download the whole patch and pick its zip as it is, without extracting it. If the zip is already complete, Retrodex doesn't know this kind of installer yet.",
       "checkingDownload": "Reading the file… {{percent}}%"
     },
     "settings": {
