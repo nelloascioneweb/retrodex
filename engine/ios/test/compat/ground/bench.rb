@@ -4,12 +4,14 @@ mode, cfg = ARGV[0], JSON.parse(File.read(ARGV[1]))
 PRE=File.read(ENV["PRELOAD"] || File.expand_path("../../../../..", __dir__) + "/modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb")
 Graphics.width,Graphics.height = cfg["size"] if cfg["size"]
 Graphics.frame_rate = cfg["rate"] if cfg["rate"]
+cfg["data"] && $data_tilesets=Marshal.load(File.binread(cfg["tilesets"]))
 eval(cfg["before"],TOPLEVEL_BINDING) if cfg["before"]
 if mode=="new"
   %w[source map-layer].each { |s| x=PRE[/^# >>> retrodex-#{s}\b.*?^# <<< retrodex-#{s}$/m]; x=x[/\A.*?^end$/m] if s=="source"; eval(x,TOPLEVEL_BINDING) }
 end
 cfg["scripts"].each do |f|
   t=File.read(f,encoding:"UTF-8").gsub("\r\n","\n")
+  t=t.scan(/^class CustomTilemap\b.*?^end\b/m).join("\n") if (cfg["only"]||[]).any? { |o| f.end_with?(o) }
   t=(RetrodexMapLayer.fix(t) || t) if mode=="new"
   eval(t,TOPLEVEL_BINDING,File.basename(f))
 end
@@ -17,12 +19,13 @@ eval(cfg["after"],TOPLEVEL_BINDING) if cfg["after"]
 map=Marshal.load(File.binread(cfg["map"]))
 ts=Marshal.load(File.binread(cfg["tilesets"]))[map.tileset_id]
 view=Viewport.new(0,0,Graphics.width,Graphics.height)
-t0=(cfg["class"]||"CustomTilemap").split("::").inject(Object){|a,b|a.const_get(b)}.new(view)
+t0=(cfg["class"]||"CustomTilemap").split("::").inject(Object){|a,b|a.const_get(b)}.new(view,*(cfg["args"]||[]).map{|a| a=="tileset" ? map.tileset_id : a})
 dir=cfg["graphics"]
 png=->(d,n){ n.to_s.empty? ? nil : (Dir.glob("#{dir}/#{d}/*").find{|p| File.basename(p,".*").downcase==n.downcase}&.then{|p| Bitmap.new(p)}) }
 t0.tileset = png.("Tilesets",ts.tileset_name) or raise "no tileset #{ts.tileset_name}"
 7.times { |i| t0.autotiles[i] = png.("Autotiles",ts.autotile_names[i]) }
 t0.map_data=map.data; t0.priorities=ts.priorities
+t0.terrain_tags=ts.terrain_tags if t0.respond_to?(:terrain_tags=)
 out=Bitmap.new(Graphics.width,Graphics.height)
 shot=->{ out.clear
   Sprite::ALL.select{|s| s.visible && s.bitmap && !s.bitmap.disposed? && s.opacity>0}.sort_by{|s|[s.z,s.n]}.each{|s| r=s.src_rect

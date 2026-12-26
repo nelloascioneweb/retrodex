@@ -78,12 +78,14 @@ class Bitmap
   def get_pixel(x, y) = (v = C.bpx(ptr, x, y); Color.new(v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24))
   def self.max_size = 8192
   def mega? = false
+  def draw_text(*) = nil
+  def text_size(*) = Rect.new
 end
 module PNG
   @c={}
   def self.load(n)
     @c[n] ||= begin
-      o,s=Open3.capture2("python3","-I","-c","import sys,struct;from PIL import Image;i=Image.open(sys.argv[1]).convert('RGBA');sys.stdout.buffer.write(struct.pack('<II',*i.size)+i.tobytes())",n)
+      o,s=Open3.capture2("python3","-I","-c","import sys,struct;from PIL import Image;i=Image.open(sys.argv[1]).convert('RGBA');i.putalpha(i.getchannel('A').point(lambda a:a if len(sys.argv)<3 else 255*(a>127)));sys.stdout.buffer.write(struct.pack('<II',*i.size)+i.tobytes())",n,*ENV["SOLID"])
       raise Errno::ENOENT,n unless s.success?
       [*o.b.unpack("VV"),o.b[8..]]
     end
@@ -148,3 +150,10 @@ end
 class Tilemap; def initialize(*a);end;end
 class Plane < Sprite;end
 $MKXP=true
+module RPG
+  class AudioFile; end
+  class EventCommand; end
+  class MoveRoute; end
+  class MoveCommand; end
+  class Event; class Page; class Condition; end; class Graphic; end; end; end
+end

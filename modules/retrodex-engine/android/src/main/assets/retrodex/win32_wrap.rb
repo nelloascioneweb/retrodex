@@ -3346,15 +3346,20 @@ module RetrodexMapLayer
 		else
 			retrodex_cells(b.width, b.height) { |x, y| cells << [x, y] if retrodex_moves?(x, y) }
 		end
-		right, bottom = @ox + @viewport.rect.width + TILE, @oy + @viewport.rect.height + TILE
-		seen, @retrodex_waiting = cells.partition do |x, y|
-			x * TILE > @ox - 2 * TILE && x * TILE < right && y * TILE > @oy - 2 * TILE && y * TILE < bottom
-		end
+		seen, @retrodex_waiting = retrodex_by_sight(cells)
 		retrodex_draw_again(b, seen)
 		@retrodex_painted = Graphics.frame_count
 		true
 	rescue StandardError => e
 		retrodex_as_before(e)
+	end
+
+	# What is on the screen or about to be, and the rest.
+	def retrodex_by_sight(cells)
+		right, bottom = @ox + @viewport.rect.width + TILE, @oy + @viewport.rect.height + TILE
+		cells.partition do |x, y|
+			x * TILE > @ox - 2 * TILE && x * TILE < right && y * TILE > @oy - 2 * TILE && y * TILE < bottom
+		end
 	end
 
 	# All cleared first: the engine draws faster in places it knows are empty,
@@ -3370,7 +3375,8 @@ module RetrodexMapLayer
 	def retrodex_ground_out_of_sight
 		return if !@retrodex_waiting || @retrodex_waiting.empty? || @retrodex_painted == Graphics.frame_count
 		return @retrodex_waiting = nil unless retrodex_layer_ready?
-		retrodex_draw_again(@layer0.bitmap, @retrodex_waiting.shift(A_FRAME))
+		seen, @retrodex_waiting = retrodex_by_sight(@retrodex_waiting)
+		retrodex_draw_again(@layer0.bitmap, seen + @retrodex_waiting.shift([A_FRAME - seen.size, 0].max))
 	rescue StandardError => e
 		retrodex_as_before(e)
 	end
