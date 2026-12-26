@@ -201,20 +201,24 @@ final class AddGameTests: XCTestCase {
     reach(game, "the game", scroll: true).tap()
     XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
     let keyboard = app.keyboards.firstMatch
-    let there = keyboard.waitForExistence(timeout: 30)
-    sleep(2)
-    try picture("keyboard")
-    XCTAssertTrue(there, "The keyboard does not open")
-    print("add test: keyboard \(keyboard.frame) window \(app.frame)")
-    XCTAssertTrue(app.frame.contains(CGPoint(x: keyboard.frame.midX, y: keyboard.frame.midY)) && keyboard.frame.height > 100, "The keyboard is off the screen")
-    // A new simulator explains sliding over the keys first.
-    let tip = app.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Continua'}")).firstMatch
-    if tip.exists { tip.tap() }
-    for letter in ["c", "i", "a", "o"] { keyboard.keys[letter].firstMatch.tap() }
-    try picture("typed")
-    XCTAssertEqual(app.state, .runningForeground, "The app closed while typing")
-    // The game takes the name when nothing more comes, and closes the keyboard.
-    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 30), "The keyboard stays open")
+    for time in 1...3 {
+      let there = keyboard.waitForExistence(timeout: 30)
+      sleep(2)
+      XCTAssertEqual(app.state, .runningForeground, "The app closed with the keyboard, time \(time)")
+      try picture("keyboard-\(time)")
+      XCTAssertTrue(there, "The keyboard does not open, time \(time)")
+      print("add test: keyboard \(time) \(keyboard.frame) window \(app.frame)")
+      XCTAssertTrue(app.frame.contains(CGPoint(x: keyboard.frame.midX, y: keyboard.frame.midY)) && keyboard.frame.height > 100, "The keyboard is off the screen")
+      // A new simulator explains sliding over the keys first.
+      let tip = app.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Continua'}")).firstMatch
+      if tip.exists { tip.tap() }
+      for letter in ["c", "i", "a", "o"] { keyboard.keys[letter].firstMatch.tap() }
+      XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
+      // The game takes the name when nothing more comes, and closes the keyboard.
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 40), "The keyboard stays open, time \(time)")
+      sleep(1)
+      if time == 1 { try picture("keyboard-closed") }
+    }
   }
 
   func siblings(of label: String, in node: XCUIElementSnapshot) throws -> [CGRect]? {

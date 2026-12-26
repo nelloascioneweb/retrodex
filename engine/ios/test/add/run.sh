@@ -62,8 +62,15 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     # What closed the app, if something did.
     for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
       echo "::warning::$NAME: the app crashed"
-      ruby -rjson -e 'a = JSON.parse(File.read(ARGV[0]).split("\n", 2)[1]); puts "crash: #{a["exception"]} #{a["termination"]}"
-        (a["threads"][a["faultingThread"]]["frames"] || []).first(25).each { |f| puts "crash:   #{a["usedImages"][f["imageIndex"]]["name"]} #{f["symbol"]} +#{f["symbolLocation"] || f["imageOffset"]}" }' "$C"
+      ruby -rjson -e 'a = JSON.parse(File.read(ARGV[0]).split("\n", 2)[1]); puts "crash: #{a["exception"]} #{a["termination"]} #{a["asi"]}"
+        frame = ->(f) { "#{a["usedImages"][f["imageIndex"]]["name"]} #{f["symbol"]} +#{f["symbolLocation"] || f["imageOffset"]}" }
+        a["threads"].each_with_index { |t, i|
+          f = t["frames"] || []
+          # Idle threads say nothing.
+          next unless i == a["faultingThread"] || i == 0 || f.any? { |x| a["usedImages"][x["imageIndex"]]["name"] =~ /Retrodex|GL|QuartzCore/ }
+          puts "crash: thread #{i} #{t["name"]} #{t["queue"]}#{" CRASHED" if i == a["faultingThread"]}"
+          f.first(30).each { |x| puts "crash:   #{frame[x]}" } }
+        r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
     for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png; do
@@ -77,7 +84,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     [ $CODE -eq 0 ] && [ "$N" -ge 1 ] && [ "$P" -eq 1 ] || { echo "::error::$NAME: a test failed or the game was not added"; FAILED=1; }
     TYPED=$(find "$DATA/Library/Application Support/retrodex/saves" -name typed.txt -exec cat {} + 2>/dev/null)
     echo "$NAME: typed in the game: '$TYPED'"
-    [ "$TYPED" = ciao ] || { echo "::error::$NAME: typing a name in a game does not work"; FAILED=1; }
+    [ "$TYPED" = "ciao ciao ciao " ] || { echo "::error::$NAME: typing a name in a game does not work"; FAILED=1; }
     if [ "${ADD_ALL:-}" = 1 ]; then
       KEYS=$(find "$DATA/Library/Application Support/retrodex/saves" -name touches.txt -exec cat {} + | sort -u | tr '\n' ' ')
       echo "$NAME: keys the game got: $KEYS"

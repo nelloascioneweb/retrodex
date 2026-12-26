@@ -1,7 +1,8 @@
 # A tiny game that writes down the keys it gets from the buttons on the screen.
 #   ruby touch_game.rb <output folder>
 # With "type" after the folder: one that asks for a name, as games do (on
-# every frame), and writes down what was typed once nothing more comes.
+# every frame), and writes down what was typed once nothing more comes: three
+# times, with the keyboard closed in between.
 # Both skip the page with the controls that waits for A at a first start.
 require 'zlib'
 require 'fileutils'
@@ -33,23 +34,26 @@ type = <<~'RUBY'
   s.bitmap = Bitmap.new(640, 480)
   s.bitmap.fill_rect(0, 0, 640, 480, Color.new(20, 140, 120))
   s.bitmap.fill_rect(40, 40, 560, 100, Color.new(255, 255, 255))
+  wait = 120
+  names = 0
   text = ''
   quiet = 0
-  12000.times do |i|
+  20000.times do
     Graphics.update
     Input.update
-    next if i < 120
+    next if (wait -= 1) > 0
+    break if names == 3
     Input.text_input = true
     more = Input.gets.to_s
     text += more
     quiet = more.empty? ? quiet + 1 : 0
-    if quiet > 300 && text.size >= 3
-      File.write(File.join(dir, 'typed.txt'), text)
-      Input.text_input = false
-      s.bitmap.fill_rect(40, 40, 560, 100, Color.new(91, 63, 217))
-      300.times { Graphics.update; Input.update }
-      break
-    end
+    next unless quiet > 300 && text.size >= 3
+    File.open(File.join(dir, 'typed.txt'), 'a') { |f| f.print(text, ' ') }
+    Input.text_input = false
+    names += 1
+    text = ''
+    quiet = 0
+    wait = 240
   end
   exit
 RUBY
