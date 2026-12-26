@@ -91,7 +91,7 @@ class SpeedTest < Minitest::Test
     Graphics.frame_count = 0
     Graphics.drawn = 0
     Graphics.next_frame = $clock
-    RetrodexSpeed.instance_variable_set(:@available, nil)
+    %i[@available @asked @f @typed].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
     RetrodexSpeed.speed = 1
     RetrodexSpeed.instance_variable_set(:@available, nil)
   end
@@ -236,7 +236,52 @@ class SpeedTest < Minitest::Test
     assert_equal 2, RetrodexSpeed.speed, 'a letter of a name'
     Input.text_input = false
     2.times { Graphics.update }
+    assert_equal 2, RetrodexSpeed.speed, 'the same press, as the name ends'
+    Input.down = []
+    Graphics.update
+    Input.down = [:F]
+    2.times { Graphics.update }
     assert_equal 3, RetrodexSpeed.speed
+  end
+
+  # Old Essentials read the keys of a name themselves (This Gym of Mine).
+  def test_a_letter_of_a_name_typed_the_old_way
+    $RETRODEX_DESKTOP = true
+    window = Class.new do
+      attr_accessor :gone
+      def disposed? = gone
+    end
+    Object.const_set(:Window_TextEntry_Keyboard, window)
+    entry = window.new
+    Input.down = [:F]
+    2.times { Graphics.update }
+    assert_equal 1, RetrodexSpeed.speed
+    Input.down = []
+    Graphics.update
+    entry.gone = true
+    Input.down = [:F]
+    2.times { Graphics.update }
+    assert_equal 2, RetrodexSpeed.speed, 'the name is done'
+  ensure
+    Object.send(:remove_const, :Window_TextEntry_Keyboard)
+  end
+
+  # Essentials 20 and 21: the game's own speed is a plugin, loaded after the
+  # first frame in some games.
+  def test_a_speed_plugin_found_late
+    $game = nil
+    ENV.delete('RETRODEX_SPEED')
+    RetrodexSpeed.instance_variable_set(:@available, nil)
+    RetrodexSpeed.instance_variable_set(:@ticks, 0)
+    Graphics.update
+    assert_equal '1x', ENV['RETRODEX_SPEED']
+    $GameSpeed = 0
+    RetrodexSpeed.step
+    assert_equal 1, RetrodexSpeed.speed
+    assert_nil ENV['RETRODEX_SPEED']
+    refute RetrodexSpeed.available?
+  ensure
+    $GameSpeed = nil
   end
 
   # The games known today. A new one is told apart by the words of its page.
