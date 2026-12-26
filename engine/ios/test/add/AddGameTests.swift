@@ -232,6 +232,27 @@ final class AddGameTests: XCTestCase {
     }
   }
 
+  /// A game started with the device held upright fills the screen on its side.
+  /// For now it compares ways of turning an iPad with iPadOS 26 (RetrodexGamepad.mm).
+  func test8Upright() throws {
+    XCUIDevice.shared.orientation = .portrait
+    try add("ADD_TOUCH", "touch")
+    for (i, way) in ["-", "first", "lock", "one", "first lock", "one lock", "nohide"].enumerated() {
+      app.terminate()
+      app.launchEnvironment["RETRODEX_TEST_TURN"] = way
+      app.launchEnvironment["RETRODEX_TEST_NO_HIDE"] = way == "nohide" ? "1" : nil
+      app.launch()
+      XCTAssertTrue(tab("Libreria").waitForExistence(timeout: 60), "No Library")
+      tab("Libreria").tap()
+      let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Touch Test'")).firstMatch
+      reach(game, "the game", scroll: true).tap()
+      let there = app.buttons["Menu"].firstMatch.waitForExistence(timeout: 60)
+      sleep(8)
+      print("add test: turn '\(way)' game \(there) window \(app.frame)")
+      try picture("upright-\(i)")
+    }
+  }
+
   func siblings(of label: String, in node: XCUIElementSnapshot) throws -> [CGRect]? {
     if let i = node.children.firstIndex(where: { $0.label == label && $0.elementType == .button }), i >= 9 {
       return node.children[(i - 9)..<i].map(\.frame)

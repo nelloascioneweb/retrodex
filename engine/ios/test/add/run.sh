@@ -11,7 +11,7 @@ SRC=$(cd "$1" && pwd)
 mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
-TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard)
+TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard -only-testing:AddGameTests/AddGameTests/test8Upright)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
@@ -73,11 +73,12 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
         r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
-    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png; do
+    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-upright*.png; do
       [ -f "$P" ] || continue
       sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
         echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
     done
+    xcrun simctl spawn "$DEVICE" log show --last 20m --style compact --predicate 'eventMessage CONTAINS "[Retrodex] turn"' 2>/dev/null | cut -c1-600 | awk '!seen[substr($0, index($0, "turn"))]++' | head -60
     GAMES="$DATA/Library/Application Support/retrodex/games"
     N=$(find "$GAMES" -name Game.ini | wc -l | tr -d ' '); P=$(find "$GAMES" -name patch-test.txt | wc -l | tr -d ' ')
     echo "$NAME: $N games, $P with the patch"
