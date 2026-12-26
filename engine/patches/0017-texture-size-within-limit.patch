@@ -1,0 +1,55 @@
+diff --git a/src/sharedstate.cpp b/src/sharedstate.cpp
+--- a/src/sharedstate.cpp
++++ b/src/sharedstate.cpp
+@@ -38,6 +38,7 @@
+ #include "exception.h"
+ #include "sharedmidistate.h"
+ 
++#include <algorithm>
+ #include <unistd.h>
+ #include <stdio.h>
+ #include <string>
+@@ -273,18 +274,25 @@
+ 	}
+ }
+ 
++/* Retrodex: some chips take textures up to 16383, not 16384: rounded up to a
++ * power of two, a size they accept becomes one they refuse. */
++static int texSizeFor(int size)
++{
++	return std::max(size, std::min(findNextPow2(size), (int) glState.caps.maxTexSize));
++}
++
+ void SharedState::ensureTexSize(int minW, int minH, Vec2i &currentSizeOut)
+ {
+ 	if (minW > p->globalTexW)
+ 	{
+ 		p->globalTexDirty = true;
+-		p->globalTexW = findNextPow2(minW);
++		p->globalTexW = texSizeFor(minW);
+ 	}
+ 
+ 	if (minH > p->globalTexH)
+ 	{
+ 		p->globalTexDirty = true;
+-		p->globalTexH = findNextPow2(minH);
++		p->globalTexH = texSizeFor(minH);
+ 	}
+ 
+ 	currentSizeOut = Vec2i(p->globalTexW, p->globalTexH);
+@@ -296,13 +304,13 @@
+ 
+ 	if (minW > p->gpTexFBO.width)
+ 	{
+-		p->gpTexFBO.width = findNextPow2(minW);
++		p->gpTexFBO.width = texSizeFor(minW);
+ 		needResize = true;
+ 	}
+ 
+ 	if (minH > p->gpTexFBO.height)
+ 	{
+-		p->gpTexFBO.height = findNextPow2(minH);
++		p->gpTexFBO.height = texSizeFor(minH);
+ 		needResize = true;
+ 	}
+ 

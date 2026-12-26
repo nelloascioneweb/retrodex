@@ -1,0 +1,39 @@
+diff --git a/src/display/gl/gl-fun.cpp b/src/display/gl/gl-fun.cpp
+--- a/src/display/gl/gl-fun.cpp
++++ b/src/display/gl/gl-fun.cpp
+@@ -202,7 +202,7 @@
+     if (!gles || glMajor >= 3 || HAVE_EXT(EXT_unpack_subimage))
+         gl.unpack_subimage = true;
+ 
+-#ifdef __ANDROID__
++#if 1
+     /* Retrodex: images taller than GL_MAX_TEXTURE_SIZE (e.g. Opalo's
+      * tilesets, up to 42000 px) are kept in memory and uploaded in parts.
+      * With unpack_subimage those uploads rely on GL_UNPACK_ROW_LENGTH /
+diff --git a/src/display/gl/gl-util.h b/src/display/gl/gl-util.h
+--- a/src/display/gl/gl-util.h
++++ b/src/display/gl/gl-util.h
+@@ -22,6 +22,7 @@
+ #ifndef GLUTIL_H
+ #define GLUTIL_H
+ 
++#include <stdio.h>
+ #include "gl-fun.h"
+ #include "etc-internal.h"
+ #include "sharedstate.h"
+@@ -80,6 +81,7 @@
+ 
+ 	static inline void uploadImage(GLsizei width, GLsizei height, const void *data, GLenum format)
+ 	{
++		if (width > 16383 || height > 16383) { fprintf(stderr, "[TEST] texture refused: %dx%d\n", (int) width, (int) height); fflush(stderr); return; }
+ 		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+ 	}
+ 
+@@ -90,6 +92,7 @@
+ 
+ 	static inline void allocEmpty(GLsizei width, GLsizei height)
+ 	{
++		if (width > 16383 || height > 16383) { fprintf(stderr, "[TEST] texture refused: %dx%d\n", (int) width, (int) height); fflush(stderr); return; }
+ 		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+ 	}
+ 
