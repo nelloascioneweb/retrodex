@@ -1,0 +1,17 @@
+diff --git a/localeinit.c b/localeinit.c
+index bbcbac8..cececf8 100644
+--- a/localeinit.c
++++ b/localeinit.c
+@@ -120,7 +120,11 @@ Init_enc_set_filesystem_encoding(void)
+ {
+     int idx;
+ #if NO_LOCALE_CHARMAP
+-    idx = ENCINDEX_US_ASCII;
++    /* Retrodex: Android before API 26 has no nl_langinfo(), but its file names
++     * are always UTF-8. With US-ASCII, a game in a folder with an accent had
++     * its load path converted; the converter is loaded with require, which
++     * converts the load path again, and so on until the stack ends. */
++    idx = ENCINDEX_UTF_8;
+ #elif defined _WIN32
+     char cp[SIZEOF_CP_NAME];
+     const UINT codepage = ruby_w32_codepage[1];
