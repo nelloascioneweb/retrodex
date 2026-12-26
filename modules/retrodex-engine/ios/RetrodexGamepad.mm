@@ -767,9 +767,29 @@ static BOOL RetrodexTurn(const char *way)
   sAppWindow = appWindow;
 }
 
+#if TARGET_OS_SIMULATOR
+// What the keyboard itself sends, to tell a letter lost on the way to the game
+// from one that was never typed (engine/ios/test/add).
++ (void)logTyping
+{
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    for (NSNotificationName name in @[UITextFieldTextDidChangeNotification, UIKeyboardWillShowNotification, UIKeyboardWillHideNotification])
+      [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) {
+        NSString *text = [n.object isKindOfClass:UITextField.class] ? [[n.object text] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] : @"";
+        NSLog(@"[Retrodex] typing %.3f %@ '%@'", CACurrentMediaTime(), name, text.length > 24 ? [text substringFromIndex:text.length - 24] : text);
+      }];
+  });
+}
+#endif
+
 + (void)start
 {
   [self stop];
+#if TARGET_OS_SIMULATOR
+  if (getenv("RETRODEX_TEST_TYPING"))
+    [self logTyping];
+#endif
   [self keepSizeWithKeyboard];
   sTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { [RetrodexGamepad tick]; }];
   [NSRunLoop.mainRunLoop addTimer:sTimer forMode:NSRunLoopCommonModes];
