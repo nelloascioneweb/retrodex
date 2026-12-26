@@ -8984,7 +8984,7 @@ end
 # same, but made only when the Pokemon's picture or the angle changes, and the
 # rows that move by the same number of pixels are copied together.
 module RetrodexLeanShadow
-	SKEW_ROWS = /for i in 0\.\.\.rect\.height\s+y\s*=\s*rect\.height-i\s+x\s*=\s*i\/Math\.tan\(angle\)\s+self\.bitmap\.blt\(x\+rect\.x,\s*y\+rect\.y,\s*bitmap,\s*Rect\.new\(0,\s*y,\s*rect\.width,\s*1\)\)\s+end\b/
+	SKEW_ROWS = /for i in 0\.\.\.rect\.height\s+y\s*=\s*rect\.height-i\s+x\s*=\s*(\(angle\s*==\s*90\)\s*\?\s*0\s*:\s*)?i\/Math\.tan\(angle\)\s+self\.bitmap\.blt\(x\+rect\.x,\s*y\+rect\.y,\s*bitmap,\s*Rect\.new\(0,\s*y,\s*rect\.width,\s*1\)\)\s+end\b/
 	UPDATE = /^[ \t]*def update\(angle\s*=\s*\d+\)/
 	COPIES = /@sprite\.bitmap\s*=\s*(@bitmap|@substitute)\.bitmap\.clone\s+@shadow\.bitmap\s*=\s*\1\.bitmap\.clone\b/
 	SKEW = /@shadow\.skew\(angle\)/
@@ -9003,7 +9003,10 @@ module RetrodexLeanShadow
 
 		def fix(src)
 			return nil if !src.is_a?(String) || src.include?('RetrodexLeanShadow')
-			out = src.sub(SKEW_ROWS) { 'RetrodexLeanShadow.draw(self.bitmap,bitmap,angle)' + "\n" * $&.count("\n") }
+			# Sevii Islands and Africanvs: "x = (angle == 90) ? 0 : ...".
+			out = src.sub(SKEW_ROWS) do
+				($1 ? 'RetrodexLeanShadow.rows(self.bitmap,bitmap,(angle == 90) ? nil : Math.tan(angle))' : 'RetrodexLeanShadow.draw(self.bitmap,bitmap,angle)') + "\n" * $&.count("\n")
+			end
 			out = out.sub(SWAY) do
 				'self.bitmap = RetrodexLeanShadow.swayed(self, bmp, angle) { retrodex_b = Bitmap.new(width, bmp.height); ' \
 				'RetrodexLeanShadow.rows(retrodex_b, bmp, (angle == 90) ? nil : Math.tan(piangle)); retrodex_b }' + "\n" * $&.count("\n")

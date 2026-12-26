@@ -489,6 +489,17 @@ class RetrodexGamesTest < Minitest::Test
     end
     assert_nil RetrodexEssentialsFixes.fix_script(fixed, "again")
     assert_equal fixed.gsub("\n", "\r\n").delete("\r"), RetrodexLeanShadow.fix(SHADOW_GAME.gsub("\n", "\r\n")).delete("\r")
+    # As Sevii Islands and Africanvs write the same loop.
+    other = SHADOW_GAME.sub("x=i/Math.tan(angle)", "x = (angle == 90) ? 0 : i/Math.tan(angle)")
+    refute_equal SHADOW_GAME, other
+    theirs, ours = Module.new, Module.new
+    theirs.module_eval(other)
+    ours.module_eval(RetrodexEssentialsFixes.fix_script(other, "Sprites"))
+    [45, 74, 89, 90].each do |angle|
+      a, b = [theirs, ours].map { |m| s = m::LeanSprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s.skew(angle); s.bitmap }
+      assert_equal a.rows, b.rows, "angle #{angle}"
+      assert_operator b.copies, :<, a.copies / 3 if angle >= 74
+    end
   end
 
   # Written for this test, as Elite Battle: DX's utilities sway a sprite.
