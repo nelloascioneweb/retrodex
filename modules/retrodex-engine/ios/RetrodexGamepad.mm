@@ -34,7 +34,7 @@ extern "C" int SDL_SendQuit(void);
 
 enum {
   kScanA = 4, kScanC = 6, kScanD = 7, kScanQ = 20, kScanW = 26, kScanX = 27, kScanZ = 29,
-  kScanF1 = 58, kScanRight = 79, kScanLeft = 80, kScanDown = 81, kScanUp = 82,
+  kScanF1 = 58, kScanScrollLock = 71, kScanRight = 79, kScanLeft = 80, kScanDown = 81, kScanUp = 82,
 };
 
 static const CGFloat kOpacity = 0.45;
@@ -98,6 +98,7 @@ static CGFloat RetrodexGameScale(CGSize size)
 @property (nonatomic, copy) NSString *label;
 @property (nonatomic) BOOL round;
 @property (nonatomic) BOOL pressed;
+@property (nonatomic) BOOL lit; // the speed button while the game goes faster
 @end
 
 @implementation RetrodexPadButton
@@ -125,22 +126,31 @@ static CGFloat RetrodexGameScale(CGSize size)
   [self setNeedsDisplay];
 }
 
+- (void)setLit:(BOOL)lit
+{
+  _lit = lit;
+  self.alpha = lit ? 0.9 : kOpacity;
+  [self setNeedsDisplay];
+}
+
 - (void)drawRect:(CGRect)rect
 {
+  UIColor *violet = [UIColor colorWithRed:91 / 255.0 green:63 / 255.0 blue:217 / 255.0 alpha:0.9];
+  UIColor *mint = [UIColor colorWithRed:124 / 255.0 green:1 blue:196 / 255.0 alpha:1];
   CGRect r = CGRectInset(self.bounds, 1.5, 1.5);
   UIBezierPath *shape = _round
     ? [UIBezierPath bezierPathWithOvalInRect:r]
     : [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:r.size.height / 2];
-  [[UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
+  [_lit && !_pressed ? violet : [UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
   [shape fill];
-  [[UIColor colorWithWhite:1 alpha:0.9] setStroke];
+  [_lit ? mint : [UIColor colorWithWhite:1 alpha:0.9] setStroke];
   shape.lineWidth = 2;
   [shape stroke];
 
   CGFloat size = _round ? r.size.height * 0.42 : r.size.height * 0.5;
   NSDictionary *attrs = @{
     NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold],
-    NSForegroundColorAttributeName: UIColor.whiteColor,
+    NSForegroundColorAttributeName: _lit ? mint : UIColor.whiteColor,
   };
   CGSize text = [_label sizeWithAttributes:attrs];
   [_label drawAtPoint:CGPointMake(CGRectGetMidX(r) - text.width / 2, CGRectGetMidY(r) - text.height / 2)
@@ -255,13 +265,14 @@ static CGFloat RetrodexGameScale(CGSize size)
 
 @implementation RetrodexGamepadView {
   RetrodexPadDPad *_dpad;
-  RetrodexPadButton *_a, *_b, *_x, *_y, *_l, *_r, *_start, *_select;
+  RetrodexPadButton *_a, *_b, *_x, *_y, *_l, *_r, *_start, *_select, *_speed;
   UIButton *_menuButton;
   UIView *_scrim;
   UIView *_panel;
   retrodex::PadLayout _home; // the buttons where the app puts them
   CGRect _area;              // where _home is in this view
   RetrodexPadEditor *_editor; // open while the player moves the buttons
+  BOOL _hasSpeed;             // the preload has a speed for this game
 }
 
 - (instancetype)init
@@ -279,7 +290,9 @@ static CGFloat RetrodexGameScale(CGSize size)
     _r = [[RetrodexPadButton alloc] initWithLabel:@"R" scancode:kScanW round:NO];
     _start = [[RetrodexPadButton alloc] initWithLabel:@"START" scancode:kScanZ round:NO];
     _select = [[RetrodexPadButton alloc] initWithLabel:@"SELECT" scancode:kScanA round:NO];
-    for (UIView *v in @[_dpad, _a, _b, _x, _y, _l, _r, _start, _select]) {
+    _speed = [[RetrodexPadButton alloc] initWithLabel:@"1x" scancode:kScanScrollLock round:NO];
+    _speed.hidden = YES;
+    for (UIView *v in @[_dpad, _a, _b, _x, _y, _l, _r, _start, _select, _speed]) {
       v.alpha = kOpacity;
       [self addSubview:v];
     }
@@ -436,7 +449,29 @@ static CGFloat RetrodexGameScale(CGSize size)
   });
 }
 
-- (NSArray<UIView *> *)keys { return @[_dpad, _a, _b, _x, _y, _l, _r, _select, _start]; }
+- (NSArray<UIView *> *)keys
+{
+  NSArray<UIView *> *keys = @[_dpad, _a, _b, _x, _y, _l, _r, _select, _start];
+  return _hasSpeed ? [keys arrayByAddingObject:_speed] : keys;
+}
+
+// What the preload says in RETRODEX_SPEED: "1x", "2x", "3x", or nothing in a
+// game with a speed of its own.
+- (void)readSpeed
+{
+  const char *said = getenv("RETRODEX_SPEED");
+  BOOL has = said && *said;
+  if (has && ![_speed.label isEqualToString:@(said)]) {
+    _speed.label = @(said);
+    _speed.lit = ![_speed.label isEqualToString:@"1x"];
+  }
+  if (has == _hasSpeed)
+    return;
+  _hasSpeed = has;
+  if (!has)
+    _speed.hidden = YES;
+  [self setNeedsLayout];
+}
 
 - (void)moveButtons
 {
@@ -532,6 +567,8 @@ static CGFloat RetrodexGameScale(CGSize size)
   _select.frame = (CGRect){ { left + 18 * u, CGRectGetMaxY(_l.frame) + 10 * u }, small };
   _start.frame = (CGRect){ { right - 18 * u - small.width, CGRectGetMaxY(_r.frame) + 10 * u }, small };
 
+  _speed.frame = (CGRect){ { _start.frame.origin.x, CGRectGetMaxY(_start.frame) + 10 * u }, small };
+
   CGFloat c = 30 * u;
   _menuButton.frame = CGRectMake(size.width / 2 - c / 2, top + 6 * u, c, c);
 
@@ -540,7 +577,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     return;
   _area = CGRectMake(left, top, right - left, bottom - top);
   _home = retrodex::PadLayout(_area.size.width, _area.size.height, u);
-  const char *ids[] = { "+", "A", "B", "X", "Y", "L", "R", "SELECT", "START" };
+  const char *ids[] = { "+", "A", "B", "X", "Y", "L", "R", "SELECT", "START", "SPEED" };
   NSArray<UIView *> *keys = self.keys;
   for (NSUInteger i = 0; i < keys.count; i++) {
     CGRect r = CGRectOffset(keys[i].frame, -left, -top);
@@ -548,6 +585,7 @@ static CGFloat RetrodexGameScale(CGSize size)
   }
   CGRect m = CGRectOffset(_menuButton.frame, -left, -top);
   _home.setMenu(m.origin.x, m.origin.y, m.size.width, m.size.height);
+  _speed.hidden = !_hasSpeed || _editor;
   std::string saved = RetrodexPadSaved(RetrodexPadRPG);
   if (!saved.empty()) {
     retrodex::PadLayout now = _home;
@@ -556,6 +594,11 @@ static CGFloat RetrodexGameScale(CGSize size)
       const retrodex::PadKey &k = now.keys[i];
       keys[i].frame = CGRectMake(left + k.x - k.w / 2, top + k.y - k.h / 2, k.w, k.h);
     }
+    // Where the player had moved another button before there was this one: the
+    // page of the controls has the speed too, and "Button layout" shows both
+    // to part them.
+    for (const std::string &pair : now.clashes())
+      if (("|" + pair + "|").find("|SPEED|") != std::string::npos) _speed.hidden = YES;
   }
   [_editor showKind:RetrodexPadRPG layout:_home area:_area screens:nullptr];
 }
@@ -716,6 +759,7 @@ static CFTimeInterval sGameStart;
     if (gameWindow.subviews.lastObject != view)
       [gameWindow bringSubviewToFront:view];
     view.hidden = controller;
+    [view readSpeed];
     return;
   }
   [view removeFromSuperview];

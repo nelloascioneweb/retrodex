@@ -28,6 +28,8 @@ export function buttons(order) {
     const [l, t, r, b] = m.slice(4, 8).map(Number);
     parents.push({ depth, x: up.x + l, y: up.y + t });
     if (!/gamepad\.Gamepad(Button|DPad)$/.test(m[2])) continue;
+    // The speed button of RPG Maker games is there but hidden in a game without one.
+    if (m[8] && m[3][0] !== 'V') continue;
     const name = m[8] ? m[8].replace('button_', '').replace('dpad', '+') : order[i++];
     out[name] = { x: up.x + (l + r) / 2, y: up.y + (t + b) / 2, w: r - l, h: b - t };
   }

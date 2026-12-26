@@ -16,8 +16,10 @@ import android.widget.RelativeLayout;
 import com.mkxpz.R;
 import com.mkxpz.utils.ViewUtils;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 public class Gamepad
 {
@@ -58,6 +60,7 @@ public class Gamepad
     private GamepadButton gpadBtnR;
     private GamepadButton gpadBtnStart;
     private GamepadButton gpadBtnSelect;
+    private GamepadButton gpadBtnSpeed;
     private GamepadDPad gpadDPad;
 
     // Retrodex: the player can move the buttons (PadEditor). The layout file
@@ -70,6 +73,8 @@ public class Gamepad
     private boolean mMoved = false;
     private boolean mEditing = false;
     private Runnable mOnHomeChanged = () -> {};
+    // "1x", "2x" or "3x", from the preload; null in a game with a speed of its own.
+    private String mSpeed = null;
 
     public void init(GamepadConfig gpadConfig, boolean invisible)
     {
@@ -112,6 +117,7 @@ public class Gamepad
         gpadBtnR = layout.findViewById(R.id.button_R);
         gpadBtnStart = layout.findViewById(R.id.button_START);
         gpadBtnSelect = layout.findViewById(R.id.button_SELECT);
+        gpadBtnSpeed = layout.findViewById(R.id.button_SPEED);
 
         // Setup in-screen gamepad listeners
         mGamepadLayout.setOnTouchListener((view, motionEvent) -> false);
@@ -168,6 +174,8 @@ public class Gamepad
         all.put("R", gpadBtnR);
         all.put("SELECT", gpadBtnSelect);
         all.put("START", gpadBtnStart);
+        if (mSpeed != null)
+            all.put(PadLayout.SPEED, gpadBtnSpeed);
         return all;
     }
 
@@ -186,13 +194,52 @@ public class Gamepad
 
     public void setOnHomeChanged(Runnable action) { mOnHomeChanged = action; }
 
+    /** The speed of the game, as the preload says it: "1x", "2x", "3x", or null without one. */
+    public void setSpeed(String speed)
+    {
+        if (mGamepadLayout == null || Objects.equals(speed, mSpeed))
+            return;
+        boolean known = mSpeed != null;
+        mSpeed = speed;
+        if (known && speed != null) {
+            showSpeed();
+            return;
+        }
+        // One button more, or less: its place too.
+        mWidth = mHeight = 0;
+        sizeChanged(mGamepadLayout);
+    }
+
+    private void showSpeed()
+    {
+        // Where the player had moved another button before there was this one:
+        // the page of the controls has the speed too, and "Button layout"
+        // shows both to part them.
+        boolean hidden = mSpeed == null;
+        PadLayout p = homeLayout();
+        if (p != null && mMoved) {
+            p.load(mStore.load(PadStore.RPG));
+            for (String pair : p.clashes())
+                hidden |= Arrays.asList(pair.split("\\|")).contains(PadLayout.SPEED);
+        }
+        gpadBtnSpeed.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+        if (mSpeed == null)
+            return;
+        gpadBtnSpeed.setForegroundText(mSpeed);
+        gpadBtnSpeed.setBackgroundResource(mSpeed.equals("1x") ? R.drawable.gamepad_button_square : R.drawable.gamepad_button_lit);
+    }
+
     /** Puts the buttons as saved. */
     public void update()
     {
         String saved = mStore.load(PadStore.RPG);
         PadLayout p = homeLayout();
-        if (p == null || (saved.isEmpty() && !mMoved))
+        if (p == null)
             return;
+        if (saved.isEmpty() && !mMoved) {
+            showSpeed();
+            return;
+        }
         p.load(saved);
         mMoved = true;
         for (Map.Entry<String, GamepadButton> b : buttons().entrySet()) {
@@ -209,6 +256,7 @@ public class Gamepad
                 v.setTextScale(k.size / 100f);
             mGamepadLayout.addView(v, lp);
         }
+        showSpeed();
     }
 
     /** True on a button the player moved (the menu's swipe from the edge must not start there). */
@@ -217,7 +265,7 @@ public class Gamepad
         if (!mMoved)
             return false;
         for (GamepadButton v : buttons().values())
-            if (x >= v.getLeft() && x < v.getRight() && y >= v.getTop() && y < v.getBottom())
+            if (v.getVisibility() == View.VISIBLE && x >= v.getLeft() && x < v.getRight() && y >= v.getTop() && y < v.getBottom())
                 return true;
         return false;
     }
@@ -274,6 +322,7 @@ public class Gamepad
         setGamepadButtonKey(gpadBtnR, mGamepadConfig.keycodeR, "R");
         setGamepadButtonKey(gpadBtnStart, mGamepadConfig.keycodeStart, "START");
         setGamepadButtonKey(gpadBtnSelect, mGamepadConfig.keycodeSelect, "SELECT");
+        setGamepadButtonKey(gpadBtnSpeed, mGamepadConfig.keycodeSpeed, mSpeed);
     }
 
     /**

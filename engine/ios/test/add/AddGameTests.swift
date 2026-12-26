@@ -100,7 +100,7 @@ final class AddGameTests: XCTestCase {
     if !file.waitForExistence(timeout: 15) {
       try picture("picker")
       app.buttons.matching(NSPredicate(format: "label IN {'Sfoglia', 'Browse'}")).allElementsBoundByIndex.last?.tap()
-      let phone = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Su iPhone' OR label BEGINSWITH 'Su iPad' OR label BEGINSWITH 'On My' OR label CONTAINS[c] 'mio iP'")).firstMatch
+      let phone = app.cells.matching(NSPredicate(format: "label IN {'iPad', 'iPhone'} OR label BEGINSWITH 'Su iPhone' OR label BEGINSWITH 'Su iPad' OR label BEGINSWITH 'On My' OR label CONTAINS[c] 'mio iP'")).firstMatch
       if phone.waitForExistence(timeout: 10) { phone.tap() }
     }
     try picture("picker-files")
@@ -119,7 +119,7 @@ final class AddGameTests: XCTestCase {
     let delete = app.buttons["Elimina gioco"].firstMatch
     reach(app.buttons["Annulla"].firstMatch, "close the menu")
     try picture("menu")
-    for _ in 0..<5 where !delete.isHittable { app.buttons["Rinomina"].firstMatch.swipeUp() }
+    for _ in 0..<5 where !delete.isHittable { app.swipeUp() }
     reach(delete, "delete the game")
     app.buttons["Annulla"].firstMatch.tap()
     XCTAssertTrue(delete.waitForNonExistence(timeout: 10), "The menu stays open")
@@ -154,10 +154,12 @@ final class AddGameTests: XCTestCase {
     reach(game, "the game", scroll: true).tap()
     let menu = app.buttons["Menu"].firstMatch
     XCTAssertTrue(menu.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    // Games are played on their side. Upright, the simulator of iPadOS 26 cuts
+    // them off at the right, buttons included; a real iPad (26.6.2) does not.
+    XCUIDevice.shared.orientation = .landscapeLeft
     sleep(4)
     try picture("pad")
-    // They have no names for accessibility: they are drawn before the menu button, in this order.
-    guard let keys = try siblings(of: "Menu", in: app.snapshot()), keys.count >= 9 else {
+    guard let keys = try padKeys() else {
       return XCTFail("The buttons of the pad are not there\n\(app.debugDescription)")
     }
     let origin = app.coordinate(withNormalizedOffset: .zero)
@@ -167,12 +169,29 @@ final class AddGameTests: XCTestCase {
     let pad = keys[0]
     for (x, y) in [(0.5, 0.15), (0.5, 0.85), (0.15, 0.5), (0.85, 0.5)] { press(pad, x, y) }
     for r in keys[1..<9] { press(r, 0.5, 0.5) }
-    print("add test: pad \(keys[0..<9]) window \(app.frame)")
+    // 1x, under START: 2x, 3x and 1x again (speeds.txt, read by run.sh).
+    guard keys.count == 10 else { return XCTFail("Not ten buttons, with the speed's: \(keys)") }
+    XCTAssertTrue(app.frame.contains(keys[9]), "The speed button is off the screen")
+    for n in 1...3 {
+      press(keys[9], 0.5, 0.5)
+      sleep(2)
+      if n == 2 { try picture("speed-3x") }
+    }
+    print("add test: pad \(keys) window \(app.frame)")
     menu.tap()
+    // On a small iPhone the menu, on the left, is longer than the screen.
+    let close = app.buttons["Chiudi"].firstMatch, library = app.buttons["Torna alla libreria"].firstMatch
+    func drag(_ from: CGFloat, _ to: CGFloat) {
+      let x = library.frame.midX
+      origin.withOffset(CGVector(dx: x, dy: app.frame.height * from)).press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: x, dy: app.frame.height * to)))
+    }
     reach(app.buttons["Segnala un problema"].firstMatch, "report from the game")
-    reach(app.buttons["Chiudi"].firstMatch, "close the game's menu")
     try picture("game-menu")
-    reach(app.buttons["Torna alla libreria"].firstMatch, "back to the Library").tap()
+    for _ in 0..<5 where !close.isHittable { drag(0.8, 0.3) }
+    reach(close, "close the game's menu")
+    for _ in 0..<5 where !library.isHittable { drag(0.3, 0.8) }
+    reach(library, "back to the Library").tap()
+    XCUIDevice.shared.orientation = .portrait
     for _ in 0..<60 where !tab("Libreria").exists { sleep(1) }
     XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
     sleep(2)
@@ -268,32 +287,30 @@ final class AddGameTests: XCTestCase {
     }
   }
 
-  /// A game started with the device held upright fills the screen on its side.
-  /// For now it compares ways of turning an iPad with iPadOS 26 (RetrodexGamepad.mm).
-  func test8Upright() throws {
-    XCUIDevice.shared.orientation = .portrait
-    try add("ADD_TOUCH", "touch")
-    for (i, way) in ["-", "first", "lock", "one", "first lock", "one lock", "nohide"].enumerated() {
-      app.terminate()
-      app.launchEnvironment["RETRODEX_TEST_TURN"] = way
-      app.launchEnvironment["RETRODEX_TEST_NO_HIDE"] = way == "nohide" ? "1" : nil
-      app.launch()
-      XCTAssertTrue(tab("Libreria").waitForExistence(timeout: 60), "No Library")
-      tab("Libreria").tap()
-      let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Touch Test'")).firstMatch
-      reach(game, "the game", scroll: true).tap()
-      let there = app.buttons["Menu"].firstMatch.waitForExistence(timeout: 60)
-      sleep(8)
-      print("add test: turn '\(way)' game \(there) window \(app.frame)")
-      try picture("upright-\(i)")
+  /// The buttons over a game: the d-pad, the eight others in any order, then
+  /// the speed's where the game has it. They have no names for accessibility,
+  /// and how the system nests or sorts them is its own business: they are known
+  /// by their shape.
+  func padKeys() throws -> [CGRect]? {
+    let window = app.frame
+    var found: [CGRect] = []
+    func look(_ node: XCUIElementSnapshot) {
+      let f = node.frame
+      if node.children.isEmpty, node.label.isEmpty, f.width > 10, f.height > 10,
+         f.width < window.width / 3, f.height < window.height / 1.5, window.contains(f), !found.contains(f) { found.append(f) }
+      node.children.forEach(look)
     }
-  }
-
-  func siblings(of label: String, in node: XCUIElementSnapshot) throws -> [CGRect]? {
-    if let i = node.children.firstIndex(where: { $0.label == label && $0.elementType == .button }), i >= 9 {
-      return node.children[(i - 9)..<i].map(\.frame)
+    look(try app.snapshot())
+    print("add test: shapes over the game \(found)")
+    guard found.count >= 9, let pad = found.filter({ abs($0.width - $0.height) < 2 }).max(by: { $0.width < $1.width }) else {
+      // One line each, for the log of run.sh.
+      for line in app.debugDescription.split(separator: "\n").prefix(80) { print("add test: tree \(line)") }
+      return nil
     }
-    for c in node.children { if let found = try siblings(of: label, in: c) { return found } }
-    return nil
+    var rest = found.filter { $0 != pad }
+    // R, START and 1x are the long ones on the right: 1x is the lowest.
+    let right = rest.filter { $0.width > $0.height * 1.3 && $0.midX > window.midX }.sorted { $0.minY < $1.minY }
+    if right.count == 3 { rest = rest.filter { $0 != right[2] } + [right[2]] }
+    return [pad] + rest
   }
 }

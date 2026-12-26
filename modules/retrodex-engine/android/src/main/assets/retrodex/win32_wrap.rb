@@ -2465,7 +2465,7 @@ module RetrodexControls
 
 		top = line_y + 10
 		bottom = footer ? h - 44 : h - 18
-		step = [(bottom - top) / [rows.length, 1].max, 56].min
+		step = row_step(rows.length, top, bottom)
 		box = step - 4
 		size = [[box - 4, 40].min, 24].max
 		rows.each_with_index do |(label, desc), i|
@@ -2473,7 +2473,10 @@ module RetrodexControls
 			b.fill_rect(28, y, 456, box, DARK)
 			ky = y + (box - size) / 2
 			desc = desc.sub(PHONE_ONLY, '') if keyboard?
-			if phone
+			if label == :speed
+				pill(b, 34, ky, 92, size, label, "#{phone ? 'F: ' : ''}#{RetrodexSpeed.speed}x")
+				fit_text(b, 138, y, phone ? 266 : 338, box, desc, MINT, phone ? 19 : 22)
+			elsif phone
 				pill(b, 34, ky, 92, size, label, PC_LONG[lang][label] || label(label))
 				symbol(b, 412, ky, 64, size, label, label)
 				fit_text(b, 138, y, 266, box, desc, WHITE, 19)
@@ -2486,6 +2489,17 @@ module RetrodexControls
 			b.fill_rect(28, h - 38, 456, 2, INNER)
 			fit_text(b, 28, h - 34, 456, 24, note || texts[footer] || texts[:back], MINT, 18, 1)
 		end
+	end
+
+	def self.row_step(count, top, bottom)
+		[(bottom - top) / [count, 1].max, 56].min
+	end
+
+	# Where row i of a full page with a footer is: its top and its bottom.
+	def self.row_place(count, i)
+		top = 60 # title 12, line 38, space 10
+		step = row_step(count, top, 384 - 44)
+		[top + i * step, top + (i + 1) * step]
 	end
 
 	# The cross, a round button or a pill, in the middle of a w wide space.
@@ -8958,6 +8972,204 @@ module RetrodexUsing
 end
 # <<< retrodex-using
 
+# >>> retrodex-speed (tested by modules/retrodex-engine/test/retrodex_speed_test.rb)
+# RPG Maker games at 1x, 2x or 3x, like the GBA and DS ones. The game runs its
+# frames, and only one every 2 or 3 is drawn and waited for: the engine works as
+# much as at 1x, which a slow phone can still do. The clocks that new Essentials
+# read (System.uptime, Graphics.delta) run as fast as the frames. The music keeps
+# its own speed, and so do the lists while an arrow is held. Always 1x at the
+# start. A game with a speed of its own keeps that one: they would multiply.
+module RetrodexSpeed
+	MAX = 3
+	# A game whose page of the controls names a speed or turbo key of its own.
+	OWN_ROW = /\bturbo\b|\bgame speed\b|\bgoes faster\b/i
+	# The same in a game that Retrodex does not know: what the usual scripts use.
+	OWN_CODE = /\$GameSpeed\b|\$CanToggle\b|\bSPEEDUP_STAGES\b/
+	# Drawn at least this often (seconds), on a phone that cannot keep up.
+	SLOWEST = 0.05
+	REPEAT_START = 0.4
+	REPEAT_EVERY = 0.1
+	# The phone's button for the speed sends a key that no game uses, and shows
+	# what this variable says: "1x", "2x", "3x", or no button without it.
+	KEY = :SCROLLLOCK
+	SHOWN = 'RETRODEX_SPEED'
+
+	@speed = 1
+	@skipped = 0
+	@ahead = 0.0
+	@ticks = 0
+	@held = {}
+
+	class << self
+		attr_reader :speed
+
+		def now
+			Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		end
+
+		# Asked at the first use, when the game has loaded its scripts.
+		def available?
+			return @available unless @available.nil?
+			@available = @ready && !own? ? true : false
+		end
+
+		# A game that Retrodex knows: whether it has a speed of its own. Else nil.
+		def known_own?
+			game = RetrodexKeysPage.games.find { |m| m.game? }
+			game && game::ROWS['en'].any? { |_, text| text =~ OWN_ROW }
+		end
+
+		def own?
+			known = known_own?
+			return known unless known.nil?
+			return true if Object.const_defined?(:SPEEDUP_STAGES)
+			$RGSS_SCRIPTS.is_a?(Array) && $RGSS_SCRIPTS.any? { |s| s.is_a?(Array) && s[3].is_a?(String) && s[3].b =~ OWN_CODE }
+		end
+
+		def speed=(n)
+			return unless available?
+			@speed = n
+			@skipped = 0
+			@held = {}
+			ENV[SHOWN] = "#{n}x"
+			System.puts("[Retrodex] speed #{n}x") rescue nil
+		end
+
+		def step(by = 1)
+			self.speed = (@speed - 1 + by) % MAX + 1
+		end
+
+		# F on a keyboard, as in the GBA and DS games, unless the player is typing.
+		def asked?
+			down = RetrodexKeysPage::KEY.call(KEY) ||
+			       ($RETRODEX_DESKTOP && !(Input.text_input rescue false) && RetrodexKeysPage::KEY.call(:F)) ? true : false
+			pressed = down && !@asked
+			@asked = down
+			pressed
+		end
+
+		# One frame of the game. true: the engine must not draw it.
+		def frame
+			ENV[SHOWN] = '1x' if @ticks == 0 && available?
+			@ticks += 1
+			start = now
+			if @speed > 1 && @tick_at
+				# The clocks: a frame of the game never lasts less than it says.
+				lasted = start - @tick_at
+				least = 1.0 / [RATE.call, 1].max
+				@ahead += least - lasted if lasted < least
+			end
+			@tick_at = start
+			if @speed > 1 && @skipped < @speed - 1 && start - @drawn_at.to_f < SLOWEST
+				@skipped += 1
+				return true
+			end
+			@skipped = 0
+			false
+		end
+
+		def drawn
+			@drawn_at = now
+		end
+
+		def ahead
+			@ahead
+		end
+
+		# Graphics.delta: the engine counts from the last frame it drew.
+		def delta(engine)
+			return engine if @speed == 1 || @tick_at.nil?
+			[now - @tick_at, 1.0 / [RATE.call, 1].max].max
+		end
+
+		# Input.repeat? in real time: a tap on an arrow is one step at 3x too.
+		def repeat?(button, args)
+			return REPEAT.call(button, *args) if @speed == 1
+			return false unless RETRODEX_NATIVE_PRESS.call(button)
+			t = now
+			h = @held[button]
+			if h.nil? || TRIGGER.call(button) || @ticks - h[:seen] > 2 * MAX
+				h = @held[button] = { at: t, steps: 0, pulse: TRIGGER.call(button) ? @ticks : nil }
+			end
+			h[:seen] = @ticks
+			steps = ((t - h[:at] - REPEAT_START) / REPEAT_EVERY).floor + 1
+			if steps > h[:steps]
+				h[:steps] = steps
+				h[:pulse] = @ticks
+			end
+			h[:pulse] == @ticks
+		end
+
+		def shorter(frames)
+			frames.is_a?(Integer) && frames > 0 ? [frames / @speed, 1].max : frames
+		end
+
+		# The method of the engine's module itself. Many games have a module of
+		# Retrodex prepended to Input, for their buttons: it passes on to the method
+		# defined here, which must not call that module again (without end).
+		def beneath(object, name)
+			m = object.method(name)
+			m = m.super_method while m.owner != object.singleton_class
+			m
+		end
+
+		def run
+			ENV.delete(SHOWN) # the game before, on iPhone
+			return if known_own?
+			const_set(:RATE, Graphics.method(:frame_rate))
+			const_set(:COUNT, Graphics.method(:frame_count))
+			const_set(:SET_COUNT, Graphics.method(:frame_count=))
+			const_set(:REPEAT, beneath(Input, :repeat?))
+			const_set(:TRIGGER, beneath(Input, :trigger?))
+			Graphics.singleton_class.class_eval do
+				alias_method(:retrodex_update_before_speed, :update)
+				def update
+					RetrodexSpeed.step if RetrodexSpeed.asked?
+					skip = RetrodexSpeed.frame
+					if skip
+						RetrodexSpeed::SET_COUNT.call(RetrodexSpeed::COUNT.call + 1)
+						$win32KeyStates = nil
+						$retrodex_frames_without_input += 1
+					else
+						retrodex_update_before_speed
+						RetrodexSpeed.drawn
+					end
+				end
+
+				alias_method(:retrodex_delta_before_speed, :delta)
+				def delta
+					RetrodexSpeed.delta(retrodex_delta_before_speed)
+				end
+
+				# These draw their frames inside the engine.
+				alias_method(:retrodex_transition_before_speed, :transition)
+				def transition(duration = 8, *rest)
+					retrodex_transition_before_speed(RetrodexSpeed.shorter(duration), *rest)
+				end
+
+				%i[wait fadein fadeout].each do |name|
+					next unless method_defined?(name)
+					engine = instance_method(name)
+					define_method(name) { |frames| engine.bind(self).call(RetrodexSpeed.shorter(frames)) }
+				end
+			end
+			System.singleton_class.class_eval do
+				%i[uptime delta].each do |name|
+					engine = instance_method(name)
+					define_method(name) { engine.bind(self).call + RetrodexSpeed.ahead }
+				end
+			end
+			Input.singleton_class.class_eval do
+				define_method(:repeat?) { |button, *args| RetrodexSpeed.repeat?(button, args) }
+			end
+			@ready = true
+		rescue Exception => e
+			System.puts("[Retrodex] speed not ready: #{e.class}: #{e.message}") rescue nil
+		end
+	end
+end
+# <<< retrodex-speed
+
 # >>> retrodex-keys-page (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # "Which key does what?": who goes on with a game started on another device has
 # never seen its controls, which games explain only at the beginning. The page
@@ -9023,10 +9235,19 @@ module RetrodexKeysPage
 	}
 	TITLE = { 'it' => '{F1}: comandi', 'en' => '{F1}: controls', 'es' => '{F1}: controles', 'fr' => '{F1} : commandes' }
 	CLOSE = %i[C X RETURN ESCAPE SPACE F1]
+	# The last row, where the game has no speed of its own.
+	SPEED = {
+		'it' => { touch: "Velocit\u00e0: tocca qui, o frecce", pc: "Velocit\u00e0 1x, 2x, 3x (qui: frecce)" },
+		'en' => { touch: 'Speed: tap here, or arrows', pc: 'Speed 1x, 2x, 3x (here: arrows)' },
+		'es' => { touch: "Velocidad: toca aqu\u00ed, o flechas", pc: "Velocidad 1x, 2x, 3x (aqu\u00ed: flechas)" },
+		'fr' => { touch: "Vitesse : touche ici, ou fl\u00e8ches", pc: "Vitesse 1x, 2x, 3x (ici : fl\u00e8ches)" },
+	}
 	# Some games write their own Sprite and Viewport on top of these.
 	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= dispose], Viewport => %i[initialize z= dispose] }
 		.map { |k, names| [k, names.map { |n| [n, k.instance_method(n)] }.to_h] }.to_h
 	KEY = Input.method(:pressex?)
+	MOUSE_Y = Input.method(:mouse_y)
+	ASPECT = %i[fixed_aspect_ratio fixed_aspect_ratio=].map { |n| Graphics.method(n) }
 	APPLE = RUBY_PLATFORM =~ /darwin/ ? true : false
 
 	def self.games
@@ -9036,7 +9257,33 @@ module RetrodexKeysPage
 
 	def self.rows
 		game = games.find { |m| m.game? }
-		RetrodexControls.pick(game ? game::ROWS : GENERIC)
+		list = RetrodexControls.pick(game ? game::ROWS : GENERIC)
+		return list unless RetrodexSpeed.available?
+		list + [[:speed, SPEED[RetrodexControls.lang][RetrodexControls.keyboard? ? :pc : :touch]]]
+	end
+
+	# Left or right, or a finger on the row of the speed: 1, -1 or nil.
+	def self.speed_step(page_y, zoom)
+		return nil unless RetrodexSpeed.available?
+		return -1 if RETRODEX_NATIVE_PRESS.call(Input::LEFT)
+		return 1 if RETRODEX_NATIVE_PRESS.call(Input::RIGHT)
+		on_speed_row?(page_y, zoom) ? 1 : nil
+	end
+
+	def self.on_speed_row?(page_y, zoom)
+		return false unless RetrodexSpeed.available? && RETRODEX_NATIVE_PRESS.call(Input::MOUSELEFT)
+		top, bottom = RetrodexControls.row_place(rows.length, rows.length - 1)
+		(top...bottom).cover?((MOUSE_Y.call - page_y) / zoom)
+	end
+
+	# A phone's window never changes size, so after a game's resize_screen (from
+	# 640x480 to 512x384 in Xenoverse) the engine went on measuring the finger on
+	# the old size: the row of the speed answered two rows higher. Setting the
+	# aspect ratio, to what it is, makes it measure again.
+	def self.measure_touch
+		return if $RETRODEX_DESKTOP || !RetrodexSpeed.available?
+		get, set = ASPECT
+		set.call(get.call)
 	end
 
 	# On a Mac F1 changes the brightness, unless Fn is held.
@@ -9095,6 +9342,7 @@ module RetrodexKeysPage
 	def self.show(first = false)
 		return if @open
 		@open = true
+		measure_touch
 		frames = Graphics.frame_count
 		light = Graphics.brightness
 		w = RetrodexScreen::WIDTH.call
@@ -9109,21 +9357,24 @@ module RetrodexKeysPage
 		set(page, :zoom_x=, zoom)
 		set(page, :zoom_y=, zoom)
 		set(page, :x=, ((w - 512 * zoom) / 2).to_i)
-		set(page, :y=, ((h - 384 * zoom) / 2).to_i)
+		set(page, :y=, page_y = ((h - 384 * zoom) / 2).to_i)
 		set(page, :z=, 1)
 		set(page, :bitmap=, picture = Bitmap.new(512, 384))
 		Graphics.brightness = 255
 		drawn = nil
-		ready = false
+		ready = stepped = false
 		loop do
 			# A controller connected or taken away while the page is open.
-			if drawn != (now = RetrodexControls.keyboard? ? 1 : 0)
+			if drawn != (now = [RetrodexControls.keyboard?, RetrodexSpeed.speed])
 				drawn = now
 				picture.clear
 				RetrodexControls.draw_page(picture, rows, :back, note: note(first), phone: true)
 			end
 			tick
-			pressed = down?(CLOSE)
+			step = speed_step(page_y, zoom)
+			RetrodexSpeed.step(step) if step && !stepped && ready
+			stepped = !step.nil?
+			pressed = !on_speed_row?(page_y, zoom) && down?(CLOSE)
 			break if ready && pressed
 			ready ||= !pressed
 		end
@@ -9211,6 +9462,7 @@ module RetrodexSpeedLog
 	def self.frame(from, to)
 		last, @last = @last, to
 		return if last.nil? || to - last > PAUSE
+		return if RetrodexSpeed.speed > 1 # more frames than it draws
 		@frames += 1
 		@time += to - last
 		@scripts += from - last
@@ -9272,5 +9524,6 @@ RetrodexSevii.run
 RetrodexOneShot.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
+RetrodexSpeed.run
 RetrodexKeysPage.run
 RetrodexSpeedLog.run
