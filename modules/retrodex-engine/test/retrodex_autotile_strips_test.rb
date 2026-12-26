@@ -138,6 +138,7 @@ class RetrodexAutotileStripsTest < Minitest::Test
   def test_only_the_known_script_is_changed
     fixed = RetrodexAutotileStrips.fix(SCRIPT)
     assert_includes fixed, "RetrodexAutotileStrips.expand(bitmap)"
+    assert_equal fixed.gsub("\n", "\r\n"), RetrodexAutotileStrips.fix(SCRIPT.gsub("\n", "\r\n"))
     assert_nil RetrodexAutotileStrips.fix(fixed)
     assert_nil RetrodexAutotileStrips.fix(SCRIPT.sub("id >> 3", "id / 8"))
     assert_nil RetrodexAutotileStrips.fix(nil)

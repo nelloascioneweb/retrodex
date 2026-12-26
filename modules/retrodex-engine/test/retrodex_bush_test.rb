@@ -230,6 +230,7 @@ class RetrodexEmptyTilesTest < Minitest::Test
   def test_other_scripts_are_left_alone
     assert_nil RetrodexEmptyTiles.fix("class TilemapRenderer\nend\n")
     assert_nil RetrodexEmptyTiles.fix(RetrodexEmptyTiles.fix(TILES))
+    assert_equal RetrodexEmptyTiles.fix(TILES).gsub("\n", "\r\n"), RetrodexEmptyTiles.fix(TILES.gsub("\n", "\r\n"))
     assert_nil RetrodexEmptyTiles.fix(nil)
   end
 end

@@ -8888,13 +8888,14 @@ module RetrodexAutotileStrips
 
 	class << self
 		def fix(src)
-			return nil unless src.is_a?(String) && src.include?("  module AutotileExpander\n") && !src.include?('RetrodexAutotileStrips')
-			return nil unless src.include?("        pattern = TileDrawingHelper::AUTOTILE_PATTERNS[id >> 3][id % TILESET_TILES_PER_ROW]\n") &&
-				src.include?("      expanded_format = (bitmap.height == SOURCE_TILE_HEIGHT * 6)\n") &&
-				src.include?("            new_bitmap.blt(dest_x, dest_y, bitmap, rect)\n")
-			first = "      return bitmap if bitmap.height == SOURCE_TILE_HEIGHT\n"
+			return nil unless src.is_a?(String) && src.include?('  module AutotileExpander') && !src.include?('RetrodexAutotileStrips')
+			nl = src.include?("\r\n") ? "\r\n" : "\n" # Rank Up's scripts have the first, Re:Union's the second
+			return nil unless src.include?("        pattern = TileDrawingHelper::AUTOTILE_PATTERNS[id >> 3][id % TILESET_TILES_PER_ROW]#{nl}") &&
+				src.include?("      expanded_format = (bitmap.height == SOURCE_TILE_HEIGHT * 6)#{nl}") &&
+				src.include?("            new_bitmap.blt(dest_x, dest_y, bitmap, rect)#{nl}")
+			first = "      return bitmap if bitmap.height == SOURCE_TILE_HEIGHT#{nl}"
 			return nil unless src.scan(first).size == 1
-			src.sub(first) { first + "      retrodex_drawn = RetrodexAutotileStrips.expand(bitmap) and return retrodex_drawn\n" }
+			src.sub(first) { first + "      retrodex_drawn = RetrodexAutotileStrips.expand(bitmap) and return retrodex_drawn#{nl}" }
 		end
 
 		# The same picture the game would make, or nil: the game makes it.
@@ -9066,11 +9067,12 @@ end
 # the engine for each. In a small room that is up to 47% of the scripts' time.
 module RetrodexEmptyTiles
 	def self.fix(src)
-		return nil unless src.is_a?(String) && src.include?("class TilemapRenderer\n") && src.include?("  class TileSprite < Sprite\n")
-		return nil if src.include?('RetrodexEmptyTiles')
-		return nil unless src.include?("          tile.set_bitmap(\"\", 0, false, false, 0, nil)\n") &&
-			src.include?("      @need_refresh     = true\n")
-		src.sub("  class TileSprite < Sprite\n", "  class TileSprite < Sprite; prepend RetrodexEmptyTiles\n")
+		return nil if !src.is_a?(String) || !src.include?('class TilemapRenderer') || src.include?('RetrodexEmptyTiles')
+		nl = src.include?("\r\n") ? "\r\n" : "\n" # Rank Up's scripts have the first, Re:Union's the second
+		return nil unless src.include?("class TilemapRenderer#{nl}") && src.include?("  class TileSprite < Sprite#{nl}") &&
+			src.include?("          tile.set_bitmap(\"\", 0, false, false, 0, nil)#{nl}") &&
+			src.include?("      @need_refresh     = true#{nl}")
+		src.sub('  class TileSprite < Sprite') { "  class TileSprite < Sprite; prepend RetrodexEmptyTiles" }
 	end
 
 	# What this leaves alone is a tile emptied by this same call and not touched since.
