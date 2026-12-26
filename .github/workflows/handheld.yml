@@ -11,6 +11,7 @@ on:
       - ".github/workflows/handheld.yml"
       - "engine/handheld/**"
       - "emulators/versions.env"
+      - "emulators/patches/mgba/**"
       - "emulators/xdelta/**"
       - "modules/retrodex-engine/ios/RetrodexRomPatch.*"
       - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
