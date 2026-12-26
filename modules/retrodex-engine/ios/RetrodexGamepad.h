@@ -13,8 +13,6 @@ extern NSString *const RetrodexInGameMenuNotification;
 /// Like start; once the game window is up, also hides the app's own window
 /// (portrait only), so rotating an iPad can't turn the screen under the game.
 + (void)startHidingAppWindow:(nullable UIWindow *)appWindow;
-// Turns the app on its side, then calls start.
-+ (void)turn:(nullable UIWindowScene *)scene then:(void (^)(void))start;
 + (void)stop;
 @end
 
