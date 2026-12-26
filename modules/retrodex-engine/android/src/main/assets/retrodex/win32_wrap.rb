@@ -3152,7 +3152,7 @@ end
 # <<< retrodex-source
 
 # >>> retrodex-map-layer (tested by modules/retrodex-engine/test/retrodex_map_layer_test.rb)
-# Xenoverse and Opalo draw the ground of the map tile by tile in one large
+# Games made with Essentials 16 to 19 draw the ground tile by tile in one large
 # picture, the screen and 320 pixels more. A walk of a few tiles reaches its
 # edge, and it was all drawn again within one frame, thousands of copies; the
 # water and flowers of the whole picture too, every 15 frames. On a phone's
@@ -3333,6 +3333,69 @@ module RetrodexMapLayer
 	def retrodex_drop_spare
 		@retrodex_spare.dispose if @retrodex_spare
 		@retrodex_spare = nil
+	end
+
+	# The other games. The methods go in front of the game's when its first map
+	# is made: by then every script that changes the class again has been read.
+	NEEDED = %i[refreshLayer0 update dispose shown? autotileFrame autotileNumFrames bltAutotile repaintAutotiles]
+
+	module Moves
+		def refreshLayer0(autotiles = false)
+			if autotiles
+				return true if shown? && retrodex_moving_ground
+			else
+				retrodex_follow
+			end
+			super
+		end
+
+		def update(*)
+			super
+			retrodex_ground_out_of_sight
+		end
+
+		# Pictures of ground that does not move stay as they are.
+		def repaintAutotiles
+			return super unless @autotileInfo.is_a?(Array)
+			still = {}
+			@autotileInfo.each_with_index do |tile, id|
+				next if !tile || autotileNumFrames(id) != 1
+				still[id] = tile
+				@autotileInfo[id] = nil
+			end
+			super
+		ensure
+			still.each { |id, tile| @autotileInfo[id] = tile } if still
+		end
+
+		def dispose(*)
+			retrodex_drop_spare
+			super
+		end
+	end
+
+	module Start
+		def new(*args)
+			RetrodexMapLayer.start(self) unless include?(RetrodexMapLayer)
+			super
+		end
+	end
+
+	def self.start(map)
+		missing = NEEDED.reject { |m| map.method_defined?(m) || map.private_method_defined?(m) }
+		return map.include(self) && System.puts("[Retrodex] map ground left as it is: no #{missing.join(', ')}") unless missing.empty?
+		map.include(self)
+		map.prepend(Moves)
+		System.puts('[Retrodex] map ground drawn a row at a time')
+	rescue StandardError => e
+		System.puts("[Retrodex] map ground left as it is: #{e.class}: #{e.message}") rescue nil
+	end
+
+	CLASS = /^[ \t]*class CustomTilemap\b[^\r\n#;]*/
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexMapLayer') || !src.include?('def refreshLayer0')
+		src =~ CLASS ? src.sub(CLASS) { "#{$&}; extend RetrodexMapLayer::Start" } : nil
 	end
 end
 # <<< retrodex-map-layer
@@ -9024,9 +9087,14 @@ module RetrodexEssentialsFixes
 		RetrodexSteadyWaiter.fix(src)
 	end
 
+	def self.fix_map_ground(src)
+		RetrodexMapLayer.fix(src)
+	end
+
 	FIXES = [
 		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
+		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
