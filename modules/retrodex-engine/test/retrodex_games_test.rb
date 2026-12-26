@@ -409,6 +409,14 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "    return Input.press?(Input::B) &&\n", run
   end
 
+  # The bush's depth is noted, so a character in it is not made again on every frame.
+  def test_xeno_bush_picture_once
+    src = "      @character_name = @character.character_name\n      @character_hue = @character.character_hue\n" \
+          "      if @tile_id >= 384\n        @charbitmap.dispose if @charbitmap\n"
+    out = RetrodexSource.apply(src, RetrodexXeno::BUSH, "test")
+    assert_equal 1, out.scan("@oldbushdepth = @character.bush_depth\n").length
+  end
+
   def test_xenoverse_command_screen
     src = "def a\n\t\ttextpos.push([_INTL(\"Move / Navigate\"),360,67,2,Color.new(248,248,248)])\n" \
       "\t\ttextpos.push([_INTL(\"Interact / Confirm\"),360,122,2,Color.new(248,248,248)])\n" \

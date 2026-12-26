@@ -681,7 +681,8 @@ begin
 			# Old Essentials' picture cache looks for pictures already freed: normal,
 			# and each has its own number, so they alone would fill the list.
 			next if e.is_a?(RangeError) && e.message =~ /recycled object|is not id value/
-			where = (e.backtrace || [])[0, 1].join
+			# Not from the backtrace: making it is slow, and some games raise on every frame.
+			where = "#{tp.path}:#{tp.lineno}"
 			key = "#{e.class}|#{e.message.to_s[0, 200]}|#{where}"
 			next if $retrodex_raise_seen[key]
 			$retrodex_raise_seen[key] = true
@@ -884,6 +885,41 @@ module RetrodexPath
 		path
 	end
 
+	# Games ask for the same pictures again and again, some on every frame
+	# (Xenoverse: over 90% of its scripts' time went here, and it ran slowly on
+	# an iPhone). For the game's own pictures, sounds and archives the answer
+	# is kept for a moment; anything the scripts write or rename clears it.
+	KEEP = 1.0
+	ASSET = /\A(?:\.[\\\/])?(?:(?:Graphics|Audio|Fonts)[\\\/]|Game\.rgss)/i
+	@known = {}
+	@known_until = 0.0
+
+	def self.forget
+		@known = {}
+	end
+
+	# [path to use, exists?] for one of those files, nil for any other path.
+	def self.asset(path)
+		return nil unless path.is_a?(String) && ASSET.match?(path)
+		now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		if now >= @known_until || @known.size > 5000
+			@known = {}
+			@known_until = now + KEEP
+		end
+		@known[path] ||= begin
+			to = real(path)
+			[to.dup.freeze, File.retrodex_exact_exist?(to)].freeze
+		end
+	rescue ArgumentError, EncodingError
+		nil
+	end
+
+	# real(path), remembered for the game's own files.
+	def self.real_known(path)
+		known = asset(path)
+		known ? known[0] : real(path)
+	end
+
 	# For files being written: if only the folder differs in case, write
 	# into the real folder (a new file keeps the name the game asked for).
 	def self.real_for_write(path)
@@ -904,13 +940,14 @@ class << File
 	alias_method :retrodex_exact_directory?, :directory?
 	alias_method :retrodex_exact_mtime, :mtime
 	def exist?(p)
-		retrodex_exact_exist?(RetrodexPath.real(p))
+		known = RetrodexPath.asset(p)
+		known ? known[1] : retrodex_exact_exist?(RetrodexPath.real(p))
 	end
 	def file?(p)
-		retrodex_exact_file?(RetrodexPath.real(p))
+		retrodex_exact_file?(RetrodexPath.real_known(p))
 	end
 	def directory?(p)
-		retrodex_exact_directory?(RetrodexPath.real(p))
+		retrodex_exact_directory?(RetrodexPath.real_known(p))
 	end
 	# Read-only queries that take a path.
 	[:size, :size?, :zero?, :empty?, :readable?, :mtime, :atime, :ctime,
@@ -963,7 +1000,8 @@ module RetrodexFileOpen
 			if !writing && !a.first.is_a?(Hash) && a.length <= 1
 				k = RetrodexTextMode.read_options(p, mode, k) || k
 			end
-			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real(p)
+			RetrodexPath.forget if writing
+			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real_known(p)
 			# Windows refuses to open a folder (EACCES), Linux opens it and fails
 			# on read (EISDIR); Essentials' pbGetFileChar only rescues the former.
 			raise Errno::EACCES, p.to_s if !writing && File.retrodex_exact_directory?(p)
@@ -972,6 +1010,48 @@ module RetrodexFileOpen
 	end
 end
 File.prepend(RetrodexFileOpen)
+
+# What changes files, or the folder that names start from, clears what
+# RetrodexPath remembers.
+module RetrodexPathForget
+	def self.on(owner, names)
+		names = names.select { |m| owner.respond_to?(m) }
+		owner.singleton_class.prepend(Module.new do
+			names.each do |m|
+				define_method(m) do |*a, **k, &b|
+					begin
+						super(*a, **k, &b)
+					ensure
+						RetrodexPath.forget
+					end
+				end
+			end
+		end)
+	end
+
+	module Chdir
+		def chdir(*a, &b)
+			return super(*a) { |*d| RetrodexPath.forget; b.call(*d) } if b
+			super(*a)
+		ensure
+			RetrodexPath.forget
+		end
+	end
+
+	# Pictures that the engine itself writes.
+	module Picture
+		def to_file(*a)
+			super
+		ensure
+			RetrodexPath.forget
+		end
+	end
+end
+RetrodexPathForget.on(File, [:delete, :unlink, :rename, :symlink, :link])
+RetrodexPathForget.on(IO, [:write, :binwrite, :copy_stream])
+RetrodexPathForget.on(Dir, [:mkdir, :rmdir, :delete, :unlink])
+Dir.singleton_class.prepend(RetrodexPathForget::Chdir)
+Bitmap.prepend(RetrodexPathForget::Picture) if defined?(Bitmap) && Bitmap.method_defined?(:to_file)
 
 class << FileTest
 	def exist?(p); File.exist?(p); end
@@ -3672,6 +3752,11 @@ module RetrodexXeno
 	]
 	RUN = [["    return Input.press?(Input::A) &&\n", "    return Input.press?(Input::B) &&\n"]]
 
+	# The depth of the bush a character stands in was never noted down: the
+	# game loaded the picture of each such character again on every frame.
+	BUSH = [["      @character_hue = @character.character_hue\n      if @tile_id >= 384\n        @charbitmap.dispose",
+		"      @character_hue = @character.character_hue\n      @oldbushdepth = @character.bush_depth\n      if @tile_id >= 384\n        @charbitmap.dispose"]]
+
 	# Names and passwords are typed on a PC keyboard only (no letter grid in
 	# this game): the phone keyboard types, gamepad A confirms and B cancels
 	# (Enter and Esc as before), and the help line says so.
@@ -4050,6 +4135,7 @@ module RetrodexXeno
 		RetrodexSource.patch_file('145_PSystem_System.rb', 'Xenoverse: screen captures by the engine', NO_SNAP)
 		RetrodexSource.patch_file('048_Scene_Map.rb', 'Xenoverse: X/START menu, L registered item', SCENE_MAP)
 		RetrodexSource.patch_file('021_Walk_Run.rb', 'Xenoverse: hold B to run', RUN)
+		RetrodexSource.patch_file('022_Sprite_Character.rb', 'Xenoverse: pictures in bushes loaded once', BUSH)
 		RetrodexSource.patch_file('046_TextEntry.rb', 'Xenoverse: A confirms typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('225_NewNameEntry.rb', 'Xenoverse: typing help', TEXT_HELP)
 		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: PC item storage Withdraw/Toss', NEW_BAG)

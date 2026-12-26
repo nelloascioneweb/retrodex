@@ -50,13 +50,16 @@ jobs:
           GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
-          QA_ONLY: speed
+          GH_TOKEN: ${{ github.token }}
+          QA_ONLY: speed speedslow speedold speedoldslow
           QA_SHOTS: 5
           QA_LINES: 300
         run: |
           sysctl -n machdep.cpu.brand_string
           read -r GAME QA_FIND < <(grep -v '^#' engine/ios/test/SPEED)
-          export QA_FIND
+          export QA_FIND QA_WRAP_OLD="$PWD/main_wrap.rb"
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb?ref=main" > "$QA_WRAP_OLD"
           bash engine/ios/test/ios_game.sh "$GAME"
       - name: Clean up
         if: always()
