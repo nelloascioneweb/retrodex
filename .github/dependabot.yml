@@ -1,11 +1,15 @@
 # The actions used by the workflows are fixed to a commit: once a month
 # Dependabot proposes the newer ones, all in one pull request.
+# It never rebases that pull request by itself: each rebase after a merge in
+# main started all its checks again, Mac ones included, ahead of ours. Ask
+# for one in the pull request ("@dependabot rebase") when its turn comes.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    rebase-strategy: disabled
     groups:
       actions:
         patterns: ["*"]
