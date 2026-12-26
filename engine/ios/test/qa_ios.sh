@@ -153,8 +153,8 @@ if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "dat
 [ $NAME = insurgence ] && run flight "flight" "" 10
 # Where the scripts' time goes (speed.txt), only when asked.
 [[ " $ONLY " == *" speed "* ]] && run speed "speed" "find: '${QA_FIND:-}'," 25
-# Single late frames while walking (walk.txt), only when asked.
-[[ " $ONLY " == *" walk "* ]] && run walk "walk" "" 25
+# Walking (walk.txt): single late frames, and that no step draws all of the map.
+[ $NAME != oneshot ] && run walk "walk" "" 25
 # Pictures a second in a battle (battle.txt), only when asked.
 [[ " $ONLY " == *" battle "* ]] && run battle "battle" "bmap: $BMAP, $WILD" 25
 # The same on a slow phone, and both with the preload in QA_WRAP_OLD (main's).
