@@ -213,6 +213,7 @@ export type NativeEngine = {
   prepareZip?(uri: string, size: number, want: 'game' | 'patch'): Promise<PreparedZip>;
   releaseZip?(uri: string): void;
   applyPatch?(uri: string, name: string, size: number, gamePath: string): Promise<number>;
+  openArchive?(gamePath: string): Promise<boolean>;
   canManageSaves?(): boolean;
   exportSaves?(gamePath: string): Promise<SavesExport | null>;
   importSaves?(gamePath: string): Promise<SavesImport | null>;
@@ -407,6 +408,26 @@ export async function applyPatch(
     : null;
   try {
     return await native.applyPatch(zip.uri, zip.name, zip.size, gamePath);
+  } finally {
+    sub?.remove();
+  }
+}
+
+/**
+ * Takes the files of an installed game out of an archive that only the game's
+ * own program reads (Pokémon Void). False when it has none, or in builds
+ * before 0.2.22. Fails with ERR_ARCHIVE_KEY, ERR_ARCHIVE_DAMAGED or
+ * ERR_NO_SPACE, and then the archive stays as it is.
+ */
+export async function openArchive(gamePath: string, onProgress?: (done: number, total: number) => void): Promise<boolean> {
+  if (!native?.openArchive) return false;
+  const sub = onProgress
+    ? native.addListener('onExtractProgress', (e) => {
+        if (e.path === gamePath) onProgress(e.done, e.total);
+      })
+    : null;
+  try {
+    return await native.openArchive(gamePath);
   } finally {
     sub?.remove();
   }

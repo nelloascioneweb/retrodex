@@ -64,6 +64,7 @@ import {
 import { adoptNames, gameIni } from './names';
 import { findCartridge, findRpg, placeOf, type Root } from './outside';
 import { isSaveName, Saves, sha256 } from './saves';
+import { hasVoidArchive, openVoidArchive } from './void-archive';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
 
 export type Paths = {
@@ -645,6 +646,18 @@ export class Engine {
     } finally {
       giveBack();
       rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    }
+  }
+
+  /** Takes the files out of an archive only the game's own program reads (Pokémon Void); false when it has none. */
+  async openArchive(gamePath: string): Promise<boolean> {
+    const game = this.game(gamePath);
+    if (this.system(game) || !hasVoidArchive(game)) return false;
+    const giveBack = this.saves(game).protect();
+    try {
+      return await openVoidArchive(game, (done, total) => this.host.emit('onExtractProgress', { path: gamePath, done, total }));
+    } finally {
+      giveBack();
     }
   }
 

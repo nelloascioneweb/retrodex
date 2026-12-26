@@ -76,7 +76,7 @@ SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
   xcrun simctl launch --stdout="$SHOTS/stdout.txt" --stderr="$SHOTS/stderr.txt" "$DEVICE" $APP
 # Wait for the import (big games take minutes), then watch the game.
 for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 5; done
-grep "import\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
+grep "import\|archive\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
 if grep -q "import ok" "$SHOTS/stdout.txt"; then
   for i in $(seq -w 1 ${QA_SHOTS:-30}); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
   # Two minutes later the app must still be open: closed, the pictures only show

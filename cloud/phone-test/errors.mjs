@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { APP, adb, find, install, sh, shot, tap, wait } from './phone.mjs';
 
 const { scripts } = await import('../../desktop/test/zip.mjs');
+const { makeGame } = await import('../../modules/retrodex-engine/test/void/make-game.mjs');
 const GAMES = `/data/data/${APP}/files/games`;
 const START = 'Graphics.resize_screen(512, 384)\n60.times { Graphics.update }\n';
 const ERRORS = [
@@ -81,5 +82,39 @@ try {
   console.log(`FAILED Locked: ${e.message}`);
 }
 shot('Locked');
+sh(`am force-stop ${APP}`);
+
+// The same encryption, with the key in the game's own program: the Library
+// takes the files out, once, and the game starts.
+try {
+  const name = 'Packed';
+  const files = makeGame(join(dir, name), {
+    files: [
+      ['Data/Scripts.rxdata', scripts(START + 'raise "the packed game runs"\n'), true],
+      ['Audio/BGM/long.ogg', Buffer.alloc(2_000_000, 'long'), false],
+    ],
+  });
+  sh(`rm -rf ${GAMES}/Locked`);
+  adb('push', join(dir, name), `${GAMES}/`);
+  sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}; logcat -c -b all`);
+  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+  await tap(/^\W*play$/i, 60);
+  await wait(20_000);
+  const [, w, h] = /cur=(\d+)x(\d+)/.exec(sh('dumpsys window displays')).map(Number);
+  for (let i = 0; i < 3; i++) {
+    sh(`input swipe ${w / 2} ${h / 2} ${w / 2} ${h / 2} 200`);
+    await wait(2000);
+  }
+  await find(/the packed game runs/, 60);
+  for (const [file, sha] of files) {
+    if (!sh(`sha256sum ${GAMES}/${name}/${file}`).startsWith(sha)) throw new Error(`${file} is not as it was packed`);
+  }
+  if (/Game\.rgssad/.test(sh(`ls ${GAMES}/${name}`))) throw new Error('The archive is still there');
+  console.log('ok: Packed: opened by the app, and the game runs');
+} catch (e) {
+  failed++;
+  console.log(`FAILED Packed: ${e.message}`);
+}
+shot('Packed');
 sh(`am force-stop ${APP}`);
 process.exit(failed ? 1 : 0);
