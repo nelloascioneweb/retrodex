@@ -1,8 +1,27 @@
 diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
-index f90336a..fac5340 100644
+index f90336a..5e983b0 100644
 --- a/binding/binding-mri.cpp
 +++ b/binding/binding-mri.cpp
-@@ -1422,6 +1422,16 @@ static void mriBindingExecute() {
+@@ -1264,6 +1264,18 @@ static const char *retrodexForgetGame =
+     "  (global_variables - base[:globals]).each { |g| eval(\"#{g} = nil\") rescue nil }\n"
+     "  base[:values].each { |g, v| eval(\"#{g} = v\") rescue nil }\n"
+     "  $LOADED_FEATURES.replace(base[:features])\n"
++    /* A module the game put in front of one of Ruby's (prepend) cannot be taken
++     * away: empty it. The engine itself calls Marshal.load before the next
++     * game's preload runs, and Xenoverse's hook there closed the app. */
++    "  base[:mods].each_key do |k|\n"
++    "    [k, k.singleton_class].each do |c|\n"
++    "      list = c.ancestors\n"
++    "      list.take(list.index(c) || 0).each do |m|\n"
++    "        next if base[:mods].key?(m)\n"
++    "        base[:meths].(m).each_key { |n| m.send(:remove_method, n) rescue nil }\n"
++    "      end\n"
++    "    end\n"
++    "  end\n"
+     "  GC.start\n"
+     "rescue Exception\n"
+     "end\n";
+@@ -1422,6 +1434,16 @@ static void mriBindingExecute() {
      int forgetState = 0;
      rb_eval_string_protect(retrodexForgetGame, &forgetState);
      rb_set_errinfo(Qnil);
