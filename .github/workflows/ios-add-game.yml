@@ -11,6 +11,10 @@ on:
         description: The other pages too (much longer)
         type: boolean
         default: true
+      why:
+        description: Only look into the app while a game asks for the keyboard
+        type: boolean
+        default: false
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -82,7 +86,9 @@ jobs:
       - name: Import, menus, Settings, buttons of a game
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
-        run: engine/ios/test/add/run.sh Retrodex.app pictures
+        run: |
+          if [ "${{ inputs.why }}" = true ]; then exec engine/ios/test/add/keyboard_why.sh Retrodex.app; fi
+          engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
