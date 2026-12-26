@@ -546,6 +546,18 @@ class RetrodexGamesTest < Minitest::Test
     refute_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page2"
   end
 
+  # Every key of the bars becomes the button that does its job on the phone.
+  def test_xenoverse_key_bars
+    keys = RetrodexXeno::KEY_BARS
+    assert_equal %w[SELECT Y B], keys['OptionsNew/lowerbar'].map(&:last)
+    assert_equal %w[X SELECT B], keys['BagNew/lowerbar'].map(&:last)
+    keys.each_value { |list| list.each { |left, right, name| assert left < right && RetrodexControls::PC_KEYS.key?(name) } }
+    assert_match RetrodexXeno.key_bar('OptionsNew/lowerbar'), "Graphics/Pictures/OptionsNew/lowerbar"
+    assert_match RetrodexXeno.key_bar('BagNew/lowerbar'), "Graphics\\Pictures\\BagNew\\Lowerbar.png"
+    refute_match RetrodexXeno.key_bar('OptionsNew/lowerbar'), "Graphics/Pictures/SceltaStarter/lowerbar"
+    refute_match RetrodexXeno.key_bar('DexNew/xenodex_overlay'), "Graphics/Pictures/DexNew/PokeDex_overlay"
+  end
+
   def test_xenoverse_text_entry
     src = "    if Input.triggerex?(0x1B)\n      ret=currenttext\n    end\n    if Input.triggerex?(13)\n      ret=window.text\n    end\n" \
       "      if Input.triggerex?(0x1B) && @minlength==0\n      if Input.triggerex?(13) && @sprites[\"entry\"].text.length>=@minlength\n" \

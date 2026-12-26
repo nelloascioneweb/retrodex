@@ -4109,6 +4109,66 @@ module RetrodexXeno
 		end
 	end
 
+	# The bars at the bottom of the menus name the PC's keys, drawn in their
+	# pictures: in the Options A, S and X, which on the phone are SELECT, Y and
+	# B (Nello's iPad, 26/12). Worse than unknown keys: A and X are phone
+	# buttons too, and do something else.
+	# picture => [left and right edge of the key, phone button], ...
+	KEY_BARS = {
+		'OptionsNew/lowerbar' => [[108, 129, 'SELECT'], [286, 307, 'Y'], [479, 500, 'B']],
+		'StorageNew/lowerbar' => [[108, 129, 'SELECT'], [286, 307, 'Y'], [480, 501, 'B']],
+		'BagNew/lowerbar' => [[108, 129, 'X'], [258, 295, 'SELECT'], [471, 492, 'B']],
+		'SummaryNew/lowerbar' => [[471, 492, 'B']],
+		'PartyNew/lowerbanner' => [[338, 361, 'A'], [470, 493, 'B']],
+		'PartyNew/confirmbutton' => [[4, 27, 'X']],
+		'DexNew/info_lowerbar' => [[108, 129, 'X'], [480, 501, 'B']],
+		'DexNew/info_shiny' => [[4, 25, 'Y']],
+		'DexNew/xenodex_button' => [[4, 25, 'X']],
+		'DexNew/pokedex_overlay' => [[286, 307, 'Y'], [480, 501, 'B']],
+		'DexNew/xenodex_overlay' => [[286, 307, 'Y'], [480, 501, 'B']],
+		'DexNew/retrodex_overlay' => [[286, 307, 'Y'], [480, 501, 'B']],
+	}
+
+	def self.key_bar(name)
+		%r{(\A|[/\\])#{name.split('/').join('[/\\\\]')}(\.png)?\z}i
+	end
+
+	def self.draw_key_bar(b, keys)
+		return if RetrodexControls.keyboard?
+		font = b.font
+		kept = [font.name, font.size, font.bold, font.color]
+		# The Dex has its bar inside a picture of the whole screen.
+		top = b.height == 384 ? 343 : 0
+		keys.each do |left, right, name|
+			# Another copy of the game may have other pictures: only on a key.
+			next unless b.width > right && key_there?(b, left, right, top)
+			if b.width < 40
+				b.clear
+			else
+				# The key and its soft edge, under the bar's own colours. Never filled
+				# with nothing (alpha 0): the engine then takes the bar for empty and
+				# writes the labels without the bar behind them.
+				[32, b.height - top].min.times do |y|
+					c = b.get_pixel(left - 8, top + y)
+					b.fill_rect(left - 4, top + y, right - left + 9, 1, Color.new(c.red, c.green, c.blue, [c.alpha, 1].max))
+				end
+			end
+			if name.length > 1
+				RetrodexControls.pill(b, left - 1, top + 4, 48, 22, name)
+			else
+				RetrodexControls.button(b, (left + right + 1) / 2 - 12, top + 3, name, 24)
+			end
+		end
+		font.name, font.size, font.bold, font.color = kept
+	end
+
+	# Light or coloured where the key is, while the bar is dark.
+	def self.key_there?(b, left, right, top)
+		c = b.get_pixel(left + 2, top + 15)
+		d = b.get_pixel(right - 2, top + 15)
+		[c, d].all? { |i| i.alpha > 200 && [i.red, i.green, i.blue].max > 200 }
+	end
+
 	# Copies of the game as released (not the source repository) load their
 	# scripts from Data/Scripts.xvd: Main's load_scripts reads it with
 	# Marshal.load ([[id, title, zlib of the code in base64], ...]) and
@@ -4296,6 +4356,7 @@ module RetrodexXeno
 		CMD_PAGES.each_with_index do |re, page|
 			RetrodexControls.modify_picture(re) { |b| draw_cmd(b, page) }
 		end
+		KEY_BARS.each { |name, keys| RetrodexControls.modify_picture(key_bar(name)) { |b| draw_key_bar(b, keys) } }
 		# The file name has an accent: register it in both encodings, as the
 		# loader may hand the path over as UTF-8 or as raw bytes.
 		wes = "198_Pok\u00e9WES.rb"
