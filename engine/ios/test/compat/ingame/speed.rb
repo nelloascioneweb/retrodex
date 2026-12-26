@@ -236,3 +236,57 @@ module QA
 		end
 	end
 end
+
+# Pictures a second in a wild battle ("battle", battle.txt), as fast as they
+# come: the game's battle with the preload's lighter shadows, then drawing
+# them as the game did, then the first again. The simulator draws without a
+# GPU, so compare the rounds with each other, not with a phone.
+module QA
+	class << self
+		def battle_round(name, light)
+			RetrodexLeanShadow.off = !light if defined?(RetrodexLeanShadow)
+			times, copies = [], 0
+			$qa_frame = ->(t) { times << t }
+			$qa_copy = -> { copies += 1 }
+			tag = "battle_#{name}"
+			drive(tag, 'CC..CC.B', 900, loop: true, every: 300, step: 8) { wild((CFG[:wild] || [:PIKACHU])[0], 12) }
+			$qa_frame = $qa_copy = nil
+			# Not the way in and the first pictures loaded.
+			gaps = times.each_cons(2).map { |a, b| (b - a) * 1000 }.drop(120)
+			return log('battle', "#{name}: only #{times.size} pictures") if gaps.size < 100
+			sorted = gaps.sort
+			log('battle', format('%s: %.1f pictures a second; a picture %.1f ms, half under %.1f, one in 20 over %.1f; %d copies each (%d pictures)',
+				name, 1000.0 * gaps.size / gaps.sum, gaps.sum / gaps.size, sorted[sorted.size / 2], sorted[sorted.size * 95 / 100], copies / times.size, gaps.size))
+		end
+
+		def part_battle
+			setup_game
+			hook_input
+			no_save
+			class << Graphics
+				alias_method :qa_update3, :qa_update
+				def qa_update(*a)
+					r = qa_update3(*a)
+					$qa_frame&.call(QA.speed_clock)
+					r
+				end
+			end
+			Bitmap.prepend(Module.new do
+				def blt(*a); $qa_copy&.call; super; end
+				def stretch_blt(*a); $qa_copy&.call; super; end
+			end)
+			base = Graphics.frame_rate
+			Graphics.frame_rate = 240
+			Graphics.define_singleton_method(:frame_rate) { base }
+			Graphics.define_singleton_method(:frame_rate=) { |v| base = v }
+			$qa_tour = true
+			tour_map(CFG[:bmap] || 5)
+			[['light', true], ['as the game', false], ['light again', true]].each do |name, light|
+				party
+				battle_round(name, light)
+			end
+		ensure
+			RetrodexLeanShadow.off = nil if defined?(RetrodexLeanShadow)
+		end
+	end
+end

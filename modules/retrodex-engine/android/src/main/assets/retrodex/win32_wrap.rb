@@ -8379,6 +8379,67 @@ end
 # <<< retrodex-slot-keys
 
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# The leaning shadows of the battles made with the Elite Battle scripts
+# (Xenoverse, Opalo and others): on every picture the game copied both Pokemon
+# twice and drew each shadow again one row of pixels at a time, hundreds of
+# copies even when nothing had changed. An iPhone's graphics pay for each one:
+# Xenoverse's battles showed 5 or 6 pictures a second there. The shadow is the
+# same, but made only when the Pokemon's picture or the angle changes, and the
+# rows that move by the same number of pixels are copied together.
+module RetrodexLeanShadow
+	SKEW_ROWS = /for i in 0\.\.\.rect\.height\s+y\s*=\s*rect\.height-i\s+x\s*=\s*i\/Math\.tan\(angle\)\s+self\.bitmap\.blt\(x\+rect\.x,\s*y\+rect\.y,\s*bitmap,\s*Rect\.new\(0,\s*y,\s*rect\.width,\s*1\)\)\s+end\b/
+	UPDATE = /^[ \t]*def update\(angle\s*=\s*\d+\)/
+	COPIES = /@sprite\.bitmap\s*=\s*(@bitmap|@substitute)\.bitmap\.clone\s+@shadow\.bitmap\s*=\s*\1\.bitmap\.clone\b/
+	SKEW = /@shadow\.skew\(angle\)/
+	# Made again at least this often, whatever a move's animation did to it.
+	KEEP = 12
+
+	class << self
+		# For the speed test: as the game did it.
+		attr_accessor :off
+
+		def fix(src)
+			return nil if !src.is_a?(String) || src.include?('RetrodexLeanShadow')
+			out = src.sub(SKEW_ROWS) { 'RetrodexLeanShadow.draw(self.bitmap,bitmap,angle)' + "\n" * $&.count("\n") }
+			if (i = out =~ UPDATE)
+				j = out.index(/^[ \t]*def[ \t]/, i + $&.length) || out.length
+				body = out[i...j]
+				if body.scan(SKEW).length == 1 && body =~ COPIES
+					body = body.gsub(COPIES) { "if (retrodex_new=RetrodexLeanShadow.new?(self,#{$1},angle)); #{$&}; end" }
+					body = body.sub(SKEW) { "(#{$&} if retrodex_new)" }
+					out = out[0...i] + body + out[j..-1]
+				end
+			end
+			out == src ? nil : out
+		end
+
+		# Whether the pictures of this sprite have to be made again.
+		def new?(sprite, source, angle)
+			index = source.respond_to?(:currentIndex) ? source.currentIndex : nil
+			now = [source.object_id, source.bitmap.object_id, index, angle.round]
+			last, count = sprite.instance_variable_get(:@retrodex_shadow)
+			fresh = off || index.nil? || now != last || count >= KEEP
+			sprite.instance_variable_set(:@retrodex_shadow, [now, fresh ? 1 : count + 1])
+			fresh
+		end
+
+		# Each row moves right by its height above the lowest one / tan(angle),
+		# in whole pixels; as in the game, the top row is left out.
+		def draw(to, from, angle)
+			w, h = from.width, from.height
+			tan = Math.tan(angle)
+			i = 1
+			while i < h
+				x = (i / tan).to_i
+				j = i
+				j += 1 while !off && j + 1 < h && ((j + 1) / tan).to_i == x
+				to.blt(x, h - j, from, Rect.new(0, h - j, w, j - i + 1))
+				i = j + 1
+			end
+		end
+	end
+end
+
 # Bugs of Pokemon Essentials itself, in every game built on it, fixed in the
 # game's scripts as loaded (files untouched).
 # - Kernel.pbShowCommandsWithHelp(nil, ...) makes its own window with
@@ -8472,7 +8533,12 @@ module RetrodexEssentialsFixes
 		src.gsub(ZERO_DEFENSE) { "#{$1}[defense, 1].max" }
 	end
 
+	def self.fix_battle_shadow(src)
+		RetrodexLeanShadow.fix(src)
+	end
+
 	FIXES = [
+		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
