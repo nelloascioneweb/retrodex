@@ -99,7 +99,11 @@ def main():
                 urllib.request.urlretrieve(a["url"], file)
                 if kind != "SCREENSHOT" and a["extension"] not in ("mp4", "zip"):
                     with open(file, errors="replace") as f:
-                        speeds += [line[line.index("[stress]"):].strip() for line in f if "[stress]" in line]
+                        for line in f:
+                            # Also how the engine says it copies pictures on this iPhone.
+                            for mark in ("[stress]", "[Retrodex] picture copies"):
+                                if mark in line:
+                                    speeds.append(line[line.index(mark):].strip())
         print("\n".join(dict.fromkeys(speeds)) or "no speeds in the log")
         failed = failed or not speeds
     print("free minutes left:", free_minutes())
