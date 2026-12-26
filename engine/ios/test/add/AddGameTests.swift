@@ -158,6 +158,41 @@ final class AddGameTests: XCTestCase {
     try picture("back")
   }
 
+  /// A game that asks for a name: the phone's keyboard opens by itself, its
+  /// letters reach the game (typed.txt, read by run.sh) and A closes it.
+  func test7Keyboard() throws {
+    try add("ADD_TYPE", "type")
+    app.tabBars.buttons["Libreria"].firstMatch.tap()
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Type Test'")).firstMatch
+    reach(game, "the game", scroll: true).tap()
+    XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    let keyboard = app.keyboards.firstMatch
+    let there = keyboard.waitForExistence(timeout: 30)
+    sleep(2)
+    try picture("keyboard")
+    XCTAssertTrue(there, "The keyboard does not open")
+    print("add test: keyboard \(keyboard.frame) window \(app.frame)")
+    XCTAssertTrue(app.frame.contains(CGPoint(x: keyboard.frame.midX, y: keyboard.frame.midY)) && keyboard.frame.height > 100, "The keyboard is off the screen")
+    // A new simulator explains sliding over the keys first.
+    let tip = app.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Continua'}")).firstMatch
+    if tip.exists { tip.tap() }
+    for letter in ["c", "i", "a", "o"] { keyboard.keys[letter].firstMatch.tap() }
+    sleep(1)
+    try picture("typed")
+    guard let keys = try siblings(of: "Menu", in: app.snapshot()), keys.count >= 9 else {
+      return XCTFail("The buttons of the pad are not there\n\(app.debugDescription)")
+    }
+    print("add test: pad with the keyboard \(keys)")
+    // The keyboard's own Return is not the game's A: the button is found by what it does.
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    for r in keys[1..<9] where keyboard.exists && !keyboard.frame.intersects(r) {
+      origin.withOffset(CGVector(dx: r.midX, dy: r.midY)).press(forDuration: 0.2)
+    }
+    sleep(1)
+    try picture("typed-done")
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10), "The keyboard stays open")
+  }
+
   func siblings(of label: String, in node: XCUIElementSnapshot) throws -> [CGRect]? {
     if let i = node.children.firstIndex(where: { $0.label == label && $0.elementType == .button }), i >= 9 {
       return node.children[(i - 9)..<i].map(\.frame)

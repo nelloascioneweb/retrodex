@@ -49,8 +49,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Or the one of this very commit, when ios-check.yml has built it: for a change to the
+          # native part, run this again once that build is done.
           ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-simulator-app&per_page=100" \
-            --jq '[.artifacts[] | select(.workflow_run.head_branch == "main" and (.expired | not))][0].id')
+            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$GITHUB_SHA\")) + map(select(.workflow_run.head_branch == \"main\")))[0].id")
           [ "$ID" != null ] || { echo "::error::run ios-check.yml on main first"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > app.zip
           unzip -q app.zip && mv Retrodex.app.tar.gz js/
