@@ -94,4 +94,11 @@
     <string name="pad_screens_restore_menu">Restore original layout</string>
     <string name="pad_screens_restore_ask">Put buttons and screens back as they were?</string>
     <string name="pad_screens_all_restored">Buttons and screens are back in their original places</string>
+    <!-- A game with one picture, played with the phone upright. -->
+    <string name="pad_screen_head">Buttons and screen</string>
+    <string name="pad_tab_screen">Screen</string>
+    <string name="pad_picture">Game picture</string>
+    <string name="pad_picture_restored">The picture is back in its original place</string>
+    <string name="pad_screen_restore_ask">Put buttons and screen back as they were?</string>
+    <string name="pad_screen_all_restored">Buttons and screen are back in their original places</string>
 </resources>

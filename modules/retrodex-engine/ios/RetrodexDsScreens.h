@@ -1,6 +1,7 @@
 // Where the two screens of a DS game are, and the rules to move them: snapping
 // and guide lines, symmetry, sizes, never one over the other nor out of the
-// phone, swapping, undo.
+// phone, swapping, undo. Also the one picture of another game played with the
+// phone upright: the same rules, without a second screen.
 //
 // The twin of android/.../com/mkxpz/gamepad/DsScreens.java, where the rules
 // are explained; modules/retrodex-engine/test/pad checks that both give the
@@ -12,10 +13,11 @@
 
 namespace retrodex {
 
-// Always 4:3, like the screens of the console.
+// 4:3, like the screens of the console; the picture of another game has the
+// shape of that game (height of a picture one wide).
 struct DsRect {
-  double x = 0, y = 0, w = 0;
-  double h() const { return w * 0.75; }
+  double x = 0, y = 0, w = 0, shape = 0.75;
+  double h() const { return w * shape; }
   double right() const { return x + w; }
   double bottom() const { return y + h(); }
 };
@@ -27,6 +29,8 @@ class DsScreens {
   static constexpr int kDone = 0, kTooSmall = 1, kTooBig = 2, kNoRoom = 3;
 
   double width = 0, height = 0, unit = 1;
+  // 2, or 1 for the picture of a game that has only one.
+  int count = 2;
   bool guides = true, snap = true;
   std::vector<PadLine> lines;
 
@@ -35,16 +39,37 @@ class DsScreens {
   DsScreens(double width, double height, double unit, double camera)
       : width(width), height(height), unit(unit), camera_(camera) {}
 
-  void setHome(int id, double x, double y, double w) { home_[id] = now_[id] = {x, y, w}; }
+  // One picture (kUpper), `shape` high for one of width.
+  static DsScreens one(double width, double height, double unit, double camera, double shape) {
+    DsScreens s(width, height, unit, camera);
+    s.count = 1;
+    s.shape_ = shape;
+    return s;
+  }
+
+  // Top of L and R with the phone upright, from its bottom, in 380ths of its width.
+  static constexpr double kButtons = 196;
+
+  // The one picture of a game played with the phone upright, where the app
+  // puts it: as wide as the phone, in the middle of the room above the buttons
+  // and never under the camera.
+  static DsScreens upright(double width, double height, double camera, double shape) {
+    double unit = width / 380, w = std::min(width, (height - camera) / shape);
+    DsScreens s = one(width, height, unit, camera, shape);
+    s.setHome(kUpper, (width - w) / 2, std::max(camera, (height - kButtons * unit - w * shape) / 2), w);
+    return s;
+  }
+
+  void setHome(int id, double x, double y, double w) { home_[id] = now_[id] = {x, y, w, shape_}; }
   const DsRect &get(int id) const { return now_[id]; }
 
   // ------------------------------------------------------------ saved text
 
-  bool isHome() const { return home(kUpper) && home(kTouch); }
+  bool isHome() const { return home(kUpper) && (count == 1 || home(kTouch)); }
 
   std::string save() const {
     std::string s;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < count; i++) {
       if (home(i)) continue;
       const DsRect &r = now_[i];
       char text[128];
@@ -66,7 +91,7 @@ class DsScreens {
       std::string field;
       while (std::getline(fields, field, ':')) f.push_back(field);
       int id = f.size() != 4 ? kBoth : f[0] == name(kUpper) ? kUpper : f[0] == name(kTouch) ? kTouch : kBoth;
-      if (id == kBoth) continue;
+      if (id == kBoth || id >= count) continue;
       double cx, cy, cw;
       if (!number(f[1], cx) || !number(f[2], cy) || !number(f[3], cw)) {
         now_[id] = home_[id];
@@ -75,16 +100,16 @@ class DsScreens {
       cx = cx / kSteps * width;
       cy = cy / kSteps * height;
       double w = std::max(smallest(), std::min(widest(), cw / kSteps * width));
-      now_[id] = inside({cx - w / 2, cy - w * 0.375, w});
+      now_[id] = inside({cx - w / 2, cy - w * shape_ / 2, w, shape_});
     }
-    if (meet(now_[kUpper], now_[kTouch])) toHome();
+    if (meeting()) toHome();
   }
 
   // ---------------------------------------------------------------- moving
 
   int pick(double x, double y, int picked) const {
-    for (int i = 0; i < 2; i++) {
-      int id = picked == kBoth ? 1 - i : i == 0 ? picked : 1 - picked;
+    for (int i = 0; i < count; i++) {
+      int id = count == 1 ? kUpper : picked == kBoth ? 1 - i : i == 0 ? picked : 1 - picked;
       const DsRect &r = now_[id];
       if (onCorner(id, x, y) || (x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom())) return id;
     }
@@ -100,7 +125,7 @@ class DsScreens {
     moving_ = id;
     sizing_ = corner;
     start_ = good_ = now_[id];
-    other_ = goodOther_ = now_[1 - id];
+    if (count == 2) other_ = goodOther_ = now_[1 - id];
     from_ = save();
     over_ = false;
     lines.clear();
@@ -111,21 +136,21 @@ class DsScreens {
   bool isMirror() const { return mirror_; }
 
   void setMirror(bool on) {
-    mirror_ = on;
-    if (!on || symmetrical()) return;
+    mirror_ = on && count == 2;
+    if (!mirror_ || symmetrical()) return;
     std::string was = save();
     DsRect &a = now_[kUpper], &b = now_[kTouch];
     if (stacked(a, b)) {
       DsRect &high = a.y < b.y ? a : b;
       double w = std::min(a.w, b.w), bottom = high.bottom();
-      high.y = bottom - w * 0.75;
+      high.y = bottom - w * shape_;
       a.w = b.w = w;
       a.x = b.x = (width - w) / 2;
     } else {
       bool left = a.x + a.w / 2 < b.x + b.w / 2;
-      double w = std::min(width / 2, height / 0.75);
+      double w = std::min(width / 2, height / shape_);
       a.w = b.w = w;
-      a.y = b.y = (height - w * 0.75) / 2;
+      a.y = b.y = (height - w * shape_) / 2;
       (left ? a : b).x = width / 2 - w;
       (left ? b : a).x = width / 2;
     }
@@ -136,15 +161,16 @@ class DsScreens {
     lines.clear();
     DsRect r = start_;
     const DsRect o = other_, h = home_[moving_];
-    const bool column = stacked(start_, o);
+    const bool alone = count == 1, column = alone || stacked(start_, o);
     Stop sx, sy;
     if (sizing_) {
-      bool centred = mirror_ && column && std::fabs(r.x + r.w / 2 - width / 2) < unit;
-      double max = std::min(centred ? width : width - r.x, (height - r.y) / 0.75);
+      bool centred = (mirror_ || alone) && column && std::fabs(r.x + r.w / 2 - width / 2) < unit;
+      double max = std::min(centred ? width : width - r.x, (height - r.y) / shape_);
       if (mirror_ && !column && r.x < width / 2) max = std::min(max, width / 2 - r.x);
-      r.w = std::max(start_.w + (centred ? 2 * dx : dx), (start_.h() + dy) / 0.75);
+      r.w = std::max(start_.w + (centred ? 2 * dx : dx), (start_.h() + dy) / shape_);
       r.w = std::max(std::min(smallest(), max), std::min(max, r.w));
-      if (snap || guides) sx = nearest(r.w, max, {{o.w, r.x + o.w}, {h.w, r.x + h.w}, {max, r.x + max}});
+      if ((snap || guides) && alone) sx = nearest(r.w, max, {{h.w, r.x + h.w}, {max, r.x + max}});
+      else if (snap || guides) sx = nearest(r.w, max, {{o.w, r.x + o.w}, {h.w, r.x + h.w}, {max, r.x + max}});
       if (snap && sx.found) r.w = sx.to;
       if (centred) {
         r.x = (width - r.w) / 2;
@@ -154,7 +180,11 @@ class DsScreens {
       r.x += dx;
       r.y += dy;
       r = inside(r);
-      if (snap || guides) {
+      if ((snap || guides) && alone) {
+        sx = nearest(r.x, width - r.w, {{(width - r.w) / 2, width / 2}, {0, 0}, {width - r.w, width}, {h.x, h.x}});
+        sy = nearest(r.y, height - r.h(),
+                     {{0, 0}, {height - r.h(), height}, {h.y, h.y}, {camera_, camera_}, {(height - r.h()) / 2, height / 2}});
+      } else if (snap || guides) {
         if (mirror_)
           sx = nearest(r.x, width - r.w,
                        {{(width - r.w) / 2, width / 2}, {0, 0}, {width - r.w, width}, {width / 2, width / 2},
@@ -183,10 +213,10 @@ class DsScreens {
       if (guides) lines.push_back({'v', width / 2, 0, 0, true});
       now_[1 - moving_] = image(r);
     }
-    over_ = meet(r, now_[1 - moving_]);
+    over_ = !alone && meet(r, now_[1 - moving_]);
     if (!over_) {
       good_ = r;
-      goodOther_ = now_[1 - moving_];
+      if (!alone) goodOther_ = now_[1 - moving_];
     }
   }
 
@@ -211,6 +241,7 @@ class DsScreens {
   }
 
   int resize(int id, int by) {
+    if (count == 1) id = kUpper;
     if (mirror_) id = kBoth;
     std::string was = save();
     int i = id == kBoth ? kUpper : id;
@@ -226,9 +257,9 @@ class DsScreens {
     double x = std::max(0.0, std::min(width - w * f, left + w / 2 - w * f / 2));
     double y = std::max(0.0, std::min(height - h * f, top + h / 2 - h * f / 2));
     for (int k = 0; k < 2; k++)
-      if (id == kBoth || id == k) now_[k] = inside({x + (now_[k].x - left) * f, y + (now_[k].y - top) * f, now_[k].w * f});
-    if (id != kBoth && meet(now_[kUpper], now_[kTouch])) now_[id] = beside(now_[id], now_[1 - id]);
-    if (meet(now_[kUpper], now_[kTouch])) {
+      if (id == kBoth || id == k) now_[k] = inside({x + (now_[k].x - left) * f, y + (now_[k].y - top) * f, now_[k].w * f, shape_});
+    if (id != kBoth && meeting()) now_[id] = beside(now_[id], now_[1 - id]);
+    if (meeting()) {
       load(was);
       return kNoRoom;
     }
@@ -236,9 +267,10 @@ class DsScreens {
     return kDone;
   }
 
-  int main() const { return now_[kTouch].w > now_[kUpper].w ? kTouch : kUpper; }
+  int main() const { return count == 2 && now_[kTouch].w > now_[kUpper].w ? kTouch : kUpper; }
 
   void flip() {
+    if (count == 1) return;
     std::string was = save();
     std::swap(now_[kUpper], now_[kTouch]);
     remember(was);
@@ -270,7 +302,7 @@ class DsScreens {
   };
   static constexpr double kSteps = 100000;
 
-  double camera_ = 0;
+  double camera_ = 0, shape_ = 0.75;
   DsRect home_[2], now_[2], start_, good_, other_, goodOther_;
   std::deque<std::string> undo_;
   int moving_ = kBoth;
@@ -295,14 +327,17 @@ class DsScreens {
     return std::min(a.bottom(), b.bottom()) - std::max(a.y, b.y) <= unit;
   }
 
+  bool meeting() const { return count == 2 && meet(now_[kUpper], now_[kTouch]); }
+
   bool symmetrical() const {
+    if (count == 1) return false;
     const DsRect &a = now_[kUpper], &b = now_[kTouch];
     return std::fabs(a.w - b.w) < 0.1 * unit && std::fabs(a.x + b.right() - width) < 0.1 * unit &&
            (stacked(a, b) || std::fabs(a.y - b.y) < 0.1 * unit);
   }
 
   DsRect image(const DsRect &r) const {
-    DsRect m = {width - r.right(), r.y, r.w};
+    DsRect m = {width - r.right(), r.y, r.w, shape_};
     if (stacked(start_, other_)) {
       if (other_.y < start_.y) m.y = other_.bottom() - m.h();
       else m.y = sizing_ ? r.bottom() + other_.y - start_.bottom() : other_.y;
@@ -318,19 +353,18 @@ class DsScreens {
       double far = std::fabs(at[0] - r.x) + std::fabs(at[1] - r.y);
       if (far < least && at[0] > -0.001 && at[1] > -0.001 && at[0] + r.w < width + 0.001 && at[1] + r.h() < height + 0.001) {
         least = far;
-        best = inside({at[0], at[1], r.w});
+        best = inside({at[0], at[1], r.w, shape_});
       }
     }
     return best;
   }
 
   void toHome() {
-    now_[kUpper] = home_[kUpper];
-    now_[kTouch] = home_[kTouch];
+    for (int i = 0; i < count; i++) now_[i] = home_[i];
   }
 
-  double widest() const { return std::min(width, height / 0.75); }
-  double smallest() const { return std::min(std::min(width, height) * 0.3, std::min(home_[kUpper].w, home_[kTouch].w)); }
+  double widest() const { return std::min(width, height / shape_); }
+  double smallest() const { return std::min(std::min(width, height) * 0.3, std::min(home_[kUpper].w, home_[count - 1].w)); }
 
   DsRect inside(DsRect r) const {
     r.x = std::max(0.0, std::min(width - r.w, r.x));

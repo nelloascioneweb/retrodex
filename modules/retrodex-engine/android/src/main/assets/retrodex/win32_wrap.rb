@@ -233,6 +233,35 @@ end
 
 $win32KeyStates = nil
 
+# >>> retrodex-shape
+# Retrodex: with the phone upright (Settings, "Games screen") the app gives the
+# picture a place of its own shape, which the player can move: the app reads
+# here how wide and high the game draws. Told again when the game changes it.
+module RetrodexShape
+	NAME = 'RETRODEX_SIZE'
+
+	def self.say
+		ENV[NAME] = "#{Graphics.width}x#{Graphics.height}"
+	rescue Exception
+		nil
+	end
+
+	def self.run
+		ENV.delete(NAME) # the game before, on iPhone
+		return unless defined?(Graphics) && Graphics.respond_to?(:resize_screen)
+		# An alias, not a prepended module: see RetrodexPC.watch_window.
+		class << Graphics
+			alias_method(:retrodex_resize_screen_before_shape, :resize_screen)
+			def resize_screen(width, height)
+				retrodex_resize_screen_before_shape(width, height).tap { RetrodexShape.say }
+			end
+		end
+		say
+	end
+end
+RetrodexShape.run unless $RETRODEX_DESKTOP
+# <<< retrodex-shape
+
 # Retrodex: old Essentials (e.g. Opalo) draws a 512x384 game scaled by
 # $ResizeFactor and on Windows resizes the window to match. Here the window
 # is the phone screen and the engine keeps 640x480, so the picture sat in the

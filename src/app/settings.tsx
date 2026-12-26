@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
+import { canPlayUpright, canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
@@ -20,6 +20,7 @@ import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates, useSmallUpdate } from '@/lib/app-updates';
 import { runningUpdate } from '@/lib/running-update';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
+import { isGamesUpright, setGamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
 import { canNotify, chooseNotify, notifyAllowed, useNotifyChoices, type NotifyKind } from '@/lib/notifications';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
@@ -69,12 +70,19 @@ export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
   const { preference, setPreference } = useLanguage();
   const [reports, setReports] = useState<boolean | null>(null);
+  const [upright, setUpright] = useState<boolean | null>(null);
   const [expertOpen, setExpertOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
 
   useEffect(() => {
     isReportingEnabled().then(setReports);
+    isGamesUpright().then(setUpright);
   }, []);
+
+  const chooseUpright = (value: boolean) => {
+    setUpright(value);
+    void setGamesUpright(value);
+  };
 
   const toggleReports = (value: boolean) => {
     setReports(value);
@@ -131,6 +139,28 @@ export default function SettingsScreen() {
             );
           })}
       </Card>
+
+      {canPlayUpright() && upright !== null && (
+        <>
+          <Text style={styles.section}>{t('settings.gamesScreen')}</Text>
+          <Card style={styles.list}>
+            {[false, true].map((value) => (
+              <Pressable
+                key={String(value)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: upright === value }}
+                onPress={() => chooseUpright(value)}
+                style={[styles.row, value && styles.rowDivider]}>
+                <Text style={styles.rowLabel}>{t(value ? 'settings.gamesUpright' : 'settings.gamesSideways')}</Text>
+                <View style={[styles.radio, upright === value && styles.radioSelected]}>
+                  {upright === value && <View style={styles.radioDot} />}
+                </View>
+              </Pressable>
+            ))}
+            <Text style={[styles.folderBody, styles.rowDivider, styles.listNote]}>{t('settings.gamesScreenBody')}</Text>
+          </Card>
+        </>
+      )}
 
       {canReportErrors() && reports !== null && (
         <>
@@ -514,6 +544,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   rowDivider: { borderTopWidth: 1, borderTopColor: Colors.border },
+  listNote: { paddingVertical: Spacing.sm + 4 },
   rowLabel: { color: Colors.text, fontSize: 16 },
   rowValue: { color: Colors.textSecondary, fontSize: 16 },
   link: { color: Colors.accent },

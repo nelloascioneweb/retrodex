@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The on-screen gamepad with the phone upright (Settings, "Games screen"): the
+  picture of the game is in the upper part (MainActivity.placePicture), the
+  buttons under it, where a DS game has them (HandheldActivity, DS_PORTRAIT).
+  Those sizes are 380ths of the width; here 1 sdp is a 300th.
+-->
+<RelativeLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/gamepad_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="ltr"
+>
+    <com.mkxpz.gamepad.GamepadDPad
+        android:id="@+id/dpad"
+        android:layout_width="@dimen/_95sdp"
+        android:layout_height="@dimen/_95sdp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="@dimen/_19sdp"
+        android:layout_marginBottom="@dimen/_27sdp"
+        android:clickable="false"
+        android:focusable="false"
+        app:bgDrawable="@drawable/gamepad_dpad_back"
+        app:fgDrawable="@drawable/gamepad_dpad_front"
+    />
+
+    <com.mkxpz.gamepad.GamepadButton
+        android:id="@+id/button_L"
+        android:layout_width="@dimen/_66sdp"
+        android:layout_height="@dimen/_24sdp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="@dimen/_11sdp"
+        android:layout_marginBottom="@dimen/_131sdp"
+        app:bgDrawable="@drawable/gamepad_button_square"
+        tools:ignore="ImageContrastCheck"
+    />
+    <com.mkxpz.gamepad.GamepadButton
+        android:id="@+id/button_R"
+        android:layout_width="@dimen/_66sdp"
+        android:layout_height="@dimen/_24sdp"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginEnd="@dimen/_11sdp"
+        android:layout_marginBottom="@dimen/_131sdp"
+        app:bgDrawable="@drawable/gamepad_button_square"
+        tools:ignore="ImageContrastCheck"
+    />
+
+    <RelativeLayout
+        android:id="@+id/buttons_face"
+        android:layout_width="@dimen/_111sdp"
+        android:layout_height="@dimen/_104sdp"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginEnd="@dimen/_11sdp"
+        android:layout_marginBottom="@dimen/_22sdp"
+    >
+        <com.mkxpz.gamepad.GamepadButton
+            android:id="@+id/button_X"
+            android:layout_width="@dimen/_35sdp"
+            android:layout_height="@dimen/_35sdp"
+            android:layout_alignParentTop="true"
+            android:layout_centerHorizontal="true"
+            app:bgDrawable="@drawable/gamepad_button_circle"
+            tools:ignore="ImageContrastCheck"
+        />
+        <com.mkxpz.gamepad.GamepadButton
+            android:id="@+id/button_Y"
+            android:layout_width="@dimen/_35sdp"
+            android:layout_height="@dimen/_35sdp"
+            android:layout_alignParentStart="true"
+            android:layout_centerVertical="true"
+            app:bgDrawable="@drawable/gamepad_button_circle"
+            tools:ignore="ImageContrastCheck"
+        />
+        <com.mkxpz.gamepad.GamepadButton
+            android:id="@+id/button_A"
+            android:layout_width="@dimen/_35sdp"
+            android:layout_height="@dimen/_35sdp"
+            android:layout_alignParentEnd="true"
+            android:layout_centerVertical="true"
+            app:bgDrawable="@drawable/gamepad_button_circle"
+            tools:ignore="ImageContrastCheck"
+        />
+        <com.mkxpz.gamepad.GamepadButton
+            android:id="@+id/button_B"
+            android:layout_width="@dimen/_35sdp"
+            android:layout_height="@dimen/_35sdp"
+            android:layout_alignParentBottom="true"
+            android:layout_centerHorizontal="true"
+            app:bgDrawable="@drawable/gamepad_button_circle"
+            tools:ignore="ImageContrastCheck"
+        />
+    </RelativeLayout>
+
+    <com.mkxpz.gamepad.GamepadButton
+        android:id="@+id/button_SELECT"
+        android:layout_width="@dimen/_43sdp"
+        android:layout_height="@dimen/_19sdp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="@dimen/_104sdp"
+        android:layout_marginBottom="@dimen/_27sdp"
+        app:bgDrawable="@drawable/gamepad_button_square"
+        tools:ignore="ImageContrastCheck"
+    />
+    <com.mkxpz.gamepad.GamepadButton
+        android:id="@+id/button_START"
+        android:layout_width="@dimen/_43sdp"
+        android:layout_height="@dimen/_19sdp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="@dimen/_153sdp"
+        android:layout_marginBottom="@dimen/_27sdp"
+        app:bgDrawable="@drawable/gamepad_button_square"
+        tools:ignore="ImageContrastCheck"
+    />
+    <!-- The speed of the game, only where the preload has one (Gamepad.java). -->
+    <com.mkxpz.gamepad.GamepadButton
+        android:id="@+id/button_SPEED"
+        android:layout_width="@dimen/_44sdp"
+        android:layout_height="@dimen/_19sdp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="@dimen/_128sdp"
+        android:layout_marginBottom="@dimen/_92sdp"
+        android:visibility="invisible"
+        app:bgDrawable="@drawable/gamepad_button_square"
+        tools:ignore="ImageContrastCheck"
+    />
+</RelativeLayout>

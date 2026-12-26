@@ -59,6 +59,8 @@ class RetrodexEngineModule : Module() {
     return name.replace('\\', '/')
   }
   private var pendingSaves: Pair<Promise, String>? = null
+  /** The player holds the phone upright for RPG and GBA games (Settings, "Games screen"). */
+  private var upright = false
   private var pendingCover: Pair<Promise, String>? = null
 
   private class CountingStream(input: InputStream) : FilterInputStream(input) {
@@ -1936,6 +1938,9 @@ class RetrodexEngineModule : Module() {
       com.mkxpz.ErrorReports.save(context, JSONObject(json))
     }
 
+    // Settings, "Games screen": RPG and GBA games with the phone upright. Said before each launchGame.
+    Function("setUpright") { on: Boolean -> upright = on }
+
     Function("launchGame") { path: String ->
       val dir = File(path)
       try {
@@ -1951,6 +1956,7 @@ class RetrodexEngineModule : Module() {
           .putExtra(HandheldActivity.EXTRA_SYSTEM, meta.optString("system"))
           .putExtra(HandheldActivity.EXTRA_ROM, File(dir, meta.optString("rom")).absolutePath)
           .putExtra(HandheldActivity.EXTRA_TITLE, meta.optString("title", dir.name))
+          .putExtra(HandheldActivity.EXTRA_UPRIGHT, upright)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         return@Function
@@ -1960,6 +1966,7 @@ class RetrodexEngineModule : Module() {
       }
       val intent = Intent(context, MainActivity::class.java)
         .putExtra(MainActivity.EXTRA_GAME_PATH, dir.absolutePath)
+        .putExtra(MainActivity.EXTRA_UPRIGHT, upright)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(intent)
     }

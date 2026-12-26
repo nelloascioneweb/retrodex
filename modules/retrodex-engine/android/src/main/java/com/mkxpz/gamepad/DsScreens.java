@@ -8,7 +8,8 @@ import java.util.List;
 /**
  * Where the two screens of a DS game are, and the rules to move them: snapping
  * and guide lines, symmetry, sizes, never one over the other nor out of the
- * phone, swapping, undo.
+ * phone, swapping, undo. Also the one picture of another game played with the
+ * phone upright: the same rules, without a second screen.
  *
  * <p>No Android classes: the test runs it on a computer. The iPhone has the
  * same rules in ios/RetrodexDsScreens.h, and modules/retrodex-engine/test/pad
@@ -28,18 +29,24 @@ public class DsScreens
     /** Saved numbers are parts of the display in this many steps. */
     private static final double STEPS = 100000;
 
-    /** Always 4:3, like the screens of the console. */
+    /** 4:3, like the screens of the console; the picture of another game has the shape of that game. */
     public static class Rect
     {
         public double x, y, w;
-        public Rect(double x, double y, double w) { this.x = x; this.y = y; this.w = w; }
-        Rect(Rect r) { this(r.x, r.y, r.w); }
-        public double h() { return w * 0.75; }
+        /** Height of a picture one wide. */
+        final double shape;
+        public Rect(double x, double y, double w) { this(x, y, w, 0.75); }
+        Rect(double x, double y, double w, double shape) { this.x = x; this.y = y; this.w = w; this.shape = shape; }
+        Rect(Rect r) { this(r.x, r.y, r.w, r.shape); }
+        public double h() { return w * shape; }
         public double right() { return x + w; }
         public double bottom() { return y + h(); }
     }
 
     public final double width, height, unit;
+    /** 2, or 1 for the picture of a game that has only one. */
+    public final int count;
+    private final double shape;
     public boolean guides = true, snap = true;
     /** The two are alike, one the mirror image of the other across the middle of the phone (see setMirror). */
     private boolean mirror;
@@ -60,17 +67,46 @@ public class DsScreens
 
     public DsScreens(double width, double height, double unit, double camera)
     {
+        this(width, height, unit, camera, 2, 0.75);
+    }
+
+    /** One picture ({@link #UPPER}), {@code shape} high for one of width. */
+    public static DsScreens one(double width, double height, double unit, double camera, double shape)
+    {
+        return new DsScreens(width, height, unit, camera, 1, shape);
+    }
+
+    /** Top of L and R with the phone upright, from its bottom, in 380ths of its width (HandheldActivity, gamepad_layout_upright). */
+    public static final double BUTTONS = 196;
+
+    /**
+     * The one picture of a game played with the phone upright, where the app
+     * puts it: as wide as the phone, in the middle of the room above the
+     * buttons and never under the camera, like the two screens of a DS.
+     */
+    public static DsScreens upright(double width, double height, double camera, double shape)
+    {
+        double unit = width / 380, w = Math.min(width, (height - camera) / shape);
+        DsScreens s = one(width, height, unit, camera, shape);
+        s.setHome(UPPER, (width - w) / 2, Math.max(camera, (height - BUTTONS * unit - w * shape) / 2), w);
+        return s;
+    }
+
+    private DsScreens(double width, double height, double unit, double camera, int count, double shape)
+    {
         this.width = width;
         this.height = height;
         this.unit = unit;
         this.camera = camera;
+        this.count = count;
+        this.shape = shape;
     }
 
     /** Where the app puts a screen. */
     public void setHome(int id, double x, double y, double w)
     {
-        home[id] = new Rect(x, y, w);
-        now[id] = new Rect(x, y, w);
+        home[id] = new Rect(x, y, w, shape);
+        now[id] = new Rect(x, y, w, shape);
     }
 
     public Rect get(int id) { return now[id]; }
@@ -85,13 +121,13 @@ public class DsScreens
         return Math.abs(a.x - b.x) < 0.1 * unit && Math.abs(a.y - b.y) < 0.1 * unit && Math.abs(a.w - b.w) < 0.1 * unit;
     }
 
-    public boolean isHome() { return isHome(UPPER) && isHome(TOUCH); }
+    public boolean isHome() { return isHome(UPPER) && (count == 1 || isHome(TOUCH)); }
 
     /** What to keep: empty when nothing is changed. */
     public String save()
     {
         StringBuilder s = new StringBuilder();
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < count; i++) {
             if (isHome(i))
                 continue;
             Rect r = now[i];
@@ -112,17 +148,17 @@ public class DsScreens
         for (String part : text.trim().split(";")) {
             String[] f = part.split(":");
             int id = f.length != 4 ? BOTH : f[0].equals(NAMES[0]) ? UPPER : f[0].equals(NAMES[1]) ? TOUCH : BOTH;
-            if (id == BOTH)
+            if (id == BOTH || id >= count)
                 continue;
             try {
                 double cx = number(f[1]) / STEPS * width, cy = number(f[2]) / STEPS * height;
                 double w = Math.max(smallest(), Math.min(widest(), number(f[3]) / STEPS * width));
-                now[id] = inside(new Rect(cx - w / 2, cy - w * 0.375, w));
+                now[id] = inside(new Rect(cx - w / 2, cy - w * shape / 2, w, shape));
             } catch (NumberFormatException e) {
                 now[id] = new Rect(home[id]);
             }
         }
-        if (meet(now[UPPER], now[TOUCH]))
+        if (meeting())
             toHome();
     }
 
@@ -138,18 +174,18 @@ public class DsScreens
 
     private void toHome()
     {
-        now[UPPER] = new Rect(home[UPPER]);
-        now[TOUCH] = new Rect(home[TOUCH]);
+        for (int i = 0; i < count; i++)
+            now[i] = new Rect(home[i]);
     }
 
     // ------------------------------------------------------------------ room
 
-    private double widest() { return Math.min(width, height / 0.75); }
+    private double widest() { return Math.min(width, height / shape); }
 
     /** Never too small to be seen; a screen the app itself makes smaller can stay so. */
     private double smallest()
     {
-        return Math.min(Math.min(width, height) * 0.3, Math.min(home[UPPER].w, home[TOUCH].w));
+        return Math.min(Math.min(width, height) * 0.3, Math.min(home[UPPER].w, home[count - 1].w));
     }
 
     private Rect inside(Rect r)
@@ -165,13 +201,16 @@ public class DsScreens
             && Math.min(a.bottom(), b.bottom()) - Math.max(a.y, b.y) > unit;
     }
 
+    /** The two are one over the other. */
+    private boolean meeting() { return count == 2 && meet(now[UPPER], now[TOUCH]); }
+
     // ---------------------------------------------------------------- moving
 
     /** The screen at this point; the one already picked first. BOTH = none. */
     public int pick(double x, double y, int picked)
     {
-        for (int i = 0; i < 2; i++) {
-            int id = picked == BOTH ? 1 - i : i == 0 ? picked : 1 - picked;
+        for (int i = 0; i < count; i++) {
+            int id = count == 1 ? UPPER : picked == BOTH ? 1 - i : i == 0 ? picked : 1 - picked;
             Rect r = now[id];
             if (onCorner(id, x, y) || (x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()))
                 return id;
@@ -192,8 +231,8 @@ public class DsScreens
         sizing = corner;
         start = new Rect(now[id]);
         good = new Rect(now[id]);
-        other = new Rect(now[1 - id]);
-        goodOther = new Rect(other);
+        other = count == 1 ? null : new Rect(now[1 - id]);
+        goodOther = count == 1 ? null : new Rect(other);
         from = save();
         over = false;
         lines.clear();
@@ -232,6 +271,8 @@ public class DsScreens
 
     private boolean isSymmetrical()
     {
+        if (count == 1)
+            return false;
         Rect a = now[UPPER], b = now[TOUCH];
         return Math.abs(a.w - b.w) < 0.1 * unit && Math.abs(a.x + b.right() - width) < 0.1 * unit
             && (stacked(a, b, unit) || Math.abs(a.y - b.y) < 0.1 * unit);
@@ -246,22 +287,22 @@ public class DsScreens
      */
     public void setMirror(boolean on)
     {
-        mirror = on;
-        if (!on || isSymmetrical())
+        mirror = on && count == 2;
+        if (!mirror || isSymmetrical())
             return;
         String was = save();
         Rect a = now[UPPER], b = now[TOUCH];
         if (stacked(a, b, unit)) {
             Rect high = a.y < b.y ? a : b;
             double w = Math.min(a.w, b.w), bottom = high.bottom();
-            high.y = bottom - w * 0.75;
+            high.y = bottom - w * shape;
             a.w = b.w = w;
             a.x = b.x = (width - w) / 2;
         } else {
             boolean left = a.x + a.w / 2 < b.x + b.w / 2;
-            double w = Math.min(width / 2, height / 0.75);
+            double w = Math.min(width / 2, height / shape);
             a.w = b.w = w;
-            a.y = b.y = (height - w * 0.75) / 2;
+            a.y = b.y = (height - w * shape) / 2;
             (left ? a : b).x = width / 2 - w;
             (left ? b : a).x = width / 2;
         }
@@ -271,7 +312,7 @@ public class DsScreens
     /** The mirror image of the screen being moved. */
     private Rect image(Rect r)
     {
-        Rect m = new Rect(width - r.right(), r.y, r.w);
+        Rect m = new Rect(width - r.right(), r.y, r.w, shape);
         if (stacked(start, other, unit)) {
             if (other.y < start.y)
                 m.y = other.bottom() - m.h();
@@ -286,17 +327,19 @@ public class DsScreens
     {
         lines.clear();
         Rect r = new Rect(start), o = other, h = home[moving];
-        boolean column = stacked(start, o, unit);
+        boolean alone = count == 1, column = alone || stacked(start, o, unit);
         Stop sx = null, sy = null;
         if (sizing) {
-            // Symmetrical and in the middle: it grows on both sides.
-            boolean centred = mirror && column && Math.abs(r.x + r.w / 2 - width / 2) < unit;
-            double max = Math.min(centred ? width : width - r.x, (height - r.y) / 0.75);
+            // Symmetrical (or alone) and in the middle: it grows on both sides.
+            boolean centred = (mirror || alone) && column && Math.abs(r.x + r.w / 2 - width / 2) < unit;
+            double max = Math.min(centred ? width : width - r.x, (height - r.y) / shape);
             if (mirror && !column && r.x < width / 2)
                 max = Math.min(max, width / 2 - r.x);
-            r.w = Math.max(start.w + (centred ? 2 * dx : dx), (start.h() + dy) / 0.75);
+            r.w = Math.max(start.w + (centred ? 2 * dx : dx), (start.h() + dy) / shape);
             r.w = Math.max(Math.min(smallest(), max), Math.min(max, r.w));
-            if (snap || guides)
+            if ((snap || guides) && alone)
+                sx = nearest(r.w, max, h.w, r.x + h.w, max, r.x + max);
+            else if (snap || guides)
                 sx = nearest(r.w, max, o.w, r.x + o.w, h.w, r.x + h.w, max, r.x + max);
             if (snap && sx != null)
                 r.w = sx.to;
@@ -309,7 +352,11 @@ public class DsScreens
             r.x += dx;
             r.y += dy;
             inside(r);
-            if (snap || guides) {
+            if ((snap || guides) && alone) {
+                sx = nearest(r.x, width - r.w, (width - r.w) / 2, width / 2, 0, 0, width - r.w, width, h.x, h.x);
+                sy = nearest(r.y, height - r.h(),
+                    0, 0, height - r.h(), height, h.y, h.y, camera, camera, (height - r.h()) / 2, height / 2);
+            } else if (snap || guides) {
                 // The other one moves too: against it is against the middle of the phone.
                 if (mirror)
                     sx = nearest(r.x, width - r.w,
@@ -345,10 +392,10 @@ public class DsScreens
                 lines.add(new PadLayout.Line('v', width / 2, 0, 0, true));
             now[1 - moving] = image(r);
         }
-        over = meet(r, now[1 - moving]);
+        over = !alone && meet(r, now[1 - moving]);
         if (!over) {
             good = new Rect(r);
-            goodOther = new Rect(now[1 - moving]);
+            goodOther = alone ? null : new Rect(now[1 - moving]);
         }
     }
 
@@ -379,6 +426,8 @@ public class DsScreens
     /** Makes a screen (or both, as one picture) bigger or smaller by so many percent. */
     public int resize(int id, int by)
     {
+        if (count == 1)
+            id = UPPER;
         if (mirror)
             id = BOTH;
         String was = save();
@@ -399,10 +448,10 @@ public class DsScreens
         double y = Math.max(0, Math.min(height - h * f, top + h / 2 - h * f / 2));
         for (int k = 0; k < 2; k++)
             if (id == BOTH || id == k)
-                now[k] = inside(new Rect(x + (now[k].x - left) * f, y + (now[k].y - top) * f, now[k].w * f));
-        if (id != BOTH && meet(now[UPPER], now[TOUCH]))
+                now[k] = inside(new Rect(x + (now[k].x - left) * f, y + (now[k].y - top) * f, now[k].w * f, shape));
+        if (id != BOTH && meeting())
             now[id] = beside(now[id], now[1 - id]);
-        if (meet(now[UPPER], now[TOUCH])) {
+        if (meeting()) {
             load(was);
             return NO_ROOM;
         }
@@ -420,18 +469,20 @@ public class DsScreens
             double far = Math.abs(at[0] - r.x) + Math.abs(at[1] - r.y);
             if (far < least && at[0] > -0.001 && at[1] > -0.001 && at[0] + r.w < width + 0.001 && at[1] + r.h() < height + 0.001) {
                 least = far;
-                best = inside(new Rect(at[0], at[1], r.w));
+                best = inside(new Rect(at[0], at[1], r.w, shape));
             }
         }
         return best;
     }
 
     /** The bigger of the two. */
-    public int main() { return now[TOUCH].w > now[UPPER].w ? TOUCH : UPPER; }
+    public int main() { return count == 2 && now[TOUCH].w > now[UPPER].w ? TOUCH : UPPER; }
 
     /** Each screen takes the place and the size of the other. */
     public void flip()
     {
+        if (count == 1)
+            return;
         String was = save();
         Rect r = now[UPPER];
         now[UPPER] = now[TOUCH];

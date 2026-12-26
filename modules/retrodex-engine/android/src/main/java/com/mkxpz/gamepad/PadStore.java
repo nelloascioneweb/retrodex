@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 public class PadStore
 {
     public static final String RPG = "rpg", GBA = "gba", DS_PORTRAIT = "ds-portrait", DS_LANDSCAPE = "ds-landscape";
+    /** The same games with the phone upright (Settings, "Games screen"): what was saved sideways stays as it is. */
+    public static final String RPG_PORTRAIT = "rpg-portrait", GBA_PORTRAIT = "gba-portrait";
     /** The places of the two screens, kept beside the buttons of the same kind. */
     public static String screens(String kind) { return kind + "-screens"; }
 
