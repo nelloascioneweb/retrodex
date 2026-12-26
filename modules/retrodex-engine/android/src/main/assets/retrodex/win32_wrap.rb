@@ -2910,6 +2910,8 @@ module RetrodexOpalo
 			s[3] = s[3].sub(RUN_ON_C) { "#{$1}Input.press?(Input::B)" }
 			System.puts('[Retrodex] Opalo: hold B to run') rescue nil
 		end
+		tilemap = $RGSS_SCRIPTS.find { |e| e.is_a?(Array) && e[3].is_a?(String) && e[3] =~ /^class CustomTilemap\r?$/ }
+		RetrodexSource.patch_script(tilemap[1].to_s, 'Opalo: map ground drawn a row at a time', RetrodexMapLayer::CHANGES) if tilemap
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
 			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS))
 		end
@@ -3162,6 +3164,191 @@ def load_data(file, *rest)
 end
 # <<< retrodex-source
 
+# >>> retrodex-map-layer (tested by modules/retrodex-engine/test/retrodex_map_layer_test.rb)
+# Xenoverse and Opalo draw the ground of the map tile by tile in one large
+# picture, the screen and 320 pixels more. A walk of a few tiles reaches its
+# edge, and it was all drawn again within one frame, thousands of copies; the
+# water and flowers of the whole picture too, every 15 frames. On a phone's
+# graphics chip each copy costs much more than on a PC's: frames came late
+# while walking, on Android and iPhone alike. On maps over 100 tiles wide or
+# high all of the ground was drawn over itself every 15 frames.
+# Now the picture moves along a tile at a time: one copy of what stays, and
+# only the new row or column is drawn. What moves on the ground is drawn first
+# where it is seen, the rest over the next frames. The result is the same.
+module RetrodexMapLayer
+	TILE = 32
+	# Tiles out of sight drawn in one frame.
+	A_FRAME = 40
+
+	CHANGES = [
+		["class CustomTilemap\n", "class CustomTilemap\n  include RetrodexMapLayer\n"],
+		["    if @layer0\n      @layer0.bitmap.dispose if !@layer0.disposed?\n",
+		 "    retrodex_drop_spare\n    if @layer0\n      @layer0.bitmap.dispose if !@layer0.disposed?\n"],
+		# Pictures of ground that does not move stay as they are.
+		["      next if !@autotileInfo[i]\n      frame=autotileFrame(i)\n",
+		 "      next if !@autotileInfo[i] || autotileNumFrames(i)==1\n      frame=autotileFrame(i)\n"],
+		["  def refreshLayer0(autotiles=false)\n    if autotiles\n      return true if !shown?\n    end\n",
+		 "  def refreshLayer0(autotiles=false)\n    if autotiles\n      return true if !shown?\n      return true if retrodex_moving_ground\n    else\n      retrodex_follow\n    end\n"],
+		["    @nowshown=false\n    @autotiles.changed=false\n",
+		 "    retrodex_ground_out_of_sight\n    @nowshown=false\n    @autotiles.changed=false\n"],
+	]
+	# Some games draw their tallest tilesets, cut in columns, with a second copy
+	# of that method (VWrap). Xenoverse does so on its large outdoor maps.
+	WRAPPED = [
+		["      return old_rlayer0(autotiles) if @tileset.width <= VWrap::TILESET_WIDTH\n      if autotiles\n        return true if !shown?\n      end\n",
+		 "      return old_rlayer0(autotiles) if @tileset.width <= VWrap::TILESET_WIDTH\n      if autotiles\n        return true if !shown?\n        return true if is_a?(RetrodexMapLayer) && retrodex_moving_ground\n      elsif is_a?(RetrodexMapLayer)\n        retrodex_follow\n      end\n"],
+	]
+
+	def retrodex_layer_ready?
+		!@retrodex_as_before && !@firsttime && !@usedsprites && !@diffsizes && !@tilesetChanged && !@autotiles.changed &&
+			@layer0 && @layer0.bitmap && @tileWidth == TILE && @tileHeight == TILE
+	end
+
+	# How far to move the picture on one axis: at its edge, by a tile.
+	def retrodex_step(at, seen, size)
+		return nil if at < 0 || at + seen > size # it has jumped: all of it is drawn again
+		return -1 if at < TILE
+		at + seen > size - TILE ? 1 : 0
+	end
+
+	# What of the old picture stays, from one edge of a tile to another.
+	def retrodex_kept(origin, step, size)
+		first = -origin % TILE
+		return [0, size] if step == 0
+		return [0, first + (size - TILE - first) / TILE * TILE] if step > 0
+		[first == 0 ? TILE : first + TILE, size]
+	end
+
+	def retrodex_follow
+		return unless retrodex_layer_ready?
+		old = @layer0.bitmap
+		w, h = old.width, old.height
+		dx = retrodex_step(@ox - @oxLayer0, @viewport.rect.width, w)
+		dy = retrodex_step(@oy - @oyLayer0, @viewport.rect.height, h)
+		return if dx.nil? || dy.nil? || (dx == 0 && dy == 0)
+		left, top = @oxLayer0 + dx * TILE, @oyLayer0 + dy * TILE
+		x1, x2 = retrodex_kept(left, dx, w)
+		y1, y2 = retrodex_kept(top, dy, h)
+		fresh = @retrodex_spare || Bitmap.new(w, h)
+		@retrodex_spare = nil
+		fresh.clear
+		fresh.blt(x1, y1, old, Rect.new(x1 + dx * TILE, y1 + dy * TILE, x2 - x1, y2 - y1))
+		@oxLayer0, @oyLayer0 = left, top
+		@layer0.bitmap = fresh
+		@retrodex_spare = old
+		retrodex_cells(w, h) do |x, y|
+			px, py = x * TILE - left, y * TILE - top
+			retrodex_draw(fresh, x, y, px, py) unless px + TILE > x1 && px < x2 && py + TILE > y1 && py < y2
+		end
+	rescue StandardError => e
+		retrodex_as_before(e)
+	end
+
+	# The game's own way from now on, starting with all of the picture.
+	def retrodex_as_before(error)
+		@retrodex_as_before = @firsttime = true
+		@retrodex_waiting = nil
+		System.puts("[Retrodex] map ground drawn as before: #{error.class}: #{error.message}") rescue nil
+		false
+	end
+
+	def retrodex_cells(w, h)
+		x1, y1 = [@oxLayer0 / TILE, 0].max, [@oyLayer0 / TILE, 0].max
+		x2, y2 = [(@oxLayer0 + w - 1) / TILE, @map_data.xsize - 1].min, [(@oyLayer0 + h - 1) / TILE, @map_data.ysize - 1].min
+		y1.upto(y2) { |y| x1.upto(x2) { |x| yield x, y } }
+	end
+
+	def retrodex_draw(bitmap, x, y, px, py)
+		rect = (@retrodex_rect ||= Rect.new(0, 0, TILE, TILE))
+		@map_data.zsize.times do |z|
+			id = @map_data[x, y, z]
+			next if !id || id < 48 || @priorities[id] != 0
+			if id >= 384
+				tileset = @tileset
+				# Opalo cuts its tallest tilesets in parts.
+				if respond_to?(:MKXP_Kyu)
+					tileset = self.MKXP_Kyu(rect, id)
+				else
+					rect.set(((id - 384) & 7) * TILE, ((id - 384) >> 3) * TILE, TILE, TILE)
+				end
+				if defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
+					VWrap.blitVWrappedPixels(px, py, bitmap, tileset, rect) # changes the rect
+				else
+					bitmap.blt(px, py, tileset, rect)
+				end
+			else
+				tile = @autotileInfo[id]
+				if !tile
+					frame = autotileFrame(id)
+					next if frame < 0
+					tile = Bitmap.new(TILE, TILE)
+					bltAutotile(tile, 0, 0, id, frame)
+					@autotileInfo[id] = tile
+				end
+				rect.set(0, 0, TILE, TILE)
+				bitmap.blt(px, py, tile, rect)
+			end
+		end
+	end
+
+	def retrodex_moves?(x, y)
+		@map_data.zsize.times.any? do |z|
+			id = @map_data[x, y, z]
+			id && id >= 48 && id < 384 && @priorities[id] == 0 && (@framecount[id / 48 - 1] || 0) >= 2
+		end
+	end
+
+	# Water, flowers: what is seen (and a tile around it) at once.
+	def retrodex_moving_ground
+		return false unless retrodex_layer_ready?
+		@retrodex_waiting = nil
+		return true if @fullyrefreshedautos && @prioautotiles.empty?
+		b = @layer0.bitmap
+		cells = []
+		if @fullyrefreshedautos
+			x1, y1 = @oxLayer0 / TILE, @oyLayer0 / TILE
+			x2, y2 = (@oxLayer0 + b.width - 1) / TILE, (@oyLayer0 + b.height - 1) / TILE
+			at = [@prioautotiles.size, x1, y1]
+			unless @retrodex_moving_at == at
+				@retrodex_moving_at = at
+				@retrodex_moving = @prioautotiles.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
+			end
+			cells = @retrodex_moving
+		else
+			retrodex_cells(b.width, b.height) { |x, y| cells << [x, y] if retrodex_moves?(x, y) }
+		end
+		right, bottom = @ox + @viewport.rect.width + TILE, @oy + @viewport.rect.height + TILE
+		seen, @retrodex_waiting = cells.partition do |x, y|
+			x * TILE > @ox - 2 * TILE && x * TILE < right && y * TILE > @oy - 2 * TILE && y * TILE < bottom
+		end
+		seen.each { |x, y| retrodex_draw_again(b, x, y) }
+		@retrodex_painted = Graphics.frame_count
+		true
+	rescue StandardError => e
+		retrodex_as_before(e)
+	end
+
+	def retrodex_draw_again(bitmap, x, y)
+		px, py = x * TILE - @oxLayer0, y * TILE - @oyLayer0
+		return if px <= -TILE || py <= -TILE || px >= bitmap.width || py >= bitmap.height
+		bitmap.fill_rect(px, py, TILE, TILE, Color.new(0, 0, 0, 0))
+		retrodex_draw(bitmap, x, y, px, py)
+	end
+
+	def retrodex_ground_out_of_sight
+		return if !@retrodex_waiting || @retrodex_waiting.empty? || @retrodex_painted == Graphics.frame_count
+		return @retrodex_waiting = nil unless retrodex_layer_ready?
+		@retrodex_waiting.shift(A_FRAME).each { |x, y| retrodex_draw_again(@layer0.bitmap, x, y) }
+	rescue StandardError => e
+		retrodex_as_before(e)
+	end
+
+	def retrodex_drop_spare
+		@retrodex_spare.dispose if @retrodex_spare
+		@retrodex_spare = nil
+	end
+end
+# <<< retrodex-map-layer
 # >>> retrodex-reborn
 # Pokemon Reborn (and its framework): it loads its scripts from Scripts/*.rb.
 # Phone buttons like every other game: X/START menu (was B), B back and run
@@ -4346,6 +4533,7 @@ module RetrodexXeno
 		RetrodexSource.patch_file('145_PSystem_System.rb', 'Xenoverse: screen captures by the engine', NO_SNAP)
 		RetrodexSource.patch_file('048_Scene_Map.rb', 'Xenoverse: X/START menu, L registered item', SCENE_MAP)
 		RetrodexSource.patch_file('021_Walk_Run.rb', 'Xenoverse: hold B to run', RUN)
+		RetrodexSource.patch_file('027_Tilemap_XP.rb', 'Xenoverse: map ground drawn a row at a time', RetrodexMapLayer::CHANGES)
 		RetrodexSource.patch_file('022_Sprite_Character.rb', 'Xenoverse: pictures in bushes loaded once', BUSH)
 		RetrodexSource.patch_file('046_TextEntry.rb', 'Xenoverse: A confirms typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('225_NewNameEntry.rb', 'Xenoverse: typing help', TEXT_HELP)
@@ -4358,6 +4546,7 @@ module RetrodexXeno
 			RetrodexSource.patch_file(file, "Xenoverse: #{what}", [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]])
 		end
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
+		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: ground of the large maps drawn a row at a time', RetrodexMapLayer::WRAPPED)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
 		RetrodexSource.patch_file('191_Advanced_Fullbox.rb', 'Xenoverse: phone keys in dialogues', FULLBOX)
 		RetrodexSource.patch_file('229_NewCommandScreen.rb', 'Xenoverse: phone controls screen', CMD_SCREEN)
@@ -9346,13 +9535,76 @@ end
 # >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
 # How fast the game really runs, in the log that "Report a problem" sends: a
 # test computer cannot tell for a player's phone. At most a line a minute, and
-# only while the game is slower than it should be.
+# only while the game is slower than it should be, or when single frames come
+# late (seen as a jerk), with how many of them had Ruby freeing memory.
 module RetrodexSpeedLog
 	EVERY = 60.0
 	# Longer than this between two frames: the app was away, or a loading.
 	PAUSE = 0.5
 	@frames = 0
 	@time = @scripts = 0.0
+	@late = @late_gc = 0
+	@longest = @longest_gc = 0.0
+	# Walking and battles are noted sooner, also when all is well: that is where
+	# jerks are seen, and a report about them is sent after a few steps or turns.
+	NOTED = { walking: 300, battle: 600 }
+	TIMES = 3
+	@times = Hash.new(0)
+	@parts = {}
+
+	module Battle
+		def pbStartBattle(*args)
+			RetrodexSpeedLog.battle = true
+			super
+		ensure
+			RetrodexSpeedLog.battle = false
+		end
+	end
+
+	class << self
+		attr_writer :battle
+	end
+
+	def self.doing
+		return :battle if @battle
+		return unless defined?(Scene_Map) && $scene.is_a?(Scene_Map)
+		unless @watching
+			# On the map all scripts that change the class are in.
+			@watching = true
+			klass = %w[PokeBattle_Battle Battle].find { |n| Object.const_defined?(n) && Object.const_get(n).method_defined?(:pbStartBattle) }
+			Object.const_get(klass).prepend(Battle) if klass
+		end
+		:walking if $game_player && $game_player.moving?
+	rescue StandardError
+		nil
+	end
+
+	def self.note(whole, scripts)
+		what = doing
+		return if what.nil? || @times[what] >= TIMES
+		w = (@parts[what] ||= { frames: 0, time: 0.0, scripts: 0.0, late: 0, by_scripts: 0, most_scripts: 0.0, most_engine: 0.0 })
+		w[:frames] += 1
+		w[:time] += whole
+		w[:scripts] += scripts
+		w[:most_scripts] = [w[:most_scripts], scripts].max
+		w[:most_engine] = [w[:most_engine], whole - scripts].max
+		if whole > 1.5 / Graphics.frame_rate
+			w[:late] += 1
+			w[:by_scripts] += 1 if scripts > 1.0 / Graphics.frame_rate
+		end
+		return if w[:frames] < NOTED[what]
+		@times[what] += 1
+		@parts.delete(what)
+		System.puts(format('[Retrodex] %s: %.0f of %d frames per second, scripts %.1f ms a frame (most %.0f, engine %.0f); %d of %d late, %d by the scripts',
+			what, w[:frames] / w[:time], Graphics.frame_rate, w[:scripts] / w[:frames] * 1000, w[:most_scripts] * 1000, w[:most_engine] * 1000, w[:late], w[:frames], w[:by_scripts]))
+	end
+
+	# Seconds Ruby has spent freeing memory (Ruby 3.1 and later).
+	def self.gc_time
+		GC.stat(:time) / 1000.0
+	rescue ArgumentError
+		0.0
+	end
 
 	def self.now
 		Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -9361,18 +9613,31 @@ module RetrodexSpeedLog
 	# from, to: when the engine started and finished this frame.
 	def self.frame(from, to)
 		last, @last = @last, to
+		gc_last, @gc_last = @gc_last, gc_time
 		return if last.nil? || to - last > PAUSE
+		return if defined?(RetrodexSpeed) && RetrodexSpeed.speed > 1 # more frames than it draws
 		@frames += 1
 		@time += to - last
 		@scripts += from - last
+		note(to - last, from - last)
+		if to - last > 2.5 / Graphics.frame_rate
+			gc = @gc_last - gc_last.to_f
+			@late += 1
+			@late_gc += 1 if gc > 0.01
+			@longest = [@longest, to - last].max
+			@longest_gc = [@longest_gc, gc].max
+		end
 		return if @time < EVERY
 		fps = @frames / @time
 		want = Graphics.frame_rate
 		if fps < want * 0.9
 			System.puts(format('[Retrodex] slow: %.0f of %d frames per second, scripts %.1f ms a frame', fps, want, @scripts / @frames * 1000))
 		end
-		@frames = 0
-		@time = @scripts = 0.0
+		if @late >= 3
+			System.puts(format('[Retrodex] late frames: %d in a minute, the longest %.0f ms; %d while Ruby freed memory, to %.0f ms', @late, @longest * 1000, @late_gc, @longest_gc * 1000))
+		end
+		@frames = @late = @late_gc = 0
+		@time = @scripts = @longest = @longest_gc = 0.0
 	end
 
 	# An alias, not a prepended module: games wrap Graphics.update the same way,
