@@ -183,6 +183,25 @@ public class RetrodexEngineModule: Module {
       }
     }
 
+    // Takes the files out of an archive only the game's own program reads
+    // (RetrodexVoidArchive). False when the game has none.
+    AsyncFunction("openArchive") { (gamePath: String) -> Bool in
+      let game = URL(fileURLWithPath: gamePath)
+      guard RetrodexHandheld.isGameDir(game) else {
+        throw Exception(name: "ERR_NO_GAME", description: "Not a game: \(gamePath)", code: "ERR_NO_GAME")
+      }
+      if RetrodexHandheld.isHandheldGame(game) { return false }
+      do {
+        return try RetrodexEngineModule.keepingSaves(game) {
+          try RetrodexVoidArchive.unpack(game) { done, total in
+            self.sendEvent("onExtractProgress", ["path": gamePath, "done": Double(done), "total": Double(total), "files": 0])
+          }
+        }
+      } catch let e as RetrodexVoidArchive.Stop {
+        throw Exception(name: e.code, description: e.message, code: e.code)
+      }
+    }
+
     AsyncFunction("deleteGame") { (path: String) in
       try RetrodexImport.deleteGame(path: path)
     }

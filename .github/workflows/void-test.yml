@@ -1,0 +1,53 @@
+# The code that opens Pokémon Void's archive, on an invented one with a random
+# key: the Android and the iPhone copy (the computers' is in desktop/test).
+name: Void archive tests
+
+on:
+  workflow_dispatch:
+  push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
+    paths:
+      - "modules/retrodex-engine/test/void/**"
+      - "modules/retrodex-engine/ios/RetrodexVoidArchive.swift"
+      - "modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine/VoidArchive.java"
+      - ".github/workflows/void-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Compile and run
+        run: |
+          T=modules/retrodex-engine/test/void
+          node $T/make-game.mjs games
+          javac -d classes modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine/VoidArchive.java $T/VoidArchiveTest.java
+          java -cp classes VoidArchiveTest games
+
+  ios-code:
+    runs-on: macos-15-intel
+    # Intel: far shorter queue than the Apple chip machines. Mostly the wait for a free Mac.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Compile and run
+        run: |
+          T=modules/retrodex-engine/test/void
+          node $T/make-game.mjs games
+          swiftc -O modules/retrodex-engine/ios/RetrodexVoidArchive.swift $T/main.swift -o void-archive
+          ./void-archive games
