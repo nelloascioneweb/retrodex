@@ -62,6 +62,20 @@ final class AddGameTests: XCTestCase {
     return below.exists ? below : app.buttons[name].firstMatch
   }
 
+  /// A closes the page with the controls that comes before a game's first start.
+  func closeControls() throws {
+    guard let keys = try siblings(of: "Menu", in: app.snapshot()), keys.count >= 9 else {
+      return XCTFail("The buttons of the pad are not there\n\(app.debugDescription)")
+    }
+    // A is the one on the right of the four round ones, beside the cross.
+    let a = keys[1..<9].filter { $0.midY > keys[0].minY }.max { $0.midX < $1.midX }!
+    print("add test: button A \(a)")
+    for _ in 0..<3 {
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: a.midX, dy: a.midY)).press(forDuration: 0.3)
+      sleep(1)
+    }
+  }
+
   /// The options of a game, by holding its card: the small "⋯" on it is one element with the card.
   func menu(of name: String) {
     let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
@@ -156,6 +170,7 @@ final class AddGameTests: XCTestCase {
     XCTAssertTrue(menu.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
     sleep(4)
     try picture("pad")
+    try closeControls()
     // They have no names for accessibility: they are drawn before the menu button, in this order.
     guard let keys = try siblings(of: "Menu", in: app.snapshot()), keys.count >= 9 else {
       return XCTFail("The buttons of the pad are not there\n\(app.debugDescription)")
@@ -200,6 +215,8 @@ final class AddGameTests: XCTestCase {
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Type Test'")).firstMatch
     reach(game, "the game", scroll: true).tap()
     XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    sleep(4)
+    try closeControls()
     let keyboard = app.keyboards.firstMatch
     let there = keyboard.waitForExistence(timeout: 30)
     sleep(2)
