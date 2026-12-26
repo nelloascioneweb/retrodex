@@ -154,8 +154,8 @@ final class AddGameTests: XCTestCase {
     reach(game, "the game", scroll: true).tap()
     let menu = app.buttons["Menu"].firstMatch
     XCTAssertTrue(menu.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
-    // Games are played on their side. Upright, iPadOS 26 cuts them off at the
-    // right, buttons included: that is test7Keyboard's first picture.
+    // Games are played on their side. Upright, the simulator of iPadOS 26 cuts
+    // them off at the right, buttons included; a real iPad (26.6.2) does not.
     XCUIDevice.shared.orientation = .landscapeLeft
     sleep(4)
     try picture("pad")
