@@ -24,17 +24,19 @@ mkdir -p "$SUP/qa_pre" "$QDIR" "$OUT"
 
 # Names the Android tools use for game-specific code.
 case $SLUG in
-  unbreakableties) NAME=ut;; solarlight) NAME=solar;; xenoverse) NAME=xeno;; *) NAME=$SLUG;;
+  unbreakableties) NAME=ut;; solarlight) NAME=solar;; xenoverse) NAME=xeno;; pokemon-void) NAME=void;; *) NAME=$SLUG;;
 esac
 # Outdoor map for the play part (as on Android; the others start from the
 # game's start map).
 case $NAME in
-  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; insurgence) BMAP=152;; africanvs) BMAP=33;; *) BMAP=nil;;
+  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; insurgence) BMAP=152;; africanvs) BMAP=33;; void) BMAP=2;; *) BMAP=nil;;
 esac
 # Extra settings of the play part: wild species where the usual ones are
 # missing, the menu (direction and number of entries).
 case $NAME in
   uranium) WILD="wild: %i[CHYINMUNK GYARADOS ARCHILLES],";;
+  # The sixth entry of Void's menu closes the game.
+  void) WILD="wild: %i[TERRADUA CORELET PETITOUR], mn: 5,";;
   solar) WILD="mdir: 'D', mn: 7,";; *) WILD=;;
 esac
 
@@ -55,6 +57,7 @@ build_preload() { # $1 = parts
     [ $NAME = africanvs ] && cat "$QA/africanvs.rb"
     [ $NAME = gadir ] && cat "$QA/gadir.rb"
     [ $NAME = copper ] && cat "$QA/copper.rb"
+    [ $NAME = void ] && cat "$QA/void.rb"
     [ $NAME = sevii ] && cat "$QA/sevii.rb"
     [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
@@ -155,7 +158,7 @@ if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "dat
 [[ " $ONLY " == *" speedold "* ]] && WRAP=$QA_WRAP_OLD run speedold "speed" "find: '${QA_FIND:-}'," 25
 [[ " $ONLY " == *" speedoldslow "* ]] && WRAP=$QA_WRAP_OLD SLOW=6 run speedoldslow "speed" "find: '${QA_FIND:-}'," 25
 # Saving, where the game's file has a check of its own (gsave.txt): Gadir
-# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back), Sevii Islands.
+# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back), Sevii Islands, Void (second file).
 grep -qs "def part_gsave$" "$QA/$NAME.rb" && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
 # The game closes itself as when the player goes back to the Library, and starts
 # again in the same app: on iPhone the same Ruby runs both.
