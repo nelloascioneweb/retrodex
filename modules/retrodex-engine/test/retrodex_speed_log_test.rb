@@ -26,7 +26,7 @@ class RetrodexSpeedLogTest < Minitest::Test
   def setup
     System::LOG.clear
     RetrodexSpeed.speed = 1
-    RetrodexSpeedLog.instance_eval { @last = @walk = nil; @walks = 0; @frames = @late = @late_gc = 0; @time = @scripts = @longest = @longest_gc = 0.0 }
+    RetrodexSpeedLog.instance_eval { @last = nil; @times = Hash.new(0); @parts = {}; @frames = @late = @late_gc = 0; @time = @scripts = @longest = @longest_gc = 0.0 }
   end
 
   # seconds of play at that speed, with that time in the scripts.
@@ -77,10 +77,32 @@ class RetrodexSpeedLogTest < Minitest::Test
   end
 
   def test_walking_is_noted_after_a_few_steps
-    RetrodexSpeedLog.stub(:walking?, true) do
+    RetrodexSpeedLog.stub(:doing, :walking) do
       play(30, 30, 0.03)
     end
     assert_equal ["[Retrodex] walking: 30 of 40 frames per second, scripts 30.0 ms a frame (most 30, engine 3); 0 of 300 late, 0 by the scripts"] * 2, System::LOG
+  end
+
+  def test_a_battle_is_noted
+    RetrodexSpeedLog.stub(:doing, :battle) do
+      play(30, 40, 0.01)
+    end
+    assert_equal ["[Retrodex] battle: 40 of 40 frames per second, scripts 10.0 ms a frame (most 10, engine 15); 0 of 600 late, 0 by the scripts"], System::LOG
+  end
+
+  class ::Scene_Map; end
+  class ::PokeBattle_Battle
+    def pbStartBattle(lose = false) = [lose, RetrodexSpeedLog.doing]
+  end
+
+  def test_knows_a_battle_from_the_map
+    $scene = Scene_Map.new
+    $game_player = Struct.new(:moving?).new(true)
+    assert_equal :walking, RetrodexSpeedLog.doing
+    assert_equal [true, :battle], PokeBattle_Battle.new.pbStartBattle(true)
+    assert_equal :walking, RetrodexSpeedLog.doing
+  ensure
+    $scene = $game_player = nil
   end
 
   def test_update_still_answers_when_the_game_wraps_it

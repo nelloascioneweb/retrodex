@@ -3295,7 +3295,12 @@ module RetrodexMapLayer
 		if @fullyrefreshedautos
 			x1, y1 = @oxLayer0 / TILE, @oyLayer0 / TILE
 			x2, y2 = (@oxLayer0 + b.width - 1) / TILE, (@oyLayer0 + b.height - 1) / TILE
-			cells = @prioautotiles.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
+			at = [@prioautotiles.size, x1, y1]
+			unless @retrodex_moving_at == at
+				@retrodex_moving_at = at
+				@retrodex_moving = @prioautotiles.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
+			end
+			cells = @retrodex_moving
 		else
 			retrodex_cells(b.width, b.height) { |x, y| cells << [x, y] if retrodex_moves?(x, y) }
 		end
@@ -9949,21 +9954,44 @@ module RetrodexSpeedLog
 	@time = @scripts = 0.0
 	@late = @late_gc = 0
 	@longest = @longest_gc = 0.0
-	# Walking is noted sooner, also when all is well: that is where jerks are
-	# seen, and a report about them is sent after a few steps.
-	WALKED = 300
-	WALKS = 3
-	@walks = 0
+	# Walking and battles are noted sooner, also when all is well: that is where
+	# jerks are seen, and a report about them is sent after a few steps or turns.
+	NOTED = { walking: 300, battle: 600 }
+	TIMES = 3
+	@times = Hash.new(0)
+	@parts = {}
 
-	def self.walking?
-		defined?(Scene_Map) && $scene.is_a?(Scene_Map) && $game_player && $game_player.moving?
-	rescue StandardError
-		false
+	module Battle
+		def pbStartBattle(*args)
+			RetrodexSpeedLog.battle = true
+			super
+		ensure
+			RetrodexSpeedLog.battle = false
+		end
 	end
 
-	def self.walk(whole, scripts)
-		return if @walks >= WALKS || !walking?
-		w = (@walk ||= { frames: 0, time: 0.0, scripts: 0.0, late: 0, by_scripts: 0, most_scripts: 0.0, most_engine: 0.0 })
+	class << self
+		attr_writer :battle
+	end
+
+	def self.doing
+		return :battle if @battle
+		return unless defined?(Scene_Map) && $scene.is_a?(Scene_Map)
+		unless @watching
+			# On the map all scripts that change the class are in.
+			@watching = true
+			klass = %w[PokeBattle_Battle Battle].find { |n| Object.const_defined?(n) && Object.const_get(n).method_defined?(:pbStartBattle) }
+			Object.const_get(klass).prepend(Battle) if klass
+		end
+		:walking if $game_player && $game_player.moving?
+	rescue StandardError
+		nil
+	end
+
+	def self.note(whole, scripts)
+		what = doing
+		return if what.nil? || @times[what] >= TIMES
+		w = (@parts[what] ||= { frames: 0, time: 0.0, scripts: 0.0, late: 0, by_scripts: 0, most_scripts: 0.0, most_engine: 0.0 })
 		w[:frames] += 1
 		w[:time] += whole
 		w[:scripts] += scripts
@@ -9973,11 +10001,11 @@ module RetrodexSpeedLog
 			w[:late] += 1
 			w[:by_scripts] += 1 if scripts > 1.0 / Graphics.frame_rate
 		end
-		return if w[:frames] < WALKED
-		@walks += 1
-		@walk = nil
-		System.puts(format('[Retrodex] walking: %.0f of %d frames per second, scripts %.1f ms a frame (most %.0f, engine %.0f); %d of %d late, %d by the scripts',
-			w[:frames] / w[:time], Graphics.frame_rate, w[:scripts] / w[:frames] * 1000, w[:most_scripts] * 1000, w[:most_engine] * 1000, w[:late], w[:frames], w[:by_scripts]))
+		return if w[:frames] < NOTED[what]
+		@times[what] += 1
+		@parts.delete(what)
+		System.puts(format('[Retrodex] %s: %.0f of %d frames per second, scripts %.1f ms a frame (most %.0f, engine %.0f); %d of %d late, %d by the scripts',
+			what, w[:frames] / w[:time], Graphics.frame_rate, w[:scripts] / w[:frames] * 1000, w[:most_scripts] * 1000, w[:most_engine] * 1000, w[:late], w[:frames], w[:by_scripts]))
 	end
 
 	# Seconds Ruby has spent freeing memory (Ruby 3.1 and later).
@@ -10000,7 +10028,7 @@ module RetrodexSpeedLog
 		@frames += 1
 		@time += to - last
 		@scripts += from - last
-		walk(to - last, from - last)
+		note(to - last, from - last)
 		if to - last > 2.5 / Graphics.frame_rate
 			gc = @gc_last - gc_last.to_f
 			@late += 1
