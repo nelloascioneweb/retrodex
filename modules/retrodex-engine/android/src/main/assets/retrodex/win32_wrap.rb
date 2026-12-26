@@ -3538,6 +3538,111 @@ module RetrodexMapLayer
 end
 # <<< retrodex-map-layer
 
+# >>> retrodex-darkness (tested by modules/retrodex-engine/test/retrodex_darkness_test.rb)
+# The dark of the caves (DarknessSprite): GS Vitro paints it again at every
+# frame of a walk, a column at a time, 172 of them for the smallest light. Its
+# strokes are now noted first: the same ones as last time are not painted
+# again, and neighbours of the same height go in one.
+module RetrodexDarkness
+	class Strokes
+		attr_reader :list
+
+		def initialize(bitmap)
+			@bitmap = bitmap
+			@list = []
+			@noted = true
+		end
+
+		def clear
+			@list << [:clear] if @noted
+			@bitmap.clear unless @noted
+			self
+		end
+
+		def fill_rect(*args)
+			return @bitmap.fill_rect(*args) unless @noted
+			color = args.last
+			rect = args[0]
+			x, y, w, h = args.size == 2 ? [rect.x, rect.y, rect.width, rect.height] : args
+			rgba = [color.red, color.green, color.blue, color.alpha]
+			last = @list.last
+			if last && last[2] == y && last[4] == h && last[5] == rgba && x.is_a?(Integer) && w.is_a?(Integer) &&
+			   w > 0 && last[3].is_a?(Integer) && last[3] > 0 && last[1].is_a?(Integer) && last[1] + last[3] == x
+				last[3] += w
+			else
+				@list << [:fill_rect, x, y, w, h, rgba]
+			end
+			self
+		end
+
+		# Anything else (a picture, a text) is not noted: what came before goes
+		# on the bitmap, and so does the rest, as the game does it.
+		def method_missing(name, *args, &block)
+			paint if @noted
+			@bitmap.__send__(name, *args, &block)
+		end
+
+		def respond_to_missing?(name, all = false)
+			@bitmap.respond_to?(name, all)
+		end
+
+		def noted?
+			@noted
+		end
+
+		def paint
+			@noted = false
+			@list.each do |what, x, y, w, h, rgba|
+				what == :clear ? @bitmap.clear : @bitmap.fill_rect(x, y, w, h, Color.new(*rgba))
+			end
+		end
+	end
+
+	module Paint
+		def refresh(*args)
+			real = @darkness
+			return super if !real || real.is_a?(Strokes) || real.disposed?
+			strokes = Strokes.new(real)
+			begin
+				@darkness = strokes
+				super
+			ensure
+				@darkness = real if @darkness.equal?(strokes)
+				if strokes.noted?
+					same = @retrodex_painted && @retrodex_painted[0].equal?(real) && @retrodex_painted[1] == strokes.list
+					unless same || strokes.list.empty? || real.disposed?
+						@retrodex_painted = nil
+						strokes.paint
+						@retrodex_painted = [real, strokes.list]
+					end
+				else
+					@retrodex_painted = nil
+				end
+			end
+		end
+	end
+
+	# In front of the game's method once all its scripts are read: some change
+	# the class again further on.
+	module Start
+		def new(*args, &block)
+			unless include?(Paint)
+				prepend(Paint)
+				System.puts('[Retrodex] dark of the caves painted only when it changes') rescue nil
+			end
+			super
+		end
+	end
+
+	CLASS = /^[ \t]*class DarknessSprite\b[^\r\n#;]*/
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexDarkness') || !src.include?('@darkness.fill_rect')
+		src =~ CLASS ? src.sub(CLASS) { "#{$&}; extend RetrodexDarkness::Start" } : nil
+	end
+end
+# <<< retrodex-darkness
+
 # >>> retrodex-reborn
 # Pokemon Reborn (and its framework): it loads its scripts from Scripts/*.rb.
 # Phone buttons like every other game: X/START menu (was B), B back and run
@@ -9261,10 +9366,15 @@ module RetrodexEssentialsFixes
 		RetrodexMapLayer.fix(src)
 	end
 
+	def self.fix_darkness(src)
+		RetrodexDarkness.fix(src)
+	end
+
 	FIXES = [
 		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
+		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
