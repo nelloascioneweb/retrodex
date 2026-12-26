@@ -1,5 +1,5 @@
 diff --git a/modules/retrodex-engine/ios/RetrodexEngineModule.swift b/modules/retrodex-engine/ios/RetrodexEngineModule.swift
-index 2beae97..e701c27 100644
+index 31224aa..e7eb811 100644
 --- a/modules/retrodex-engine/ios/RetrodexEngineModule.swift
 +++ b/modules/retrodex-engine/ios/RetrodexEngineModule.swift
 @@ -27,7 +27,15 @@ public class RetrodexEngineModule: Module {
@@ -18,3 +18,15 @@ index 2beae97..e701c27 100644
            let parts = item.split(separator: "+").map(String.init)
            do {
              // The same steps as the Add screen: prepareZip, inspectZip, then import.
+@@ -760,6 +768,11 @@ enum RetrodexEngineLog {
+ @_cdecl("RetrodexOnLog")
+ func retrodexOnLog(_ line: UnsafePointer<CChar>?) {
+   if let line { RetrodexEngineLog.add(String(cString: line)) }
++  // A real iPhone gives back its system log only: the speeds go there.
++  if let line, case let text = String(cString: line),
++     text.contains("[stress]") || text.contains("picture copies") {
++    NSLog("%@", text)
++  }
+ }
+ 
+ /// Called by the engine (engine/ios/patches/0108) when it shows an error
