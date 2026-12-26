@@ -31,3 +31,7 @@ Two differences that are the game's own, not ours:
 
 `MAX_TEX` is the largest picture the pretended GPU takes (8192 when not given):
 games that fold their tall tilesets have to show the same ground with any value.
+
+`skip` (every how many steps the game jumps 12 frames, as on a slow phone or
+after a wait) can make the two differ. `ruby bench.rb fresh game.json` draws the
+whole ground again from the map in every frame, and says which one is right.

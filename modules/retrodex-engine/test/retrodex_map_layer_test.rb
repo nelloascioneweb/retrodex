@@ -74,7 +74,7 @@ class Ground
     map.ysize.times { |y| map.xsize.times { |x| @prioautotiles << [x, y] if (0...map.zsize).any? { |z| (96...144).cover?(map[x, y, z]) } } }
   end
 
-  def autotileFrame(id) = Graphics.frame_count / 15 % FRAMES[id / 48 - 1]
+  def autotileFrame(id) = (frames = FRAMES[id / 48 - 1]) ? Graphics.frame_count / 15 % frames : -1
   def bltAutotile(bitmap, x, y, id, frame) = bitmap.blt(x, y, @water, Rect.new(frame * 32, (id / 48 - 1) * 32, 32, 32))
 
   def whole
@@ -229,6 +229,7 @@ class RetrodexMapLayerTest < Minitest::Test
         refreshLayer0
         (repaintAutotiles; refreshLayer0(true)) if Graphics.frame_count % 15 == 0
       end
+      def refresh(autotiles=false) = refreshLayer0(autotiles)
       def repaintAutotiles
         @autotileInfo.each_with_index { |b, id| b && (@painted = id; b.clear; bltAutotile(b, 0, 0, id, autotileFrame(id))) }
       end
@@ -247,8 +248,9 @@ class RetrodexMapLayerTest < Minitest::Test
     end
   RUBY
 
+  # With jumps, some of them over the frame at which the moving tiles move on.
   def test_any_game_shows_the_same
-    [true, false].each do |fully|
+    [[true, 1], [false, 1], [true, 12], [false, 12]].each do |fully, jump|
       script = RetrodexMapLayer.fix(GAME)
       assert_equal GAME.count("\n"), script.count("\n")
       assert_nil RetrodexMapLayer.fix(script)
@@ -257,7 +259,7 @@ class RetrodexMapLayerTest < Minitest::Test
       right, quick = Ground.new(*@parts, fully), CustomTilemap.new(*@parts, fully)
       x, y = 40, 40
       WALK.each_with_index do |(dx, dy), i|
-        Graphics.frame_count += 1
+        Graphics.frame_count += i % 23 == 22 ? jump : 1
         x, y = x + dx, y + dy
         [right, quick].each { |g| g.at(x, y) }
         assert right.seen == quick.seen, "step #{i} at #{x}, #{y}"
@@ -275,7 +277,7 @@ class RetrodexMapLayerTest < Minitest::Test
     eval(RetrodexMapLayer.fix("class CustomTilemap\n  def refreshLayer0; 1; end\nend\n"), TOPLEVEL_BINDING)
     2.times { assert_equal 1, CustomTilemap.new.refreshLayer0 }
     assert_equal 1, System::LOG.size
-    assert_match(/left as it is: no update/, System::LOG[0])
+    assert_match(/left as it is: no refresh, update/, System::LOG[0])
   ensure
     Object.send(:remove_const, :CustomTilemap)
   end

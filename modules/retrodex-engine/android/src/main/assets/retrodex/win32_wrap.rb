@@ -3372,6 +3372,23 @@ module RetrodexMapLayer
 		cells.each { |x, y, px, py| retrodex_draw(bitmap, x, y, px, py) }
 	end
 
+	# The step of each moving tile at this frame.
+	def retrodex_steps
+		(1..7).map { |i| autotileFrame(i * 48) }
+	end
+
+	# The game moves its moving tiles on only at a frame that divides by 15 or so.
+	# When it jumps over that frame they stay behind, and the ground that comes
+	# in can be a step ahead of the rest: all of it moves on now. Not where they
+	# had stopped before the jump: some games can keep them still.
+	def retrodex_catch_up
+		before, @retrodex_at = @retrodex_at, Graphics.frame_count
+		return unless before && @retrodex_at - before > 1 && @retrodex_moved_at && before - @retrodex_moved_at < A_FRAME
+		return unless shown? && retrodex_layer_ready? && @retrodex_moved_to != retrodex_steps
+		repaintAutotiles
+		refresh(true)
+	end
+
 	def retrodex_ground_out_of_sight
 		return if !@retrodex_waiting || @retrodex_waiting.empty? || @retrodex_painted == Graphics.frame_count
 		return @retrodex_waiting = nil unless retrodex_layer_ready?
@@ -3388,11 +3405,12 @@ module RetrodexMapLayer
 
 	# The other games. The methods go in front of the game's when its first map
 	# is made: by then every script that changes the class again has been read.
-	NEEDED = %i[refreshLayer0 update dispose shown? autotileFrame autotileNumFrames bltAutotile repaintAutotiles]
+	NEEDED = %i[refreshLayer0 refresh update dispose shown? autotileFrame autotileNumFrames bltAutotile repaintAutotiles]
 
 	module Moves
 		def refreshLayer0(autotiles = false, *)
 			if autotiles
+				@retrodex_moved_at, @retrodex_moved_to = Graphics.frame_count, retrodex_steps if shown?
 				return true if shown? && retrodex_moving_ground
 			else
 				retrodex_follow
@@ -3402,6 +3420,7 @@ module RetrodexMapLayer
 
 		def update(*)
 			super
+			retrodex_catch_up
 			retrodex_ground_out_of_sight
 		end
 
