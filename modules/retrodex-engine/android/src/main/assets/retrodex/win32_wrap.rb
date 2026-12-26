@@ -112,6 +112,51 @@ end
 [NoMemoryError, SystemStackError].each { |k| k.prepend(RetrodexNoTrace) }
 # <<< retrodex-no-trace
 
+# >>> retrodex-accents
+# Android engines before 0.1.19 take file names for US-ASCII. In a folder with
+# an accent (Opalo, with its first letter accented) the paths made from the game's own folder then had
+# no encoding, and joining them to a name with an accent stopped the game.
+# (That such a game starts at all is up to the app: see setLoadPath in
+# src/lib/spare-sound/core.ts.) Nothing changes in other folders and engines.
+if Encoding.find('filesystem') == Encoding::US_ASCII && !Dir.pwd.ascii_only? &&
+   Dir.pwd.force_encoding('UTF-8').valid_encoding?
+	class << Dir
+		alias retrodex_accents_pwd pwd
+		def pwd
+			dir = retrodex_accents_pwd
+			dir.encoding == Encoding::UTF_8 ? dir : dir.force_encoding('UTF-8')
+		end
+		alias getwd pwd
+	end
+	class << File
+		alias retrodex_accents_expand_path expand_path
+		def expand_path(name, dir = nil)
+			if dir.nil? && name.is_a?(String) && !name.ascii_only? && !name.start_with?('/', '~')
+				dir = Dir.pwd
+			end
+			dir.nil? ? retrodex_accents_expand_path(name) : retrodex_accents_expand_path(name, dir)
+		end
+	end
+	# A script of the game with an accent in its own name: found by its whole path.
+	module Kernel
+		alias retrodex_accents_require require
+		alias retrodex_accents_load load
+		def require(name)
+			if name.is_a?(String) && !name.ascii_only? &&
+			   (name.start_with?('./', '../') || File.file?(name) || File.file?(name + '.rb'))
+				name = File.expand_path(name)
+			end
+			retrodex_accents_require(name)
+		end
+		def load(name, *rest)
+			name = File.expand_path(name) if name.is_a?(String) && !name.ascii_only?
+			retrodex_accents_load(name, *rest)
+		end
+		private :retrodex_accents_require, :retrodex_accents_load, :require, :load
+	end
+end
+# <<< retrodex-accents
+
 # ---- win32_wrap.rb ----
 # win32_wrap.rb
 # Author: Ancurio (2014)
