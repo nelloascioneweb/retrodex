@@ -9148,12 +9148,25 @@ module RetrodexSpeed
 		def own?
 			known = known_own?
 			return known unless known.nil?
-			return true if Object.const_defined?(:SPEEDUP_STAGES)
+			return true if own_plugin?
 			$RGSS_SCRIPTS.is_a?(Array) && $RGSS_SCRIPTS.any? { |s| s.is_a?(Array) && s[3].is_a?(String) && s[3].b =~ OWN_CODE }
+		end
+
+		# The same script as a plugin of Essentials 20 and 21, which is not among
+		# the game's scripts: known only once the plugins are loaded.
+		def own_plugin?
+			Object.const_defined?(:SPEEDUP_STAGES) || !$GameSpeed.nil? || !$CanToggle.nil?
 		end
 
 		def speed=(n)
 			return unless available?
+			# The first frame came before the game's plugins: it has its own after all.
+			if n > 1 && known_own?.nil? && own_plugin?
+				@available = false
+				@speed = 1
+				ENV.delete(SHOWN)
+				return
+			end
 			@speed = n
 			@skipped = 0
 			@held = {}
@@ -9165,10 +9178,24 @@ module RetrodexSpeed
 			self.speed = (@speed - 1 + by) % MAX + 1
 		end
 
+		# A name typed on a computer's keyboard. New Essentials turn text_input on;
+		# the older ones read the keys themselves, in a window of this class
+		# (This Gym of Mine: an F in the name changed the speed).
+		def typing?
+			return true if (Input.text_input rescue false)
+			return false unless Object.const_defined?(:Window_TextEntry_Keyboard)
+			ObjectSpace.each_object(Window_TextEntry_Keyboard).any? { |w| !(w.disposed? rescue true) }
+		rescue StandardError
+			false
+		end
+
 		# F on a keyboard, as in the GBA and DS games, unless the player is typing.
 		def asked?
-			down = RetrodexKeysPage::KEY.call(KEY) ||
-			       ($RETRODEX_DESKTOP && !(Input.text_input rescue false) && RetrodexKeysPage::KEY.call(:F)) ? true : false
+			f = $RETRODEX_DESKTOP && RetrodexKeysPage::KEY.call(:F) ? true : false
+			# Asked once for each press of F, not on every frame.
+			@typed = f && typing? if f != @f
+			@f = f
+			down = RetrodexKeysPage::KEY.call(KEY) || (f && !@typed) ? true : false
 			pressed = down && !@asked
 			@asked = down
 			pressed
