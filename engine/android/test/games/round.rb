@@ -1,0 +1,180 @@
+# Round of the games, parts "maps" and "play": the tools of
+# engine/ios/test/compat/ingame do the work; here no picture is kept, only what
+# it looked like, and the words of the game are only counted.
+module QA
+	class << self
+		# Instead of a picture: is there anything to see?
+		def shot(name)
+			b = Graphics.qa_snap
+			s = Bitmap.new(16, 12)
+			s.stretch_blt(s.rect, b, b.rect)
+			colors = (0...16).to_a.product((0...12).to_a).map { |x, y| c = s.get_pixel(x, y); [c.red.to_i, c.green.to_i, c.blue.to_i] }
+			s.dispose
+			b.dispose
+			@shots = @shots.to_i + 1
+			(@dark ||= []) << name if colors.all? { |c| c.max < 8 }
+			(@flat ||= []) << name if colors.uniq.length == 1
+		end
+
+		def seen(part)
+			QARound.note('step', "#{part}: #{(@dark || []).length} pictures all black")
+			QARound.note('info', "#{part}: #{@shots.to_i} pictures, black: #{(@dark || []).first(12).join(' ')}; one colour: #{(@flat || []).length}")
+		end
+
+		def fails(part)
+			file = File.join(OUT, 'errors.txt')
+			return unless File.file?(file)
+			File.readlines(file).each do |l|
+				l = l.dup.force_encoding('UTF-8').scrub('?').chomp
+				next unless l =~ /\A(\S+) (?:EXC|PRINTEXC) ([\w:]+): (.*) @ (.*)\z/ || l =~ /\A(pbChangePlayer) ([\w:]+): (.*) @ (.*)\z/
+				QARound.note('error', "#{part} #{$1}\t#{$2}\t#{$3}\t#{$4}")
+			end
+		end
+
+		# Maps spread evenly over the game, then its start map, a save, the texts.
+		def part_maps
+			setup_game
+			ids = map_ids
+			want = CFG[:maps] || 40
+			ids = (0...want).map { |i| ids[i * (ids.length - 1) / [want - 1, 1].max] }.uniq if ids.length > want
+			t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+			seen_maps = 0
+			ids.each do |id|
+				$qa_where = format('Map%03d', id)
+				QARound.note('cur', "map #{id}")
+				begin
+					tour_map(id)
+					seen_maps += 1
+				rescue Exception => e
+					log('errors', "#{$qa_where} EXC #{err(e)}")
+				end
+			end
+			QARound.note('step', "maps: #{seen_maps} of #{ids.length} seen")
+			QARound.note('info', format('maps: %.1f s each', (Process.clock_gettime(Process::CLOCK_MONOTONIC) - t) / ids.length))
+			fails('maps')
+			seen('maps')
+			save_here
+			texts
+			QARound.note('done', 'maps')
+		end
+
+		def save_here
+			QARound.note('cur', 'save')
+			start = CFG[:bmap] || (load_data('Data/System.rxdata').start_map_id rescue nil) || map_ids.first
+			$game_temp.player_new_map_id = start
+			$game_temp.player_new_x, $game_temp.player_new_y, $game_temp.player_new_direction = $qa_place = place(start)
+			$scene.transfer_player
+			$game_temp.transition_processing = false
+			Graphics.transition(0)
+			frames(3)
+			who = trainer_now
+			who.money = 4321
+			ok = save_game
+			files = Dir.glob('{*,*/*}.rxdata').reject { |f| f =~ /\AData/i }.select { |f| Time.now - File.mtime(f) < 120 }
+			QARound.note('step', "save: #{ok ? 'done' : 'NOT done'}")
+			QARound.note('info', "save: #{files.length} files next to the game")
+			File.write(File.join(DIR, 'saved.txt'), "#{$game_map.map_id}\t#{who.money}")
+		rescue Exception => e
+			QARound.error('save', e)
+			QARound.note('step', 'save: NOT done')
+		end
+
+		def trainer_now
+			(defined?($player) && $player) || $Trainer
+		end
+
+		def place(id)
+			m = load_data(format('Data/Map%03d.rxdata', id))
+			[m.width / 2, m.height / 2, 2]
+		end
+
+		def save_game
+			return Game.save if defined?(Game) && Game.respond_to?(:save)
+			pbSave
+		end
+
+		# Corrections of the texts (RetrodexKeyTexts): which find their sentence,
+		# and how many texts still name a key of a PC. Only numbers leave the game.
+		PC_KEYS = /\bF(?:[1-9]|1[0-2])\b|\b(?:ESC|Esc|INVIO|ENTER|CTRL|Ctrl|SHIFT|Shift)\b|\b(?:tasto|tecla|touche|key) '?[A-Z]'?(?![\w'])|(?<![\w'])'?[A-Z]'? key\b|\b[Pp](?:ress|remi|ulsa|resiona) (?:Enter|Invio|Alt|ALT)\b/
+
+		def texts
+			return unless defined?(RetrodexKeyTexts)
+			QARound.note('cur', 'texts')
+			used = Hash.new(0)
+			left = Hash.new(0)
+			table = RetrodexKeyTexts.table
+			seen = {}
+			each_text do |from, s|
+				next if s.length < 3 || seen[s]
+				seen[s] = true
+				hit = s.match?(RetrodexKeyTexts.any)
+				table.each_with_index { |(re, _), i| used[i] += 1 if s.match?(re) } if hit
+				left[from] += 1 if RetrodexKeyTexts.fix(s).match?(PC_KEYS)
+			end
+			table.each_with_index { |(re, _), i| QARound.note('text', "#{re.source[0, 60]}: #{used[i] > 0 ? 'used' : 'finds nothing'}") }
+			%w[maps files scripts].each { |k| QARound.note('step', "texts: #{left[k]} in the #{k} still name a key of a PC") }
+			QARound.note('info', "texts: #{seen.length} read")
+		rescue Exception => e
+			QARound.error('texts', e)
+		end
+
+		def each_text
+			each_event_list do |_, list|
+				said = nil
+				list.each do |c|
+					case c.code
+					when 101 then (yield 'maps', said if said); said = c.parameters[0].to_s.dup
+					when 401 then said = "#{said} #{c.parameters[0]}"
+					else
+						(yield 'maps', said if said)
+						said = nil
+						c.parameters[0].each { |x| yield 'maps', x.to_s } if c.code == 102 && c.parameters[0].is_a?(Array)
+					end
+				end
+				yield 'maps', said if said
+			end
+			names = Dir.glob('Data/*.dat').select { |f| File.basename(f) =~ /messag|ital|engl|span|espa|fren|fran|lang|intl/i }
+			names.each do |f|
+				strings(load_data(f)) { |s| yield 'files', s }
+			rescue StandardError, SystemStackError => e
+				QARound.note('info', "texts: #{File.basename(f)} not read, #{e.class}")
+			end
+			all_sources do |_, src|
+				src.dup.force_encoding('UTF-8').scrub('?').scan(/_INTL\(\s*"((?:[^"\\]|\\.)*)"/m) { |m| yield 'scripts', m[0] }
+			end
+		end
+
+		def strings(o, deep = 0, &blk)
+			case o
+			when String
+				s = o.dup.force_encoding('UTF-8')
+				blk.call(s) if s.valid_encoding?
+			when Array then o.each { |x| strings(x, deep + 1, &blk) } if deep < 8
+			when Hash then o.each_value { |x| strings(x, deep + 1, &blk) } if deep < 8
+			end
+		end
+
+		# Battles, menus and the rest: what y_play.rb writes in play.txt.
+		if method_defined?(:part_play)
+			alias_method :round_play, :part_play
+			def part_play
+				srand(1)
+				round_play
+				File.readlines(File.join(OUT, 'play.txt')).each do |l|
+					tag, what, more = l.dup.force_encoding('UTF-8').scrub('?').chomp.split("\t", 3)
+					next unless tag =~ /\A(?:wild|trainer|menu|mart|map|pc|name|egg|evo)(?:_|\z)/ && what
+					case what
+					when 'ok' then QARound.note('step', "play #{tag}: done")
+					when /\ASTOP/ then QARound.note('step', "play #{tag}: not finished in its time")
+					when /\AERR ([\w:]+): (.*) @ (.*)\z/
+						QARound.note('step', "play #{tag}: ERROR")
+						QARound.note('error', "play #{tag}\t#{$1}\t#{$2}\t#{$3}")
+					end
+				end
+				fails('play')
+				seen('play')
+				QARound.note('done', 'play')
+			end
+		end
+	end
+end
