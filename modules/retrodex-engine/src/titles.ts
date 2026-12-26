@@ -30,6 +30,11 @@ const BY_CODE: Record<string, { name: string; short: RegExp }> = {
   IMWE: { name: 'Boundless Black 2', short: /\b(bb2|boundless black 2)\b/i },
 };
 
+/** The hack a ROM already is, from its header code: every version of it has the same code. */
+export function hackOfCode(code: string | undefined): string | null {
+  return BY_CODE[code ?? '']?.name ?? null;
+}
+
 // The same rules as titleFromName in Handheld.kt, RetrodexHandheld.swift and desktop/src/handheld.ts.
 const VERSIONS = /(^|[^a-z0-9])(?:(?:v\d+(?:[._]\d+)*|\d+(?:\.\d+)+)[a-z]?|(?:patch|rev|beta|alpha|rc)[\s_-]+\d+)(?![a-z0-9])/gi;
 const NOISE =
