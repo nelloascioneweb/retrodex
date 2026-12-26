@@ -42,16 +42,19 @@ async function app() {
     files: [{ name: 'Game.rxdata', size: cloudSave.length, sha: sha(cloudSave) }],
   };
   const game = { path: '/games/ita', title: 'Fire Ash' };
-  const phone = { files: {}, saves: [save], commits: [], started: [] };
+  const phone = { files: {}, saves: [save], commits: [], started: [], replaced: 0, slowDisk: 0, list: null };
   /** The save travels until the test lets it arrive. */
   const travel = new Promise((r) => (phone.arrive = r));
   const store = new Map();
   const native = {
     gameInfo: async () => ({ fp: 'italian', system: 'rgss', iniTitle: 'Fire Ash' }),
-    listSaves: async () =>
-      Object.entries(phone.files).map(([name, d]) => ({ name, size: d.length, mtime: 1, sha: sha(d) })),
+    listSaves: async () => {
+      if (phone.slowDisk) await new Promise((r) => setTimeout(r, phone.slowDisk));
+      return Object.entries(phone.files).map(([name, d]) => ({ name, size: d.length, mtime: 1, sha: sha(d) }));
+    },
     readSave: async (_, name) => base64(phone.files[name]),
     replaceSaves: async (_, files) => {
+      phone.replaced++;
       phone.files = Object.fromEntries(files.map((f) => [f.name, Buffer.from(f.data, 'base64').toString()]));
     },
     watchSaves() {},
@@ -79,6 +82,7 @@ async function app() {
   };
   const fetch = async (url, { method, body }) => {
     const path = new URL(url).pathname.replace('/v1/', '');
+    if (path === 'saves' && phone.list) return phone.list();
     if (path === 'saves') return Response.json({ saves: phone.saves });
     if (path.startsWith('blobs/')) {
       await travel;
@@ -100,6 +104,7 @@ async function app() {
   const cloud = module.exports;
   cloud.startCloud();
   await soon();
+  Object.assign(phone, { game, save });
   return { cloud, phone, game, save, cloudSave, play: () => cloud.play(game, () => !!phone.started.push({ ...phone.files })) };
 }
 
@@ -126,13 +131,46 @@ test('the save of the cloud was chosen: the game never starts without it', async
   assert.ok(phone.commits.length && phone.commits.every((slot) => slot !== save.slot));
 });
 
-test('the save of the cloud is slow: the game waits for it', async () => {
-  const { cloud, phone, game, save, cloudSave, play } = await app();
+test('"Play now" on a slow network never hides a save of another version', async () => {
+  for (const slowDisk of [0, 500]) {
+    const { cloud, phone, play } = await app();
+    phone.list = () => new Promise(() => {});
+    phone.slowDisk = slowDisk;
+    void play();
+    await new Promise((r) => setTimeout(r, 400));
+    await cloud.skipCheck();
+    assert.deepEqual(phone.started, []);
+    // The question is on screen: "a new game" is an answer, and it is not asked twice.
+    const { game, save } = phone;
+    await cloud.stayWithMine(game, save.slot);
+    assert.deepEqual(phone.started, [{}]);
+  }
+});
+
+test('the session ended with a save in the cloud: said before a new game', async () => {
+  const { phone, cloud, play } = await app();
+  phone.list = async () => Response.json({ error: 'session' }, { status: 401 });
   await play();
-  const chosen = cloud.tryOtherVersion(game, save.slot);
-  await soon();
   assert.deepEqual(phone.started, []);
+  cloud.closeDialog();
+  await play();
+  assert.deepEqual(phone.started, [{}]);
+});
+
+test('the chosen save is no longer in the cloud: the game does not start', async () => {
+  const { cloud, phone, game, save, play } = await app();
+  await play();
+  phone.saves = [];
+  await cloud.tryOtherVersion(game, save.slot);
+  assert.deepEqual(phone.started, []);
+});
+
+test('the same answer pressed twice counts once', async () => {
+  const { cloud, phone, game, save, play } = await app();
   phone.arrive();
-  await chosen;
-  assert.deepEqual(phone.started, [{ 'Game.rxdata': cloudSave }]);
+  await play();
+  await Promise.all([cloud.tryOtherVersion(game, save.slot), cloud.tryOtherVersion(game, save.slot)]);
+  await soon();
+  assert.equal(phone.replaced, 1);
+  assert.equal(phone.started.length, 1);
 });
