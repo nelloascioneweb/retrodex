@@ -1,5 +1,5 @@
-0.2.21
+0.2.22
 
-- Giochi DS sul telefono: sposta, ingrandisci e inverti i due schermi. Apri il menu e tocca "Posizione tasti e schermo".
-- In verticale gli schermi DS partono più in basso, sotto la fotocamera.
-- Giochi GBA e DS: gioca a velocità 2x o 3x.
+- Giochi RPG Maker a velocità 2x o 3x: tocca il tasto "1x" sotto START (tasto F sul computer). C'è nei giochi che non hanno già una loro velocità.
+- Giochi GBA: corretto un difetto che poteva rovinare il salvataggio riprendendo la partita.
+- Nuovi giochi compatibili.
