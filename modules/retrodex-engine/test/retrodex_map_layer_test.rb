@@ -200,6 +200,48 @@ class RetrodexMapLayerTest < Minitest::Test
     Object.send(:remove_const, :VWrap)
   end
 
+  # Taller than the graphics chip takes: each tile leaves it only once.
+  def test_a_tileset_too_tall_for_the_chip_shows_the_same
+    dice = Random.new(9)
+    ids = Array.new(24 * 20 * 2) { dice.rand(5) == 0 ? 48 + dice.rand(96) : 384 + dice.rand(800) }
+    map, water = MapData.new(24, 20, 2, ids), @parts[2]
+    tall = Bitmap.new(256, 100 * 32).tap { |b| b.rows.each { |r| r.map! { dice.rand(4) == 0 ? 0 : dice.rand(1..99) } } }
+    right, quick = Ground.new(map, tall, water, true), QuickGround.new(map, tall, water, true)
+    tall.define_singleton_method(:mega?) { true }
+    sent = Hash.new(0)
+    drawing = false
+    quick.define_singleton_method(:retrodex_draw) { |*a| drawing = true; super(*a); drawing = false }
+    count = Module.new do
+      define_method(:blt) do |x, y, from, rect|
+        sent[[rect.x, rect.y]] += 1 if drawing && from.equal?(tall)
+        super(x, y, from, rect)
+      end
+    end
+    Bitmap.prepend(count)
+    x, y = 40, 40
+    WALK.each_with_index do |(dx, dy), i|
+      Graphics.frame_count += 1
+      x, y = x + dx, y + dy
+      [right, quick].each { |g| g.at(x, y) }
+      assert right.seen == quick.seen, "step #{i} at #{x}, #{y}"
+    end
+    assert_operator sent.size, :>, 256, "more than one sheet"
+    assert_equal [1], sent.values.uniq
+    sheets = quick.instance_variable_get(:@retrodex_sheets)
+    assert_equal (sent.size + 255) / 256, sheets.size
+    quick.retrodex_drop_spare
+    assert sheets.all? { |b| b.rows.nil? }
+    # Another tileset: none of the old tiles stay.
+    other = @parts[1].dup
+    other.define_singleton_method(:mega?) { true }
+    into = Bitmap.new(32, 32)
+    quick.instance_variable_set(:@tileset, other)
+    small = quick.retrodex_small(other, rect = Rect.new(32, 32, 32, 32))
+    into.blt(0, 0, small, rect)
+    assert_equal other.rows[32, 32].map { |r| r[32, 32] }, into.rows
+    assert_empty System::LOG
+  end
+
   def test_an_error_leaves_it_to_the_game
     quick = QuickGround.new(*@parts, true)
     quick.at(40, 40)

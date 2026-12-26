@@ -3446,6 +3446,7 @@ module RetrodexMapLayer
 				elsif defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
 					VWrap.blitVWrappedPixels(px, py, bitmap, tileset, rect) # changes the rect
 				else
+					tileset = retrodex_small(tileset, rect) if tileset.respond_to?(:mega?) && tileset.mega?
 					bitmap.blt(px, py, tileset, rect)
 				end
 			else
@@ -3463,6 +3464,34 @@ module RetrodexMapLayer
 				bitmap.blt(px, py, tile, rect)
 			end
 		end
+	end
+
+	# A tileset taller than the graphics chip takes (Sevii: 17888) stays in
+	# memory, and each copy from it sends the tile to the chip: 0.85 ms on a PC,
+	# where one from a picture takes 0.02. Each tile is sent once, to a picture
+	# of 256 tiles, and copied from there. Changes the rect.
+	SHEET = 16
+
+	def retrodex_small(tileset, rect)
+		unless @retrodex_sheets && @retrodex_sheets_of.equal?(tileset)
+			retrodex_drop_sheets
+			@retrodex_sheets, @retrodex_sheets_of, @retrodex_places = [], tileset, {}
+		end
+		at = [rect.x, rect.y]
+		n = @retrodex_places[at]
+		unless n
+			n = @retrodex_places.size
+			@retrodex_sheets << Bitmap.new(SHEET * TILE, SHEET * TILE) if n >= @retrodex_sheets.size * SHEET * SHEET
+			@retrodex_sheets[-1].blt(n % SHEET * TILE, n / SHEET % SHEET * TILE, tileset, rect)
+			@retrodex_places[at] = n
+		end
+		rect.set(n % SHEET * TILE, n / SHEET % SHEET * TILE, TILE, TILE)
+		@retrodex_sheets[n / (SHEET * SHEET)]
+	end
+
+	def retrodex_drop_sheets
+		@retrodex_sheets.each(&:dispose) if @retrodex_sheets
+		@retrodex_sheets = @retrodex_sheets_of = nil
 	end
 
 	# Water that mirrors is not on the ground: it goes under the reflections.
@@ -3576,6 +3605,7 @@ module RetrodexMapLayer
 	def retrodex_drop_spare
 		@retrodex_spare.dispose if @retrodex_spare
 		@retrodex_spare = nil
+		retrodex_drop_sheets
 	end
 
 	# The other games. The methods go in front of the game's when its first map
