@@ -55,7 +55,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     # The screen itself, next to the pictures of the test.
     (for T in 1 2; do
-      for _ in $(seq 1 900); do [ -f "$OUT/$NAME-typed-$T.png" ] && break; sleep 1; done
+      for _ in $(seq 1 900); do [ -f "$OUT/$NAME-keyboard-$T.png" ] && break; sleep 1; done
       xcrun simctl io "$DEVICE" screenshot "$OUT/$NAME-keyboard-screen-$T.png"
     done) >/dev/null 2>&1 & SCREEN=$!
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
