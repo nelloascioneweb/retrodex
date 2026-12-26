@@ -53,15 +53,11 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       grep -qa "group.com.apple.FileProvider.LocalStorage" "$G/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null || continue
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && echo "$NAME: a zip in Files"
     done
-    # The screen itself, next to the pictures of the test.
-    (for _ in $(seq 1 900); do [ -f "$OUT/$NAME-upright" ] && break; sleep 1; done
-      xcrun simctl io "$DEVICE" screenshot "$OUT/$NAME-keyboard-screen.png") >/dev/null 2>&1 & SCREEN=$!
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
     CODE=$?
-    kill $SCREEN 2>/dev/null
     grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
     # What closed the app, if something did.
     for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
