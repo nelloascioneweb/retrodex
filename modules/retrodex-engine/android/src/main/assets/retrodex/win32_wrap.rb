@@ -3247,10 +3247,18 @@ module RetrodexMapLayer
 
 	def retrodex_draw(bitmap, x, y, px, py)
 		rect = (@retrodex_rect ||= Rect.new(0, 0, TILE, TILE))
+		# Insurgence keeps a picture of each stack of tiles.
+		if respond_to?(:layer0Composite, true)
+			stack = layer0Stack(x, y, 48)
+			rect.set(0, 0, TILE, TILE)
+			bitmap.blt(px, py, layer0Composite(stack), rect) if stack
+			return
+		end
 		@map_data.zsize.times do |z|
 			id = @map_data[x, y, z]
-			next if !id || id < 48 || @priorities[id] != 0
+			next if !id || id < 48 || @priorities[id] != 0 || retrodex_under?(x, y, id)
 			if id >= 384
+				next if @kleinTilesInfo && retrodex_klein(bitmap, px, py, id)
 				tileset = @tileset
 				# Opalo cuts its tallest tilesets in parts.
 				if respond_to?(:MKXP_Kyu)
@@ -3258,16 +3266,20 @@ module RetrodexMapLayer
 				else
 					rect.set(((id - 384) & 7) * TILE, ((id - 384) >> 3) * TILE, TILE, TILE)
 				end
-				if defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
+				if defined?(TileWrap) && TileWrap.respond_to?(:blitWrappedPixels)
+					TileWrap.blitWrappedPixels(px, py, bitmap, tileset, rect)
+				elsif defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
 					VWrap.blitVWrappedPixels(px, py, bitmap, tileset, rect) # changes the rect
 				else
 					bitmap.blt(px, py, tileset, rect)
 				end
 			else
+				@visibleAutotileIds[id] = true if @visibleAutotileIds # Fire Ash repaints only these
 				tile = @autotileInfo[id]
 				if !tile
 					frame = autotileFrame(id)
 					next if frame < 0
+					frame = 0 if (@framecount[id / 48 - 1] || 0) < 2 # animations off (Unbreakable Ties)
 					tile = Bitmap.new(TILE, TILE)
 					bltAutotile(tile, 0, 0, id, frame)
 					@autotileInfo[id] = tile
@@ -3278,10 +3290,39 @@ module RetrodexMapLayer
 		end
 	end
 
+	# Water that mirrors is not on the ground: it goes under the reflections.
+	# Solar Light draws it on the ground too where nothing moves.
+	def retrodex_under?(x, y, id)
+		return false unless @terrain_tags
+		unless @retrodex_tags.equal?(@terrain_tags)
+			@retrodex_tags = @terrain_tags
+			@retrodex_mirrors = {}
+		end
+		mirrors = @retrodex_mirrors.fetch(id) { @retrodex_mirrors[id] = retrodex_mirrors?(@terrain_tags[id]) }
+		mirrors && (!@kleinTilesInfo || retrodex_moves?(x, y))
+	end
+
+	def retrodex_mirrors?(tag)
+		if defined?(GameData::TerrainTag)
+			GameData::TerrainTag.try_get(tag).shows_reflections
+		elsif defined?(PBTerrain) && PBTerrain.respond_to?(:hasReflections?)
+			PBTerrain.hasReflections?(tag)
+		end ? true : false
+	end
+
+	# Solar Light: ground of the tileset that moves, from a tileset of its own.
+	def retrodex_klein(bitmap, px, py, id)
+		_, frames = @kleinTilesInfo.reverse_each.find { |tile, _| tile + 384 == id }
+		return false unless frames
+		bitmap.blt(px, py, @animateTilesetBitmap, kleinTileRects(kleinTileFrame(frames) + 384))
+		true
+	end
+
 	def retrodex_moves?(x, y)
 		@map_data.zsize.times.any? do |z|
 			id = @map_data[x, y, z]
-			id && id >= 48 && id < 384 && @priorities[id] == 0 && (@framecount[id / 48 - 1] || 0) >= 2
+			next if !id || id < 48 || @priorities[id] != 0
+			id < 384 ? (@framecount[id / 48 - 1] || 0) >= 2 : @kleinTilesInfo && isKleinTile?(id)
 		end
 	end
 
@@ -3298,7 +3339,8 @@ module RetrodexMapLayer
 			at = [@prioautotiles.size, x1, y1]
 			unless @retrodex_moving_at == at
 				@retrodex_moving_at = at
-				@retrodex_moving = @prioautotiles.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
+				places = @prioautotiles.is_a?(Hash) ? @prioautotiles.keys : @prioautotiles
+				@retrodex_moving = places.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
 			end
 			cells = @retrodex_moving
 		else
@@ -3308,24 +3350,27 @@ module RetrodexMapLayer
 		seen, @retrodex_waiting = cells.partition do |x, y|
 			x * TILE > @ox - 2 * TILE && x * TILE < right && y * TILE > @oy - 2 * TILE && y * TILE < bottom
 		end
-		seen.each { |x, y| retrodex_draw_again(b, x, y) }
+		retrodex_draw_again(b, seen)
 		@retrodex_painted = Graphics.frame_count
 		true
 	rescue StandardError => e
 		retrodex_as_before(e)
 	end
 
-	def retrodex_draw_again(bitmap, x, y)
-		px, py = x * TILE - @oxLayer0, y * TILE - @oyLayer0
-		return if px <= -TILE || py <= -TILE || px >= bitmap.width || py >= bitmap.height
-		bitmap.fill_rect(px, py, TILE, TILE, Color.new(0, 0, 0, 0))
-		retrodex_draw(bitmap, x, y, px, py)
+	# All cleared first: the engine draws faster in places it knows are empty,
+	# and one cleared just before its own picture does not count as such.
+	def retrodex_draw_again(bitmap, cells)
+		none = Color.new(0, 0, 0, 0)
+		cells = cells.map { |x, y| [x, y, x * TILE - @oxLayer0, y * TILE - @oyLayer0] }
+		cells.reject! { |_, _, px, py| px <= -TILE || py <= -TILE || px >= bitmap.width || py >= bitmap.height }
+		cells.each { |_, _, px, py| bitmap.fill_rect(px, py, TILE, TILE, none) }
+		cells.each { |x, y, px, py| retrodex_draw(bitmap, x, y, px, py) }
 	end
 
 	def retrodex_ground_out_of_sight
 		return if !@retrodex_waiting || @retrodex_waiting.empty? || @retrodex_painted == Graphics.frame_count
 		return @retrodex_waiting = nil unless retrodex_layer_ready?
-		@retrodex_waiting.shift(A_FRAME).each { |x, y| retrodex_draw_again(@layer0.bitmap, x, y) }
+		retrodex_draw_again(@layer0.bitmap, @retrodex_waiting.shift(A_FRAME))
 	rescue StandardError => e
 		retrodex_as_before(e)
 	end
@@ -3340,7 +3385,7 @@ module RetrodexMapLayer
 	NEEDED = %i[refreshLayer0 update dispose shown? autotileFrame autotileNumFrames bltAutotile repaintAutotiles]
 
 	module Moves
-		def refreshLayer0(autotiles = false)
+		def refreshLayer0(autotiles = false, *)
 			if autotiles
 				return true if shown? && retrodex_moving_ground
 			else
