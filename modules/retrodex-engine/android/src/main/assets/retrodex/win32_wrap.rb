@@ -9266,6 +9266,55 @@ module RetrodexBattlePictures
 end
 # <<< retrodex-battle-pictures
 
+# >>> retrodex-outline (tested by modules/retrodex-engine/test/retrodex_outline_test.rb)
+# Pokemon Xenoverse draws a white outline around the Pokemon chosen in the party
+# and in the boxes: five copies, then every point of the picture asked to the
+# engine, 8100 of them for 90x90, once for each step of its animation. Here the
+# points are read together, changed and given back together: the same picture.
+module RetrodexOutline
+	SCAN = /^([ \t]*)for y in 0\.\.\.bmp\.height[ \t]*\r?\n[ \t]*for x in 0\.\.\.bmp\.width[ \t]*\r?\n[ \t]*pixel[ \t]*=[ \t]*self\.bitmap\.get_pixel\(x,[ \t]*y\)[ \t]*\r?\n[ \t]*if pixel\.alpha[ \t]*>[ \t]*0 && pixel\.alpha[ \t]*<[ \t]*255[ \t]*\r?\n[ \t]*self\.bitmap\.set_pixel\(x,[ \t]*y,[ \t]*c1\)[ \t]*\r?\n[ \t]*end[ \t]*\r?\n[ \t]*end[ \t]*\r?\n[ \t]*end[ \t]*(?=\r?$)/
+
+	class << self
+		def fix(src)
+			return nil if !src.is_a?(String) || src.include?('RetrodexOutline')
+			out = src.gsub(SCAN) { "#{$1}RetrodexOutline.solid(self.bitmap, c1)" }
+			out == src ? nil : out
+		end
+
+		# Every point neither empty nor full takes the color.
+		def solid(bitmap, color)
+			return one_by_one(bitmap, color) unless whole?(bitmap)
+			point = [color.red, color.green, color.blue, color.alpha].map { |v| v.to_i.clamp(0, 255) }.pack('C4').unpack1('V')
+			changed = false
+			points = bitmap.raw_data.unpack('V*')
+			points.map! do |v|
+				alpha = v >> 24
+				next v if alpha == 0 || alpha == 255
+				changed = true
+				point
+			end
+			bitmap.raw_data = points.pack('V*') if changed
+		end
+
+		private
+
+		def whole?(bitmap)
+			bitmap.respond_to?(:raw_data) && bitmap.respond_to?(:raw_data=) &&
+				!(bitmap.respond_to?(:animated?) && bitmap.animated?) && !(bitmap.respond_to?(:hires) && bitmap.hires)
+		end
+
+		def one_by_one(bitmap, color)
+			bitmap.height.times do |y|
+				bitmap.width.times do |x|
+					alpha = bitmap.get_pixel(x, y).alpha
+					bitmap.set_pixel(x, y, color) if alpha > 0 && alpha < 255
+				end
+			end
+		end
+	end
+end
+# <<< retrodex-outline
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # >>> retrodex-steady-waiter (tested by modules/retrodex-engine/test/retrodex_steady_waiter_test.rb)
 # Elite Battle: DX (Re:Union and others) paces its battle animations by the
@@ -9523,6 +9572,10 @@ module RetrodexEssentialsFixes
 		RetrodexBattlePictures.fix(src)
 	end
 
+	def self.fix_outline(src)
+		RetrodexOutline.fix(src)
+	end
+
 	def self.fix_map_ground(src)
 		RetrodexMapLayer.fix(src)
 	end
@@ -9538,6 +9591,7 @@ module RetrodexEssentialsFixes
 		[:fix_empty_tiles, 'empty tiles past the edge of the map left alone'],
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
+		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
 		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
 		[:fix_commands_with_help, 'command window closes its message state'],
