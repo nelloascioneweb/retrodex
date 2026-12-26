@@ -4109,6 +4109,61 @@ module RetrodexXeno
 		end
 	end
 
+	# Pictures of the game's pages with keys of a PC keyboard drawn in them:
+	# picture => its size, then for each key the box to clear (x, y, w, h), the
+	# column whose colours fill it (nil: nothing behind the key) and the phone
+	# button that does the same job there.
+	KEY_PICTURES = {
+		'OptionsNew/lowerbar' => [512, 32, [104, 0, 32, 32, 103, 'SELECT'], [282, 0, 32, 32, 281, 'Y'], [475, 0, 32, 32, 474, 'B']],
+		'BagNew/LowerBar' => [512, 32, [104, 0, 32, 32, 103, 'X'], [255, 0, 44, 32, 254, 'SELECT'], [467, 0, 32, 32, 466, 'B']],
+		'StorageNew/lowerbar' => [512, 32, [104, 0, 32, 32, 103, 'SELECT'], [282, 0, 32, 32, 281, 'Y'], [476, 0, 32, 32, 475, 'B']],
+		'StorageNew/ActionsBar' => [512, 36, [476, 4, 36, 28, 470, 'B']],
+		'StorageNew/Topbar' => [276, 32, [34, 0, 22, 32, 33, 'L'], [220, 0, 22, 32, 219, 'R']],
+		'SummaryNew/LowerBar' => [512, 31, [467, 0, 32, 31, 466, 'B']],
+		'PartyNew/LowerBanner' => [512, 32, [336, 0, 29, 32, 335, 'A'], [468, 0, 29, 32, 467, 'B']],
+		'PartyNew/ConfirmButton' => [32, 32, [0, 0, 32, 32, nil, 'X']],
+		'DexNew/PokeDex_overlay' => [512, 384, [282, 344, 32, 32, 281, 'Y'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/RetroDex_overlay' => [512, 384, [282, 344, 32, 32, 281, 'Y'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/XenoDex_overlay' => [512, 384, [282, 344, 32, 32, 281, 'Y'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/Info_lowerBar' => [512, 384, [104, 344, 32, 32, 103, 'X'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/Xenodex_button' => [31, 31, [0, 0, 31, 31, nil, 'X']],
+		'DexNew/Info_Shiny' => [31, 31, [0, 0, 31, 31, nil, 'Y']],
+		'Movelearner/ui' => [512, 384, [479, 349, 32, 33, 478, 'B']],
+		'MN/interface' => [512, 384, [480, 348, 23, 23, 479, 'B']],
+		'NewMenu/MysteryGift' => [99, 43, [57, 7, 26, 30, 56, 'Y']],
+		'EBS/Xenoverse/MEGA_NOTSELECTED' => [53, 29, [7, 5, 14, 19, 6, 'X']],
+		'EBS/Xenoverse/MEGA_SELECTED' => [53, 29, [7, 5, 14, 19, 6, 'X']],
+		'trcardbar' => [512, 28, [480, 3, 23, 23, 479, 'X']],
+		'trcardbarx' => [512, 28, [480, 3, 23, 23, 479, 'B']],
+	}
+
+	def self.key_picture(name)
+		%r{(\A|[/\\])#{name.split('/').map { |part| Regexp.escape(part) }.join('[/\\\\]')}(\.png)?\z}i
+	end
+
+	# A copy of the game with other pictures keeps them: the size must match.
+	def self.draw_keys(b, width, height, keys)
+		return if RetrodexControls.keyboard? || b.width != width || b.height != height
+		font = b.font
+		kept = [font.name, font.size, font.bold, font.color]
+		keys.each do |x, y, w, h, from, button|
+			b.clear unless from
+			# Never filled with nothing (alpha 0): the engine then takes the picture
+			# for empty and writes the labels without the bar behind them.
+			(from ? h : 0).times do |row|
+				c = b.get_pixel(from, y + row)
+				b.fill_rect(x, y + row, w, 1, Color.new(c.red, c.green, c.blue, [c.alpha, 1].max))
+			end
+			mx, my = x + w / 2, y + h / 2
+			case button
+			when 'SELECT' then RetrodexControls.pill(b, x + 3, my - 11, 48, 22, button)
+			when 'L', 'R' then RetrodexControls.pill(b, mx - 11, my - 11, 22, 22, button)
+			else RetrodexControls.button(b, mx - 12, my - 12, button, 24)
+			end
+		end
+		font.name, font.size, font.bold, font.color = kept
+	end
+
 	# Copies of the game as released (not the source repository) load their
 	# scripts from Data/Scripts.xvd: Main's load_scripts reads it with
 	# Marshal.load ([[id, title, zlib of the code in base64], ...]) and
@@ -4295,6 +4350,9 @@ module RetrodexXeno
 		RetrodexSource.patch_file('229_NewCommandScreen.rb', 'Xenoverse: phone controls screen', CMD_SCREEN)
 		CMD_PAGES.each_with_index do |re, page|
 			RetrodexControls.modify_picture(re) { |b| draw_cmd(b, page) }
+		end
+		KEY_PICTURES.each do |name, (width, height, *keys)|
+			RetrodexControls.modify_picture(key_picture(name)) { |b| draw_keys(b, width, height, keys) }
 		end
 		# The file name has an accent: register it in both encodings, as the
 		# loader may hand the path over as UTF-8 or as raw bytes.

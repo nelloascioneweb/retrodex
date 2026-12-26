@@ -17,8 +17,8 @@ module System
   def self.puts(s) LOG << s.to_s end
 end
 class Color
-  attr_reader :red, :green, :blue
-  def initialize(r, g, b, a = 255) @red, @green, @blue = r, g, b end
+  attr_reader :red, :green, :blue, :alpha
+  def initialize(r, g, b, a = 255) @red, @green, @blue, @alpha = r, g, b, a end
 end
 module Input
   A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; ALT = 23; D = 31; E = 32; CTRL = 33
@@ -544,6 +544,65 @@ class RetrodexGamesTest < Minitest::Test
     assert_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page1"
     assert_match RetrodexXeno::CMD_PAGES[1], "Graphics\\Pictures\\NewCmd\\page2.png"
     refute_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page2"
+  end
+
+  # A picture that only remembers what is drawn on it.
+  class KeyPicture
+    Font = Struct.new(:name, :size, :bold, :color)
+    attr_reader :width, :height, :rows, :drawn, :font
+    def initialize(width, height) @width, @height, @rows, @drawn, @font = width, height, [], [], Font.new("Barlow", 22, true, :white) end
+    def clear() @rows.clear end
+    def fill_rect(x, y, w, h, color) @rows << [x, y, w, h, color] end
+    def get_pixel(_x, y) Color.new(10, 20, 30, y.zero? ? 0 : 128) end
+  end
+
+  def with_drawn_buttons
+    saved = %i[button pill].to_h { |m| [m, RetrodexControls.method(m)] }
+    RetrodexControls.define_singleton_method(:button) { |b, x, y, label, size = 40, name = nil| b.drawn << [label, x, y, size, size] }
+    RetrodexControls.define_singleton_method(:pill) { |b, x, y, w, h, label, name = nil| b.drawn << [label, x, y, w, h] }
+    yield
+  ensure
+    saved.each { |m, body| RetrodexControls.define_singleton_method(m, body) }
+  end
+
+  def test_xenoverse_pictures_with_keys
+    names = RetrodexXeno::KEY_PICTURES
+    assert_match RetrodexXeno.key_picture("OptionsNew/lowerbar"), "Graphics/Pictures/OptionsNew/lowerbar"
+    assert_match RetrodexXeno.key_picture("DexNew/Info_Shiny"), "Graphics\\Pictures\\DexNew\\info_shiny.png"
+    refute_match RetrodexXeno.key_picture("trcardbar"), "Graphics/Pictures/trcardbarx"
+    refute_match RetrodexXeno.key_picture("OptionsNew/lowerbar"), "Graphics/Pictures/StorageNew/lowerbar"
+    with_drawn_buttons do
+      names.each do |name, (width, height, *keys)|
+        b = KeyPicture.new(width, height)
+        RetrodexXeno.draw_keys(b, width, height, keys)
+        assert_equal keys.map(&:last), b.drawn.map(&:first), name
+        b.drawn.each do |label, x, y, w, h|
+          assert x >= 0 && y >= 0 && x + w <= width && y + h <= height, "#{name}: #{label} out of the picture"
+        end
+        b.rows.each { |x, y, w, h, _| assert x >= 0 && y >= 0 && x + w <= width && y + h <= height, name }
+        # A row of nothing would make the engine take the bar for empty.
+        b.rows.each { |*, color| assert_operator color.alpha, :>=, 1, name }
+        keys.each { |x, _, w, _, from, _| refute (x...x + w).cover?(from), "#{name}: background taken from the key" if from }
+      end
+      # Default, save, back in the options: SELECT, Y, B on the phone.
+      b = KeyPicture.new(512, 32)
+      _, _, *keys = names["OptionsNew/lowerbar"]
+      RetrodexXeno.draw_keys(b, 512, 32, keys)
+      assert_equal %w[SELECT Y B], b.drawn.map(&:first)
+      # Another picture under that name stays as the game drew it.
+      other = KeyPicture.new(640, 40)
+      RetrodexXeno.draw_keys(other, 512, 32, keys)
+      assert_empty other.rows + other.drawn
+      # So do the keys of a PC with a keyboard, which are the right ones.
+      begin
+        $RETRODEX_DESKTOP = true
+        b = KeyPicture.new(512, 32)
+        RetrodexXeno.draw_keys(b, 512, 32, keys)
+        assert_empty b.rows + b.drawn
+      ensure
+        $RETRODEX_DESKTOP = nil
+      end
+    end
   end
 
   def test_xenoverse_text_entry
