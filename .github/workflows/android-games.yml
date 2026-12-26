@@ -53,7 +53,7 @@ jobs:
           cd engine/android/test/games
           [ "$GITHUB_EVENT_NAME" = push ] && WANTED=$(grep -v '^#' GAMES | tr '\n' ' ' || true)
           gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[] | "\(.name) \(.size)"' > /tmp/names.txt
-          ALL=$(cut -d' ' -f1 /tmp/names.txt | sed -nE 's/^(.+)\.(zip|rar|7z|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
+          ALL=$(cut -d' ' -f1 /tmp/names.txt | sed -nE 's/^(.+)\.(zip|rar|7z|gba|nds)\.enc(\.part00)?$/\1/p' | grep -vE -- '-(patch|test)$' | sort -u)
           echo "in the store:"; awk '{ sub(/\..*/, "", $1); size[$1] += $2 } END { for (g in size) printf "  %s %d MB\n", g, size[g] / 1e6 }' /tmp/names.txt | sort
           if [ -n "${WANTED// /}" ]; then
             for g in $WANTED; do echo "$ALL" | grep -qx "$g" || { echo "::error::no game called $g"; exit 1; }; done
@@ -169,7 +169,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 6144M
-          disk-size: 14G
+          disk-size: 20G
           emulator-options: -no-snapshot -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none -dns-server 127.0.0.1
           script: node engine/android/test/games/run.mjs games-test.apk ${{ matrix.game }} source
       - name: Clean up

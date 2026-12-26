@@ -9,6 +9,7 @@
  * picture, no file and no words of the game go in it (lines.mjs).
  *   node engine/android/test/games/run.mjs app.apk <slug> <source folder>
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +56,50 @@ async function pick(name) {
   }
 }
 
+/** What the screen looks like, without keeping it: colours in a grid of points. */
+function look() {
+  const raw = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 1 << 27 });
+  const [w, h] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
+  const head = raw.length - w * h * 4;
+  const points = [];
+  // The middle of the screen: the buttons are at the sides or below.
+  for (let y = 0.1; y < 0.5; y += 0.02) for (let x = 0.3; x < 0.7; x += 0.02) {
+    points.push(raw.readUInt32LE(head + (Math.floor(y * h) * w + Math.floor(x * w)) * 4) & 0xffffff);
+  }
+  return points;
+}
+
+/** A GBA or DS game: it draws, answers to the buttons, and goes on from where it was left. */
+async function handheld(folder, info) {
+  const key = async (k) => { sh(`input keyevent KEYCODE_BUTTON_${k}`); await wait(700); };
+  const emu = () => sh(`pidof ${APP}:emu || true`).trim();
+  const open = () => sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath '${folder}' --es rom '${folder}/${info.rom}' --es system ${info.system} --es title Test${info.system === 'nds' ? " --es variables 'melonds_jit_enable=disabled'" : ''}`);
+  const resume = () => sh(`find ${FILES}/saves -name resume.state -size +0 2>/dev/null || true`).trim();
+  for (const part of ['start', 'reopen']) {
+    console.log(`--- ${part}`);
+    sh('logcat -c -b all');
+    open();
+    const looks = [];
+    for (let i = 0; i < 24; i++) {
+      await key(i % 4 === 3 ? 'START' : 'A');
+      await wait(1800);
+      looks.push(look());
+    }
+    const colors = Math.max(...looks.map((l) => new Set(l).size));
+    const changes = looks.filter((l, i) => i && l.some((c, k) => c !== looks[i - 1][k])).length;
+    console.log(`${part}: up to ${colors} colours, ${changes} changes`);
+    rows.push(`step\t${part}: the emulator ${emu() ? 'is running' : 'CLOSED'}, the picture ${colors > 3 ? 'is there' : 'is EMPTY'} and ${changes > 1 ? 'changes' : 'is STILL'}`);
+    const said = adb('logcat', '-d', '-s', 'Retrodex[Handheld]:E').split('\n').filter((l) => / E /.test(l)).length;
+    if (said) rows.push(`step\t${part}: ${said} errors in the log`);
+    if (!emu()) why();
+    sh('input keyevent HOME');
+    await wait(5000);
+    rows.push(`step\t${part}: the point to go on from ${resume() ? 'is kept' : 'is NOT kept'}`);
+    sh(`am force-stop ${APP}`);
+    await wait(2000);
+  }
+}
+
 const notes = () => {
   const file = sh(`find ${FILES}/games -maxdepth 4 -name retrodex.json 2>/dev/null || true`).trim().split('\n')[0];
   if (!file) return null;
@@ -87,9 +132,11 @@ async function importGame() {
   await wait(15_000);
   console.log(`imported in ${Math.round((Date.now() - start) / 1000)} s`);
   sh(`am force-stop ${APP}; rm -f /sdcard/Download/*`);
+  const [file, info] = notes();
+  if (info.system) return { folder: file.replace(/\/[^/]*$/, ''), info };
   const ini = sh(`find ${FILES}/games -maxdepth 5 -iname Game.ini`).trim().split('\n').filter(Boolean);
   if (!ini.length) throw new Error('no Game.ini after the import');
-  return ini.sort((a, b) => a.split('/').length - b.split('/').length)[0].trim().replace(/\/[^/]*$/, '');
+  return { folder: ini.sort((a, b) => a.split('/').length - b.split('/').length)[0].trim().replace(/\/[^/]*$/, ''), info };
 }
 
 function preload(part) {
@@ -167,8 +214,9 @@ async function run(part, folder, minutes) {
 
 try {
   await install(apk);
-  const folder = await importGame();
-  for (const [part, minutes] of [['start', 6], ['maps', 25], ['reopen', 6], ['play', 25]]) await run(part, folder, minutes);
+  const { folder, info } = await importGame();
+  if (info.system) await handheld(folder, info);
+  else for (const [part, minutes] of [['start', 6], ['maps', 25], ['reopen', 6], ['play', 25]]) await run(part, folder, minutes);
 } catch (e) {
   problem(`the round stopped: ${String(e.message).split('. There is:')[0].split('\n')[0].slice(0, 300)}`);
   why();
