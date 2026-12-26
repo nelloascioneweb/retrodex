@@ -243,10 +243,10 @@ export const CREATURE_HINT = {
 
 export const NEWS = [
   { v: '0.2.22', d: '2026-12-26', items: [
-    ['Giochi RPG Maker a velocità 2x e 3x, con un tasto sullo schermo o F sul computer', 'La velocità nuova c’è nei giochi che non ne hanno già una loro', 'Corretto un difetto che poteva rovinare i salvataggi GBA riprendendo la partita', 'Nuovi giochi compatibili'],
-    ['RPG Maker games at 2x and 3x speed, with an on-screen button or F on a computer', 'The new speed is there in games without one of their own', 'Fixed a fault that could damage GBA saves when you resumed a game', 'More games supported'],
-    ['Juegos de RPG Maker a velocidad 2x y 3x, con un botón en pantalla o F en el ordenador', 'La nueva velocidad está en los juegos que no tienen ya la suya', 'Corregido un fallo que podía dañar las partidas guardadas de GBA al reanudar el juego', 'Nuevos juegos compatibles'],
-    ['Jeux RPG Maker en vitesse 2x et 3x, avec un bouton à l’écran ou F sur ordinateur', 'La nouvelle vitesse est là dans les jeux qui n’ont pas déjà la leur', 'Correction d’un défaut qui pouvait abîmer les sauvegardes GBA à la reprise d’une partie', 'De nouveaux jeux compatibles']] },
+    ['Giochi RPG Maker senza una velocità propria: ora 2x e 3x, con un tasto sullo schermo o F sul computer', 'Su Android, corretta la chiusura all’avvio di alcuni giochi con lettere accentate nel nome', 'Corretto un difetto che poteva rovinare i salvataggi GBA riprendendo la partita', 'Nuovi giochi compatibili'],
+    ['RPG Maker games without a speed option of their own: now 2x and 3x, with an on-screen button or F on a computer', 'On Android, fixed some games with accented letters in their name closing at start', 'Fixed a fault that could damage GBA saves when you resumed a game', 'More games supported'],
+    ['Juegos de RPG Maker sin velocidad propia: ahora 2x y 3x, con un botón en pantalla o F en el ordenador', 'En Android, corregido el cierre al iniciar de algunos juegos con letras acentuadas en el nombre', 'Corregido un fallo que podía dañar las partidas guardadas de GBA al reanudar el juego', 'Nuevos juegos compatibles'],
+    ['Jeux RPG Maker sans vitesse propre : maintenant 2x et 3x, avec un bouton à l’écran ou F sur ordinateur', 'Sur Android, correction de la fermeture au lancement de certains jeux avec des lettres accentuées dans leur nom', 'Correction d’un défaut qui pouvait abîmer les sauvegardes GBA à la reprise d’une partie', 'De nouveaux jeux compatibles']] },
   { v: '0.2.21', d: '2026-12-25', items: [
     ['Nei giochi DS sposti, ingrandisci e inverti i due schermi, su telefono e tablet', 'In verticale gli schermi DS partono più in basso, sotto la fotocamera', 'Giochi GBA e DS a velocità 2x e 3x'],
     ['In DS games you can move, resize and swap the two screens, on phones and tablets', 'Held upright, the DS screens start lower, below the camera', 'GBA and DS games at 2x and 3x speed'],
