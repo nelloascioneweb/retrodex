@@ -30,9 +30,14 @@ on:
         description: "Then play the games of each group in turn, without closing the app"
         type: boolean
         default: false
+      app_run:
+        description: "Run of this workflow whose app to use, instead of building one"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read # the app of another run (input app_run)
 
 env:
   GAMES_REPO: nelloascioneweb/retrodex-test-files
@@ -71,6 +76,7 @@ jobs:
           echo "lanes=$(echo "$ALL" | jq -R . | jq -sc 'map(select(length>0)) as $g | [range(0; ($g|length); 3)] | map(. as $i | $g[$i:$i+3] | join(" "))')" >> "$GITHUB_OUTPUT"
 
   build:
+    if: ${{ !inputs.app_run }}
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
     runs-on: macos-26
     timeout-minutes: 90
@@ -107,8 +113,10 @@ jobs:
 
   game:
     needs: [list, build]
-    if: needs.list.outputs.games != '[]'
-    runs-on: macos-26
+    if: ${{ !cancelled() && needs.list.result == 'success' && needs.list.outputs.games != '[]' && (needs.build.result == 'success' || inputs.app_run) }}
+    # Only a build needs macos-26, whose Macs are often all taken: GitHub cancels
+    # a job that waits too long for one.
+    runs-on: ${{ inputs.app_run && 'macos-15' || 'macos-26' }}
     timeout-minutes: 355
     strategy:
       fail-fast: false
@@ -120,6 +128,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: retrodex-sim-app
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Start a simulator
         run: |
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
