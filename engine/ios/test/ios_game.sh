@@ -7,6 +7,8 @@
 #
 # Needs DEVICE, GAMES_REPO, GAMES_TOKEN, KEY, KEY2 and Retrodex.app in the
 # current folder. The app is installed fresh, so every game starts clean.
+#
+# KEEP=true leaves the app and its games installed, for ios_switch.sh.
 set -uo pipefail
 GAME=$1
 APP=io.github.nelloascioneweb.retrodex
@@ -19,6 +21,7 @@ DATA=
 cleanup() {
   # Never keep the game files.
   rm -rf "$ROOT/games" "$ROOT/enc" "$ROOT"/key*.txt
+  if [ "${KEEP:-}" = true ]; then [ -n "$DATA" ] && rm -rf "$DATA/tmp"/*; return 0; fi
   [ -n "$DATA" ] && rm -rf "$DATA/tmp" "$DATA/Library/Application Support/retrodex/games"
   xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
 }
@@ -54,8 +57,10 @@ for z in games/*; do shasum -a 256 "$z"; done
 endstep
 
 step "import and play"
-xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
-xcrun simctl install "$DEVICE" Retrodex.app
+if [ "${KEEP:-}" != true ] || ! xcrun simctl get_app_container "$DEVICE" $APP >/dev/null 2>&1; then
+  xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
+  xcrun simctl install "$DEVICE" Retrodex.app
+fi
 xcrun simctl launch "$DEVICE" $APP; sleep 8
 xcrun simctl terminate "$DEVICE" $APP || true
 DATA=$(xcrun simctl get_app_container "$DEVICE" $APP data)
@@ -98,11 +103,44 @@ echo "--- stderr"; tail -100 "$SHOTS/stderr.txt" || true
 echo "--- app log (Retrodex lines)"; grep -i "retrodex\|ruby\|error" "$OUT/app.log" | tail -150 || true
 rm -rf "$DATA/tmp"/*.zip "$DATA/tmp"/*.rar
 GAME_PATH=$(sed -n 's/^\[retrodex\] import ok: //p' "$SHOTS/stdout.txt" | tail -1)
+echo "$GAME_PATH" > "$OUT/path.txt"
 endstep
 grep -q "import ok" "$SHOTS/stdout.txt" || { echo "$GAME: import failed"; RESULT=1; }
 
 RESULT=${RESULT:-0}
-if [ $RESULT = 0 ]; then
+# The player leaves the game from its menu and opens it again from the Library:
+# on iPhone the same Ruby runs every start. A is pressed, so the game gets past
+# its title. Nello's iPad closed the app here (26/12): no test had done it.
+if [ $RESULT = 0 ] && [ -z "${QA_ONLY:-}" ] && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
+  TIMES=${REOPEN_TIMES:-6}
+  step "leave and open again, $TIMES times"
+  xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
+  SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME_PATH" SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=$TIMES \
+  SIMCTL_CHILD_RETRODEX_TEST_RPG_EXIT=${REOPEN_SECONDS:-35} SIMCTL_CHILD_RETRODEX_TEST_PRESS_A=9999 \
+  SIMCTL_CHILD_MallocScribble=1 SIMCTL_CHILD_MallocPreScribble=1 \
+    xcrun simctl launch --stdout="$SHOTS/reopen.txt" --stderr="$SHOTS/reopen-err.txt" "$DEVICE" $APP
+  ENDS=0
+  for i in $(seq 1 $((TIMES * 20))); do
+    sleep 5
+    ENDS=$(cat "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt" 2>/dev/null | grep -c "\[Retrodex\] game ended")
+    [ "$ENDS" -ge "$TIMES" ] && break
+    pgrep -f "Retrodex.app/Retrodex" >/dev/null || break
+  done
+  echo "$GAME: opened and left $ENDS of $TIMES times"
+  # A game that stops with an error can still be left: it is a failure too.
+  if "$(dirname "$0")/game_errors.sh" "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt"; then
+    echo "$GAME: stopped with an error"; RESULT=1
+  fi
+  if [ "$ENDS" -lt "$TIMES" ]; then
+    RESULT=1
+    pgrep -f "Retrodex.app/Retrodex" >/dev/null && echo "$GAME: stuck while opening it again" || echo "$GAME: the app closed while opening it again"
+    tail -60 "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt"
+    sleep 20 # the crash report is written a little later
+  fi
+  xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
+  endstep
+fi
+if [ $RESULT = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
   step "compatibility check (maps, battles, menus, sounds, images)"
   mkdir -p "$OUT/qa"
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.
@@ -117,7 +155,7 @@ if [ $RESULT = 0 ]; then
     rm -f "$OUT/qa-app.log"
     echo "--- problems"; cat "$OUT/qa/problems.txt" 2>/dev/null || echo none
     # What the artifact holds, also in the job log: errors, the flight speed.
-    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt "$OUT"/qa/*/speed.txt "$OUT"/qa/speed/fatal.txt; do
+    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt "$OUT"/qa/*/speed.txt "$OUT"/qa/*/walk.txt "$OUT"/qa/*/battle.txt "$OUT"/qa/battle/play.txt "$OUT"/qa/battle/fatal.txt "$OUT"/qa/speed/fatal.txt; do
       [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -${QA_LINES:-60} "$f"; }
     done
     find "$OUT/qa" \( -name 'flight_*.png' -o -name 'speed_*.png' \) | while read -r png; do

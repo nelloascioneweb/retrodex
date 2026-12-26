@@ -101,3 +101,215 @@ module QA
 		end
 	end
 end
+
+# Single frames that come late while the player walks, seen as a jerk ("walk").
+# The average hides them: Opalo on Nello's iPad ran at 36.5-39 of 40 frames per
+# second with half of each frame to spare. Results in walk.txt, for the first
+# map and the ones with the most events:
+#   how long the scripts of a frame take: the usual one, one in 20, one in 100,
+#   the longest; how many are over 3 times the usual, how many of those had
+#   Ruby freeing memory, and how many came at the end of a step.
+# Then the same walk with and without the characters far off the screen
+# (retrodex-far-sprites in the preload), in turn, so that a busy computer slows
+# both down.
+# Then the same walk with every call timed (slower, so only to compare calls):
+# what the longest frames were doing.
+module QA
+	class << self
+		def walk_maps
+			most = map_ids.sort_by { |i| -load_data(format('Data/Map%03d.rxdata', i)).events.size }.first(3)
+			[$game_map.map_id, *most].uniq
+		end
+
+		def walk_to(id)
+			map = load_data(format('Data/Map%03d.rxdata', id))
+			$game_temp.player_new_map_id = id
+			$game_temp.player_new_x = map.width / 2
+			$game_temp.player_new_y = map.height / 2
+			$game_temp.player_new_direction = 2
+			$scene.transfer_player
+			$game_temp.transition_processing = false
+			Graphics.transition(0)
+		end
+
+		# Each frame: [ms of the scripts, ms freeing memory, end of a step?]
+		def walk_frames(count)
+			$game_player.instance_variable_set(:@through, true)
+			frames = Array.new(count)
+			count.times do |i|
+				$qa_dir = (i / 90).even? ? 4 : 6
+				Graphics.qa_update
+				Input.update
+				at = [$game_player.x, $game_player.y]
+				gc, t = GC.stat(:time), speed_clock
+				yield true if block_given?
+				$scene.update
+				yield false if block_given?
+				frames[i] = [(speed_clock - t) * 1000, GC.stat(:time) - gc, at != [$game_player.x, $game_player.y]]
+			end
+			frames
+		ensure
+			$qa_dir = nil
+		end
+
+		def walk_sprites
+			times = { false => [], true => [] }
+			6.times do |i|
+				RetrodexFarSprites.instance_variable_set(:@off, i.even?)
+				times[i.odd?].concat(walk_frames(180).map(&:first))
+			end
+			times.each do |skip, list|
+				list.sort!
+				log('walk', format('  %s: scripts %.1f ms, one in 20 %.1f, one in 100 %.1f',
+					skip ? 'far characters left alone' : 'every character updated', *[2, 1.0 / 0.95, 1.0 / 0.99].map { |n| list[(list.size / n).to_i] }))
+			end
+		ensure
+			RetrodexFarSprites.instance_variable_set(:@off, false)
+		end
+
+		def walk_calls(count)
+			main, stack, totals, kept = Thread.current, [], nil, []
+			# Over all the frames: time in the method itself, and how many calls.
+			own, calls = Hash.new(0), Hash.new(0)
+			tp = TracePoint.new(:call, :c_call, :return, :c_return) do |e|
+				next unless totals && Thread.current == main
+				if e.event == :call || e.event == :c_call
+					stack << [speed_clock, 0]
+				elsif (from, inside = stack.pop)
+					ms = (speed_clock - from) * 1000
+					stack[-1][1] += ms if stack[-1]
+					key = [e.defined_class, e.method_id]
+					own[key] += ms - inside
+					calls[key] += 1
+					totals["#{e.defined_class}##{e.method_id}"] += ms if ms > 0.2
+				end
+			end
+			begin
+				frames = walk_frames(count) do |start|
+					if start
+						stack.clear
+						totals = Hash.new(0)
+						tp.enable
+					else
+						tp.disable
+						kept << totals
+						totals = nil
+					end
+				end
+			ensure
+				tp.disable
+			end
+			log('walk', '  a frame, in the method itself (slower than in play):')
+			own.sort_by { |_, v| -v }.first(30).each do |k, v|
+				log('walk', format('    %6.2f ms %7.1f calls  %s#%s', v / count, calls[k].to_f / count, *k))
+			end
+			frames.each_index.sort_by { |i| -frames[i][0] }.first(2).each do |i|
+				log('walk', format('  frame %d: %.1f ms, memory %d ms%s', i, *frames[i].first(2), frames[i][2] ? ', end of a step' : ''))
+				kept[i].sort_by { |_, v| -v }.first(14).each { |k, v| log('walk', format('    %6.1f ms  %s', v, k)) }
+			end
+		end
+
+		def part_walk
+			setup_game
+			Object.class_eval { def pbGetTimeNow; Time.local(2026, 12, 25, 12, 30, 0); end }
+			Input.singleton_class.prepend(Module.new do
+				%i[dir4 dir8].each { |m| define_method(m) { $qa_dir || super() } }
+			end)
+			walk_maps.each do |id|
+				log('cur', "walk #{id}")
+				walk_to(id)
+				walk_frames(60)
+				frames = walk_frames(900)
+				times = frames.map(&:first).sort
+				usual = times[times.size / 2]
+				late = frames.select { |f| f[0] > [usual * 3, 10].max }
+				log('walk', format("map %d, %d events: scripts %.1f ms, one in 20 %.1f, one in 100 %.1f, longest %.1f; late %d of %d, %d freeing memory (to %d ms), %d at the end of a step",
+					id, $game_map.events.size, usual, times[times.size * 95 / 100], times[times.size * 99 / 100], times[-1],
+					late.size, frames.size, late.count { |f| f[1] > 3 }, frames.map { |f| f[1] }.max, late.count { |f| f[2] }))
+				log('cur', "walk sprites #{id}")
+				walk_sprites
+				log('cur', "walk calls #{id}")
+				walk_calls(270)
+			end
+		ensure
+			$qa_dir = nil
+		end
+	end
+end
+
+# Pictures a second in a wild battle ("battle", battle.txt), as fast as they
+# come: the game's battle with the preload's lighter shadows, then drawing
+# them as the game did, then the first again. The simulator draws without a
+# GPU, so compare the rounds with each other, not with a phone.
+module QA
+	class << self
+		def battle_round(name, light)
+			RetrodexLeanShadow.off = !light if defined?(RetrodexLeanShadow)
+			times, copies = [], 0
+			$qa_frame = ->(t) { times << t }
+			$qa_copy = -> { copies += 1 }
+			tag = "battle_#{name}"
+			drive(tag, 'CC..CC.B', 900, loop: true, every: 300, step: 8) { wild((CFG[:wild] || [:PIKACHU])[0], 12) }
+			$qa_frame = $qa_copy = nil
+			# Not the way in and the first pictures loaded.
+			gaps = times.each_cons(2).map { |a, b| (b - a) * 1000 }.drop(120)
+			return log('battle', "#{name}: only #{times.size} pictures") if gaps.size < 100
+			sorted = gaps.sort
+			log('battle', format('%s: %.1f pictures a second; a picture %.1f ms, half under %.1f, one in 20 over %.1f; %d copies each (%d pictures)',
+				name, 1000.0 * gaps.size / gaps.sum, gaps.sum / gaps.size, sorted[sorted.size / 2], sorted[sorted.size * 95 / 100], copies / times.size, gaps.size))
+		end
+
+		# The same leaning shadow drawn as the game did and by the preload: the
+		# two pictures have to be the same, pixel by pixel.
+		def battle_shadow
+			return log('battle', 'shadow: no Sprite#skew here') unless defined?(RetrodexLeanShadow) && Sprite.method_defined?(:skew)
+			from = Bitmap.new(192, 192)
+			(0...192).step(6) { |y| (0...192).step(8) { |x| from.fill_rect(x, y, 5, 4, Color.new(x, y, (x * y) % 256, 255)) } }
+			[60, 74, 82].each do |angle|
+				was, now = [true, false].map do |off|
+					RetrodexLeanShadow.off = off
+					sprite = Sprite.new
+					sprite.bitmap = from
+					sprite.skew(angle)
+					data = [sprite.bitmap.width, sprite.bitmap.height, sprite.bitmap.raw_data]
+					sprite.dispose
+					data
+				end
+				log('battle', "shadow at #{angle}: #{was == now ? 'same picture' : 'FAIL different picture'}#{' (empty)' if was[2].to_s.b.delete("\0").empty?}")
+			end
+		ensure
+			RetrodexLeanShadow.off = nil if defined?(RetrodexLeanShadow)
+		end
+
+		def part_battle
+			setup_game
+			battle_shadow
+			hook_input
+			no_save
+			class << Graphics
+				alias_method :qa_update3, :qa_update
+				def qa_update(*a)
+					r = qa_update3(*a)
+					$qa_frame&.call(QA.speed_clock)
+					r
+				end
+			end
+			Bitmap.prepend(Module.new do
+				def blt(*a); $qa_copy&.call; super; end
+				def stretch_blt(*a); $qa_copy&.call; super; end
+			end)
+			base = Graphics.frame_rate
+			Graphics.frame_rate = 240
+			Graphics.define_singleton_method(:frame_rate) { base }
+			Graphics.define_singleton_method(:frame_rate=) { |v| base = v }
+			$qa_tour = true
+			tour_map(CFG[:bmap] || 5)
+			[['light', true], ['as the game', false], ['light again', true]].each do |name, light|
+				party
+				battle_round(name, light)
+			end
+		ensure
+			RetrodexLeanShadow.off = nil if defined?(RetrodexLeanShadow)
+		end
+	end
+end

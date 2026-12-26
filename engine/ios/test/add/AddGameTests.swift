@@ -251,6 +251,42 @@ final class AddGameTests: XCTestCase {
     }
   }
 
+  /// Long words typed fast, with the keyboard opened twelve times: no letter is
+  /// lost (fast.txt, read by run.sh). Half of the times typing starts at once.
+  func test9Fast() throws {
+    showKeyboard()
+    try add("ADD_FAST", "fast")
+    app.terminate()
+    app.launchEnvironment["RETRODEX_TEST_TYPING"] = "1"
+    app.launch()
+    XCTAssertTrue(tab("Libreria").waitForExistence(timeout: 60), "No Library")
+    tab("Libreria").tap()
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fast Test'")).firstMatch
+    reach(game, "the game", scroll: true).tap()
+    XCUIDevice.shared.orientation = .landscapeLeft
+    XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    let keyboard = app.keyboards.firstMatch
+    var places: [Character: XCUICoordinate] = [:]
+    for time in 1...12 {
+      XCTAssertTrue(keyboard.waitForExistence(timeout: 30), "The keyboard does not open, time \(time)")
+      if time == 1 {
+        sleep(3)
+        let tip = app.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Continua'}")).firstMatch
+        if tip.exists { tip.tap() }
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for letter in "caprioletsd" {
+          let f = keyboard.keys[String(letter)].firstMatch.frame
+          places[letter] = origin.withOffset(CGVector(dx: f.midX, dy: f.midY))
+        }
+      } else if time % 2 == 0 {
+        sleep(2)
+      }
+      for letter in "caprioletasdorata" { places[letter]!.tap() }
+      XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 30), "The keyboard stays open, time \(time)")
+    }
+  }
+
   /// The buttons over a game: the d-pad, the eight others in any order, then
   /// the speed's where the game has it. They have no names for accessibility,
   /// and how the system nests or sorts them is its own business: they are known

@@ -1,0 +1,40 @@
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index f90336a..5e983b0 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -1264,6 +1264,18 @@ static const char *retrodexForgetGame =
+     "  (global_variables - base[:globals]).each { |g| eval(\"#{g} = nil\") rescue nil }\n"
+     "  base[:values].each { |g, v| eval(\"#{g} = v\") rescue nil }\n"
+     "  $LOADED_FEATURES.replace(base[:features])\n"
++    /* A module the game put in front of one of Ruby's (prepend) cannot be taken
++     * away: empty it. The engine itself calls Marshal.load before the next
++     * game's preload runs, and Xenoverse's hook there closed the app. */
++    "  base[:mods].each_key do |k|\n"
++    "    [k, k.singleton_class].each do |c|\n"
++    "      list = c.ancestors\n"
++    "      list.take(list.index(c) || 0).each do |m|\n"
++    "        next if base[:mods].key?(m)\n"
++    "        base[:meths].(m).each_key { |n| m.send(:remove_method, n) rescue nil }\n"
++    "      end\n"
++    "    end\n"
++    "  end\n"
+     "  GC.start\n"
+     "rescue Exception\n"
+     "end\n";
+@@ -1422,6 +1434,16 @@ static void mriBindingExecute() {
+     int forgetState = 0;
+     rb_eval_string_protect(retrodexForgetGame, &forgetState);
+     rb_set_errinfo(Qnil);
++    /* A picture or sprite that Ruby still holds after that (a variable kept in
++     * a class of its own, a value left on the stack) is thrown away while the
++     * NEXT game runs: by then the screen and the lists it was part of are gone,
++     * and the app closed about a second after a game was opened again. Let go
++     * of all of them now, as when a game restarts itself (F12). */
++    try {
++        shState->graphics().reset();
++    } catch (const Exception &e) {
++        Debug() << "Retrodex: leaving the game:" << e.msg;
++    }
+     shState->setBindingData(nullptr);
+ #else
+     ruby_cleanup(0);

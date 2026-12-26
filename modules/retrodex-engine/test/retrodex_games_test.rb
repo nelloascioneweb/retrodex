@@ -410,6 +410,113 @@ class RetrodexGamesTest < Minitest::Test
   end
 
   # The bush's depth is noted, so a character in it is not made again on every frame.
+  Object.const_set(:Rect, Struct.new(:x, :y, :width, :height)) unless defined?(Rect)
+  # A picture as rows of letters, enough for blt.
+  class RowsBitmap
+    attr_reader :rows, :width, :height, :copies
+    def initialize(width, height) @width, @height, @copies = width, height, 0; @rows = Array.new(height) { ' ' * width } end
+    def fill; @rows.each_with_index { |r, y| r.replace((0...@width).map { |x| (33 + (x * 7 + y * 13) % 90).chr }.join) }; self end
+    def bitmap; self end
+    def clone; b = RowsBitmap.new(@width, @height); b.rows.each_with_index { |r, y| r.replace(@rows[y]) }; b end
+    def blt(x, y, from, rect)
+      @copies += 1
+      rect.height.times do |i|
+        next unless (0...@height).cover?(y + i) && (0...from.height).cover?(rect.y + i)
+        @rows[y + i][x.to_i, rect.width] = from.rows[rect.y + i][rect.x, rect.width]
+      end
+    end
+  end
+
+  SHADOW_GAME = <<~'RUBY'
+    class LeanSprite
+      attr_accessor :bitmap
+      def skew(angle=90)
+        return false if !self.bitmap
+        angle=angle*(Math::PI/180)
+        bitmap=self.bitmap
+        rect=Rect.new(0,0,bitmap.width,bitmap.height)
+        width=rect.width+((rect.height-1)/Math.tan(angle))
+        self.bitmap=RetrodexGamesTest::RowsBitmap.new(width.to_i,rect.height)
+        for i in 0...rect.height
+          y=rect.height-i
+          x=i/Math.tan(angle)
+          self.bitmap.blt(x+rect.x,y+rect.y,bitmap,Rect.new(0,y,rect.width,1))
+        end
+      end
+    end
+    class LeanPokemon
+      attr_accessor :shadow, :isSub, :made
+      def initialize(bitmap, substitute)
+        @bitmap, @substitute, @sprite, @shadow = bitmap, substitute, LeanSprite.new, LeanSprite.new
+      end
+      def update(angle=74)
+        if @isSub
+          @substitute.update
+          @sprite.bitmap=@substitute.bitmap.clone
+          @shadow.bitmap=@substitute.bitmap.clone
+        else
+          @bitmap.update do |bitmap,index,scale|
+          end
+          @sprite.bitmap=@bitmap.bitmap.clone
+          @shadow.bitmap=@bitmap.bitmap.clone
+        end
+        @shadow.skew(angle)
+      end
+      def other; end
+    end
+  RUBY
+
+  class LeanFrames
+    attr_accessor :currentIndex, :bitmap
+    def initialize; @currentIndex = 0; @bitmap = RowsBitmap.new(20, 60).fill end
+    def update; end
+  end
+
+  def test_battle_shadow_same_picture_fewer_copies
+    fixed = RetrodexEssentialsFixes.fix_script(SHADOW_GAME, "EliteBattle_Sprites")
+    assert_equal SHADOW_GAME.count("\n"), fixed.count("\n")
+    old, new = Module.new, Module.new
+    old.module_eval(SHADOW_GAME)
+    new.module_eval(fixed)
+    [45, 60, 74, 80, 89].each do |angle|
+      a, b = [old, new].map { |m| s = m::LeanSprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s.skew(angle); s.bitmap }
+      assert_equal a.rows, b.rows, "angle #{angle}"
+      assert_operator b.copies, :<=, a.copies
+      assert_operator b.copies, :<, a.copies / 3 if angle == 74
+    end
+    assert_nil RetrodexEssentialsFixes.fix_script(fixed, "again")
+    assert_equal fixed.gsub("\n", "\r\n").delete("\r"), RetrodexLeanShadow.fix(SHADOW_GAME.gsub("\n", "\r\n")).delete("\r")
+  end
+
+  # Uranium has lighter shadows of its own: the shared fix leaves them alone.
+  def test_battle_shadow_of_uranium_left_alone
+    RetrodexUranium::SHADOWS.each { |_, new| assert_nil RetrodexLeanShadow.fix("def update(angle=74)\n#{new}end\n") }
+  end
+
+  def test_battle_shadow_made_only_when_it_changes
+    game = Module.new
+    game.module_eval(RetrodexEssentialsFixes.fix_script(SHADOW_GAME, "EliteBattle_Sprites"))
+    frames, doll = LeanFrames.new, LeanFrames.new
+    pokemon = game::LeanPokemon.new(frames, doll)
+    step = ->(angle = 74) { was = pokemon.shadow.bitmap; pokemon.update(angle); !was.equal?(pokemon.shadow.bitmap) }
+    assert step.call
+    refute step.call
+    frames.currentIndex = 1
+    assert step.call
+    refute step.call
+    assert step.call(76)
+    pokemon.isSub = true
+    assert step.call(76)
+    refute step.call(76)
+    pokemon.isSub = false
+    assert step.call(76)
+    assert_equal 1, (1..RetrodexLeanShadow::KEEP).count { step.call(76) }
+    RetrodexLeanShadow.off = true
+    assert step.call(76)
+  ensure
+    RetrodexLeanShadow.off = nil
+  end
+
   def test_xeno_bush_picture_once
     src = "      @character_name = @character.character_name\n      @character_hue = @character.character_hue\n" \
           "      if @tile_id >= 384\n        @charbitmap.dispose if @charbitmap\n"

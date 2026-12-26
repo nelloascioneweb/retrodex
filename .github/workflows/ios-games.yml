@@ -22,9 +22,26 @@ on:
         description: "Games to test (slugs separated by spaces, empty = all)"
         required: false
         default: ""
+      reopen:
+        description: "Only import, leave and open again (quick)"
+        type: boolean
+        default: false
+      switch:
+        description: "Then play the games of each group in turn, without closing the app"
+        type: boolean
+        default: false
+      only:
+        description: "Only these parts of qa_ios.sh (such as walk), empty = all"
+        required: false
+        default: ""
+      app_run:
+        description: "Run of this workflow whose app to use, instead of building one"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read # the app of another run (input app_run)
 
 env:
   GAMES_REPO: nelloascioneweb/retrodex-test-files
@@ -51,6 +68,8 @@ jobs:
           # Game slugs = the encrypted zips (or rars) that are not patches.
           GH_TOKEN=$GAMES_TOKEN gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[].name' > names.txt
           ALL=$(sed -nE 's/^(.+)\.(zip|rar)\.enc(\.part00)?$/\1/p' names.txt | grep -v -- '-patch$' | sort -u)
+          # A wrong name must not end green with nothing tested.
+          for g in $WANTED; do echo "$ALL" | grep -qx "$g" || { echo "no such game: $g"; exit 1; }; done
           if [ -n "$WANTED" ]; then ALL=$(for g in $WANTED; do echo "$ALL" | grep -qx "$g" && echo "$g"; done); fi
           echo "games: $ALL"
           echo "games=$(echo "$ALL" | jq -R . | jq -sc 'map(select(length>0))')" >> "$GITHUB_OUTPUT"
@@ -61,6 +80,7 @@ jobs:
           echo "lanes=$(echo "$ALL" | jq -R . | jq -sc 'map(select(length>0)) as $g | [range(0; ($g|length); 3)] | map(. as $i | $g[$i:$i+3] | join(" "))')" >> "$GITHUB_OUTPUT"
 
   build:
+    if: ${{ !inputs.app_run }}
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
     runs-on: macos-26
     timeout-minutes: 90
@@ -97,8 +117,10 @@ jobs:
 
   game:
     needs: [list, build]
-    if: needs.list.outputs.games != '[]'
-    runs-on: macos-26
+    if: ${{ !cancelled() && needs.list.result == 'success' && needs.list.outputs.games != '[]' && (needs.build.result == 'success' || inputs.app_run) }}
+    # Only a build needs macos-26, whose Macs are often all taken: GitHub cancels
+    # a job that waits too long for one.
+    runs-on: ${{ inputs.app_run && 'macos-15' || 'macos-26' }}
     timeout-minutes: 355
     strategy:
       fail-fast: false
@@ -110,6 +132,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: retrodex-sim-app
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Start a simulator
         run: |
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
@@ -125,12 +149,20 @@ jobs:
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
           LANE: ${{ matrix.games }}
+          ONLY_REOPEN: ${{ inputs.reopen }}
+          KEEP: ${{ inputs.switch }}
+          QA_ONLY: ${{ inputs.only }}
+          QA_LINES: ${{ inputs.only && 400 || 60 }}
         run: |
           failed=""
           for GAME in $LANE; do
             echo "=== $GAME"
             bash engine/ios/test/ios_game.sh "$GAME" || failed="$failed $GAME"
           done
+          if [ "$KEEP" = true ]; then
+            echo "=== one game after another"
+            bash engine/ios/test/ios_switch.sh $LANE || failed="$failed switch"
+          fi
           echo "failed:${failed:- none}"
           [ -z "$failed" ]
       - name: Clean up

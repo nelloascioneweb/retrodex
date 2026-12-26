@@ -12,6 +12,8 @@ public class RetrodexEngineModule: Module {
 
     OnCreate {
       RetrodexPaths.prepare()
+      RetrodexEngineLog.keepLastRun()
+      RetrodexCrashes.shared.start()
       RetrodexEngineModule.current = self
       RetrodexInGameMenu.observe()
       // Automatic tests on the simulator: start a game without touching the
@@ -53,10 +55,12 @@ public class RetrodexEngineModule: Module {
           }
         }
         if let auto = env["RETRODEX_AUTOPLAY"], !auto.isEmpty {
-          // "@imported" = the game just imported above.
-          let game = auto == "@imported" ? (imported ?? "") : RetrodexPaths.resolveGame(auto)
+          // "@imported" = the game just imported above. Several games, one per
+          // line, are started in turn.
+          let games = auto == "@imported" ? [imported ?? ""]
+            : auto.split(separator: "\n").map { RetrodexPaths.resolveGame(String($0)) }
           DispatchQueue.main.async {
-            RetrodexEngineModule.autoplay(game, times: Int(env["RETRODEX_AUTOPLAY_TIMES"] ?? "") ?? 1)
+            RetrodexEngineModule.autoplay(games, times: Int(env["RETRODEX_AUTOPLAY_TIMES"] ?? "") ?? 1)
           }
         }
       }
@@ -385,11 +389,11 @@ public class RetrodexEngineModule: Module {
     return info
   }
 
-  static func autoplay(_ path: String, times: Int) {
-    guard times > 0 else { return }
+  static func autoplay(_ games: [String], times: Int) {
+    guard times > 0, let path = games.first else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
       NSLog("[Retrodex] autoplay %@ (%d left)", path, times)
-      try? startGame(path: path) { autoplay(path, times: times - 1) }
+      try? startGame(path: path) { autoplay(Array(games.dropFirst()) + [path], times: times - 1) }
     }
   }
 
@@ -466,7 +470,7 @@ public class RetrodexEngineModule: Module {
     RetrodexPaths.installEngineFiles()
     let saves = RetrodexPaths.saveDir(for: dir)
     RetrodexInGameMenu.gamePath = dir.path
-    RetrodexEngineLog.clear()
+    RetrodexEngineLog.begin(game: RetrodexInGameMenu.gamePath ?? "")
     RetrodexGameLauncher.setEngineEnv("RETRODEX_SAVE_DIR", value: saves.path)
     RetrodexAppDelegateSubscriber.gameRunning = true
     let started = RetrodexGameLauncher.launchGame(atPath: dir.path) { _ in
@@ -693,6 +697,7 @@ enum RetrodexEngineLog {
     lock.lock()
     defer { lock.unlock() }
     lines.append(String(line.prefix(1000)))
+    try? disk?.write(contentsOf: Data((line.prefix(1000) + "\n").utf8))
     if lines.count > 400 { lines.removeFirst(200) }
   }
 
@@ -702,10 +707,27 @@ enum RetrodexEngineLog {
     return lines.joined(separator: "\n")
   }
 
-  static func clear() {
+  // The same lines on disk, for a crash: the next start finds them.
+  private static var file: URL { RetrodexPaths.support.appendingPathComponent("engine-log.txt") }
+  private static var disk: FileHandle?
+  private(set) static var lastRun: (game: String, log: String)?
+
+  /// A new game: its path is the file's first line.
+  static func begin(game: String) {
     lock.lock()
     defer { lock.unlock() }
     lines = []
+    try? disk?.close()
+    try? Data((game + "\n").utf8).write(to: file)
+    disk = try? FileHandle(forWritingTo: file)
+    _ = try? disk?.seekToEnd()
+  }
+
+  /// At the start of the app, before a game writes a new log.
+  static func keepLastRun() {
+    guard let text = try? String(decoding: Data(contentsOf: file), as: UTF8.self),
+          let end = text.firstIndex(of: "\n") else { return }
+    lastRun = (String(text[..<end]), String(text[text.index(after: end)...].suffix(20000)))
   }
 }
 

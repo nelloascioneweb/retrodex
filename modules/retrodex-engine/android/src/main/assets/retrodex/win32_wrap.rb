@@ -37,6 +37,46 @@ module RetrodexReload
 		end
 		done.size
 	end
+
+	# The rest of what a game leaves in Ruby, when another one ran before this
+	# (base = the engine's $__retrodex_base; on Android there is none):
+	# - instance and class variables of Ruby's own classes. Essentials marks
+	#   there what it has done: "if !@oldloadAliased; alias oldload load".
+	#   The alias was undone and the mark was not, so the next game had no
+	#   oldload (Re:Union, then Opalo: Nello's iPad, 26/12);
+	# - global variables: the engine sets them to nil, but defined?($mouse) is
+	#   still true ("defined?($mouse) && $mouse.leftClick?"). Sharing the name
+	#   with one never used makes it undefined again;
+	# - values kept in the thread, which is the same for every game.
+	def self.vars(o)
+		[o.instance_variables, (o.is_a?(Module) && !o.singleton_class? ? o.class_variables(false) : [])]
+	end
+
+	def self.owners(base)
+		base[:mods].keys.flat_map { |m| [m, m.singleton_class] } << TOPLEVEL_BINDING.receiver
+	end
+
+	def self.forget(base)
+		return 0 unless base.is_a?(Hash) && base[:mods].is_a?(Hash)
+		count = 0
+		marks = base[:retrodex_marks]
+		owners(base).each do |o|
+			ivars, cvars = vars(o)
+			# Not recorded yet: a correction that arrived between two games. Ruby's
+			# own classes have no variable that is just true.
+			known = marks ? (marks[o] || [[], []]) : [ivars.reject { |v| o.instance_variable_get(v) == true }, cvars]
+			(ivars - known[0]).each { |v| (o.remove_instance_variable(v); count += 1) rescue nil }
+			(cvars - known[1]).each { |v| (o.remove_class_variable(v); count += 1) rescue nil }
+		end
+		base[:retrodex_marks] ||= {}.compare_by_identity.tap { |h| owners(base).each { |o| h[o] = vars(o) } }
+		(global_variables - base[:globals]).each do |g|
+			next if g.to_s.start_with?('$__retrodex') || !eval(g.to_s).nil?
+			base[:retrodex_gone] = base[:retrodex_gone].to_i + 1
+			(eval("alias #{g} $__retrodex_gone_#{base[:retrodex_gone]}"); count += 1) rescue nil
+		end
+		Thread.current.keys.each { |k| Thread.current[k] = nil if k.to_s.start_with?('retrodex_') }
+		count
+	end
 end
 # A game that watches a global variable (trace_var, see RetrodexSolar::BUGS)
 # leaves its watcher behind too, and it would run in the next game.
@@ -45,6 +85,12 @@ begin
 	n = RetrodexReload.clean
 	System.puts("[Retrodex] hooks of the previous game switched off: #{n}") if n > 0 && defined?(System)
 rescue Exception
+end
+begin
+	n = RetrodexReload.forget($__retrodex_base)
+	System.puts("[Retrodex] variables of the previous game forgotten: #{n}") if n > 0 && defined?(System)
+rescue Exception => e
+	System.puts("[Retrodex] the previous game's variables stay: #{e.class}: #{e.message}") if defined?(System)
 end
 # <<< retrodex-reload
 
@@ -4073,9 +4119,21 @@ module RetrodexXeno
 	# super would call the wrapper for ever (stack level too deep): called from
 	# inside a load, go straight to the engine's Marshal.load.
 	ENGINE_LOAD = Marshal.singleton_class.instance_method(:load)
+	# On iPhone and iPad the next game starts in the same Ruby, and there the
+	# engine reads the game's scripts with Marshal.load before this file runs
+	# (so before retrodex-reload). This module is still in front of
+	# Marshal.load, and the engine keeps Ruby's own load under a second name by
+	# taking the first "load" it finds: this one. The two called each other for
+	# ever and the app closed one second after the game was opened again
+	# (Nello's iPad, 26/12). After its game, go to Ruby's own load.
+	RUBY_LOAD = %i[_mkxp_load_alias load].find { |n| Marshal.singleton_class.method_defined?(n) }
+	                                     .then { |n| Marshal.singleton_class.instance_method(n) }
 
 	module XvdLoad
 		def load(src, *args, **kw)
+			if Thread.current[:retrodex_marshal_load] && !(defined?(::RetrodexXeno::XvdLoad) && ::RetrodexXeno::XvdLoad.equal?(XvdLoad))
+				return RUBY_LOAD.bind_call(self, src, *args, **kw)
+			end
 			return ENGINE_LOAD.bind_call(self, src, *args, **kw) if Thread.current[:retrodex_marshal_load]
 			begin
 				Thread.current[:retrodex_marshal_load] = true
@@ -4083,7 +4141,7 @@ module RetrodexXeno
 			ensure
 				Thread.current[:retrodex_marshal_load] = nil
 			end
-			if src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
+			if defined?(::RetrodexXeno) && src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
 				RetrodexXeno.fix_xvd(data)
 			end
 			data
@@ -8321,6 +8379,67 @@ end
 # <<< retrodex-slot-keys
 
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# The leaning shadows of the battles made with the Elite Battle scripts
+# (Xenoverse, Opalo and others): on every picture the game copied both Pokemon
+# twice and drew each shadow again one row of pixels at a time, hundreds of
+# copies even when nothing had changed. An iPhone's graphics pay for each one:
+# Xenoverse's battles showed 5 or 6 pictures a second there. The shadow is the
+# same, but made only when the Pokemon's picture or the angle changes, and the
+# rows that move by the same number of pixels are copied together.
+module RetrodexLeanShadow
+	SKEW_ROWS = /for i in 0\.\.\.rect\.height\s+y\s*=\s*rect\.height-i\s+x\s*=\s*i\/Math\.tan\(angle\)\s+self\.bitmap\.blt\(x\+rect\.x,\s*y\+rect\.y,\s*bitmap,\s*Rect\.new\(0,\s*y,\s*rect\.width,\s*1\)\)\s+end\b/
+	UPDATE = /^[ \t]*def update\(angle\s*=\s*\d+\)/
+	COPIES = /@sprite\.bitmap\s*=\s*(@bitmap|@substitute)\.bitmap\.clone\s+@shadow\.bitmap\s*=\s*\1\.bitmap\.clone\b/
+	SKEW = /@shadow\.skew\(angle\)/
+	# Made again at least this often, whatever a move's animation did to it.
+	KEEP = 12
+
+	class << self
+		# For the speed test: as the game did it.
+		attr_accessor :off
+
+		def fix(src)
+			return nil if !src.is_a?(String) || src.include?('RetrodexLeanShadow')
+			out = src.sub(SKEW_ROWS) { 'RetrodexLeanShadow.draw(self.bitmap,bitmap,angle)' + "\n" * $&.count("\n") }
+			if (i = out =~ UPDATE)
+				j = out.index(/^[ \t]*def[ \t]/, i + $&.length) || out.length
+				body = out[i...j]
+				if body.scan(SKEW).length == 1 && body =~ COPIES
+					body = body.gsub(COPIES) { "if (retrodex_new=RetrodexLeanShadow.new?(self,#{$1},angle)); #{$&}; end" }
+					body = body.sub(SKEW) { "(#{$&} if retrodex_new)" }
+					out = out[0...i] + body + out[j..-1]
+				end
+			end
+			out == src ? nil : out
+		end
+
+		# Whether the pictures of this sprite have to be made again.
+		def new?(sprite, source, angle)
+			index = source.respond_to?(:currentIndex) ? source.currentIndex : nil
+			now = [source.object_id, source.bitmap.object_id, index, angle.round]
+			last, count = sprite.instance_variable_get(:@retrodex_shadow)
+			fresh = off || index.nil? || now != last || count >= KEEP
+			sprite.instance_variable_set(:@retrodex_shadow, [now, fresh ? 1 : count + 1])
+			fresh
+		end
+
+		# Each row moves right by its height above the lowest one / tan(angle),
+		# in whole pixels; as in the game, the top row is left out.
+		def draw(to, from, angle)
+			w, h = from.width, from.height
+			tan = Math.tan(angle)
+			i = 1
+			while i < h
+				x = (i / tan).to_i
+				j = i
+				j += 1 while !off && j + 1 < h && ((j + 1) / tan).to_i == x
+				to.blt(x, h - j, from, Rect.new(0, h - j, w, j - i + 1))
+				i = j + 1
+			end
+		end
+	end
+end
+
 # Bugs of Pokemon Essentials itself, in every game built on it, fixed in the
 # game's scripts as loaded (files untouched).
 # - Kernel.pbShowCommandsWithHelp(nil, ...) makes its own window with
@@ -8414,7 +8533,12 @@ module RetrodexEssentialsFixes
 		src.gsub(ZERO_DEFENSE) { "#{$1}[defense, 1].max" }
 	end
 
+	def self.fix_battle_shadow(src)
+		RetrodexLeanShadow.fix(src)
+	end
+
 	FIXES = [
+		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
@@ -9388,13 +9512,23 @@ end
 # >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
 # How fast the game really runs, in the log that "Report a problem" sends: a
 # test computer cannot tell for a player's phone. At most a line a minute, and
-# only while the game is slower than it should be.
+# only while the game is slower than it should be, or when single frames come
+# late (seen as a jerk), with how many of them had Ruby freeing memory.
 module RetrodexSpeedLog
 	EVERY = 60.0
 	# Longer than this between two frames: the app was away, or a loading.
 	PAUSE = 0.5
 	@frames = 0
 	@time = @scripts = 0.0
+	@late = @late_gc = 0
+	@longest = @longest_gc = 0.0
+
+	# Seconds Ruby has spent freeing memory (Ruby 3.1 and later).
+	def self.gc_time
+		GC.stat(:time) / 1000.0
+	rescue ArgumentError
+		0.0
+	end
 
 	def self.now
 		Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -9403,19 +9537,30 @@ module RetrodexSpeedLog
 	# from, to: when the engine started and finished this frame.
 	def self.frame(from, to)
 		last, @last = @last, to
+		gc_last, @gc_last = @gc_last, gc_time
 		return if last.nil? || to - last > PAUSE
 		return if RetrodexSpeed.speed > 1 # more frames than it draws
 		@frames += 1
 		@time += to - last
 		@scripts += from - last
+		if to - last > 2.5 / Graphics.frame_rate
+			gc = @gc_last - gc_last.to_f
+			@late += 1
+			@late_gc += 1 if gc > 0.01
+			@longest = [@longest, to - last].max
+			@longest_gc = [@longest_gc, gc].max
+		end
 		return if @time < EVERY
 		fps = @frames / @time
 		want = Graphics.frame_rate
 		if fps < want * 0.9
 			System.puts(format('[Retrodex] slow: %.0f of %d frames per second, scripts %.1f ms a frame', fps, want, @scripts / @frames * 1000))
 		end
-		@frames = 0
-		@time = @scripts = 0.0
+		if @late >= 3
+			System.puts(format('[Retrodex] late frames: %d in a minute, the longest %.0f ms; %d while Ruby freed memory, to %.0f ms', @late, @longest * 1000, @late_gc, @longest_gc * 1000))
+		end
+		@frames = @late = @late_gc = 0
+		@time = @scripts = @longest = @longest_gc = 0.0
 	end
 
 	# An alias, not a prepended module: games wrap Graphics.update the same way,
@@ -9435,6 +9580,81 @@ module RetrodexSpeedLog
 	end
 end
 # <<< retrodex-speed-log
+
+# >>> retrodex-far-sprites (tested by modules/retrodex-engine/test/retrodex_far_sprites_test.rb)
+# Pokemon Essentials updates the picture of every character of the map on every
+# frame, also of the ones nobody can see: on the big maps of Xenoverse and
+# Re:Union that was half the time of the scripts, and on an iPad single frames
+# came late while walking (measured with "walk" in engine/ios/test/compat/ingame).
+# A character far off the screen keeps its picture as it is until it comes near.
+module RetrodexFarSprites
+	# Pixels around the screen, besides the size of the picture: shadows,
+	# reflections and what else a game puts next to a character.
+	MARGIN = 128
+
+	module Picture
+		def update
+			# Once more after it has left, so that it waits where nobody sees it.
+			far = RetrodexFarSprites.far?(self)
+			return if far && @retrodex_far
+			@retrodex_far = far
+			super
+		end
+	end
+
+	def self.far?(sprite)
+		return false if @off
+		char = sprite.character
+		return false unless char.is_a?(Game_Event)
+		# An animation has its sounds, and an end that the event may wait for.
+		return false if char.animation_id != 0 || sprite.effect?
+		# Another picture may be larger than this one.
+		name = char.character_name
+		if name != sprite.instance_variable_get(:@retrodex_far_name)
+			sprite.instance_variable_set(:@retrodex_far_name, name)
+			return false
+		end
+		view = sprite.viewport
+		rect = sprite.src_rect
+		x = char.screen_x - (view ? view.ox : 0)
+		w = rect.width * sprite.zoom_x + MARGIN
+		return true if x < -w || x > Graphics.width + w
+		y = char.screen_y - (view ? view.oy : 0)
+		y < -MARGIN || y > Graphics.height + rect.height * sprite.zoom_y + MARGIN
+	rescue StandardError => e
+		# A game made differently: as it was, from now on.
+		@off = true
+		System.puts("[Retrodex] far characters updated too: #{e.class}: #{e.message}") rescue nil
+		false
+	end
+
+	# In front of the game's own class, on the map: every script that changes it
+	# is in by then. An alias made over this module would call itself for ever.
+	def self.install
+		@installed = true
+		klass = Object.const_get(:Sprite_Character)
+		return unless defined?(Game_Event) && klass.method_defined?(:update) && klass.method_defined?(:character) && klass.method_defined?(:effect?)
+		klass.prepend(Picture)
+	end
+
+	def self.frame
+		return if @installed || !defined?(Scene_Map) || !defined?(Sprite_Character)
+		install if $scene.is_a?(Scene_Map)
+	rescue StandardError
+		@installed = true
+	end
+
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_far_sprites, :update
+			def update(*args)
+				RetrodexFarSprites.frame
+				retrodex_update_before_far_sprites(*args)
+			end
+		end
+	end
+end
+# <<< retrodex-far-sprites
 
 RetrodexUsing.run
 RetrodexSnapshot.run
@@ -9468,4 +9688,5 @@ RetrodexOneShot.run
 RetrodexEssentialsFixes.run
 RetrodexSpeed.run
 RetrodexKeysPage.run
+RetrodexFarSprites.run
 RetrodexSpeedLog.run
