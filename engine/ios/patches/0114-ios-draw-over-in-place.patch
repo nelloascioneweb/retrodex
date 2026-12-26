@@ -1,0 +1,222 @@
+diff --git a/shader/bitmapBlit.frag b/shader/bitmapBlit.frag
+index 850b919..1ba0329 100644
+--- a/shader/bitmapBlit.frag
++++ b/shader/bitmapBlit.frag
+@@ -2,9 +2,11 @@
+  * blending via DirectDraw */
+ 
+ uniform sampler2D source;
++#ifndef FRAMEBUFFER_FETCH
+ uniform sampler2D destination;
+ 
+ uniform vec4 subRect;
++#endif
+ 
+ uniform lowp float opacity;
+ 
+@@ -13,10 +15,14 @@ varying vec2 v_texCoord;
+ void main()
+ {
+ 	vec2 coor = v_texCoord;
+-	vec2 dstCoor = (coor - subRect.xy) * subRect.zw;
+ 
+ 	vec4 srcFrag = texture2D(source, coor);
++#ifdef FRAMEBUFFER_FETCH
++	vec4 dstFrag = gl_LastFragData[0];
++#else
++	vec2 dstCoor = (coor - subRect.xy) * subRect.zw;
+ 	vec4 dstFrag = texture2D(destination, dstCoor);
++#endif
+ 
+ 	vec4 resFrag;
+ 
+diff --git a/src/display/bitmap.cpp b/src/display/bitmap.cpp
+index 8dc9e90..dbf76a0 100644
+--- a/src/display/bitmap.cpp
++++ b/src/display/bitmap.cpp
+@@ -2033,13 +2033,24 @@ void Bitmap::stretchBlt(IntRect destRect,
+              
+             /* Fragment pipeline */
+             
+-            TEXFBO &gpTex = shState->gpTexFBO(abs(destRect.w), abs(destRect.h));
++            /* Retrodex (iOS): where the shader can read the destination in
++             * place, no copy of it is needed. Drawing into the copy and back
++             * makes an Apple GPU load and store both pictures each time. */
++            const bool fetch = gl.fb_fetch && mode == NORMAL && &source != this &&
++                               destRect.w > 0 && destRect.h > 0;
++            
++            TEXFBO *gpTex = 0;
+             Vec2i gpTexSize;
+             
+-            GLMeta::blitBegin(gpTex, false, SameScale);
+-            GLMeta::blitSource(getGLTypes(), SameScale);
+-            GLMeta::blitRectangle(destRect, IntRect(0, 0, abs(destRect.w), abs(destRect.h)));
+-            GLMeta::blitEnd();
++            if (!fetch)
++            {
++                gpTex = &shState->gpTexFBO(abs(destRect.w), abs(destRect.h));
++                
++                GLMeta::blitBegin(*gpTex, false, SameScale);
++                GLMeta::blitSource(getGLTypes(), SameScale);
++                GLMeta::blitRectangle(destRect, IntRect(0, 0, abs(destRect.w), abs(destRect.h)));
++                GLMeta::blitEnd();
++            }
+             
+             int sourceWidth, sourceHeight;
+             FloatRect bltSubRect;
+@@ -2079,12 +2090,14 @@ void Bitmap::stretchBlt(IntRect destRect,
+                 sourceWidth = source.width();
+                 sourceHeight = source.height();
+             }
+-            bltSubRect = FloatRect((float) sourceRect.x / sourceWidth,
+-                                   (float) sourceRect.y / sourceHeight,
+-                                   ((float) sourceWidth / sourceRect.w) * ((float) abs(destRect.w) / gpTex.width),
+-                                   ((float) sourceHeight / sourceRect.h) * ((float) abs(destRect.h) / gpTex.height));
++            if (!fetch)
++                bltSubRect = FloatRect((float) sourceRect.x / sourceWidth,
++                                       (float) sourceRect.y / sourceHeight,
++                                       ((float) sourceWidth / sourceRect.w) * ((float) abs(destRect.w) / gpTex->width),
++                                       ((float) sourceHeight / sourceRect.h) * ((float) abs(destRect.h) / gpTex->height));
+             
+-            BltShader &shader = mode == KGL_SUBTRACT ? shState->shaders().kglSubtract : shState->shaders().blt;
++            BltShader &shader = mode == KGL_SUBTRACT ? shState->shaders().kglSubtract :
++                                fetch ? (BltShader &) shState->shaders().bltFetch : shState->shaders().blt;
+             shader.bind();
+             if (srcSurf)
+             {
+@@ -2095,8 +2108,11 @@ void Bitmap::stretchBlt(IntRect destRect,
+                 source.p->bindTexture(shader, false);
+             }
+             shader.setSource();
+-            shader.setDestination(gpTex.tex);
+-            shader.setSubRect(bltSubRect);
++            if (!fetch)
++            {
++                shader.setDestination(gpTex->tex);
++                shader.setSubRect(bltSubRect);
++            }
+             shader.setOpacity(normOpacity);
+             
+             Quad &quad = shState->gpQuad();
+diff --git a/src/display/gl/gl-fun.cpp b/src/display/gl/gl-fun.cpp
+index f6c10e0..a50adcb 100644
+--- a/src/display/gl/gl-fun.cpp
++++ b/src/display/gl/gl-fun.cpp
+@@ -215,4 +215,10 @@ void initGLFunctions()
+     
+     if (!gles || glMajor >= 3 || HAVE_EXT(OES_texture_npot))
+         gl.npot_repeat = true;
++    
++    gl.fb_fetch = false;
++#ifdef MKXPZ_BUILD_IOS
++    if (HAVE_EXT(EXT_shader_framebuffer_fetch))
++        gl.fb_fetch = true;
++#endif
+ }
+diff --git a/src/display/gl/gl-fun.h b/src/display/gl/gl-fun.h
+index 634da66..a2fcef0 100644
+--- a/src/display/gl/gl-fun.h
++++ b/src/display/gl/gl-fun.h
+@@ -228,6 +228,8 @@ struct GLFunctions
+ 	bool glsles;
+ 	bool unpack_subimage;
+ 	bool npot_repeat;
++	/* Retrodex (iOS): a shader can read the pixel it is drawing over. */
++	bool fb_fetch;
+ 
+ #undef GL_FUN
+ };
+diff --git a/src/display/gl/shader.cpp b/src/display/gl/shader.cpp
+index 4cd35b5..8fae88c 100644
+--- a/src/display/gl/shader.cpp
++++ b/src/display/gl/shader.cpp
+@@ -148,16 +148,31 @@ std::string &Shader::commonHeader() {
+ }
+ #endif
+ 
++/* Set while BltFetchShader is compiled. */
++static bool compilingFetch = false;
++
+ static void setupShaderSource(GLuint shader, GLenum type,
+                               const unsigned char *body, int bodySize)
+ {
+ 	static const char glesDefine[] = "#define GLSLES\n";
+ 	static const char fragDefine[] = "#define FRAGMENT_SHADER\n";
+ 
+-	const GLchar *shaderSrc[4];
+-	GLint shaderSrcSize[4];
++	static const char fetchDefine[] =
++		"#extension GL_EXT_shader_framebuffer_fetch : require\n"
++		"#define FRAMEBUFFER_FETCH\n";
++
++	const GLchar *shaderSrc[5];
++	GLint shaderSrcSize[5];
+ 	size_t i = 0;
+ 
++	/* An #extension line has to come before everything else. */
++	if (compilingFetch && type == GL_FRAGMENT_SHADER)
++	{
++		shaderSrc[i] = fetchDefine;
++		shaderSrcSize[i] = sizeof(fetchDefine)-1;
++		++i;
++	}
++
+ 	if (gl.glsles)
+ 	{
+ 		shaderSrc[i] = glesDefine;
+@@ -833,6 +848,27 @@ BltShader::BltShader(const ShaderNoConstructTag &)
+ {
+ }
+ 
++BltFetchShader::BltFetchShader() : BltShader(ShaderNoConstructTag())
++{
++	if (!gl.fb_fetch)
++		return;
++
++	compilingFetch = true;
++
++	try
++	{
++		INIT_SHADER(simple, bitmapBlit, BltFetchShader);
++		BltShader::init();
++	}
++	catch (const Exception &)
++	{
++		/* The log has the reason; the usual way is used instead. */
++		gl.fb_fetch = false;
++	}
++
++	compilingFetch = false;
++}
++
+ void BltShader::init()
+ {
+ 	ShaderBase::init();
+diff --git a/src/display/gl/shader.h b/src/display/gl/shader.h
+index adc6f12..a827f11 100644
+--- a/src/display/gl/shader.h
++++ b/src/display/gl/shader.h
+@@ -357,6 +357,15 @@ public:
+ 	KglSubtractShader();
+ };
+ 
++/* Retrodex (iOS): the same result as BltShader, reading the destination in
++ * place (EXT_shader_framebuffer_fetch) instead of from a copy of it. Only to
++ * be used while gl.fb_fetch is set. */
++class BltFetchShader : public BltShader
++{
++public:
++	BltFetchShader();
++};
++
+ class KglShadowShaderH : public ShaderBase
+ {
+ public:
+@@ -467,6 +476,7 @@ struct ShaderSet
+ 	SimpleTransShader simpleTrans;
+ 	HueShader hue;
+ 	BltShader blt;
++	BltFetchShader bltFetch;
+ 	SimpleMatrixShader simpleMatrix;
+ 	BlurShader blur;
+ 	TilemapVXShader tilemapVX;
