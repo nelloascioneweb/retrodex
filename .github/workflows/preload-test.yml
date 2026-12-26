@@ -45,6 +45,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_keys_page_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_map_layer_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_stalls_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_steady_waiter_test.rb
       - run: modules/retrodex-engine/test/pad/run.sh
       # The copy of the preload inside the JS bundle (sent with EAS Update)
       # must match the .rb file.
