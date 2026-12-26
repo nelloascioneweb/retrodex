@@ -73,7 +73,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
         r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
-    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png; do
+    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-pad.png "$OUT/$NAME"-speed*.png; do
       [ -f "$P" ] || continue
       sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
         echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
@@ -90,6 +90,9 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       echo "$NAME: keys the game got: $KEYS"
       # X and START send the same key.
       [ "$KEYS" = "A C D DOWN LEFT Q RIGHT UP W X Z " ] || { echo "::error::$NAME: some buttons do not reach the game"; FAILED=1; }
+      SPEEDS=$(find "$DATA/Library/Application Support/retrodex/saves" -name speeds.txt -exec cat {} + | tr '\n' ' ')
+      echo "$NAME: speeds: $SPEEDS"
+      [ "$SPEEDS" = "1x 2x 3x 1x " ] || { echo "::error::$NAME: the speed button does not go 2x, 3x, 1x"; FAILED=1; }
     fi
     xcrun simctl delete "$DEVICE"
   done

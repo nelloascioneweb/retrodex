@@ -19,9 +19,14 @@ main = <<~'RUBY'
   s.bitmap = Bitmap.new(640, 480)
   s.bitmap.fill_rect(0, 0, 640, 480, Color.new(91, 63, 217))
   keys = %i[UP DOWN LEFT RIGHT C X Z D Q W A]
+  speed = nil
   12000.times do
     Graphics.update
     Input.update
+    if ENV['RETRODEX_SPEED'] != speed
+      speed = ENV['RETRODEX_SPEED']
+      File.open(File.join(dir, 'speeds.txt'), 'a') { |f| f.puts speed }
+    end
     keys.each { |k| File.open(File.join(dir, 'touches.txt'), 'a') { |f| f.puts k } if Input.triggerex?(k) }
   end
   exit

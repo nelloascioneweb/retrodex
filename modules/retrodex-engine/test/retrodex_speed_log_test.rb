@@ -11,6 +11,12 @@ module Graphics
   def self.update; :done; end
 end
 
+module RetrodexSpeed
+  class << self
+    attr_accessor :speed
+  end
+end
+
 PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
 eval(File.read(PRELOAD)[/^# >>> retrodex-speed-log.*?^# <<< retrodex-speed-log$/m] || raise("section not found"), TOPLEVEL_BINDING, PRELOAD)
 RetrodexSpeedLog.run
@@ -18,6 +24,7 @@ RetrodexSpeedLog.run
 class RetrodexSpeedLogTest < Minitest::Test
   def setup
     System::LOG.clear
+    RetrodexSpeed.speed = 1
     RetrodexSpeedLog.instance_eval { @last = nil; @frames = 0; @time = @scripts = 0.0 }
   end
 
@@ -33,6 +40,12 @@ class RetrodexSpeedLogTest < Minitest::Test
 
   def test_good_speed_says_nothing
     play(200, 40, 0.01)
+    assert_empty System::LOG
+  end
+
+  def test_only_at_1x
+    RetrodexSpeed.speed = 3
+    play(61, 20, 0.03)
     assert_empty System::LOG
   end
 

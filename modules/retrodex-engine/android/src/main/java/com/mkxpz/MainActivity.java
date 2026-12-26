@@ -217,6 +217,8 @@ public class MainActivity extends SDLActivity
             mGamepad.attachTo(this, mLayout);
         }
 
+        mMainHandler.post(mReadSpeed);
+
         // Setup FPS textview (a high-visibility overlay in the top-left corner).
         tvFps = new TextView(this);
         tvFps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -288,6 +290,33 @@ public class MainActivity extends SDLActivity
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 this::toggleSideMenu);
+        }
+    }
+
+    /** Retrodex: the 1x button shows the speed that the preload says (RetrodexSpeed in win32_wrap.rb). */
+    private final Runnable mReadSpeed = new Runnable() {
+        @Override public void run()
+        {
+            if (isFinishing())
+                return;
+            // While the buttons are being moved the editor has its own picture of them.
+            if (mPadEditor == null)
+                mGamepad.setSpeed(engineEnv("RETRODEX_SPEED"));
+            mMainHandler.postDelayed(this, 200);
+        }
+    };
+
+    /**
+     * A variable that the game set, or null. Os.getenv would not see it on x86
+     * emulators (see setEngineEnv); SDL answers a hint that nobody set with the
+     * variable of that name, from the engine's own environment.
+     */
+    private static String engineEnv(String name)
+    {
+        try {
+            return nativeGetHint(name);
+        } catch (UnsatisfiedLinkError e) {
+            return null;
         }
     }
 
