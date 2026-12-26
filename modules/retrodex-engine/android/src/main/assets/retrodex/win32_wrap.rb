@@ -1247,7 +1247,8 @@ File.prepend(RetrodexFileOpen)
 module RetrodexPathForget
 	def self.on(owner, names)
 		names.each do |m|
-			next unless owner.method_defined?(m)
+			hidden = owner.private_method_defined?(m)
+			next unless hidden || owner.method_defined?(m)
 			before = "retrodex_#{m}_before_forget"
 			owner.send(:alias_method, before, m)
 			owner.send(:define_method, m) do |*a, **k, &b|
@@ -1257,14 +1258,18 @@ module RetrodexPathForget
 					RetrodexPath.forget(*a)
 				end
 			end
+			owner.send(:private, m) if hidden
 		end
 	end
 end
 RetrodexPathForget.on(File.singleton_class, [:delete, :unlink, :rename, :symlink, :link])
-RetrodexPathForget.on(IO.singleton_class, [:write, :binwrite, :copy_stream])
+RetrodexPathForget.on(IO.singleton_class, [:write, :binwrite, :copy_stream, :sysopen])
+# These two do not go through File.open.
+RetrodexPathForget.on(Kernel, [:open, :save_data])
 RetrodexPathForget.on(Dir.singleton_class, [:mkdir, :rmdir, :delete, :unlink])
 # Pictures that the engine itself writes.
 RetrodexPathForget.on(Bitmap, [:to_file]) if defined?(Bitmap)
+RetrodexPathForget.on(Graphics.singleton_class, [:screenshot]) if defined?(Graphics)
 class << Dir
 	alias_method :retrodex_chdir_before_forget, :chdir
 	def chdir(*a, &b)
