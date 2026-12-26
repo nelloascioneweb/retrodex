@@ -175,7 +175,8 @@ export async function flushErrorReports(): Promise<void> {
   if (flushing || !canReportErrors()) return;
   flushing = true;
   try {
-    let pending = listErrorReports();
+    // The speed of the games goes its own way (speed-report.ts).
+    let pending = listErrorReports().filter((r) => !r.json.includes('"kind":"speed"'));
     if (pending.length === 0) return;
     if (!(await isReportingEnabled())) {
       // Turned off: only what the player chose to send, the others are not kept forever.

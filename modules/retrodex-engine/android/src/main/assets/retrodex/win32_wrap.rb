@@ -11052,6 +11052,73 @@ end
 # test computer cannot tell for a player's phone. At most a line a minute, and
 # only while the game is slower than it should be, or when single frames come
 # late (seen as a jerk), with how many of them had Ruby freeing memory.
+
+# The same for the whole session, on phones and tablets: how many frames in how
+# much time, and how many came late. Once a minute it goes in a small file among
+# the reports, which the app sends without anything that tells whose it is
+# (src/lib/speed-report.ts). Without $RETRODEX_SPEED_REPORT, which the app
+# leaves out when the player turned this off, nothing is written.
+module RetrodexSpeedReport
+	EVERY = 60.0
+	# Loading the game is not playing it.
+	WARM = 10.0
+	# A picture that stands still this long is a stall; for longer than AWAY the
+	# app was in the background.
+	STALL = 0.25
+	AWAY = 10.0
+	# Files of earlier sessions kept for a phone without network.
+	KEPT = 4
+	NONE = { frames: 0, seconds: 0.0, walk_frames: 0, walk_seconds: 0.0, battle_frames: 0, battle_seconds: 0.0, late: 0, stalls: 0 }.freeze
+	@on = !$RETRODEX_SPEED_REPORT.to_s.empty?
+	@all = NONE.dup
+	@warm = @since = 0.0
+
+	def self.frame(time, doing)
+		return if !@on || time > AWAY
+		return @warm += [time, STALL].min if @warm < WARM
+		all = @all
+		if time >= STALL
+			all[:stalls] += 1
+		elsif time > 2.5 / Graphics.frame_rate
+			all[:late] += 1
+		end
+		all[:frames] += 1
+		all[:seconds] += time
+		if doing == :battle
+			all[:battle_frames] += 1
+			all[:battle_seconds] += time
+		elsif doing == :walking
+			all[:walk_frames] += 1
+			all[:walk_seconds] += time
+		end
+		@since += time
+		save if @since >= EVERY
+	end
+
+	def self.save
+		@since = 0.0
+		@file ||= start
+		# Sent by the app while the game goes on: from there on it is another one.
+		@saved.each { |k, n| @all[k] -= n } if @saved && !File.exist?(@file)
+		values = @all.map { |k, n| "\"#{k}\":#{n.round(1)}" }.join(',')
+		part = "#{@file}.part"
+		File.open(part, 'wb') { |f| f.write("{\"kind\":\"speed\",\"game\":\"#{$RETRODEX_SPEED_REPORT}\",\"target\":#{Graphics.frame_rate},#{values}}") }
+		File.rename(part, @file)
+		@saved = @all.dup
+	rescue StandardError => e
+		@on = false
+		System.puts("[Retrodex] speed not saved: #{e.class}: #{e.message}") rescue nil
+	end
+
+	def self.start
+		dir = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), 'reports')
+		Dir.mkdir(dir) unless File.directory?(dir)
+		old = Dir.entries(dir).grep(/\Aspeed-.*\.json\z/).sort
+		old[0...-KEPT].each { |name| File.delete(File.join(dir, name)) } if old.size > KEPT
+		File.join(dir, "speed-#{(Time.now.to_f * 1000).to_i}.json")
+	end
+end
+
 module RetrodexSpeedLog
 	EVERY = 60.0
 	# Longer than this between two frames: the app was away, or a loading.
@@ -11078,6 +11145,12 @@ module RetrodexSpeedLog
 
 	class << self
 		attr_writer :battle
+
+		# The engine drew other frames by itself (a fade, a film): the time since
+		# the last one that the game asked for says nothing.
+		def restart
+			@last = nil
+		end
 	end
 
 	def self.doing
@@ -11094,8 +11167,7 @@ module RetrodexSpeedLog
 		nil
 	end
 
-	def self.note(whole, scripts)
-		what = doing
+	def self.note(what, whole, scripts)
 		return if what.nil? || @times[what] >= TIMES
 		w = (@parts[what] ||= { frames: 0, time: 0.0, scripts: 0.0, late: 0, by_scripts: 0, most_scripts: 0.0, most_engine: 0.0 })
 		w[:frames] += 1
@@ -11129,12 +11201,15 @@ module RetrodexSpeedLog
 	def self.frame(from, to)
 		last, @last = @last, to
 		gc_last, @gc_last = @gc_last, gc_time
-		return if last.nil? || to - last > PAUSE
+		return if last.nil?
 		return if RetrodexSpeed.speed > 1 # more frames than it draws
+		what = doing
+		RetrodexSpeedReport.frame(to - last, what)
+		return if to - last > PAUSE
 		@frames += 1
 		@time += to - last
 		@scripts += from - last
-		note(to - last, from - last)
+		note(what, to - last, from - last)
 		if to - last > 2.5 / Graphics.frame_rate
 			gc = @gc_last - gc_last.to_f
 			@late += 1
@@ -11165,6 +11240,17 @@ module RetrodexSpeedLog
 				done = retrodex_update_before_speed_log(*args)
 				RetrodexSpeedLog.frame(from, RetrodexSpeedLog.now)
 				done
+			end
+
+			%i[transition wait fadeout fadein play_movie].each do |name|
+				next unless method_defined?(name)
+				old = :"retrodex_#{name}_before_speed_log"
+				alias_method old, name
+				define_method(name) do |*args|
+					done = send(old, *args)
+					RetrodexSpeedLog.restart
+					done
+				end
 			end
 		end
 	rescue Exception => e
