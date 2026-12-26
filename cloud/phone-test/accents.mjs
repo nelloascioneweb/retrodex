@@ -17,7 +17,7 @@ const en = JSON.parse(readFileSync(join(root, 'src/i18n/locales/en.json'), 'utf8
 const tmp = mkdtempSync(join(tmpdir(), 'accents-'));
 const FILES = `/data/data/${APP}/files`;
 // The app sees the save that is already there, and asks.
-const RESUME = 'Go on from there';
+const RESUME = en.library.keptYes;
 const PLAY = /^\W*(play|continue)\W*$/i;
 const GAMES = ['Ópalo V2.10', 'Pokémon Añil çüß', 'Plain Game'];
 
@@ -84,6 +84,7 @@ for (const game of GAMES) {
     const folder = await add(game);
     console.log('imported in', folder);
     await tap(RESUME);
+    await tap(en.cloud.ok);
     await tap(PLAY);
     await plays(game, 'plays 5');
     await wait(6000);
@@ -108,8 +109,8 @@ for (const game of GAMES) {
       sh(`mkdir -p "${FILES}/saves/${game}"; [ -s "${FILES}/saves/${game}/Game.rxdata" ] || printf 'plays 4' > "${FILES}/saves/${game}/Game.rxdata"; chown -R ${owner}:${owner} ${FILES}/saves; restorecon -R ${FILES}/saves`);
       const pre = join(tmp, 'pre.rb');
       const ota = `${FILES}/retrodex/win32_wrap.ota.rb`;
-      const text = sh(`cat ${ota}`);
-      if (!text.startsWith('# TRIAL')) {
+      const text = readFileSync(join(root, 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb'), 'utf8');
+      {
         writeFileSync(pre, `# TRIAL
 class << Dir
 	alias retrodex_plain_pwd pwd
