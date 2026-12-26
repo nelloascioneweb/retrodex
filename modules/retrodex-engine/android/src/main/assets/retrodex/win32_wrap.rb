@@ -1013,45 +1013,38 @@ File.prepend(RetrodexFileOpen)
 
 # What changes files, or the folder that names start from, clears what
 # RetrodexPath remembers.
+# Aliases, not prepended modules: a game that wraps one of these in the same
+# way would call itself for ever.
 module RetrodexPathForget
 	def self.on(owner, names)
-		names = names.select { |m| owner.respond_to?(m) }
-		owner.singleton_class.prepend(Module.new do
-			names.each do |m|
-				define_method(m) do |*a, **k, &b|
-					begin
-						super(*a, **k, &b)
-					ensure
-						RetrodexPath.forget
-					end
+		names.each do |m|
+			next unless owner.method_defined?(m)
+			before = "retrodex_#{m}_before_forget"
+			owner.send(:alias_method, before, m)
+			owner.send(:define_method, m) do |*a, **k, &b|
+				begin
+					send(before, *a, **k, &b)
+				ensure
+					RetrodexPath.forget
 				end
 			end
-		end)
-	end
-
-	module Chdir
-		def chdir(*a, &b)
-			return super(*a) { |*d| RetrodexPath.forget; b.call(*d) } if b
-			super(*a)
-		ensure
-			RetrodexPath.forget
-		end
-	end
-
-	# Pictures that the engine itself writes.
-	module Picture
-		def to_file(*a)
-			super
-		ensure
-			RetrodexPath.forget
 		end
 	end
 end
-RetrodexPathForget.on(File, [:delete, :unlink, :rename, :symlink, :link])
-RetrodexPathForget.on(IO, [:write, :binwrite, :copy_stream])
-RetrodexPathForget.on(Dir, [:mkdir, :rmdir, :delete, :unlink])
-Dir.singleton_class.prepend(RetrodexPathForget::Chdir)
-Bitmap.prepend(RetrodexPathForget::Picture) if defined?(Bitmap) && Bitmap.method_defined?(:to_file)
+RetrodexPathForget.on(File.singleton_class, [:delete, :unlink, :rename, :symlink, :link])
+RetrodexPathForget.on(IO.singleton_class, [:write, :binwrite, :copy_stream])
+RetrodexPathForget.on(Dir.singleton_class, [:mkdir, :rmdir, :delete, :unlink])
+# Pictures that the engine itself writes.
+RetrodexPathForget.on(Bitmap, [:to_file]) if defined?(Bitmap)
+class << Dir
+	alias_method :retrodex_chdir_before_forget, :chdir
+	def chdir(*a, &b)
+		return retrodex_chdir_before_forget(*a) { |*d| RetrodexPath.forget; b.call(*d) } if b
+		retrodex_chdir_before_forget(*a)
+	ensure
+		RetrodexPath.forget
+	end
+end
 
 class << FileTest
 	def exist?(p); File.exist?(p); end
@@ -8771,6 +8764,56 @@ module RetrodexKeysPage
 end
 # <<< retrodex-keys-page
 
+# >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
+# How fast the game really runs, in the log that "Report a problem" sends: a
+# test computer cannot tell for a player's phone. At most a line a minute, and
+# only while the game is slower than it should be.
+module RetrodexSpeedLog
+	EVERY = 60.0
+	# Longer than this between two frames: the app was away, or a loading.
+	PAUSE = 0.5
+	@frames = 0
+	@time = @scripts = 0.0
+
+	def self.now
+		Process.clock_gettime(Process::CLOCK_MONOTONIC)
+	end
+
+	# from, to: when the engine started and finished this frame.
+	def self.frame(from, to)
+		last, @last = @last, to
+		return if last.nil? || to - last > PAUSE
+		@frames += 1
+		@time += to - last
+		@scripts += from - last
+		return if @time < EVERY
+		fps = @frames / @time
+		want = Graphics.frame_rate
+		if fps < want * 0.9
+			System.puts(format('[Retrodex] slow: %.0f of %d frames per second, scripts %.1f ms a frame', fps, want, @scripts / @frames * 1000))
+		end
+		@frames = 0
+		@time = @scripts = 0.0
+	end
+
+	# An alias, not a prepended module: games wrap Graphics.update the same way,
+	# and over a prepended one theirs would call itself for ever.
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_speed_log, :update
+			def update(*args)
+				from = RetrodexSpeedLog.now
+				done = retrodex_update_before_speed_log(*args)
+				RetrodexSpeedLog.frame(from, RetrodexSpeedLog.now)
+				done
+			end
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] speed not measured: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-speed-log
+
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
@@ -8801,3 +8844,4 @@ RetrodexOneShot.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
 RetrodexKeysPage.run
+RetrodexSpeedLog.run

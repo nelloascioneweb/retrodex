@@ -137,6 +137,18 @@ class RetrodexPathTest < Minitest::Test
     assert File.directory?("Graphics/New")
   end
 
+  # Games wrap these with an alias of their own.
+  def test_games_can_wrap_them_too
+    File.singleton_class.class_eval do
+      alias_method :game_delete, :delete
+      def delete(*a) game_delete(*a) end
+    end
+    IO.binwrite("Graphics/gone.png", "x")
+    assert File.exist?("Graphics/Gone.png")
+    assert_equal 1, File.delete("Graphics/gone.png")
+    refute File.exist?("Graphics/Gone.png")
+  end
+
   def test_another_folder_has_its_own_files
     p = "Graphics/Pictures/Guitariste.png"
     assert File.exist?(p)

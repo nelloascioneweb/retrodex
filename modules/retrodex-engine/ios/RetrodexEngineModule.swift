@@ -466,6 +466,7 @@ public class RetrodexEngineModule: Module {
     RetrodexPaths.installEngineFiles()
     let saves = RetrodexPaths.saveDir(for: dir)
     RetrodexInGameMenu.gamePath = dir.path
+    RetrodexEngineLog.clear()
     RetrodexGameLauncher.setEngineEnv("RETRODEX_SAVE_DIR", value: saves.path)
     RetrodexAppDelegateSubscriber.gameRunning = true
     let started = RetrodexGameLauncher.launchGame(atPath: dir.path) { _ in
@@ -618,7 +619,9 @@ enum RetrodexInGameMenu {
           "game_path": path,
           "extra": note.userInfo?["extra"] as? [String: Any] ?? [:],
         ]
-        if let log = note.userInfo?["log"] as? String, !log.isEmpty { report["log_tail"] = String(log.suffix(8000)) }
+        // GBA/DS bring their own log, an RPG game has the engine's.
+        let log = note.userInfo?["log"] as? String ?? RetrodexEngineLog.tail()
+        if !log.isEmpty { report["log_tail"] = String(log.suffix(8000)) }
         if let data = try? JSONSerialization.data(withJSONObject: report), let json = String(data: data, encoding: .utf8) {
           RetrodexReports.save(json)
         }
@@ -652,6 +655,9 @@ enum RetrodexReports {
     let machine = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     var extra = report["extra"] as? [String: Any] ?? [:]
     extra["ios_model"] = machine
+    // Both slow the processor down: a slow game may be only that.
+    extra["low_power"] = ProcessInfo.processInfo.isLowPowerModeEnabled
+    extra["thermal"] = ProcessInfo.processInfo.thermalState.rawValue
     report["extra"] = extra
     guard let data = try? JSONSerialization.data(withJSONObject: report) else { return }
     let fm = FileManager.default
@@ -678,6 +684,37 @@ enum RetrodexReports {
   }
 }
 
+/// The engine's last log lines (engine/ios/patches/0110), for the reports.
+enum RetrodexEngineLog {
+  private static let lock = NSLock()
+  private static var lines: [String] = []
+
+  static func add(_ line: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    lines.append(String(line.prefix(1000)))
+    if lines.count > 400 { lines.removeFirst(200) }
+  }
+
+  static func tail() -> String {
+    lock.lock()
+    defer { lock.unlock() }
+    return lines.joined(separator: "\n")
+  }
+
+  static func clear() {
+    lock.lock()
+    defer { lock.unlock() }
+    lines = []
+  }
+}
+
+/// Called by the engine, from any of its threads, for each line of its log.
+@_cdecl("RetrodexOnLog")
+func retrodexOnLog(_ line: UnsafePointer<CChar>?) {
+  if let line { RetrodexEngineLog.add(String(cString: line)) }
+}
+
 /// Called by the engine (engine/ios/patches/0108) when it shows an error
 /// dialog, e.g. a Ruby exception that stops the game: saved as a report like
 /// the Android engine's dialogs (ErrorReports.saveEngineMessage).
@@ -690,6 +727,8 @@ func retrodexOnMessageBox(_ flags: Int32, _ message: UnsafePointer<CChar>?) {
     "message": text,
   ]
   if let path = RetrodexInGameMenu.gamePath { report["game_path"] = path }
+  let log = RetrodexEngineLog.tail()
+  if !log.isEmpty { report["log_tail"] = String(log.suffix(8000)) }
   guard let data = try? JSONSerialization.data(withJSONObject: report),
         let json = String(data: data, encoding: .utf8) else { return }
   RetrodexReports.save(json)
