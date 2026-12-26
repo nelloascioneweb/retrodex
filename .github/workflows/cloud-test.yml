@@ -9,7 +9,7 @@ on:
     branches-ignore: ["ota/**"]
     paths:
       - "cloud/server/**"
-      - "src/cloud/core/**"
+      - "src/cloud/**"
       - "modules/retrodex-engine/test/cloud/**"
       - "modules/retrodex-engine/ios/RetrodexCloudSaves.swift"
       - "modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine/CloudSaves.java"
