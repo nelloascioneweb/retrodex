@@ -100,7 +100,7 @@ final class AddGameTests: XCTestCase {
     if !file.waitForExistence(timeout: 15) {
       try picture("picker")
       app.buttons.matching(NSPredicate(format: "label IN {'Sfoglia', 'Browse'}")).allElementsBoundByIndex.last?.tap()
-      let phone = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'Su iPhone' OR label BEGINSWITH 'Su iPad' OR label BEGINSWITH 'On My' OR label CONTAINS[c] 'mio iP'")).firstMatch
+      let phone = app.cells.matching(NSPredicate(format: "label IN {'iPad', 'iPhone'} OR label BEGINSWITH 'Su iPhone' OR label BEGINSWITH 'Su iPad' OR label BEGINSWITH 'On My' OR label CONTAINS[c] 'mio iP'")).firstMatch
       if phone.waitForExistence(timeout: 10) { phone.tap() }
     }
     try picture("picker-files")
