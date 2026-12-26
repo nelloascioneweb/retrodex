@@ -22,6 +22,10 @@ on:
         description: "Games to test (slugs separated by spaces, empty = all)"
         required: false
         default: ""
+      reopen:
+        description: "Only import, leave and open again (quick)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -125,6 +129,7 @@ jobs:
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
           LANE: ${{ matrix.games }}
+          ONLY_REOPEN: ${{ inputs.reopen }}
         run: |
           failed=""
           for GAME in $LANE; do

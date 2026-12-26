@@ -102,7 +102,34 @@ endstep
 grep -q "import ok" "$SHOTS/stdout.txt" || { echo "$GAME: import failed"; RESULT=1; }
 
 RESULT=${RESULT:-0}
-if [ $RESULT = 0 ]; then
+# The player leaves the game from its menu and opens it again from the Library:
+# on iPhone the same Ruby runs every start. A is pressed, so the game gets past
+# its title. Nello's iPad closed the app here (26/12): no test had done it.
+if [ $RESULT = 0 ] && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
+  TIMES=${REOPEN_TIMES:-6}
+  step "leave and open again, $TIMES times"
+  xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
+  SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME_PATH" SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=$TIMES \
+  SIMCTL_CHILD_RETRODEX_TEST_RPG_EXIT=${REOPEN_SECONDS:-35} SIMCTL_CHILD_RETRODEX_TEST_PRESS_A=9999 \
+    xcrun simctl launch --stdout="$SHOTS/reopen.txt" --stderr="$SHOTS/reopen-err.txt" "$DEVICE" $APP
+  ENDS=0
+  for i in $(seq 1 $((TIMES * 20))); do
+    sleep 5
+    ENDS=$(cat "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt" 2>/dev/null | grep -c "\[Retrodex\] game ended")
+    [ "$ENDS" -ge "$TIMES" ] && break
+    pgrep -f "Retrodex.app/Retrodex" >/dev/null || break
+  done
+  echo "$GAME: opened and left $ENDS of $TIMES times"
+  if [ "$ENDS" -lt "$TIMES" ]; then
+    RESULT=1
+    pgrep -f "Retrodex.app/Retrodex" >/dev/null && echo "$GAME: stuck while opening it again" || echo "$GAME: the app closed while opening it again"
+    tail -60 "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt"
+    sleep 20 # the crash report is written a little later
+  fi
+  xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
+  endstep
+fi
+if [ $RESULT = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
   step "compatibility check (maps, battles, menus, sounds, images)"
   mkdir -p "$OUT/qa"
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.

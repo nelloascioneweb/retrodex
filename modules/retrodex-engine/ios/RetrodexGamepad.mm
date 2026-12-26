@@ -614,6 +614,10 @@ static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
   });
 }
 
+#if TARGET_OS_SIMULATOR
+static CFTimeInterval sGameStart;
+#endif
+
 // SDL creates its window once the game starts, and may replace its view: keep
 // the gamepad on top of whatever SDL shows.
 + (void)tick
@@ -674,6 +678,13 @@ static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
       if (ticks % 8 == 0) SDL_SendKeyboardKey(1, kScanC);
       else if (ticks % 8 == 1) SDL_SendKeyboardKey(0, kScanC);
     }
+  }
+  // RETRODEX_TEST_RPG_EXIT = seconds after each start: "Back to library", as
+  // from the menu (with RETRODEX_AUTOPLAY_TIMES the game is then opened again).
+  const char *leave = getenv("RETRODEX_TEST_RPG_EXIT");
+  if (leave && sView && sGameStart && CACurrentMediaTime() - sGameStart > atof(leave)) {
+    sGameStart = 0;
+    [sView backToLibrary];
   }
   // RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
   // RETRODEX_TEST_MENU = seconds after the start: opens the menu.
@@ -786,6 +797,9 @@ static BOOL RetrodexTurn(const char *way)
 + (void)start
 {
   [self stop];
+#if TARGET_OS_SIMULATOR
+  sGameStart = CACurrentMediaTime();
+#endif
 #if TARGET_OS_SIMULATOR
   if (getenv("RETRODEX_TEST_TYPING"))
     [self logTyping];
