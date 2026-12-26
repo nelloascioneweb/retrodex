@@ -18,10 +18,9 @@ final class AddGameTests: XCTestCase {
   func add(_ files: String, _ name: String) throws {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
     app.launch()
-    let library = app.tabBars.buttons["Libreria"].firstMatch
     // The guide of the first start.
     let skip = app.buttons["Salta"].firstMatch
-    for _ in 0..<60 where !skip.exists && !library.isHittable { sleep(1) }
+    for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     if skip.waitForExistence(timeout: 5) { skip.tap() }
 
     var link = URLComponents(string: "retrodex:///add")!
@@ -47,13 +46,18 @@ final class AddGameTests: XCTestCase {
   func test1Game() throws { try add("ADD_GAME", "game") }
   func test2GameAndPatch() throws { try add("ADD_GAME_PATCH", "patch") }
 
+  /// A page's tab: on iPad the bar is at the top and is not a "tab bar" for the tests.
+  func tab(_ name: String) -> XCUIElement {
+    let below = app.tabBars.buttons[name].firstMatch
+    return below.exists ? below : app.buttons[name].firstMatch
+  }
+
   /// The app on its Library, with the guide out of the way.
   func open() {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
     app.launch()
     let skip = app.buttons["Salta"].firstMatch
-    let library = app.tabBars.buttons["Libreria"].firstMatch
-    for _ in 0..<60 where !skip.exists && !library.isHittable { sleep(1) }
+    for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     if skip.waitForExistence(timeout: 3) { skip.tap() }
   }
 
@@ -74,7 +78,7 @@ final class AddGameTests: XCTestCase {
   /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
   func test3FilePicker() throws {
     open()
-    app.tabBars.buttons["Aggiungi"].firstMatch.tap()
+    tab("Aggiungi").tap()
     reach(app.buttons["Scegli file"].firstMatch, "choose a file").tap()
     let file = app.cells.matching(NSPredicate(format: "label CONTAINS 'Picked'")).firstMatch
     if !file.waitForExistence(timeout: 15) {
@@ -93,7 +97,7 @@ final class AddGameTests: XCTestCase {
   /// Every action of a game's menu, and the way out of it.
   func test4GameMenu() throws {
     open()
-    app.tabBars.buttons["Libreria"].firstMatch.tap()
+    tab("Libreria").tap()
     reach(app.buttons["Opzioni"].firstMatch, "options of the game").tap()
     reach(app.buttons["Rinomina"].firstMatch, "rename")
     let delete = app.buttons["Elimina gioco"].firstMatch
@@ -108,7 +112,7 @@ final class AddGameTests: XCTestCase {
   /// Settings down to its last line, and the page of the account.
   func test5Settings() throws {
     open()
-    app.tabBars.buttons["Impostazioni"].firstMatch.tap()
+    tab("Impostazioni").tap()
     try picture("settings")
     let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Account'")).firstMatch
     if account.waitForExistence(timeout: 10) {
@@ -129,7 +133,7 @@ final class AddGameTests: XCTestCase {
   /// the keys it gets (touch_game.rb) and run.sh reads them.
   func test6Pad() throws {
     try add("ADD_TOUCH", "touch")
-    app.tabBars.buttons["Libreria"].firstMatch.tap()
+    tab("Libreria").tap()
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Touch Test'")).firstMatch
     reach(game, "the game", scroll: true).tap()
     let menu = app.buttons["Menu"].firstMatch
@@ -153,7 +157,8 @@ final class AddGameTests: XCTestCase {
     reach(app.buttons["Chiudi"].firstMatch, "close the game's menu")
     try picture("game-menu")
     reach(app.buttons["Torna alla libreria"].firstMatch, "back to the Library").tap()
-    XCTAssertTrue(app.tabBars.buttons["Libreria"].firstMatch.waitForExistence(timeout: 60), "Not back in the Library")
+    for _ in 0..<60 where !tab("Libreria").exists { sleep(1) }
+    XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
     sleep(2)
     try picture("back")
   }
@@ -162,7 +167,7 @@ final class AddGameTests: XCTestCase {
   /// letters reach the game (typed.txt, read by run.sh) and A closes it.
   func test7Keyboard() throws {
     try add("ADD_TYPE", "type")
-    app.tabBars.buttons["Libreria"].firstMatch.tap()
+    tab("Libreria").tap()
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Type Test'")).firstMatch
     reach(game, "the game", scroll: true).tap()
     XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
