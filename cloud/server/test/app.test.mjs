@@ -1,0 +1,138 @@
+// What the app does with the player's answers (src/cloud/cloud.ts), with the
+// phone and the cloud made of plain objects.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { build } from 'esbuild';
+
+const root = fileURLToPath(new URL('../../../src/', import.meta.url));
+const sha = (d) => createHash('sha256').update(d).digest('hex');
+const base64 = (d) => Buffer.from(d).toString('base64');
+
+const { outputFiles } = await build({
+  entryPoints: [root + 'cloud/cloud.ts'],
+  bundle: true,
+  format: 'cjs',
+  platform: 'node',
+  write: false,
+  logLevel: 'error',
+  plugins: [
+    {
+      name: 'phone',
+      setup(b) {
+        // Everything outside src/cloud is given by the test.
+        b.onResolve({ filter: /.*/ }, (a) =>
+          a.kind === 'entry-point' || (/^\.\//.test(a.path) && !/\/(config|login|secrets)$/.test(a.path))
+            ? undefined
+            : { path: a.path, external: true },
+        );
+      },
+    },
+  ],
+});
+
+/** The app on a phone with one game, and a cloud that has a save of another version of it. */
+async function app() {
+  const cloudSave = 'the game played in English';
+  const save = {
+    slot: 'fireash~english', game: 'fireash', title: 'Fire Ash', fp: 'english', label: '', system: 'rgss',
+    rev: 1, old: 0, savedAt: 1_800_000_000_000, device: 'Phone', platform: 'android', playMs: 0,
+    files: [{ name: 'Game.rxdata', size: cloudSave.length, sha: sha(cloudSave) }],
+  };
+  const game = { path: '/games/ita', title: 'Fire Ash' };
+  const phone = { files: {}, saves: [save], commits: [], started: [] };
+  /** The save travels until the test lets it arrive. */
+  const travel = new Promise((r) => (phone.arrive = r));
+  const store = new Map();
+  const native = {
+    gameInfo: async () => ({ fp: 'italian', system: 'rgss', iniTitle: 'Fire Ash' }),
+    listSaves: async () =>
+      Object.entries(phone.files).map(([name, d]) => ({ name, size: d.length, mtime: 1, sha: sha(d) })),
+    readSave: async (_, name) => base64(phone.files[name]),
+    replaceSaves: async (_, files) => {
+      phone.files = Object.fromEntries(files.map((f) => [f.name, Buffer.from(f.data, 'base64').toString()]));
+    },
+    watchSaves() {},
+  };
+  const t = (key) => key;
+  const given = {
+    '@react-native-async-storage/async-storage': {
+      __esModule: true,
+      default: { getItem: async (k) => store.get(k) ?? null, setItem: async (k, v) => void store.set(k, v) },
+    },
+    i18next: { __esModule: true, default: { language: 'it' }, t },
+    react: {},
+    'react-native': {
+      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+      Platform: { OS: 'android' },
+      ToastAndroid: { show() {} },
+    },
+    '../../modules/retrodex-engine': { cloudNative: () => native, desktopBridge: () => null, listGames: () => [game] },
+    '@/lib/alert': {},
+    '@/lib/error-report': { reportError() {} },
+    '@/lib/play-history': {},
+    './config': { CLOUD_URL: 'https://cloud.test' },
+    './login': { resumeSignIn: async () => null },
+    './secrets': { getSecret: async () => JSON.stringify({ token: 'x', provider: 'dev', email: null }), setSecret: async () => {} },
+  };
+  const fetch = async (url, { method, body }) => {
+    const path = new URL(url).pathname.replace('/v1/', '');
+    if (path === 'saves') return Response.json({ saves: phone.saves });
+    if (path.startsWith('blobs/')) {
+      await travel;
+      return new Response(base64(cloudSave));
+    }
+    assert.equal(method, 'POST');
+    const slot = decodeURIComponent(path.slice('saves/'.length));
+    phone.commits.push(slot);
+    const current = { ...JSON.parse(body), slot, rev: 1, old: 0, device: 'Phone', platform: 'android' };
+    phone.saves = [...phone.saves.filter((s) => s.slot !== slot), current];
+    return Response.json({ current });
+  };
+  const module = { exports: {} };
+  const node = createRequire(import.meta.url);
+  // The app's global fetch and timers: the ones that repeat would keep the test alive.
+  new Function('module', 'exports', 'require', 'fetch', 'setInterval', outputFiles[0].text)(
+    module, module.exports, (id) => given[id] ?? node(id), fetch, () => 0,
+  );
+  const cloud = module.exports;
+  cloud.startCloud();
+  await soon();
+  return { cloud, phone, game, save, cloudSave, play: () => cloud.play(game, () => !!phone.started.push({ ...phone.files })) };
+}
+
+const soon = () => new Promise((r) => setTimeout(r, 50));
+
+test('the save of the cloud was chosen: the game never starts without it', async () => {
+  const { cloud, phone, game, save, cloudSave, play } = await app();
+  await play();
+  const chosen = cloud.tryOtherVersion(game, save.slot);
+  await soon();
+  // The save is still travelling: the way out of the window is not a new game.
+  cloud.closeDialog();
+  await soon();
+  assert.deepEqual(phone.started, []);
+  phone.arrive();
+  await chosen;
+  // Given up: nothing was written, and the next time it is asked again.
+  assert.deepEqual(phone.files, {});
+  assert.deepEqual(phone.started, []);
+  await play();
+  await cloud.tryOtherVersion(game, save.slot);
+  assert.deepEqual(phone.started, [{ 'Game.rxdata': cloudSave }]);
+  // The original has its own place, which this game never writes to.
+  assert.ok(phone.commits.length && phone.commits.every((slot) => slot !== save.slot));
+});
+
+test('the save of the cloud is slow: the game waits for it', async () => {
+  const { cloud, phone, game, save, cloudSave, play } = await app();
+  await play();
+  const chosen = cloud.tryOtherVersion(game, save.slot);
+  await soon();
+  assert.deepEqual(phone.started, []);
+  phone.arrive();
+  await chosen;
+  assert.deepEqual(phone.started, [{ 'Game.rxdata': cloudSave }]);
+});

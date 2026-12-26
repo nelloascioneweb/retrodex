@@ -60,7 +60,8 @@ export type Dialog =
   | { kind: 'found'; game: SyncGame; cloud: CloudSave; failed?: boolean }
   /** The cloud has a later save and it did not get here. */
   | { kind: 'behind'; game: SyncGame; cloud: CloudSave; note: 'offline' | 'failed' }
-  | { kind: 'check'; game: SyncGame }
+  /** bringing: the player chose the cloud's save, so the game never starts without it. */
+  | { kind: 'check'; game: SyncGame; bringing?: boolean }
   | { kind: 'pick'; game: SyncGame; local: LocalSave; cloud: CloudSave }
   | { kind: 'match'; game: SyncGame; local: LocalSave; cloud: CloudSave }
   | { kind: 'version'; game: SyncGame; local: LocalSave | null; label: string; cloud: CloudSave }
@@ -448,7 +449,7 @@ export function closeDialog(): void {
     if (d.cancel) stopSignIn();
     return;
   }
-  if (d?.kind === 'check') return skipCheck();
+  if (d?.kind === 'check') return d.bringing ? stopBringing() : skipCheck();
   // A real choice: closing it must not turn the sync off without saying it.
   if (d?.kind === 'first') return;
   set({ dialog: null });
@@ -586,13 +587,20 @@ export function skipCheck(): void {
   void go(game);
 }
 
-/** Runs a choice of the player, then opens the game. */
-async function choose(game: SyncGame, job: () => Promise<void>, message: string) {
-  checking = { skipped: false, game };
-  set({ dialog: { kind: 'check', game } });
-  const mine = checking;
+/** The player no longer wants to wait for the save of the cloud: back to the library, with nothing changed here. */
+export function stopBringing(): void {
+  if (checking) checking.skipped = true;
+  checking = null;
+  launch = null;
+  set({ dialog: null });
+}
+
+/** Runs a choice of the player, then opens the game. [bringing]: the choice is the cloud's save. */
+async function choose(game: SyncGame, job: (skipped: () => boolean) => Promise<void>, message: string, bringing = true) {
+  const mine: NonNullable<typeof checking> = (checking = { skipped: false, game });
+  set({ dialog: { kind: 'check', game, bringing } });
   try {
-    await job();
+    await job(() => mine.skipped);
     if (mine.skipped) return;
     await go(game, message);
   } catch (e) {
@@ -604,11 +612,11 @@ async function choose(game: SyncGame, job: () => Promise<void>, message: string)
 }
 
 export function pickLocal(game: SyncGame): Promise<void> {
-  return choose(game, () => sync.keepLocal(game), t('cloud.keptLocal'));
+  return choose(game, () => sync.keepLocal(game), t('cloud.keptLocal'), false);
 }
 
 export function pickCloud(game: SyncGame): Promise<void> {
-  return choose(game, () => sync.takeCloud(game), t('cloud.keptCloud'));
+  return choose(game, (skipped) => sync.takeCloud(game, skipped), t('cloud.keptCloud'));
 }
 
 /** Two playthroughs of a game: go on with the one that is here. */
@@ -617,7 +625,7 @@ export function stayWithMatch(game: SyncGame, slot: string): Promise<void> {
 }
 
 export function pickMatch(game: SyncGame, slot: string): Promise<void> {
-  return choose(game, () => sync.takeMatch(game, slot), t('cloud.matchCloud'));
+  return choose(game, (skipped) => sync.takeMatch(game, slot, skipped), t('cloud.matchCloud'));
 }
 
 /** From the list of saves: brings another playthrough here, without opening the game. */
@@ -645,7 +653,7 @@ export async function stayWithMine(game: SyncGame, slot: string, message?: strin
 }
 
 export function tryOtherVersion(game: SyncGame, slot: string): Promise<void> {
-  return choose(game, () => sync.takeVersion(game, slot), t('cloud.otherVersionOpened'));
+  return choose(game, (skipped) => sync.takeVersion(game, slot, skipped), t('cloud.otherVersionOpened'));
 }
 
 /** From a game's menu: looks for its saves on the whole computer. */
@@ -741,7 +749,7 @@ async function offerCopy(g: InstalledGame): Promise<void> {
 
 export async function answerFound(game: SyncGame, resume: boolean): Promise<void> {
   // With nothing on screen a slow cloud would look like a button that does not work.
-  set({ dialog: resume ? { kind: 'check', game } : null });
+  set({ dialog: resume ? { kind: 'check', game, bringing: true } : null });
   if (!resume) await sync.startOver(game);
   await check(game);
 }
@@ -749,7 +757,7 @@ export async function answerFound(game: SyncGame, resume: boolean): Promise<void
 /** The later save did not get here: tries again, or plays with the one of this device. */
 export async function answerBehind(game: SyncGame, again: boolean): Promise<void> {
   if (!again) return go(game);
-  set({ dialog: { kind: 'check', game } });
+  set({ dialog: { kind: 'check', game, bringing: true } });
   await check(game);
 }
 

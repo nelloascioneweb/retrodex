@@ -418,6 +418,7 @@ export class Sync {
   }
 
   // ---------- what the screens call ----------
+  // [skipped]: once it says true (the player gave up waiting) nothing more is written here.
 
   /** Resolves when no save of this game is being written: only then the game may start. */
   async written(path: string): Promise<void> {
@@ -514,19 +515,19 @@ export class Sync {
   }
 
   /** The player takes the cloud's save; the one of this device becomes a previous version. */
-  takeCloud(game: SyncGame): Promise<void> {
+  takeCloud(game: SyncGame, skipped?: () => boolean): Promise<void> {
     return this.alone(game.path, async () => {
       await this.refresh();
       const l = await this.look(game);
       const e = this.entry(l.slot);
       if (!e) return;
       if (l.files.length && setHash(e.files) !== l.hash) await this.archive(game, l);
-      await this.take(game, l, e);
+      await this.take(game, l, e, skipped);
     });
   }
 
   /** The player goes on with another playthrough here; the one of this device stays in the cloud, in its own place. */
-  takeMatch(game: SyncGame, slot: string): Promise<void> {
+  takeMatch(game: SyncGame, slot: string, skipped?: () => boolean): Promise<void> {
     return this.alone(game.path, async () => {
       await this.refresh();
       const e = this.entry(slot);
@@ -537,7 +538,7 @@ export class Sync {
         if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick')) await this.archive(game, l);
       } else if (l.files.length && setHash(e.files) !== l.hash) await this.archive(game, l);
       const ignore = [...new Set([...l.memory.ignore, l.slot])].filter((s) => s !== slot);
-      await this.take(game, { ...l, memory: { ...l.memory, ignore } }, e);
+      await this.take(game, { ...l, memory: { ...l.memory, ignore } }, e, skipped);
     });
   }
 
@@ -551,7 +552,7 @@ export class Sync {
   }
 
   /** The player opens the save of another version with this one. The original stays as it is. */
-  takeVersion(game: SyncGame, slot: string): Promise<void> {
+  takeVersion(game: SyncGame, slot: string, skipped?: () => boolean): Promise<void> {
     return this.alone(game.path, async () => {
       await this.refresh();
       const from = this.entry(slot);
@@ -562,7 +563,7 @@ export class Sync {
         if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick')) await this.archive(game, l);
       }
       l = await this.look(game);
-      await this.download(game.path, from.files);
+      await this.download(game.path, from.files, skipped);
       l = { ...(await this.look(game)), memory: { ...l.memory, playMs: from.playMs } };
       await this.upload(game, l, this.entry(l.slot)?.rev ?? 0);
     });
