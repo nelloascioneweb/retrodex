@@ -3631,6 +3631,34 @@ module RetrodexMapLayer
 		@retrodex_sheets[n / (SHEET * SHEET)]
 	end
 
+	# The same when the game draws all of the picture, on entering a map.
+	module FromSheets
+		attr_accessor :retrodex_ground
+
+		def blt(x, y, from, rect, *more)
+			return super unless @retrodex_ground && from.equal?(@retrodex_ground.retrodex_tall) && rect.width == TILE && rect.height == TILE
+			at = (@retrodex_rect ||= Rect.new(0, 0, TILE, TILE))
+			at.set(rect.x, rect.y, TILE, TILE)
+			super(x, y, @retrodex_ground.retrodex_small(from, at), at, *more)
+		end
+	end
+
+	def retrodex_tall
+		@tileset if @tileset.respond_to?(:mega?) && !@tileset.disposed? && @tileset.mega?
+	end
+
+	def retrodex_from_sheets
+		picture = @layer0 && @layer0.bitmap
+		return yield unless picture && retrodex_tall
+		picture.extend(FromSheets) unless picture.is_a?(FromSheets)
+		picture.retrodex_ground = self
+		begin
+			yield
+		ensure
+			picture.retrodex_ground = nil
+		end
+	end
+
 	def retrodex_drop_sheets
 		@retrodex_sheets.each(&:dispose) if @retrodex_sheets
 		@retrodex_sheets = @retrodex_sheets_of = nil
@@ -3762,7 +3790,7 @@ module RetrodexMapLayer
 			else
 				retrodex_follow
 			end
-			super
+			retrodex_from_sheets { super }
 		end
 
 		def update(*)
