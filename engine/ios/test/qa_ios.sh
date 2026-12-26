@@ -54,6 +54,7 @@ build_preload() { # $1 = parts
     [ $NAME = africanvs ] && cat "$QA/africanvs.rb"
     [ $NAME = gadir ] && cat "$QA/gadir.rb"
     [ $NAME = copper ] && cat "$QA/copper.rb"
+    [ $NAME = sevii ] && cat "$QA/sevii.rb"
     [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
   } > "$PRE"
@@ -125,7 +126,7 @@ if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "dat
 # Insurgence: speed of the flight against a town (flight.txt).
 [ $NAME = insurgence ] && run flight "flight" "" 10
 # Saving, where the game's file has a check of its own (gsave.txt): Gadir
-# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back).
+# (Guardar, a save next to Game.ini moved there), Copper (Game.save, read back), Sevii Islands.
 grep -qs "def part_gsave$" "$QA/$NAME.rb" && run gsave "gsave" "" 10 && run gsave2 "gsave2" "append: true," 5
 # The game closes itself as when the player goes back to the Library, and starts
 # again in the same app: on iPhone the same Ruby runs both.
