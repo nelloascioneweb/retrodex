@@ -29,6 +29,10 @@ main = <<~'RUBY'
     log << "ruby #{RUBY_VERSION} #{RUBY_PLATFORM}"
     log << "platform #{System.platform rescue '?'}"
     log << "zlib #{Zlib::ZLIB_VERSION rescue 'missing'}"
+    # Extensions linked into the engine, also in the second run (report 196).
+    require 'socket'
+    require 'stringio'
+    log << "socket #{TCPSocket.instance_method(:addr) && IO.method_defined?(:wait_readable) && StringIO.new('ok').read}"
     log << "preload #{defined?(Win32API) ? 'Win32API ok' : 'no Win32API'}"
     bg = Sprite.new
     bg.bitmap = Bitmap.new(640, 480)
