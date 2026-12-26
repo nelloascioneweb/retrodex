@@ -119,7 +119,7 @@ final class AddGameTests: XCTestCase {
     let delete = app.buttons["Elimina gioco"].firstMatch
     reach(app.buttons["Annulla"].firstMatch, "close the menu")
     try picture("menu")
-    for _ in 0..<5 where !delete.isHittable { app.buttons["Rinomina"].firstMatch.swipeUp() }
+    for _ in 0..<5 where !delete.isHittable { app.swipeUp() }
     reach(delete, "delete the game")
     app.buttons["Annulla"].firstMatch.tap()
     XCTAssertTrue(delete.waitForNonExistence(timeout: 10), "The menu stays open")
@@ -176,10 +176,18 @@ final class AddGameTests: XCTestCase {
     }
     print("add test: pad \(keys) window \(app.frame)")
     menu.tap()
+    // On a small iPhone the menu, on the left, is longer than the screen.
+    let close = app.buttons["Chiudi"].firstMatch, library = app.buttons["Torna alla libreria"].firstMatch
+    func drag(_ from: CGFloat, _ to: CGFloat) {
+      let x = library.frame.midX
+      origin.withOffset(CGVector(dx: x, dy: app.frame.height * from)).press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: x, dy: app.frame.height * to)))
+    }
     reach(app.buttons["Segnala un problema"].firstMatch, "report from the game")
-    reach(app.buttons["Chiudi"].firstMatch, "close the game's menu")
     try picture("game-menu")
-    reach(app.buttons["Torna alla libreria"].firstMatch, "back to the Library").tap()
+    for _ in 0..<5 where !close.isHittable { drag(0.8, 0.3) }
+    reach(close, "close the game's menu")
+    for _ in 0..<5 where !library.isHittable { drag(0.3, 0.8) }
+    reach(library, "back to the Library").tap()
     for _ in 0..<60 where !tab("Libreria").exists { sleep(1) }
     XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
     sleep(2)
