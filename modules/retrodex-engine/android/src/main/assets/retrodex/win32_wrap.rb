@@ -37,6 +37,46 @@ module RetrodexReload
 		end
 		done.size
 	end
+
+	# The rest of what a game leaves in Ruby, when another one ran before this
+	# (base = the engine's $__retrodex_base; on Android there is none):
+	# - instance and class variables of Ruby's own classes. Essentials marks
+	#   there what it has done: "if !@oldloadAliased; alias oldload load".
+	#   The alias was undone and the mark was not, so the next game had no
+	#   oldload (Re:Union, then Opalo: Nello's iPad, 26/12);
+	# - global variables: the engine sets them to nil, but defined?($mouse) is
+	#   still true ("defined?($mouse) && $mouse.leftClick?"). Sharing the name
+	#   with one never used makes it undefined again;
+	# - values kept in the thread, which is the same for every game.
+	def self.vars(o)
+		[o.instance_variables, (o.is_a?(Module) && !o.singleton_class? ? o.class_variables(false) : [])]
+	end
+
+	def self.owners(base)
+		base[:mods].keys.flat_map { |m| [m, m.singleton_class] } << TOPLEVEL_BINDING.receiver
+	end
+
+	def self.forget(base)
+		return 0 unless base.is_a?(Hash) && base[:mods].is_a?(Hash)
+		count = 0
+		marks = base[:retrodex_marks]
+		owners(base).each do |o|
+			ivars, cvars = vars(o)
+			# Not recorded yet: a correction that arrived between two games. Ruby's
+			# own classes have no variable that is just true.
+			known = marks ? (marks[o] || [[], []]) : [ivars.reject { |v| o.instance_variable_get(v) == true }, cvars]
+			(ivars - known[0]).each { |v| (o.remove_instance_variable(v); count += 1) rescue nil }
+			(cvars - known[1]).each { |v| (o.remove_class_variable(v); count += 1) rescue nil }
+		end
+		base[:retrodex_marks] ||= {}.compare_by_identity.tap { |h| owners(base).each { |o| h[o] = vars(o) } }
+		(global_variables - base[:globals]).each do |g|
+			next if g.to_s.start_with?('$__retrodex') || !eval(g.to_s).nil?
+			base[:retrodex_gone] = base[:retrodex_gone].to_i + 1
+			(eval("alias #{g} $__retrodex_gone_#{base[:retrodex_gone]}"); count += 1) rescue nil
+		end
+		Thread.current.keys.each { |k| Thread.current[k] = nil if k.to_s.start_with?('retrodex_') }
+		count
+	end
 end
 # A game that watches a global variable (trace_var, see RetrodexSolar::BUGS)
 # leaves its watcher behind too, and it would run in the next game.
@@ -45,6 +85,12 @@ begin
 	n = RetrodexReload.clean
 	System.puts("[Retrodex] hooks of the previous game switched off: #{n}") if n > 0 && defined?(System)
 rescue Exception
+end
+begin
+	n = RetrodexReload.forget($__retrodex_base)
+	System.puts("[Retrodex] variables of the previous game forgotten: #{n}") if n > 0 && defined?(System)
+rescue Exception => e
+	System.puts("[Retrodex] the previous game's variables stay: #{e.class}: #{e.message}") if defined?(System)
 end
 # <<< retrodex-reload
 
