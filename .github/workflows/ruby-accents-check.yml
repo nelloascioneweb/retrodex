@@ -1,0 +1,70 @@
+# A game in a folder with an accent ("Ópalo V2.10") could close at the start on
+# Android: Ruby called itself without end (see engine/android/ruby). This
+# builds the engine's Ruby with the settings of the Android build that caused
+# it, with and without our patches, and starts it from such folders. The plain
+# one must fail, so the check is known to see the fault. No Mac, no phone.
+name: Ruby in folders with accents
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/ruby-accents-check.yml"
+      - "engine/android/ruby/**"
+      - "engine/android/test/ruby-accents.c"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ruby-accents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: [ours, plain]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf bison ruby clang zlib1g-dev
+      - name: Ruby (${{ matrix.ruby }})
+        run: |
+          git clone -q --depth 1 --single-branch -b mkxp-z-3.1.3 https://github.com/mkxp-z/ruby ruby-src
+          if [ ${{ matrix.ruby }} = ours ]; then
+            for p in engine/android/ruby/*.patch; do git -C ruby-src apply --verbose "$GITHUB_WORKSPACE/$p"; done
+          fi
+          (cd ruby-src && autoreconf -i)
+          mkdir build && cd build
+          # As in the engine's android/deps/Makefile for Android before 8.0.
+          CC=clang ../ruby-src/configure ac_cv_header_pwd_h=no ac_cv_header_langinfo_h=no \
+            --prefix="$PWD/../inst" --enable-shared --disable-install-doc --disable-rubygems \
+            --with-static-linked-ext --with-out-ext=readline,dbm,gdbm,win32,win32ole,fiddle,openssl --without-gmp
+          make -j"$(nproc)" && make install
+      - name: Games in folders with and without accents
+        run: |
+          arch="$(basename inst/include/ruby-3.1.0/*-linux*)"
+          clang -Wall -o game engine/android/test/ruby-accents.c \
+            -Iinst/include/ruby-3.1.0 "-Iinst/include/ruby-3.1.0/$arch" \
+            -Linst/lib -lruby -lpthread -Wl,-rpath,"$PWD/inst/lib"
+          bad=0
+          try() { # folder, expected result
+            mkdir -p "games/$1"
+            # Ruby catches the end of its stack here and goes on for minutes.
+            if timeout -s KILL 20 ./game "games/$1"; then got=works; else got=fails; fi
+            echo "== $1: $got (expected: $2)"
+            [ $got = $2 ] || bad=1
+          }
+          if [ ${{ matrix.ruby }} = ours ]; then
+            try "Opalo V2.10" works
+            for g in "Ópalo V2.10" "Pokémon Añil çüß" "口袋 ポケット"; do try "$g" works; done
+          else
+            try "Ópalo V2.10" fails
+          fi
+          exit $bad

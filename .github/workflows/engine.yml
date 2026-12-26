@@ -15,6 +15,7 @@ on:
     paths:
       - ".github/workflows/engine.yml"
       - "engine/patches/**"
+      - "engine/android/ruby/**"
 
 permissions:
   contents: write
@@ -95,6 +96,20 @@ jobs:
           path: mkxp-z/android/deps
           key: engine-deps-16k-${{ env.NDK_VERSION }}-${{ github.run_id }}
           restore-keys: engine-deps-16k-${{ env.NDK_VERSION }}-
+      - name: Patch Ruby
+        # Ruby is cloned by android/deps/get_deps.sh, which keeps a folder that
+        # is already there, and its library comes from the cache above. So the
+        # patched source is put in place here, and a cached library made from
+        # another source is thrown away.
+        run: |
+          cd mkxp-z/android/deps
+          want="$(cat "$GITHUB_WORKSPACE"/engine/android/ruby/*.patch | sha256sum | cut -d' ' -f1)"
+          if [ "$(cat ruby/.retrodex-patches 2>/dev/null)" != "$want" ]; then
+            rm -rf ruby build-*/lib/libruby.so*
+            git clone -q --depth 1 --single-branch -b mkxp-z-3.1.3 https://github.com/mkxp-z/ruby ruby
+            for p in "$GITHUB_WORKSPACE"/engine/android/ruby/*.patch; do echo "Applying $p"; git -C ruby apply --verbose "$p"; done
+            echo "$want" > ruby/.retrodex-patches
+          fi
       - name: Build native library
         run: |
           echo "NDK: $ANDROID_NDK_HOME"; cmake --version | head -1
