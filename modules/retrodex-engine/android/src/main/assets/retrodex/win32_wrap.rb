@@ -3327,7 +3327,7 @@ end
 # <<< retrodex-source
 
 # >>> retrodex-map-layer (tested by modules/retrodex-engine/test/retrodex_map_layer_test.rb)
-# Xenoverse and Opalo draw the ground of the map tile by tile in one large
+# Games made with Essentials 16 to 19 draw the ground tile by tile in one large
 # picture, the screen and 320 pixels more. A walk of a few tiles reaches its
 # edge, and it was all drawn again within one frame, thousands of copies; the
 # water and flowers of the whole picture too, every 15 frames. On a phone's
@@ -3422,10 +3422,18 @@ module RetrodexMapLayer
 
 	def retrodex_draw(bitmap, x, y, px, py)
 		rect = (@retrodex_rect ||= Rect.new(0, 0, TILE, TILE))
+		# Insurgence keeps a picture of each stack of tiles.
+		if respond_to?(:layer0Composite, true)
+			stack = layer0Stack(x, y, 48)
+			rect.set(0, 0, TILE, TILE)
+			bitmap.blt(px, py, layer0Composite(stack), rect) if stack
+			return
+		end
 		@map_data.zsize.times do |z|
 			id = @map_data[x, y, z]
-			next if !id || id < 48 || @priorities[id] != 0
+			next if !id || id < 48 || @priorities[id] != 0 || retrodex_under?(x, y, id)
 			if id >= 384
+				next if @kleinTilesInfo && retrodex_klein(bitmap, px, py, id)
 				tileset = @tileset
 				# Opalo cuts its tallest tilesets in parts.
 				if respond_to?(:MKXP_Kyu)
@@ -3433,16 +3441,20 @@ module RetrodexMapLayer
 				else
 					rect.set(((id - 384) & 7) * TILE, ((id - 384) >> 3) * TILE, TILE, TILE)
 				end
-				if defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
+				if defined?(TileWrap) && TileWrap.respond_to?(:blitWrappedPixels)
+					TileWrap.blitWrappedPixels(px, py, bitmap, tileset, rect)
+				elsif defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
 					VWrap.blitVWrappedPixels(px, py, bitmap, tileset, rect) # changes the rect
 				else
 					bitmap.blt(px, py, tileset, rect)
 				end
 			else
+				@visibleAutotileIds[id] = true if @visibleAutotileIds # Fire Ash repaints only these
 				tile = @autotileInfo[id]
 				if !tile
 					frame = autotileFrame(id)
 					next if frame < 0
+					frame = 0 if (@framecount[id / 48 - 1] || 0) < 2 # animations off (Unbreakable Ties)
 					tile = Bitmap.new(TILE, TILE)
 					bltAutotile(tile, 0, 0, id, frame)
 					@autotileInfo[id] = tile
@@ -3453,10 +3465,39 @@ module RetrodexMapLayer
 		end
 	end
 
+	# Water that mirrors is not on the ground: it goes under the reflections.
+	# Solar Light draws it on the ground too where nothing moves.
+	def retrodex_under?(x, y, id)
+		return false unless @terrain_tags
+		unless @retrodex_tags.equal?(@terrain_tags)
+			@retrodex_tags = @terrain_tags
+			@retrodex_mirrors = {}
+		end
+		mirrors = @retrodex_mirrors.fetch(id) { @retrodex_mirrors[id] = retrodex_mirrors?(@terrain_tags[id]) }
+		mirrors && (!@kleinTilesInfo || retrodex_moves?(x, y))
+	end
+
+	def retrodex_mirrors?(tag)
+		if defined?(GameData::TerrainTag)
+			GameData::TerrainTag.try_get(tag).shows_reflections
+		elsif defined?(PBTerrain) && PBTerrain.respond_to?(:hasReflections?)
+			PBTerrain.hasReflections?(tag)
+		end ? true : false
+	end
+
+	# Solar Light: ground of the tileset that moves, from a tileset of its own.
+	def retrodex_klein(bitmap, px, py, id)
+		_, frames = @kleinTilesInfo.reverse_each.find { |tile, _| tile + 384 == id }
+		return false unless frames
+		bitmap.blt(px, py, @animateTilesetBitmap, kleinTileRects(kleinTileFrame(frames) + 384))
+		true
+	end
+
 	def retrodex_moves?(x, y)
 		@map_data.zsize.times.any? do |z|
 			id = @map_data[x, y, z]
-			id && id >= 48 && id < 384 && @priorities[id] == 0 && (@framecount[id / 48 - 1] || 0) >= 2
+			next if !id || id < 48 || @priorities[id] != 0
+			id < 384 ? (@framecount[id / 48 - 1] || 0) >= 2 : @kleinTilesInfo && isKleinTile?(id)
 		end
 	end
 
@@ -3473,34 +3514,61 @@ module RetrodexMapLayer
 			at = [@prioautotiles.size, x1, y1]
 			unless @retrodex_moving_at == at
 				@retrodex_moving_at = at
-				@retrodex_moving = @prioautotiles.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
+				places = @prioautotiles.is_a?(Hash) ? @prioautotiles.keys : @prioautotiles
+				@retrodex_moving = places.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
 			end
 			cells = @retrodex_moving
 		else
 			retrodex_cells(b.width, b.height) { |x, y| cells << [x, y] if retrodex_moves?(x, y) }
 		end
-		right, bottom = @ox + @viewport.rect.width + TILE, @oy + @viewport.rect.height + TILE
-		seen, @retrodex_waiting = cells.partition do |x, y|
-			x * TILE > @ox - 2 * TILE && x * TILE < right && y * TILE > @oy - 2 * TILE && y * TILE < bottom
-		end
-		seen.each { |x, y| retrodex_draw_again(b, x, y) }
+		seen, @retrodex_waiting = retrodex_by_sight(cells)
+		retrodex_draw_again(b, seen)
 		@retrodex_painted = Graphics.frame_count
 		true
 	rescue StandardError => e
 		retrodex_as_before(e)
 	end
 
-	def retrodex_draw_again(bitmap, x, y)
-		px, py = x * TILE - @oxLayer0, y * TILE - @oyLayer0
-		return if px <= -TILE || py <= -TILE || px >= bitmap.width || py >= bitmap.height
-		bitmap.fill_rect(px, py, TILE, TILE, Color.new(0, 0, 0, 0))
-		retrodex_draw(bitmap, x, y, px, py)
+	# What is on the screen or about to be, and the rest.
+	def retrodex_by_sight(cells)
+		right, bottom = @ox + @viewport.rect.width + TILE, @oy + @viewport.rect.height + TILE
+		cells.partition do |x, y|
+			x * TILE > @ox - 2 * TILE && x * TILE < right && y * TILE > @oy - 2 * TILE && y * TILE < bottom
+		end
+	end
+
+	# All cleared first: the engine draws faster in places it knows are empty,
+	# and one cleared just before its own picture does not count as such.
+	def retrodex_draw_again(bitmap, cells)
+		none = Color.new(0, 0, 0, 0)
+		cells = cells.map { |x, y| [x, y, x * TILE - @oxLayer0, y * TILE - @oyLayer0] }
+		cells.reject! { |_, _, px, py| px <= -TILE || py <= -TILE || px >= bitmap.width || py >= bitmap.height }
+		cells.each { |_, _, px, py| bitmap.fill_rect(px, py, TILE, TILE, none) }
+		cells.each { |x, y, px, py| retrodex_draw(bitmap, x, y, px, py) }
+	end
+
+	# The step of each moving tile at this frame.
+	def retrodex_steps
+		(1..7).map { |i| autotileFrame(i * 48) }
+	end
+
+	# The game moves its moving tiles on only at a frame that divides by 15 or so.
+	# When it jumps over that frame they stay behind, and the ground that comes
+	# in can be a step ahead of the rest: all of it moves on now. Not where they
+	# had stopped before the jump: some games can keep them still.
+	def retrodex_catch_up
+		before, @retrodex_at = @retrodex_at, Graphics.frame_count
+		return unless before && @retrodex_at - before > 1 && @retrodex_moved_at && before - @retrodex_moved_at < A_FRAME
+		return unless shown? && retrodex_layer_ready? && @retrodex_moved_to != retrodex_steps
+		repaintAutotiles
+		refresh(true)
 	end
 
 	def retrodex_ground_out_of_sight
 		return if !@retrodex_waiting || @retrodex_waiting.empty? || @retrodex_painted == Graphics.frame_count
 		return @retrodex_waiting = nil unless retrodex_layer_ready?
-		@retrodex_waiting.shift(A_FRAME).each { |x, y| retrodex_draw_again(@layer0.bitmap, x, y) }
+		seen, @retrodex_waiting = retrodex_by_sight(@retrodex_waiting)
+		retrodex_draw_again(@layer0.bitmap, seen + @retrodex_waiting.shift([A_FRAME - seen.size, 0].max))
 	rescue StandardError => e
 		retrodex_as_before(e)
 	end
@@ -3509,8 +3577,178 @@ module RetrodexMapLayer
 		@retrodex_spare.dispose if @retrodex_spare
 		@retrodex_spare = nil
 	end
+
+	# The other games. The methods go in front of the game's when its first map
+	# is made: by then every script that changes the class again has been read.
+	NEEDED = %i[refreshLayer0 refresh update dispose shown? autotileFrame autotileNumFrames bltAutotile repaintAutotiles]
+
+	module Moves
+		def refreshLayer0(autotiles = false, *)
+			if autotiles
+				@retrodex_moved_at, @retrodex_moved_to = Graphics.frame_count, retrodex_steps if shown?
+				return true if shown? && retrodex_moving_ground
+			else
+				retrodex_follow
+			end
+			super
+		end
+
+		def update(*)
+			super
+			retrodex_catch_up
+			retrodex_ground_out_of_sight
+		end
+
+		# Pictures of ground that does not move stay as they are.
+		def repaintAutotiles
+			return super unless @autotileInfo.is_a?(Array)
+			still = {}
+			@autotileInfo.each_with_index do |tile, id|
+				next if !tile || autotileNumFrames(id) != 1
+				still[id] = tile
+				@autotileInfo[id] = nil
+			end
+			super
+		ensure
+			still.each { |id, tile| @autotileInfo[id] = tile } if still
+		end
+
+		def dispose(*)
+			retrodex_drop_spare
+			super
+		end
+	end
+
+	module Start
+		def new(*args)
+			RetrodexMapLayer.start(self) unless include?(RetrodexMapLayer)
+			super
+		end
+	end
+
+	def self.start(map)
+		missing = NEEDED.reject { |m| map.method_defined?(m) || map.private_method_defined?(m) }
+		return map.include(self) && System.puts("[Retrodex] map ground left as it is: no #{missing.join(', ')}") unless missing.empty?
+		map.include(self)
+		map.prepend(Moves)
+		System.puts('[Retrodex] map ground drawn a row at a time')
+	rescue StandardError => e
+		System.puts("[Retrodex] map ground left as it is: #{e.class}: #{e.message}") rescue nil
+	end
+
+	CLASS = /^[ \t]*class CustomTilemap\b[^\r\n#;]*/
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexMapLayer') || !src.include?('def refreshLayer0')
+		src =~ CLASS ? src.sub(CLASS) { "#{$&}; extend RetrodexMapLayer::Start" } : nil
+	end
 end
 # <<< retrodex-map-layer
+
+# >>> retrodex-darkness (tested by modules/retrodex-engine/test/retrodex_darkness_test.rb)
+# The dark of the caves (DarknessSprite): GS Vitro paints it again at every
+# frame of a walk, a column at a time, 172 of them for the smallest light. Its
+# strokes are now noted first: the same ones as last time are not painted
+# again, and neighbours of the same height go in one.
+module RetrodexDarkness
+	class Strokes
+		attr_reader :list
+
+		def initialize(bitmap)
+			@bitmap = bitmap
+			@list = []
+			@noted = true
+		end
+
+		def clear
+			@list << [:clear] if @noted
+			@bitmap.clear unless @noted
+			self
+		end
+
+		def fill_rect(*args)
+			return @bitmap.fill_rect(*args) unless @noted
+			color = args.last
+			rect = args[0]
+			x, y, w, h = args.size == 2 ? [rect.x, rect.y, rect.width, rect.height] : args
+			rgba = [color.red, color.green, color.blue, color.alpha]
+			last = @list.last
+			if last && last[2] == y && last[4] == h && last[5] == rgba && x.is_a?(Integer) && w.is_a?(Integer) &&
+			   w > 0 && last[3].is_a?(Integer) && last[3] > 0 && last[1].is_a?(Integer) && last[1] + last[3] == x
+				last[3] += w
+			else
+				@list << [:fill_rect, x, y, w, h, rgba]
+			end
+			self
+		end
+
+		# Anything else (a picture, a text) is not noted: what came before goes
+		# on the bitmap, and so does the rest, as the game does it.
+		def method_missing(name, *args, &block)
+			paint if @noted
+			@bitmap.__send__(name, *args, &block)
+		end
+
+		def respond_to_missing?(name, all = false)
+			@bitmap.respond_to?(name, all)
+		end
+
+		def noted?
+			@noted
+		end
+
+		def paint
+			@noted = false
+			@list.each do |what, x, y, w, h, rgba|
+				what == :clear ? @bitmap.clear : @bitmap.fill_rect(x, y, w, h, Color.new(*rgba))
+			end
+		end
+	end
+
+	module Paint
+		def refresh(*args)
+			real = @darkness
+			return super if !real || real.is_a?(Strokes) || real.disposed?
+			strokes = Strokes.new(real)
+			begin
+				@darkness = strokes
+				super
+			ensure
+				@darkness = real if @darkness.equal?(strokes)
+				if strokes.noted?
+					same = @retrodex_painted && @retrodex_painted[0].equal?(real) && @retrodex_painted[1] == strokes.list
+					unless same || strokes.list.empty? || real.disposed?
+						@retrodex_painted = nil
+						strokes.paint
+						@retrodex_painted = [real, strokes.list]
+					end
+				else
+					@retrodex_painted = nil
+				end
+			end
+		end
+	end
+
+	# In front of the game's method once all its scripts are read: some change
+	# the class again further on.
+	module Start
+		def new(*args, &block)
+			unless include?(Paint)
+				prepend(Paint)
+				System.puts('[Retrodex] dark of the caves painted only when it changes') rescue nil
+			end
+			super
+		end
+	end
+
+	CLASS = /^[ \t]*class DarknessSprite\b[^\r\n#;]*/
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexDarkness') || !src.include?('@darkness.fill_rect')
+		src =~ CLASS ? src.sub(CLASS) { "#{$&}; extend RetrodexDarkness::Start" } : nil
+	end
+end
+# <<< retrodex-darkness
 
 # >>> retrodex-reborn
 # Pokemon Reborn (and its framework): it loads its scripts from Scripts/*.rb.
@@ -9613,12 +9851,22 @@ module RetrodexEssentialsFixes
 		RetrodexSteadyWaiter.fix(src)
 	end
 
+	def self.fix_map_ground(src)
+		RetrodexMapLayer.fix(src)
+	end
+
+	def self.fix_darkness(src)
+		RetrodexDarkness.fix(src)
+	end
+
 	FIXES = [
 		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
 		[:fix_autotile_strips, 'animated tiles drawn a strip at a time'],
 		[:fix_bush, 'characters in tall grass drawn once'],
 		[:fix_empty_tiles, 'empty tiles past the edge of the map left alone'],
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
+		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
+		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],

@@ -74,7 +74,7 @@ class Ground
     map.ysize.times { |y| map.xsize.times { |x| @prioautotiles << [x, y] if (0...map.zsize).any? { |z| (96...144).cover?(map[x, y, z]) } } }
   end
 
-  def autotileFrame(id) = Graphics.frame_count / 15 % FRAMES[id / 48 - 1]
+  def autotileFrame(id) = (frames = FRAMES[id / 48 - 1]) ? Graphics.frame_count / 15 % frames : -1
   def bltAutotile(bitmap, x, y, id, frame) = bitmap.blt(x, y, @water, Rect.new(frame * 32, (id / 48 - 1) * 32, 32, 32))
 
   def whole
@@ -211,5 +211,74 @@ class RetrodexMapLayerTest < Minitest::Test
       assert right.seen == quick.seen, "step #{i}"
     end
     assert_equal ["[Retrodex] map ground drawn as before: RuntimeError: no"], System::LOG
+  end
+
+  # The way of every other game: nothing in its script is known but the names.
+  # Its class is changed again later, by a script that keeps the first method.
+  GAME = <<~'RUBY'
+    class CustomTilemap < Ground
+      attr_reader :wholes, :painted
+      def autotileNumFrames(id) = FRAMES[id / 48 - 1]
+      def shown? = true
+      def dispose = @layer0.bitmap.dispose
+      def at(x, y)
+        @ox, @oy = x, y
+        update
+      end
+      def update
+        refreshLayer0
+        (repaintAutotiles; refreshLayer0(true)) if Graphics.frame_count % 15 == 0
+      end
+      def refresh(autotiles=false) = refreshLayer0(autotiles)
+      def repaintAutotiles
+        @autotileInfo.each_with_index { |b, id| b && (@painted = id; b.clear; bltAutotile(b, 0, 0, id, autotileFrame(id))) }
+      end
+      def refreshLayer0(autotiles=false)
+        px, py = @ox - @oxLayer0.to_i, @oy - @oyLayer0.to_i
+        return if !autotiles && !@firsttime && px >= 0 && py >= 0 && px + 128 <= 256 && py + 96 <= 224
+        @wholes = @wholes.to_i + 1
+        whole
+      end
+    end
+  RUBY
+  AGAIN = <<~'RUBY'
+    class CustomTilemap
+      alias first_way refreshLayer0
+      def refreshLayer0(autotiles=false) = first_way(autotiles)
+    end
+  RUBY
+
+  # With jumps, some of them over the frame at which the moving tiles move on.
+  def test_any_game_shows_the_same
+    [[true, 1], [false, 1], [true, 12], [false, 12]].each do |fully, jump|
+      script = RetrodexMapLayer.fix(GAME)
+      assert_equal GAME.count("\n"), script.count("\n")
+      assert_nil RetrodexMapLayer.fix(script)
+      [script, RetrodexMapLayer.fix(AGAIN)].each { |x| eval(x, TOPLEVEL_BINDING) }
+      Graphics.frame_count = 0
+      right, quick = Ground.new(*@parts, fully), CustomTilemap.new(*@parts, fully)
+      x, y = 40, 40
+      WALK.each_with_index do |(dx, dy), i|
+        Graphics.frame_count += i % 23 == 22 ? jump : 1
+        x, y = x + dx, y + dy
+        [right, quick].each { |g| g.at(x, y) }
+        assert right.seen == quick.seen, "step #{i} at #{x}, #{y}"
+      end
+      assert_operator quick.wholes, :<=, 3
+      assert_operator quick.painted, :>=, 96, "still ground painted again"
+      quick.dispose
+      assert_equal ["[Retrodex] map ground drawn a row at a time"], System::LOG
+      System::LOG.clear
+      Object.send(:remove_const, :CustomTilemap)
+    end
+  end
+
+  def test_a_class_without_the_methods_is_left_alone
+    eval(RetrodexMapLayer.fix("class CustomTilemap\n  def refreshLayer0; 1; end\nend\n"), TOPLEVEL_BINDING)
+    2.times { assert_equal 1, CustomTilemap.new.refreshLayer0 }
+    assert_equal 1, System::LOG.size
+    assert_match(/left as it is: no refresh, update/, System::LOG[0])
+  ensure
+    Object.send(:remove_const, :CustomTilemap)
   end
 end
