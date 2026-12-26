@@ -259,8 +259,31 @@ module QA
 				name, 1000.0 * gaps.size / gaps.sum, gaps.sum / gaps.size, sorted[sorted.size / 2], sorted[sorted.size * 95 / 100], copies / times.size, gaps.size))
 		end
 
+		# The same leaning shadow drawn as the game did and by the preload: the
+		# two pictures have to be the same, pixel by pixel.
+		def battle_shadow
+			return log('battle', 'shadow: no Sprite#skew here') unless defined?(RetrodexLeanShadow) && Sprite.method_defined?(:skew)
+			from = Bitmap.new(192, 192)
+			(0...192).step(6) { |y| (0...192).step(8) { |x| from.fill_rect(x, y, 5, 4, Color.new(x, y, (x * y) % 256, 255)) } }
+			[60, 74, 82].each do |angle|
+				was, now = [true, false].map do |off|
+					RetrodexLeanShadow.off = off
+					sprite = Sprite.new
+					sprite.bitmap = from
+					sprite.skew(angle)
+					data = [sprite.bitmap.width, sprite.bitmap.height, sprite.bitmap.raw_data]
+					sprite.dispose
+					data
+				end
+				log('battle', "shadow at #{angle}: #{was == now ? 'same picture' : 'FAIL different picture'}#{' (empty)' if was[2].to_s.b.delete("\0").empty?}")
+			end
+		ensure
+			RetrodexLeanShadow.off = nil if defined?(RetrodexLeanShadow)
+		end
+
 		def part_battle
 			setup_game
+			battle_shadow
 			hook_input
 			no_save
 			class << Graphics

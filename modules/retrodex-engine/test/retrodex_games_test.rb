@@ -488,6 +488,11 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal fixed.gsub("\n", "\r\n").delete("\r"), RetrodexLeanShadow.fix(SHADOW_GAME.gsub("\n", "\r\n")).delete("\r")
   end
 
+  # Uranium has lighter shadows of its own: the shared fix leaves them alone.
+  def test_battle_shadow_of_uranium_left_alone
+    RetrodexUranium::SHADOWS.each { |_, new| assert_nil RetrodexLeanShadow.fix("def update(angle=74)\n#{new}end\n") }
+  end
+
   def test_battle_shadow_made_only_when_it_changes
     game = Module.new
     game.module_eval(RetrodexEssentialsFixes.fix_script(SHADOW_GAME, "EliteBattle_Sprites"))

@@ -168,5 +168,6 @@ grep -qs "def part_gclose$" "$QA/$NAME.rb" && TIMES=2 run gclose "gclose" "appen
 [ $NAME = oneshot ] && cat "$OUT"/*/fatal.txt 2>/dev/null | sed 's/^/oneshot fatal: /' >> "$OUT/problems.txt"
 # A check that found something wrong fails the game too.
 cat "$OUT"/*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
+cat "$OUT"/*/battle.txt 2>/dev/null | grep -q FAIL && echo "$SLUG battle: FAIL" >> "$OUT/problems.txt"
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]
