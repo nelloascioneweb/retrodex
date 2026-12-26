@@ -28,7 +28,7 @@ module QARound
 
 		# Before every frame of the game.
 		def frame
-			return if @over
+			return if @over || @inside
 			@frames = @frames.to_i + 1
 			note('beat', @frames) if @frames % 400 == 0
 			@press = @frames % 12 == 0 && !(defined?(RetrodexKeysPage) && RetrodexKeysPage.instance_variable_get(:@open))
@@ -43,6 +43,15 @@ module QARound
 		rescue Exception => e
 			error('the check itself', e)
 			over
+		end
+
+		# One frame counts once, also when update was wrapped more than once.
+		def once
+			frame
+			was, @inside = @inside, true
+			yield
+		ensure
+			@inside = was
 		end
 
 		def on_map?
@@ -74,8 +83,7 @@ Input.singleton_class.prepend(QARound::Press)
 class << Graphics
 	alias_method :qa_round_update, :update
 	def update(*args)
-		QARound.frame
-		qa_round_update(*args)
+		QARound.once { qa_round_update(*args) }
 	end
 	# Uranium and others write Graphics.update again while their scripts load.
 	def singleton_method_added(name)
@@ -84,8 +92,7 @@ class << Graphics
 		n = (@qa_wraps = @qa_wraps.to_i + 1)
 		singleton_class.send(:alias_method, :"qa_round_update_#{n}", :update)
 		define_singleton_method(:update) do |*args|
-			QARound.frame
-			send(:"qa_round_update_#{n}", *args)
+			QARound.once { send(:"qa_round_update_#{n}", *args) }
 		end
 		@qa_wrapping = false
 	end
