@@ -331,6 +331,24 @@ if $RETRODEX_DESKTOP && Input.respond_to?(:gets) && Input.respond_to?(:text_inpu
 	end
 end
 
+# >>> retrodex-typing (tested by modules/retrodex-engine/test/retrodex_typing_test.rb)
+# iPhone and iPad: games ask for the keyboard again on every frame while a name
+# is typed (Xenoverse), and each time the engine throws away the letters the
+# game has not read yet: some were lost. An open keyboard is left alone; when
+# the player closes it, text_input goes off by itself and the next frame opens
+# it again. Android keeps the engine's way: there it can be hidden and still on.
+if RUBY_PLATFORM =~ /darwin/ && !$RETRODEX_DESKTOP && Input.respond_to?(:text_input=)
+	module Input
+		class << self
+			alias_method(:retrodex_native_text_input=, :text_input=)
+			def text_input=(on)
+				self.retrodex_native_text_input = on unless on && text_input
+			end
+		end
+	end
+end
+# <<< retrodex-typing
+
 # The engine's own press?, kept for the mouse buttons below: games that
 # redefine Input.press? on top of GetAsyncKeyState would otherwise recurse.
 RETRODEX_NATIVE_PRESS = Input.method(:press?)

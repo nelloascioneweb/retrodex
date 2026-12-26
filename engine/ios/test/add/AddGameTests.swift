@@ -195,6 +195,9 @@ final class AddGameTests: XCTestCase {
     try picture("keyboard-app")
     XCTAssertTrue(works, "This simulator shows no keyboard: the test says nothing about games")
     print("add test: keyboard in the app \(app.keyboards.firstMatch.frame)")
+    // The same taps in a field of iOS itself: what is wrong here too is not the game's.
+    for letter in ["c", "i", "a", "o"] { app.keyboards.firstMatch.keys[letter].firstMatch.tap() }
+    print("add test: typed in the app '\(field.value ?? "")'")
     app.buttons["Annulla"].firstMatch.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "The keyboard of the app stays")
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Type Test'")).firstMatch
@@ -212,7 +215,12 @@ final class AddGameTests: XCTestCase {
       // A new simulator explains sliding over the keys first.
       let tip = app.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Continua'}")).firstMatch
       if tip.exists { tip.tap() }
-      for letter in ["c", "i", "a", "o"] { keyboard.keys[letter].firstMatch.tap() }
+      for letter in ["c", "i", "a", "o"] {
+        let key = keyboard.keys[letter].firstMatch
+        print("add test: key \(letter) \(key.frame)")
+        key.tap()
+      }
+      try picture("typed-\(time)")
       XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
       // The game takes the name when nothing more comes, and closes the keyboard.
       XCTAssertTrue(keyboard.waitForNonExistence(timeout: 40), "The keyboard stays open, time \(time)")
