@@ -414,17 +414,20 @@ class RetrodexGamesTest < Minitest::Test
   # A picture as rows of letters, enough for blt.
   class RowsBitmap
     attr_reader :rows, :width, :height, :copies
-    def initialize(width, height) @width, @height, @copies = width, height, 0; @rows = Array.new(height) { ' ' * width } end
+    def initialize(width, height) @width, @height, @copies = width.to_i, height, 0; @rows = Array.new(height) { ' ' * width } end
     def fill; @rows.each_with_index { |r, y| r.replace((0...@width).map { |x| (33 + (x * 7 + y * 13) % 90).chr }.join) }; self end
     def bitmap; self end
     def clone; b = RowsBitmap.new(@width, @height); b.rows.each_with_index { |r, y| r.replace(@rows[y]) }; b end
     def blt(x, y, from, rect)
       @copies += 1
+      x = x.to_i
       rect.height.times do |i|
         next unless (0...@height).cover?(y + i) && (0...from.height).cover?(rect.y + i)
-        @rows[y + i][x.to_i, rect.width] = from.rows[rect.y + i][rect.x, rect.width]
+        rect.width.times { |k| @rows[y + i][x + k] = from.rows[rect.y + i][rect.x + k] if (0...@width).cover?(x + k) }
       end
     end
+    def disposed?; @gone end
+    def dispose; @gone = true end
   end
 
   SHADOW_GAME = <<~'RUBY'
@@ -486,6 +489,81 @@ class RetrodexGamesTest < Minitest::Test
     end
     assert_nil RetrodexEssentialsFixes.fix_script(fixed, "again")
     assert_equal fixed.gsub("\n", "\r\n").delete("\r"), RetrodexLeanShadow.fix(SHADOW_GAME.gsub("\n", "\r\n")).delete("\r")
+  end
+
+  # Written for this test, as Elite Battle: DX's utilities sway a sprite.
+  SWAY_GAME = <<~'RUBY'
+    class SwaySprite
+      attr_accessor :bitmap, :storedBitmap, :skew_d
+      def memorize_bitmap; @storedBitmap = self.bitmap.clone end
+      def skew(angle = 90)
+        return false if !self.bitmap
+        return false if angle == self.skew_d
+        piangle = angle*(Math::PI/180)
+        bmp = self.storedBitmap ? self.storedBitmap : self.bitmap
+        width = bmp.width
+        width += ((bmp.height - 1)/Math.tan(piangle)).abs if angle != 90
+        self.bitmap = Bitmap.new(width, bmp.height)
+        for i in 0...bmp.height
+          y = bmp.height - i
+          x = (angle == 90) ? 0 : i/Math.tan(piangle)
+          self.bitmap.blt(x, y, bmp, Rect.new(0, y, bmp.width, 1))
+        end
+        @calMidX = (angle <= 90) ? bmp.width/2 : (self.bitmap.width - bitmap.width/2)
+        self.skew_d = angle
+      end
+      def x_mid; @calMidX end
+    end
+  RUBY
+
+  def sway_games
+    fixed = RetrodexEssentialsFixes.fix_script(SWAY_GAME, "Utilities")
+    assert_equal SWAY_GAME.count("\n"), fixed.count("\n")
+    assert_nil RetrodexEssentialsFixes.fix_script(fixed, "again")
+    [SWAY_GAME, fixed].map { |code| m = Module.new; m.const_set(:Bitmap, RowsBitmap); m.module_eval(code); m }
+  end
+
+  def test_battle_grass_sways_with_the_same_pictures
+    old, new = sway_games
+    a, b = [old, new].map { |m| s = m::SwaySprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s.memorize_bitmap; s }
+    angles = [89.5, 89, 88, 86, 84, 82, 80, 81, 85, 90, 91, 92.5, 96, 100, 98, 90, 88, 80]
+    copies = [0, 0]
+    angles.each do |angle|
+      [a, b].each_with_index { |s, i| s.skew(angle); copies[i] += s.bitmap.copies }
+      assert_equal a.bitmap.rows, b.bitmap.rows, "angle #{angle}"
+      assert_equal a.x_mid, b.x_mid
+    end
+    assert_operator copies[1], :<, copies[0] / 5
+    # Not memorized: made from the picture it shows, never kept.
+    c, d = [old, new].map { |m| s = m::SwaySprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s }
+    [80, 100, 80].each { |angle| [c, d].each { |s| s.skew(angle) }; assert_equal c.bitmap.rows, d.bitmap.rows }
+  end
+
+  def test_battle_grass_kept_only_while_it_is_the_same
+    _, new = sway_games
+    s = new::SwaySprite.new
+    s.bitmap = RowsBitmap.new(20, 60).fill
+    s.memorize_bitmap
+    s.skew(80); first = s.bitmap
+    s.skew(84)
+    s.skew(80)
+    assert_same first, s.bitmap
+    first.dispose
+    s.skew(84); s.skew(80)
+    refute_same first, s.bitmap
+    refute s.bitmap.disposed?
+    again = s.bitmap
+    s.bitmap = RowsBitmap.new(20, 60); s.memorize_bitmap
+    s.skew(84); s.skew(80)
+    refute_same again, s.bitmap
+    assert_equal [' ' * 20], s.bitmap.rows.map { |r| r[0, 20] }.uniq
+    (1..60).each { |i| s.skew(100 + i) }
+    assert_operator s.instance_variable_get(:@retrodex_sway)[1].size, :<=, RetrodexLeanShadow::SWAYS
+    RetrodexLeanShadow.off = true
+    s.skew(80); one = s.bitmap; s.skew(84); s.skew(80)
+    refute_same one, s.bitmap
+  ensure
+    RetrodexLeanShadow.off = nil
   end
 
   # Uranium has lighter shadows of its own: the shared fix leaves them alone.
