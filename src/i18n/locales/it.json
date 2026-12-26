@@ -350,6 +350,7 @@
     "privacy": "Informativa sulla privacy",
     "expiredTitle": "Il tuo accesso è scaduto",
     "expiredText": "I salvataggi sono al sicuro su questo dispositivo. Accedi di nuovo per ricominciare a sincronizzarli.",
+    "expiredAway": "La tua partita è nel cloud: accedi di nuovo dalle Impostazioni per riprenderla qui. Se giochi senza accedere, cominci da zero.",
     "auto": "Sincronizza da solo",
     "state": "Stato",
     "stateOk": "Tutto a posto",

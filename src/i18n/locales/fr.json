@@ -353,6 +353,7 @@
     "privacy": "Politique de confidentialité",
     "expiredTitle": "Ta connexion a expiré",
     "expiredText": "Tes sauvegardes sont en sécurité sur cet appareil. Reconnecte-toi pour recommencer à les synchroniser.",
+    "expiredAway": "Ta partie est dans le cloud : reconnecte-toi depuis les Réglages pour la reprendre ici. Si tu joues sans te connecter, tu repars de zéro.",
     "auto": "Synchroniser tout seul",
     "state": "État",
     "stateOk": "Tout est en ordre",
