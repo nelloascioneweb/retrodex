@@ -14,6 +14,7 @@ module QA
 			def sp(s); void_sp(VOID_SPECIES[s] || s); end
 			def party
 				trainer.party.clear
+				8.times { |i| trainer.badges[i] = true }  # without badges they do not obey
 				@rot = (@rot || 0) + 1
 				VOID_PARTY.rotate(@rot).each do |s, m|
 					x = make(s, 100)
@@ -27,7 +28,7 @@ module QA
 			alias_method :void_drive, :drive
 			def drive(tag, seq, limit, o = {}, &b)
 				seq = 'C....' if o[:loop]
-				limit = 9000 if tag.start_with?('trainer_')  # sleep makes them long
+				limit = 9000 if tag.start_with?('trainer_')
 				void_drive(tag, seq, limit, o, &b)
 			end
 		end
