@@ -5,7 +5,7 @@
  * must work as always.
  *   node cloud/phone-test/accents.mjs app.apk
  */
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,8 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const en = JSON.parse(readFileSync(join(root, 'src/i18n/locales/en.json'), 'utf8'));
 const tmp = mkdtempSync(join(tmpdir(), 'accents-'));
 const FILES = `/data/data/${APP}/files`;
-const PLAY = /^\W*(play|continue)\W*$/i;
+// The app sees the save that is already there, and asks.
+const RESUME = 'Go on from there';
 const GAMES = ['Ópalo V2.10', 'Pokémon Añil çüß', 'Plain Game'];
 
 const saveOf = (game) => sh(`cat "${FILES}/saves/${game}/Game.rxdata" 2>/dev/null || true`).trim();
@@ -64,7 +65,7 @@ async function add(game) {
   sh(`input tap ${Math.round(hit[1])} ${Math.round(hit[2])}`);
   await wait(2000);
   await tap(en.add.import);
-  await find(PLAY, 90);
+  await find(RESUME, 90);
   const ini = sh(`find ${FILES}/games -name Game.ini`).split('\n').find((l) => l.trim().endsWith(`/${game}/Game.ini`));
   if (!ini) throw new Error('The folder has another name: ' + sh(`find ${FILES}/games -name Game.ini`));
   return ini.trim().replace(/\/Game\.ini$/, '');
@@ -72,7 +73,7 @@ async function add(game) {
 
 let failed = 0;
 await install(process.argv[2]);
-for (const [i, game] of GAMES.entries()) {
+for (const game of GAMES) {
   try {
     console.log('--- ' + game);
     sh('logcat -c -b all');
@@ -81,9 +82,7 @@ for (const [i, game] of GAMES.entries()) {
     sh(`mkdir -p "${FILES}/saves/${game}"; printf 'plays 4' > "${FILES}/saves/${game}/Game.rxdata"; chown -R ${owner}:${owner} ${FILES}/saves; restorecon -R ${FILES}/saves`);
     const folder = await add(game);
     console.log('imported in', folder);
-    // The first from the Library, as a player does.
-    if (i === 0) await tap(PLAY);
-    else sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath '${folder}'`);
+    await tap(RESUME);
     await plays(game, 'plays 5');
     await wait(6000);
     sh(`am force-stop ${APP}`);
@@ -93,6 +92,22 @@ for (const [i, game] of GAMES.entries()) {
     failed++;
     console.log(`FAILED ${game}: ${e.stack}`);
     shot('failed');
+    // TRIAL: what a correction without a new engine could do.
+    try {
+      sh(`am force-stop ${APP}`);
+      const folder = sh(`find ${FILES}/games -name Game.ini`).split('\n').find((l) => l.trim().endsWith(`/${game}/Game.ini`)).trim().replace(/\/Game\.ini$/, '');
+      const conf = join(tmp, 'mkxp.json');
+      const own = sh(`cat "${FILES}/saves/${game}/mkxp.json" 2>/dev/null || true`).trim();
+      console.log('own conf', own, '| save', saveOf(game));
+      const json = JSON.stringify({ ...JSON.parse(own || '{}'), rubyLoadpath: [folder] });
+      writeFileSync(conf, json.replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+      adb('push', conf, `${FILES}/saves/${game}/mkxp.json`);
+      const owner = sh(`stat -c %U ${FILES}`).trim();
+      sh(`mkdir -p "${FILES}/saves/${game}"; [ -s "${FILES}/saves/${game}/Game.rxdata" ] || printf 'plays 4' > "${FILES}/saves/${game}/Game.rxdata"; chown -R ${owner}:${owner} ${FILES}/saves; restorecon -R ${FILES}/saves`);
+      sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath '${folder}'`);
+      await plays(game, 'plays 5');
+      console.log('TRIAL works with rubyLoadpath');
+    } catch (x) { console.log('TRIAL failed: ' + x.stack); shot('trial'); }
     console.log(sh(`tail -c 6000 ${FILES}/.engine-stderr 2>/dev/null || true`).split('\n').slice(0, 60).join('\n'));
     console.log(adb('logcat', '-d').split('\n').filter((l) => /mkxp|ReactNativeJS|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-60).join('\n'));
   }
