@@ -20,6 +20,8 @@ on:
       - ".github/workflows/emulators-ios.yml"
       - "emulators/versions.env"
       - "emulators/ios/**"
+      - "emulators/patches/mgba/**"
+      - "emulators/patches/melondsds/**"
       - "emulators/xdelta/**"
       - "emulators/archive/**"
 

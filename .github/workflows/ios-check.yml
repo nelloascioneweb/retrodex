@@ -45,12 +45,16 @@ jobs:
           export PATH="$DEVKITARM/bin:$PATH"
           arm-none-eabi-as -mcpu=arm7tdmi ../../../../handheld/test/slow-save.s -o slow-save.o
           arm-none-eabi-objcopy -O binary slow-save.o slow-save.gba
+          # A 128 KB flash save written in its second half, as FireRed does.
+          arm-none-eabi-as -mcpu=arm7tdmi ../../../../handheld/test/flash-bank.s -o flash-bank.o
+          arm-none-eabi-objcopy -O binary flash-bank.o flash-bank.gba
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ds-rom
           path: |
             engine/ios/test/handheld/ds/RetrodexDS.nds
             engine/ios/test/handheld/ds/slow-save.gba
+            engine/ios/test/handheld/ds/flash-bank.gba
 
   build:
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
@@ -232,6 +236,23 @@ jobs:
           ls -l "$GAMES/saves/"[Ss]low*
           N=$(find "$GAMES/saves" -ipath '*slow*' -name game.sav -exec cat {} + | LC_ALL=C tr -dc Z | wc -c)
           grep -q "finishing first" shots/emu-slow.txt && [ "$N" -eq 300 ] || { echo "::error::half a save: $N bytes of 300"; exit 1; }
+          # 128 KB flash: a state saved 2.5 s in, while the game writes its save in the
+          # second half, and loaded 5 s later: the rest goes there again, never in the first half.
+          cp hb/flash-bank.gba "$DATA/tmp/flash-bank.gba"
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/flash-bank.gba" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
+          SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=2.5 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=16 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
+            xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-flash.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
+          sleep 30; cat shots/emu-flash.txt
+          SAV=$(find "$GAMES/saves" -ipath '*flash*' -name game.sav | head -1)
+          [ -n "$SAV" ] || { echo "::error::no save of flash-bank.gba"; exit 1; }
+          python3 - "$SAV" <<'PY' || { echo "::error::a save state sent the flash save to the wrong half"; exit 1; }
+          import sys
+          b = open(sys.argv[1], "rb").read()
+          first = sum(x != 0xFF for x in b[:0x10000]); second = b[0x10000:0x10000 + 300].count(0x5A)
+          print("flash: %d bytes, first half %d changed, second half %d of 300" % (len(b), first, second))
+          sys.exit(len(b) != 0x20000 or first or second != 300)
+          PY
       - name: Moving the on-screen buttons
         run: engine/ios/test/pad.sh "$DEVICE" iphone
       - name: iPad
