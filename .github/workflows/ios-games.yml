@@ -62,7 +62,8 @@ jobs:
 
   build:
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
-    runs-on: macos-26
+    # Intel: a machine is free much sooner, and only the simulator needs an Apple chip.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
