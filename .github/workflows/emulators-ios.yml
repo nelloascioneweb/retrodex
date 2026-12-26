@@ -27,6 +27,8 @@ permissions:
   contents: write
 
 env:
+  # Only main writes emu-ios-build: another branch builds into emu-ios-build--<branch>,
+  # so a test build never reaches what the others use (engine/IOS_RELEASE…).
   RELEASE_TAG: emu-ios-build
   IOS_MIN: "15.1"
 
@@ -182,6 +184,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || RELEASE_TAG="$RELEASE_TAG--$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
           gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --prerelease --title "Handheld emulators for iOS (automatic build)" \
               --notes "mGBA (MPL-2.0) and melonDS DS (GPL-3.0) libretro cores, xdelta3 (GPL-2.0+), libarchive (BSD-2-Clause) and liblzma (0BSD), built for iPhone/iPad from emulators/versions.env. No games, BIOS or firmware. Not a Retrodex release."
