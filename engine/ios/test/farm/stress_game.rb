@@ -25,7 +25,10 @@ main = <<~'RUBY'
   def now; Process.clock_gettime(Process::CLOCK_MONOTONIC); end
   def say(line)
     File.open(File.join(DIR, 'stress.txt'), 'a') { |f| f.puts line }
-    STDERR.puts "[stress] #{line}" # the only way out of a real iPhone: its log
+    # The only way out of a real iPhone is its system log: System.puts reaches
+    # the engine's log, which the test app copies there (app.patch).
+    STDERR.puts "[stress] #{line}"
+    System.puts("[stress] #{line}") if defined?(System) && System.respond_to?(:puts)
   end
 
   ground = Sprite.new
