@@ -22,6 +22,8 @@ permissions:
   contents: write
 
 env:
+  # Only main writes emu-build: another branch builds into emu-build--<branch>,
+  # so a test build never reaches what the others use (engine/IOS_RELEASE…).
   RELEASE_TAG: emu-build
   # Same NDK as React Native and the mkxp-z engine.
   NDK_VERSION: 27.1.12297006
@@ -245,6 +247,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || RELEASE_TAG="$RELEASE_TAG--$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
           mkdir -p all/jniLibs/arm64-v8a
           cp parts/*/out/jniLibs/arm64-v8a/*.so all/jniLibs/arm64-v8a/
           for d in parts/*; do echo "$(basename "$d"): $(cat "$d/commit.txt")"; done | tee emu-commits.txt

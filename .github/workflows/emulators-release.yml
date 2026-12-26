@@ -1,13 +1,16 @@
 # Freezes the latest successful emulators build (pre-release "emu-build") as
 # "emu-<version>", the tag that modules/retrodex-engine downloads.
-# Bump emulators/RELEASE to publish a new frozen version.
+# Bump emulators/RELEASE on main (or start it by hand) to publish a new frozen version.
 name: Freeze handheld emulators release
 
 on:
   workflow_dispatch:
   push:
-    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
-    branches: ["**"]
+    # Only main: a push of any other branch whose last commit differs in this
+    # file (a branch moved onto main, a new branch) would publish a release of the emulators
+    # from that branch. From a branch, start it by hand in the Actions tab.
+    # Not for a version's tag either: there GitHub ignores "paths" and would run them all.
+    branches: [main]
     paths:
       - "emulators/RELEASE"
       - ".github/workflows/emulators-release.yml"
@@ -27,7 +30,11 @@ jobs:
           TAG="emu-$(tr -d '[:space:]' < emulators/RELEASE)"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already exists"; exit 0; fi
           mkdir assets && cd assets
-          gh release download emu-build -p 'emu-*'
+          # By hand on another branch: that branch's own build (engine.yml / emulators.yml).
+          BUILD=emu-build
+          [ "$GITHUB_REF" = refs/heads/main ] || BUILD="$BUILD--$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+          gh release view "$BUILD" >/dev/null 2>&1 || BUILD=emu-build
+          gh release download "$BUILD" -p 'emu-*'
           ls -la
           gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
             --title "Handheld emulators ${TAG#emu-} (GBA/DS for Android)" \

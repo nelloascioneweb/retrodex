@@ -29,7 +29,7 @@ With the server at `https://retrodex-cloud.<name>.workers.dev`:
 
 ## Going online
 
-1. Change `cloud/server/DEPLOY` (one line: why) or start "Cloud server deploy".
+1. Change `cloud/server/DEPLOY` (one line: why) on main or start "Cloud server deploy".
 2. Write the address in `PUBLIC_SERVER` (`src/cloud/config.ts`). Until then the
    app hides everything about accounts.
 3. New APK, AAB, TestFlight and Windows installer (the native part is new).
