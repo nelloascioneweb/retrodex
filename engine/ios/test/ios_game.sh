@@ -28,7 +28,7 @@ step() { echo; echo "::group::$GAME: $1"; }
 endstep() { echo "::endgroup::"; }
 
 step "decrypt"
-GH_TOKEN=$GAMES_TOKEN gh release download ios-test-games -R "$GAMES_REPO" -D enc -p "$GAME.zip.enc*" -p "$GAME.rar.enc*" -p "$GAME-patch.zip.enc*" || exit 1
+GH_TOKEN=$GAMES_TOKEN gh release download ios-test-games -R "$GAMES_REPO" -D enc -p "$GAME.zip.enc*" -p "$GAME.rar.enc*" -p "$GAME-patch.zip.enc*" -p "$GAME-test.tar.enc" || exit 1
 ls -l enc
 OPENSSL=$(brew --prefix openssl@3)/bin/openssl
 # Games added later may use the second key (IOS_GAMES_KEY2): try both.
@@ -38,7 +38,8 @@ printf '%s' "$KEY2" > key2.txt
 # newline: also try each key without them.
 for k in key key2; do perl -0777 -pe 's/^\xEF\xBB\xBF//; s/[\r\n \t]//g' "$k.txt" > "$k-clean.txt"; done
 # A game is a zip, or a rar as players have it (imported as it is).
-for item in "$GAME.zip" "$GAME.rar" "$GAME-patch.zip"; do
+# <slug>-test.tar: save states and scripts for a longer test of a GBA game.
+for item in "$GAME.zip" "$GAME.rar" "$GAME-patch.zip" "$GAME-test.tar"; do
   if ls enc/"$item".enc.part* >/dev/null 2>&1; then cat enc/"$item".enc.part* > enc/"$item".enc; fi
   [ -f enc/"$item".enc ] || continue
   ok=no
@@ -105,6 +106,7 @@ if [ $RESULT = 0 ]; then
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.
   if grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
     echo "GBA/DS game: checked in the step above"
+    if [ -f "$DATA/tmp/$GAME-test.tar" ]; then bash engine/ios/test/emu_play.sh "$GAME" "$GAME_PATH" "$DATA" "$OUT/play" || RESULT=1; fi
   else
     xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/qa-app.log" 2>&1 &
     LOGPID=$!
