@@ -31,6 +31,7 @@ import {
   inspectZip,
   releaseZip,
   listGames,
+  openArchive,
   pickCover,
   pickZip,
   renameGame,
@@ -131,20 +132,6 @@ export default function LibraryScreen() {
     setSlowStart(false);
   }, []);
   useEffect(pagesWork, []);
-  useEffect(() => {
-    const open = addGameOpenedListener(opened);
-    const ended = addGameEndedListener((_path, reason) => {
-      opened();
-      if (!reason) return;
-      if (reason.includes('OpenGL')) Alert.alert(t('library.noGraphics'), t('library.noGraphicsHint'));
-      else if (saysUnreadable(reason)) Alert.alert(t('library.archiveTitle'), t('library.archiveText'));
-      else Alert.alert(t('library.launchError', { message: reason }));
-    });
-    return () => {
-      open?.remove();
-      ended.remove();
-    };
-  }, [opened, t]);
 
   useEffect(() => {
     const finish = () => {
@@ -208,18 +195,43 @@ export default function LibraryScreen() {
     if (!dialog || dialog === 'broughtIn') loadPlayHistory().then(setHistory);
   }, [dialog]);
 
-  // Packed by its author in a way the engine cannot open.
-  const cannotOpen = (path: string): boolean => {
+  // Packed by its author in a way the engine cannot open: Retrodex takes the
+  // files out where it knows how, then goes on with `then`; otherwise it says so.
+  const opening = useRef(false);
+  const openFirst = async (path: string, archive: string, then: () => void) => {
+    if (opening.current) return;
+    opening.current = true;
+    const name = listGames().find((g) => g.path === path)?.title;
+    setExtracting({ path, name, done: 0, total: 0 });
+    let opened = false;
+    let error: { code?: string; message?: string } = {};
+    try {
+      opened = await openArchive(path, (done, total) => setExtracting({ path, name, done, total }));
+    } catch (e) {
+      error = e as Error;
+    } finally {
+      opening.current = false;
+      setExtracting(null);
+    }
+    if (opened) {
+      refresh();
+      then();
+    } else if (error.code === 'ERR_NO_SPACE') {
+      Alert.alert(t('library.archiveTitle'), t('library.archiveSpace'));
+    } else {
+      saveErrorReport({ kind: 'archive', message: `Unreadable archive ${archive}${error.message ? ` (${error.message})` : ''}`, game_path: path });
+      void flushErrorReports();
+      Alert.alert(t('library.archiveTitle'), t('library.archiveText'));
+    }
+  };
+  const mustOpenFirst = (path: string, then: () => void): boolean => {
     const archive = unreadableArchive(path);
-    if (!archive) return false;
-    saveErrorReport({ kind: 'archive', message: `Unreadable archive ${archive}`, game_path: path });
-    void flushErrorReports();
-    Alert.alert(t('library.archiveTitle'), t('library.archiveText'));
-    return true;
+    if (archive) void openFirst(path, archive, then);
+    return !!archive;
   };
 
   const start = (game: InstalledGame): boolean => {
-    if (cannotOpen(game.path)) return false;
+    if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
     prepareSpareSound(game);
     try {
       launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {} });
@@ -243,16 +255,38 @@ export default function LibraryScreen() {
   // Just added: its save may be waiting in the cloud.
   const { added } = useLocalSearchParams<{ added?: string }>();
   const startRef = useRef(start);
-  const cannotOpenRef = useRef(cannotOpen);
+  const mustOpenFirstRef = useRef(mustOpenFirst);
+  const openFirstRef = useRef(openFirst);
   useEffect(() => {
     startRef.current = start;
-    cannotOpenRef.current = cannotOpen;
+    mustOpenFirstRef.current = mustOpenFirst;
+    openFirstRef.current = openFirst;
   });
+  useEffect(() => {
+    const open = addGameOpenedListener(opened);
+    const ended = addGameEndedListener((path, reason) => {
+      opened();
+      if (!reason) return;
+      if (reason.includes('OpenGL')) Alert.alert(t('library.noGraphics'), t('library.noGraphicsHint'));
+      else if (saysUnreadable(reason)) {
+        void openFirstRef.current(path, reason, () => {
+          const game = listGames().find((g) => g.path === path);
+          if (game) startRef.current(game);
+        });
+      }
+      else Alert.alert(t('library.launchError', { message: reason }));
+    });
+    return () => {
+      open?.remove();
+      ended.remove();
+    };
+  }, [opened, t]);
   useEffect(() => {
     if (!added) return;
     router.setParams({ added: undefined });
     markAdded(added).then(setHistory);
-    if (!cannotOpenRef.current(added)) void gameAdded(added, (g) => startRef.current(g));
+    const ready = () => void gameAdded(added, (g) => startRef.current(g));
+    if (!mustOpenFirstRef.current(added, ready)) ready();
   }, [added]);
 
   // Game whose cover search dialog is open.

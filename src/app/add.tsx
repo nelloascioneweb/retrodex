@@ -12,6 +12,7 @@ import {
   inspectZip,
   isEngineAvailable,
   listGames,
+  openArchive,
   pickZip,
   releaseZip,
   zipSource,
@@ -131,6 +132,9 @@ export default function AddGameScreen() {
       ERR_ZIP_UNSUPPORTED: t('add.errorUnsupported'),
       ERR_FILE_ACCESS: t('add.errorFileAccess'),
       ERR_FILE_PENDING: t('add.errorFilePending'),
+      ERR_ARCHIVE_KEY: t('library.archiveText'),
+      ERR_ARCHIVE_DAMAGED: t('library.archiveText'),
+      ERR_NO_SPACE: t('library.archiveSpace'),
       ERR_NO_GAME: t('add.errorFileAccess'),
       ERR_CLOUD_READ: t('add.errorCloud'),
       ERR_NOT_A_GAME: t('add.errorNotGame'),
@@ -286,6 +290,13 @@ export default function AddGameScreen() {
         gamePath = await importZip(game.zip, (done) =>
           setBusy({ label: t('add.stepGame'), percent: percent(done) })
         );
+      }
+      if (gamePath && !romGame) {
+        const label = t('add.stepArchive');
+        await openArchive(gamePath, (done, all) => setBusy({ label, percent: all ? Math.floor((done / all) * 100) : 0 })).catch((e) => {
+          // Without a patch to put over it, the Library says why when it opens the game.
+          if (patch) throw e;
+        });
       }
       if (patch && gamePath) {
         setBusy({ label: t('add.stepPatch'), percent: percent(offset) });

@@ -1625,6 +1625,23 @@ class RetrodexEngineModule : Module() {
       keepingSaves(File(gamePath).canonicalFile) { applyPatch(uriString, pickedName, pickedSize, gamePath) }
     }
 
+    // Takes the files out of an archive only the game's own program reads
+    // (VoidArchive). False when the game has none.
+    AsyncFunction("openArchive") { gamePath: String ->
+      val game = File(gamePath).canonicalFile
+      if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $gamePath")
+      if (isHandheldGame(game) || VoidArchive.find(game) == null) return@AsyncFunction false
+      try {
+        keepingSaves(game) {
+          VoidArchive.unpack(game) { done, total ->
+            sendEvent("onExtractProgress", mapOf("path" to gamePath, "done" to done.toDouble(), "total" to total.toDouble(), "files" to 0))
+          }
+        }
+      } catch (e: VoidArchive.Stop) {
+        throw CodedException(e.code, e.message, e)
+      }
+    }
+
     // Changes the name shown in the Library (kept in retrodex.json).
     AsyncFunction("renameGame") { gamePath: String, title: String ->
       val game = File(gamePath)
