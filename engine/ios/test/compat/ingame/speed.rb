@@ -109,6 +109,9 @@ end
 #   how long the scripts of a frame take: the usual one, one in 20, one in 100,
 #   the longest; how many are over 3 times the usual, how many of those had
 #   Ruby freeing memory, and how many came at the end of a step.
+# Then what the pictures of the characters cost: how many are updated a frame,
+# how many of those are far off the screen, and the same walk leaving those out
+# (rounds of both in turn, so that a busy computer slows both down).
 # Then the same walk with every call timed (slower, so only to compare calls):
 # what the longest frames were doing.
 module QA
@@ -147,6 +150,53 @@ module QA
 			frames
 		ensure
 			$qa_dir = nil
+		end
+
+		# Put in front of the game's own Sprite_Character, once its scripts are in.
+		module WalkSprites
+			def update
+				n = $qa_sprites or return super
+				n[:all] += 1
+				far = QA.far_sprite?(self)
+				n[:far] += 1 if far
+				# Once more after leaving, so that it stays where it cannot be seen.
+				return if far && @qa_far && $qa_skip
+				@qa_far = far
+				from = QA.speed_clock
+				super
+				n[far ? :far_ms : :near_ms] += (QA.speed_clock - from) * 1000
+			end
+		end
+
+		def far_sprite?(sprite)
+			char = sprite.character
+			return false unless char.is_a?(Game_Event) && char.animation_id == 0
+			view = sprite.viewport
+			x = char.screen_x - (view ? view.ox : 0)
+			y = char.screen_y - (view ? view.oy : 0)
+			w = sprite.src_rect.width + 128
+			h = sprite.src_rect.height + 128
+			x < -w || y < -128 || x > Graphics.width + w || y > Graphics.height + h
+		end
+
+		def walk_sprites
+			Sprite_Character.prepend(WalkSprites) unless Sprite_Character.ancestors.include?(WalkSprites)
+			times = { false => [], true => [] }
+			counts = { false => Hash.new(0), true => Hash.new(0) }
+			6.times do |i|
+				$qa_skip = i.odd?
+				$qa_sprites = counts[$qa_skip]
+				times[$qa_skip].concat(walk_frames(180).map(&:first))
+			end
+			times.each do |skip, list|
+				list.sort!
+				n = counts[skip]
+				log('walk', format('  %s: scripts %.1f ms, one in 20 %.1f, one in 100 %.1f; a frame %.1f sprites, %.1f far; %.2f ms near, %.2f ms far',
+					skip ? 'far sprites left out' : 'all sprites', list[list.size / 2], list[list.size * 95 / 100], list[list.size * 99 / 100],
+					*[:all, :far, :near_ms, :far_ms].map { |k| n[k].to_f / list.size }))
+			end
+		ensure
+			$qa_skip = $qa_sprites = nil
 		end
 
 		def walk_calls(count)
@@ -198,6 +248,8 @@ module QA
 				log('walk', format("map %d, %d events: scripts %.1f ms, one in 20 %.1f, one in 100 %.1f, longest %.1f; late %d of %d, %d freeing memory (to %d ms), %d at the end of a step",
 					id, $game_map.events.size, usual, times[times.size * 95 / 100], times[times.size * 99 / 100], times[-1],
 					late.size, frames.size, late.count { |f| f[1] > 3 }, frames.map { |f| f[1] }.max, late.count { |f| f[2] }))
+				log('cur', "walk sprites #{id}")
+				walk_sprites
 				log('cur', "walk calls #{id}")
 				walk_calls(270)
 			end
