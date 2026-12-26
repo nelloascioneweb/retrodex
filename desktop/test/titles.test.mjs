@@ -15,6 +15,9 @@ test('a tried hack has its name whatever its file is called', () => {
   assert.equal(rom({ romCrc: '4B3D4957', headerCode: 'BPRE', source: 'Fire Red.gba', patchName: 'a.ups' }), 'Unbound');
   assert.equal(rom({ romCrc: '4B3D4957', headerCode: 'BPRE', source: 'Fire Red.gba', patchName: 'Pokemon Unbound Official.ups' }), 'Pokemon Unbound');
   assert.equal(rom({ romCrc: 'BD59369C', headerCode: 'IPKJ', source: 'originhg-4.0.3-EN-1.0.0-RC8.nds' }), 'Origin HeartGold');
+  assert.equal(rom({ romCrc: 'F2D16EBD', headerCode: 'BPRE', source: 'Fire Red.gba', patchName: 'Rocket_Edition_FINAL_v102.ips' }), 'Rocket Edition');
+  assert.equal(rom({ romCrc: 'CEC21496', headerCode: 'BPEE', source: 'Emerald.gba', patchName: 'Pkmn Team Rocket Edition - Dragonsden -.ups' }), 'Pkmn Team Rocket Edition Dragonsden');
+  assert.equal(rom({ romCrc: 'D8C8F65F', headerCode: 'BPEE', source: 'PkmnTeamRocket.gba' }), 'Team Rocket Edition');
 });
 
 test('other games: from the patch or the file, from the header when those say nothing', () => {
