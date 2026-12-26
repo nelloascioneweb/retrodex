@@ -3,6 +3,7 @@
 # section "retrodex-path"). Run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
 # Needs a case-sensitive file system (Linux, as on Android).
 require "minitest/autorun"
+require "minitest/mock"
 require "tmpdir"
 require "fileutils"
 
@@ -103,6 +104,67 @@ class RetrodexPathTest < Minitest::Test
     sleep 0.01
     IO.binwrite("Graphics/Pictures/late.png", "x")
     assert File.exist?("Graphics/Pictures/Late.png")
+  end
+
+  # A picture asked for on every frame costs one search, not one per frame.
+  def test_same_picture_is_searched_once
+    RetrodexPath.forget
+    calls = 0
+    count = ->(real) { ->(*a) { calls += 1; real.call(*a) } }
+    exact = File.method(:retrodex_exact_exist?).to_proc
+    File.stub(:retrodex_exact_exist?, count.(exact)) do
+      200.times { refute File.exist?("Graphics/Pictures/Nobody.png") }
+      200.times { assert File.exist?("Graphics/Pictures/Guitariste.png") }
+      200.times { refute FileTest.exist?("./Game.rgssad") }
+    end
+    assert_operator calls, :<, 40
+  end
+
+  def test_changes_are_seen_at_once
+    p = "Graphics/Pictures/Shot.png"
+    refute File.exist?(p)
+    File.open("Graphics/Pictures/shot.png", "wb") { |f| f.write("x") }
+    assert File.exist?(p)
+    File.rename("Graphics/Pictures/shot.png", "Graphics/Pictures/other.png")
+    refute File.exist?(p)
+    File.write("Graphics/Pictures/shot.png", "y")
+    assert_equal "y", File.binread(p)
+    assert File.exist?(p)
+    File.delete("Graphics/Pictures/shot.png")
+    refute File.exist?(p)
+    refute File.directory?("Graphics/New")
+    Dir.mkdir("Graphics/new")
+    assert File.directory?("Graphics/New")
+  end
+
+  # Games wrap these with an alias of their own.
+  def test_games_can_wrap_them_too
+    File.singleton_class.class_eval do
+      alias_method :game_delete, :delete
+      def delete(*a) game_delete(*a) end
+    end
+    IO.binwrite("Graphics/gone.png", "x")
+    assert File.exist?("Graphics/Gone.png")
+    assert_equal 1, File.delete("Graphics/gone.png")
+    refute File.exist?("Graphics/Gone.png")
+  end
+
+  def test_another_folder_has_its_own_files
+    p = "Graphics/Pictures/Guitariste.png"
+    assert File.exist?(p)
+    Dir.mktmpdir do |other|
+      Dir.chdir(other) { refute File.exist?(p) }
+      assert File.exist?(p)
+    end
+  end
+
+  # Files put there by something else than the scripts: seen after a moment.
+  def test_kept_only_for_a_moment
+    p = "Graphics/Pictures/Later.png"
+    refute File.exist?(p)
+    system("touch Graphics/Pictures/later.png")
+    sleep RetrodexPath::KEEP + 0.1
+    assert File.exist?(p)
   end
 
   def test_write_into_real_folder_keeps_name
