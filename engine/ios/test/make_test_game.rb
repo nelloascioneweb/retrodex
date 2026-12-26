@@ -29,6 +29,11 @@ main = <<~'RUBY'
     log << "ruby #{RUBY_VERSION} #{RUBY_PLATFORM}"
     log << "platform #{System.platform rescue '?'}"
     log << "zlib #{Zlib::ZLIB_VERSION rescue 'missing'}"
+    # Extensions linked into the engine, also in the second run (report 196).
+    require 'socket'
+    require 'stringio'
+    require 'io/wait' # adds its methods to Ruby's own IO
+    log << "socket #{TCPSocket.instance_method(:addr) && IO.instance_method(:ready?) && StringIO.new('ok').read}"
     log << "preload #{defined?(Win32API) ? 'Win32API ok' : 'no Win32API'}"
     # What the start before left in Ruby (see the end) is thrown away now, with
     # that game's screen long gone: the app closed here (Nello's iPad, 26/12).

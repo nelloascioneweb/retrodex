@@ -2451,6 +2451,114 @@ module Kernel
 end
 # <<< retrodex-discord
 
+# >>> retrodex-linked (tested by modules/retrodex-engine/test/retrodex_linked_test.rb)
+# On iPhone Ruby's own extensions (socket, io/wait, stringio...) are part of the
+# engine, and Ruby can set up each of them only once per process. After a game
+# engine patch 0105 takes away what the game had loaded, so in the next game
+# require 'socket' stopped with "cannot load such file -- socket.so" (Anil,
+# opened again without closing Retrodex: report 196). Here what an extension
+# adds to Ruby is kept aside when it is loaded, and given back, as it was then,
+# to the next game that asks for it. The store is in the engine's
+# $__retrodex_base, which outlives the games; on Android and on computers there
+# is none, each game has its own Ruby, and nothing changes.
+module RetrodexLinked
+	STORE = $__retrodex_base.is_a?(Hash) && $__retrodex_base[:meths] ? ($__retrodex_base[:retrodex_linked] ||= {}) : nil
+
+	def self.key(feature)
+		feature.to_s.sub(/\.so\z/, '')
+	end
+
+	# Only what can be an extension: the rest is Ruby files.
+	def self.candidate?(feature)
+		f = feature.to_s
+		return false if f.start_with?('/', '.') || f.end_with?('.rb') || $LOADED_FEATURES.include?("#{key(f)}.so")
+		return true if f.end_with?('.so')
+		found = ($LOAD_PATH.resolve_feature_path(f) rescue nil)
+		!(found && found[0] == :rb)
+	end
+
+	def self.modules
+		ObjectSpace.each_object(Module).reject(&:singleton_class?)
+	end
+
+	# Constants, methods and class methods of each module.
+	def self.picture(mods)
+		meths = $__retrodex_base[:meths]
+		mods.each_with_object({}.compare_by_identity) do |m, h|
+			h[m] = [m.constants(false), meths.(m), meths.(m.singleton_class)]
+		end
+	end
+
+	def self.record(feature)
+		loaded = $LOADED_FEATURES.dup
+		there = {}.compare_by_identity
+		modules.each { |m| there[m] = true }
+		before = picture($__retrodex_base[:mods].keys)
+		result = yield
+		return result unless result && ($LOADED_FEATURES - loaded).any? { |f| f.end_with?('.so') }
+		added = picture(before.keys).map do |m, (consts, im, sm)|
+			was = before[m]
+			[m, (consts - was[0]).map { |c| [c, m.const_get(c, false)] }, changed(im, was[1]), changed(sm, was[2])]
+		end
+		STORE[key(feature)] = {
+			features: $LOADED_FEATURES - loaded,
+			added: added.reject { |_, *what| what.all?(&:empty?) },
+			own: picture(modules.reject { |m| there[m] })
+		}
+		result
+	end
+
+	def self.changed(now, was)
+		now.reject { |n, (v, um)| was[n] && was[n][0] == v && was[n][1] == um }
+	end
+
+	def self.define(mod, methods)
+		methods.each do |n, (v, um)|
+			mod.send(:define_method, n, um)
+			mod.send(v, n)
+		end
+	end
+
+	def self.give_back(feature)
+		kept = STORE[key(feature)] or return false
+		# The extension's own classes, without what the previous game put in them.
+		kept[:own].each do |m, (consts, im, sm)|
+			(m.constants(false) - consts).each { |c| m.send(:remove_const, c) }
+			[[m, im], [m.singleton_class, sm]].each do |k, saved|
+				now = $__retrodex_base[:meths].(k)
+				(now.keys - saved.keys).each { |n| k.send(:remove_method, n) }
+				define(k, changed(saved, now))
+			end
+		end
+		kept[:added].each do |m, consts, im, sm|
+			consts.each { |c, value| m.const_set(c, value) unless m.const_defined?(c, false) }
+			define(m, im)
+			define(m.singleton_class, sm)
+		end
+		$LOADED_FEATURES.concat(kept[:features] - $LOADED_FEATURES)
+		System.puts("[Retrodex] #{feature}: given back from the previous game") if defined?(System)
+		true
+	end
+end
+
+if RetrodexLinked::STORE
+	module Kernel
+		alias_method :__retrodex_linked_require, :require
+		private :__retrodex_linked_require
+		def require(feature)
+			return __retrodex_linked_require(feature) unless RetrodexLinked.candidate?(feature)
+			begin
+				RetrodexLinked.record(feature) { __retrodex_linked_require(feature) }
+			rescue LoadError
+				raise unless RetrodexLinked.give_back(feature)
+				true
+			end
+		end
+		private :require
+	end
+end
+# <<< retrodex-linked
+
 # >>> retrodex-controls (drawn by modules/retrodex-engine/test/render_pages.rb)
 # Pages that Retrodex draws inside games to show the phone buttons, in the
 # app's language ($RETRODEX_LANG, set by the app before the preload; English
