@@ -1,5 +1,6 @@
-# Freezes the latest successful emulators build (pre-release "emu-build") as
-# "emu-<version>", the tag that modules/retrodex-engine downloads.
+# Freezes the latest successful emulators builds as "emu-<version>" (Android,
+# pre-release "emu-build", the tag build.gradle downloads) and
+# "emu-ios-<version>" (iOS, pre-release "emu-ios-build", for emulators/IOS_RELEASE).
 # Bump emulators/RELEASE on main (or start it by hand) to publish a new frozen version.
 name: Freeze handheld emulators release
 
@@ -40,3 +41,19 @@ jobs:
             --title "Handheld emulators ${TAG#emu-} (GBA/DS for Android)" \
             --notes "Native libraries for GBA and DS games in Retrodex (arm64-v8a): LibretroDroid (GPL-3.0), mGBA (MPL-2.0), melonDS DS (GPL-3.0), xdelta3 (GPL-2.0+) and libarchive (BSD-2-Clause) with liblzma (0BSD). Built by .github/workflows/emulators.yml; commits in emu-commits.txt, sources attached. Downloaded by modules/retrodex-engine at build time. No games, BIOS or firmware. Not a Retrodex app release." \
             emu-*
+      - name: Copy iOS assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="emu-ios-$(tr -d '[:space:]' < emulators/RELEASE)"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already exists"; exit 0; fi
+          mkdir ios-assets && cd ios-assets
+          BUILD=emu-ios-build
+          [ "$GITHUB_REF" = refs/heads/main ] || BUILD="$BUILD--$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+          gh release view "$BUILD" >/dev/null 2>&1 || BUILD=emu-ios-build
+          gh release download "$BUILD" -p 'emu-ios*'
+          ls -la
+          gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
+            --title "Handheld emulators ${TAG#emu-ios-} (GBA/DS for iOS)" \
+            --notes "Libraries for GBA and DS games in Retrodex on iPhone and iPad: mGBA (MPL-2.0) and melonDS DS (GPL-3.0) as xcframeworks, xdelta3 (GPL-2.0+) and libarchive (BSD-2-Clause) with liblzma (0BSD). Built by .github/workflows/emulators-ios.yml (copied from $BUILD), melonDS DS sources attached. Read by modules/retrodex-engine through emulators/IOS_RELEASE. No games, BIOS or firmware. Not a Retrodex app release." \
+            emu-ios*
