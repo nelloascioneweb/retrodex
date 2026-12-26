@@ -114,11 +114,50 @@ end
 # both down.
 # Then the same walk with every call timed (slower, so only to compare calls):
 # what the longest frames were doing.
+# And the one that decides, "FAIL" when wrong: how many pieces of pictures are
+# copied in one frame, walking in the four directions, also on the widest map.
+# Each copy costs little here and much on a phone: Xenoverse drew all of the
+# ground at once every few steps, 0.1 s on Nello's phone, and the times of the
+# simulator did not show it. A count is the same on every computer.
 module QA
 	class << self
 		def walk_maps
 			most = map_ids.sort_by { |i| -load_data(format('Data/Map%03d.rxdata', i)).events.size }.first(3)
 			[$game_map.map_id, *most].uniq
+		end
+
+		# More copies in a frame than this are seen as a jerk on a phone.
+		COPIES = 800
+
+		def walk_widest
+			map_ids.max_by { |i| m = load_data(format('Data/Map%03d.rxdata', i)); m.width * m.height }
+		end
+
+		def walk_copies
+			unless @counts_copies
+				@counts_copies = true
+				Bitmap.prepend(Module.new do
+					def blt(*a); $qa_copy&.call; super; end
+					def stretch_blt(*a); $qa_copy&.call; super; end
+				end)
+			end
+			copies, frames = 0, []
+			[4, 6, 2, 8].each do |dir|
+				walk_to($game_map.map_id)
+				walk_frames(30, dir)
+				$qa_copy = -> { copies += 1 }
+				walk_frames(200, dir) do |start|
+					start ? copies = 0 : frames << [copies, dir]
+				end
+				$qa_copy = nil
+			end
+			most, dir = frames.max_by(&:first)
+			many = frames.count { |c, _| c > COPIES }
+			log('walk', format('%scopies on map %d (%dx%d): %d a frame, the most %d (direction %d), over %d in %d of %d frames',
+				many > 0 ? 'FAIL ' : '', $game_map.map_id, $game_map.width, $game_map.height,
+				frames.sum(&:first) / frames.size, most, dir, COPIES, many, frames.size))
+		ensure
+			$qa_copy = nil
 		end
 
 		def walk_to(id)
@@ -133,11 +172,12 @@ module QA
 		end
 
 		# Each frame: [ms of the scripts, ms freeing memory, end of a step?]
-		def walk_frames(count)
+		# dir: one direction all along, or left and right in turn.
+		def walk_frames(count, dir = nil)
 			$game_player.instance_variable_set(:@through, true)
 			frames = Array.new(count)
 			count.times do |i|
-				$qa_dir = (i / 90).even? ? 4 : 6
+				$qa_dir = dir || ((i / 90).even? ? 4 : 6)
 				Graphics.qa_update
 				Input.update
 				at = [$game_player.x, $game_player.y]
@@ -230,6 +270,11 @@ module QA
 				walk_sprites
 				log('cur', "walk calls #{id}")
 				walk_calls(270)
+			end
+			[*walk_maps, walk_widest].uniq.each do |id|
+				log('cur', "walk copies #{id}")
+				walk_to(id)
+				walk_copies
 			end
 		ensure
 			$qa_dir = nil
