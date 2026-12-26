@@ -8705,6 +8705,12 @@ module RetrodexLeanShadow
 	UPDATE = /^[ \t]*def update\(angle\s*=\s*\d+\)/
 	COPIES = /@sprite\.bitmap\s*=\s*(@bitmap|@substitute)\.bitmap\.clone\s+@shadow\.bitmap\s*=\s*\1\.bitmap\.clone\b/
 	SKEW = /@shadow\.skew\(angle\)/
+	# Elite Battle: DX (Re:Union): the grass and trees of a battle's background
+	# sway in the wind, each made again a row at a time on every picture while
+	# the wind turns. An iPad stood still for most of a second at each.
+	SWAY = /self\.bitmap\s*=\s*Bitmap\.new\(width,\s*bmp\.height\)\s+for i in 0\.\.\.bmp\.height\s+y\s*=\s*bmp\.height\s*-\s*i\s+x\s*=\s*\(angle\s*==\s*90\)\s*\?\s*0\s*:\s*i\/Math\.tan\(piangle\)\s+self\.bitmap\.blt\(x,\s*y,\s*bmp,\s*Rect\.new\(0,\s*y,\s*bmp\.width,\s*1\)\)\s+end\b/
+	# Pictures of one sprite kept, one for each angle the wind gave it.
+	SWAYS = 24
 	# Made again at least this often, whatever a move's animation did to it.
 	KEEP = 12
 
@@ -8715,6 +8721,10 @@ module RetrodexLeanShadow
 		def fix(src)
 			return nil if !src.is_a?(String) || src.include?('RetrodexLeanShadow')
 			out = src.sub(SKEW_ROWS) { 'RetrodexLeanShadow.draw(self.bitmap,bitmap,angle)' + "\n" * $&.count("\n") }
+			out = out.sub(SWAY) do
+				'self.bitmap = RetrodexLeanShadow.swayed(self, bmp, angle) { retrodex_b = Bitmap.new(width, bmp.height); ' \
+				'RetrodexLeanShadow.rows(retrodex_b, bmp, (angle == 90) ? nil : Math.tan(piangle)); retrodex_b }' + "\n" * $&.count("\n")
+			end
 			if (i = out =~ UPDATE)
 				j = out.index(/^[ \t]*def[ \t]/, i + $&.length) || out.length
 				body = out[i...j]
@@ -8740,16 +8750,35 @@ module RetrodexLeanShadow
 		# Each row moves right by its height above the lowest one / tan(angle),
 		# in whole pixels; as in the game, the top row is left out.
 		def draw(to, from, angle)
+			rows(to, from, Math.tan(angle))
+		end
+
+		# tan nil: straight up, no row moves.
+		def rows(to, from, tan)
 			w, h = from.width, from.height
-			tan = Math.tan(angle)
 			i = 1
 			while i < h
-				x = (i / tan).to_i
+				x = tan ? (i / tan).to_i : 0
 				j = i
-				j += 1 while !off && j + 1 < h && ((j + 1) / tan).to_i == x
+				j += 1 while !off && j + 1 < h && (tan ? ((j + 1) / tan).to_i : 0) == x
 				to.blt(x, h - j, from, Rect.new(0, h - j, w, j - i + 1))
 				i = j + 1
 			end
+		end
+
+		# The picture this sprite had at this angle, while it is made from the
+		# same stored one; or the one the block makes.
+		def swayed(sprite, from, angle)
+			stored = sprite.respond_to?(:storedBitmap) ? sprite.storedBitmap : nil
+			return yield if off || !stored || !stored.equal?(from)
+			kept = sprite.instance_variable_get(:@retrodex_sway)
+			kept = sprite.instance_variable_set(:@retrodex_sway, [from, {}]) unless kept && kept[0].equal?(from)
+			found = kept[1][angle]
+			return found if found && !found.disposed?
+			# Not disposed here: one of them is on the screen, and the game
+			# leaves them to Ruby too.
+			kept[1].clear if kept[1].size >= SWAYS
+			kept[1][angle] = yield
 		end
 	end
 end
