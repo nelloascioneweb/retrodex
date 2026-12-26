@@ -3,7 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import { getGamesDirectory } from '../../../modules/retrodex-engine';
-import { type Disk, needsSpare, SPARE_SOUND, setSpare } from './core';
+import { type Disk, needsSpare, SPARE_SOUND, setLoadPath, setSpare } from './core';
 
 const uri = (path: string) => 'file://' + path.split('/').map(encodeURIComponent).join('/');
 const plain = (address: string) => decodeURIComponent(address.replace(/^file:\/\//, '')).replace(/\/+$/, '');
@@ -69,5 +69,6 @@ export function prepare(game: string): void {
     disk.list(base()).some((n) => /\.(rx|rv)data2?$/i.test(n))
   )
     return;
+  if (Platform.OS === 'android') setLoadPath(disk, saves, game);
   setSpare(disk, saves, needsSpare(disk, game) ? folder() + '/' + SPARE_SOUND.file : null);
 }
