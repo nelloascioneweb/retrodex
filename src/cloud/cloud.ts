@@ -449,7 +449,7 @@ export function closeDialog(): void {
     if (d.cancel) stopSignIn();
     return;
   }
-  if (d?.kind === 'check') return d.bringing ? stopBringing() : skipCheck();
+  if (d?.kind === 'check') return d.bringing ? stopBringing() : void skipCheck();
   // A real choice: closing it must not turn the sync off without saying it.
   if (d?.kind === 'first') return;
   set({ dialog: null });
@@ -478,7 +478,10 @@ export async function restore(cloud: CloudSave, revision: CloudRevision): Promis
 /** Opens the game; false when it could not start. */
 type Launch = () => boolean;
 let launch: Launch | null = null;
-let checking: { skipped: boolean; game: SyncGame; away?: CloudSave | null } | null = null;
+type Check = { skipped: boolean; game: SyncGame; away?: Promise<Elsewhere | null> };
+let checking: Check | null = null;
+/** A save that only the cloud has; version: of another version of the game, and this is the one here. */
+type Elsewhere = { cloud: CloudSave; version?: string };
 let playing: SyncGame | null = null;
 
 /** Opens the game, after closing whatever is on screen. */
@@ -527,11 +530,9 @@ export async function play(g: InstalledGame, start: Launch): Promise<void> {
 
 async function check(game: SyncGame): Promise<void> {
   if (!active()) return go(game, state.expired && state.auto ? t('cloud.expiredPlay') : undefined);
-  const mine: NonNullable<typeof checking> = (checking = { skipped: false, game });
-  sync.away(game).then(
-    (cloud) => (mine.away = cloud),
-    () => {}
-  );
+  if (checking) return;
+  const away = sync.elsewhere(game).catch(() => null);
+  const mine: Check = (checking = { skipped: false, game, away });
   const timer = setTimeout(() => {
     if (checking === mine && !state.dialog) set({ dialog: { kind: 'check', game } });
   }, CHECK_AFTER);
@@ -560,7 +561,16 @@ async function check(game: SyncGame): Promise<void> {
     return;
   }
   set({ offline: answer.note === 'offline' });
-  if (answer.note === 'expired') expire();
+  if (answer.note === 'expired') {
+    expire();
+    if (await away) {
+      // Said once before starting from zero: the next "Play" opens the game.
+      checking = null;
+      launch = null;
+      set({ dialog: { kind: 'info', title: t('cloud.expiredTitle'), text: t('cloud.expiredAway') } });
+      return;
+    }
+  }
   const message =
     answer.note === 'resumed' && answer.from
       ? t(answer.kept ? 'cloud.resumedKept' : 'cloud.resumed', { when: when(answer.from.savedAt), device: deviceLabel(answer.from) })
@@ -575,19 +585,23 @@ async function check(game: SyncGame): Promise<void> {
 }
 
 /** "Play now": does not wait for the cloud. */
-export function skipCheck(): void {
+export async function skipCheck(): Promise<void> {
   if (!checking) return set({ dialog: null });
-  const { game, away } = checking;
+  if (checking.skipped) return;
+  const { game } = checking;
   checking.skipped = true;
-  if (away) {
-    // Playing now means starting from zero: never without saying it.
-    checking = null;
-    return set({ dialog: { kind: 'found', game, cloud: away } });
-  }
-  void go(game);
+  const away = await checking.away;
+  if (!away) return go(game);
+  // Playing now means starting from zero: never without saying it.
+  checking = null;
+  const { cloud, version } = away;
+  set({
+    dialog:
+      version === undefined ? { kind: 'found', game, cloud } : { kind: 'version', game, local: null, label: version, cloud },
+  });
 }
 
-/** The player no longer wants to wait for the save of the cloud: back to the library, with nothing changed here. */
+/** The player no longer wants to wait for the save of the cloud: back to the library. The save is written here only if it had already arrived. */
 export function stopBringing(): void {
   if (checking) checking.skipped = true;
   checking = null;
@@ -597,7 +611,9 @@ export function stopBringing(): void {
 
 /** Runs a choice of the player, then opens the game. [bringing]: the choice is the cloud's save. */
 async function choose(game: SyncGame, job: (skipped: () => boolean) => Promise<void>, message: string, bringing = true) {
-  const mine: NonNullable<typeof checking> = (checking = { skipped: false, game });
+  // The same button pressed twice.
+  if (checking) return;
+  const mine: Check = (checking = { skipped: false, game });
   set({ dialog: { kind: 'check', game, bringing } });
   try {
     await job(() => mine.skipped);
@@ -647,7 +663,8 @@ export async function switchTo(slot: string): Promise<void> {
 
 /** Another save is in the cloud: play on with what is here. */
 export async function stayWithMine(game: SyncGame, slot: string, message?: string): Promise<void> {
-  await sync.ignoreVersion(game, slot);
+  // Not waited for: a check that was skipped may still be asking the cloud.
+  sync.ignoreVersion(game, slot).catch(failed);
   void sync.send(game).then((r) => results([r]));
   await go(game, message);
 }

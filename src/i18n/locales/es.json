@@ -351,6 +351,7 @@
     "privacy": "Política de privacidad",
     "expiredTitle": "Tu sesión ha caducado",
     "expiredText": "Tus partidas están a salvo en este dispositivo. Inicia sesión de nuevo para volver a sincronizarlas.",
+    "expiredAway": "Tu partida está en la nube: vuelve a iniciar sesión desde Ajustes para continuarla aquí. Si juegas sin iniciar sesión, empiezas de cero.",
     "auto": "Sincronizar automáticamente",
     "state": "Estado",
     "stateOk": "Todo en orden",
