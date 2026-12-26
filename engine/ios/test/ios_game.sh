@@ -79,6 +79,9 @@ for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt"
 grep "import\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
 if grep -q "import ok" "$SHOTS/stdout.txt"; then
   for i in $(seq -w 1 ${QA_SHOTS:-30}); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
+  # Two minutes later the app must still be open: closed, the pictures only show
+  # the Home screen and the parts below, each with its own launch, can pass.
+  pgrep -f "Retrodex.app/Retrodex" >/dev/null || CLOSED=yes
 fi
 kill $LOGPID 2>/dev/null || true
 # Pictures of the game in the job log (the artifact needs a download): the
@@ -133,6 +136,7 @@ if [ $RESULT = 0 ]; then
   fi
   endstep
 fi
+[ "${CLOSED:-no}" = yes ] && { echo "$GAME: the app closed while the game was left alone after the import"; RESULT=1; }
 
 step "crash reports"
 mkdir -p "$SHOTS/crashes"

@@ -164,6 +164,7 @@
     "errorRomWrong": "Este parche se hizo para otra versión de la ROM (otra región o revisión), o esta copia de la ROM está dañada o modificada. El archivo léeme del parche indica cuál necesita. La ROM no se ha modificado.",
     "errorRomEncrypted": "Esta copia de la ROM tiene la parte inicial cifrada, como en el cartucho. Los parches se hacen para las copias descifradas (\"decrypted\"), las más comunes: usa una de esas, de la misma región y revisión. La ROM no se ha modificado.",
     "errorRomAlreadyPatched": "Esta ROM ya tiene el parche: puedes jugarla tal cual.",
+    "errorRomIsHack": "Este juego ya es {{name}}, en otra versión: el parche va sobre la ROM original, sin modificar (el léeme del parche dice cuál). El juego sigue en la Biblioteca como estaba y puedes jugarlo.",
     "errorPatchDamaged": "El parche está dañado o incompleto: descárgalo de nuevo. La ROM no se ha modificado.",
     "errorPatchXdelta": "Los parches xdelta llegarán con una próxima actualización de Retrodex. La ROM no se ha modificado."
   },

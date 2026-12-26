@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1869,6 +1869,108 @@ class RetrodexGamesTest < Minitest::Test
     }.each { |old, new| assert_equal new, fix.(old) }
   end
 
+  # Sevii Islands, Solar Light: the proc that looks at every new $scene ended
+  # with "break", an error in current Ruby when $scene becomes nil.
+  def test_scene_watcher_accepts_nil
+    changes = RetrodexSolar::BUGS.assoc("Marin Scripting Utilities")[1]
+    assert_same changes, RetrodexSevii::BUGS.assoc("Marin's Utilities")[1]
+    src = "  trace = ex.backtrace || caller\n  script_id = 1\ntrace_var(:$scene, proc do |object|\n  break unless object\n  $rdx_seen = object\nend)\n"
+    watcher = ->(code) { code[/^trace_var.*/m].gsub("$scene", "$rdx_scene") }
+    eval(watcher.(src))
+    assert_raises(LocalJumpError) { $rdx_scene = nil }
+    untrace_var(:$rdx_scene)
+    eval(watcher.(RetrodexSource.apply(src, changes, "test")))
+    $rdx_scene = 5
+    $rdx_scene = nil
+    assert_equal 5, $rdx_seen
+  ensure
+    untrace_var(:$rdx_scene)
+  end
+
+  def test_title_does_not_reset
+    assert_same RetrodexAfricanvs::TITLE, RetrodexSevii::BUGS.assoc("Title Screen")[1]
+    assert_same RetrodexAfricanvs::TITLE, RetrodexAfricanvs::BUGS.assoc("pantalla de titulo luka")[1]
+    assert_equal "RESTART_TITLE = false\n", RetrodexSource.apply("RESTART_TITLE = true\n", RetrodexAfricanvs::TITLE, "test")
+  end
+
+  # HGSS Sevii Islands: buttons, options, music and the game's own errors.
+  def test_sevii_changes
+    out = RetrodexSource.apply("    def buttonToKey(button)\n      [1]\n    end\n", RetrodexSevii::CONTROLS, "test")
+    obj = Object.new
+    obj.instance_eval("#{out.gsub("def button", "def self.button")}")
+    # The keys of the phone's A, B, X/START, L, R and SELECT (win32_wrap's table).
+    { 13 => 0x43, 12 => 0x58, 11 => 0x5A, 17 => 0x51, 18 => 0x57, 25 => 0x41 }.each { |b, key| assert_includes obj.buttonToKey(b), key }
+    assert_equal [1], obj.buttonToKey(22)
+    keys = RetrodexSevii::KEYS.values.flatten
+    assert_equal keys.uniq, keys
+    refute_includes keys, 0x44
+    menu = "    # Hold\n    @runstyle    = 1   # Run\n    @PokemonOptions=pbAddOnOptions(@PokemonOptions)\n      optionname=_INTL(\"Set Controls\")\n" \
+           "           scene=PokemonControlsScene.new\n           screen=PokemonControls.new(scene)\n           pbFadeOutIn(99999) {\n              screen.pbStartScreen\n            }\n"
+    out = RetrodexSource.apply(menu, RetrodexSevii::OPTIONS, "test")
+    assert_includes out, "@runstyle    = 0   # Run"
+    assert_includes out, "RetrodexKeysPage.show\n"
+    refute_includes out, "PokemonControls"
+    assert_equal "ret = false", RetrodexSource.apply("ret = system(\"Data/transfer_hgss.exe\")", RetrodexSevii::TRANSFER[0, 1], "test")
+    code = RetrodexSource.apply("    begin\n      msg = _ISPRINTF(\"What's the ID of the Trainer?\")\n    end\n", RetrodexSevii::ONLINE, "test")
+    said = []
+    obj.define_singleton_method(:pbDisplay) { |t| said << t }
+    def obj._INTL(t) t end
+    assert_equal false, obj.instance_eval("def self.go\n#{code}end\ngo")
+    assert_equal ["The online server is down at the moment."], said
+    assert_equal %w[en es fr it], RetrodexSevii::ROWS.keys.sort
+    assert_equal [8], RetrodexSevii::ROWS.values.map(&:length).uniq
+    refute RetrodexSevii.game?
+  end
+
+  def test_sevii_music
+    file = Struct.new(:name)
+    cmd = Struct.new(:code, :parameters)
+    page = Struct.new(:list).new([cmd.new(241, [file.new("S - Islands 6 & 7")]), cmd.new(250, [file.new("S - Islands 6 & 7")])])
+    map = Struct.new(:bgm, :events).new(file.new("S - Rustboro & Mauville"), { 1 => Struct.new(:pages).new([page]) })
+    RetrodexSevii.fix_map(map)
+    assert_equal "S - Rustboro_Mauville", map.bgm.name
+    assert_equal ["S - Islands 6_7", "S - Islands 6 & 7"], page.list.map { |c| c.parameters[0].name }
+  end
+
+  def test_sevii_tile_puzzle_keys
+    line = RetrodexSevii::TILES[0][0]
+    out = RetrodexSource.apply(line, RetrodexSevii::TILES, "test")
+    text = line[/"(.*)"/, 1]
+    assert_equal %(Kernel.pbMessage(RetrodexKeyTexts.fix("#{text}"))), out
+    re, to = RetrodexKeyTexts::GAMES["RetrodexSevii"][1]
+    assert_equal "Controls: X - rotate; arrows - move around; A - lock onto tile/finish; B - give up.", text.sub(re, to)
+  end
+
+  # Credits: every picture is loaded once, then all are freed.
+  def test_sevii_credits
+    line = %(@sprites["overlay"].bitmap = Bitmap.new("Graphics/Pictures/Credits/overlay1_"+n.to_s)\n)
+    ending = RetrodexSevii::CREDITS.last[0]
+    sizes = "      Graphics.resize_screen(512+512,384)\n        Graphics.resize_screen(512,384)\n"
+    out = RetrodexSource.apply(sizes + line * 49 + ending, RetrodexSevii::CREDITS, "test")
+    assert_equal 49, out.scan('RetrodexSevii.credits("overlay1_"+n.to_s)').length
+    refute_includes out, "Bitmap.new"
+    assert_includes out, "RetrodexSevii.free_credits"
+    # The wide screen, and the normal one after it, keep their shape.
+    assert_equal 2, out.scan(/resize_screen\(.*\)\n +RetrodexSevii\.shape\n/).length
+  end
+
+  # Every change to a script expects a text that is there once per change.
+  def test_sevii_errors
+    contrary = RetrodexSevii::BUGS.assoc("PokeBattle_BattlerEffects")[1]
+    # The method before each one has the same lines, where upanim and downanim exist.
+    plain = contrary.map { |old, _| old.sub("attacker,false,nil,", "attacker,showMessages,move,") }
+    src = plain.zip(contrary.map(&:first)).flatten.join
+    out = RetrodexSource.apply(src, contrary, "test")
+    assert_equal plain.zip(contrary.map(&:last)).flatten.join, out
+    refute_match(/if (up|down)anim/, contrary.map(&:last).join)
+    rules = RetrodexSevii::BUGS.assoc("PBattle_OrgBattle")[1]
+    out = RetrodexSource.apply("rules.setRuleset(StandardRules(3,50))\n" * 3, rules, "test")
+    assert_equal 3, out.scan("StandardRules.new(3,50)").length
+    run = RetrodexSevii::BUGS.assoc("PokeBattle_Battle")[1]
+    out = RetrodexSource.apply(run[0][0], run, "test")
+    refute_includes out, "[i]"
+  end
+
   # Game.ini as RPG Maker XP saves it: an accent in the title is Windows-1252.
   def test_game_ini_with_an_accented_title
     Dir.mktmpdir do |dir|
@@ -1950,7 +2052,7 @@ class RetrodexGamesTest < Minitest::Test
     summary = "x\n mapname = INTL(\"a\")\n mapname = INTL(\"b\")\n"
     bugs = RetrodexSolar::BUGS.to_h
     refute_match(/= INTL\(/, RetrodexSource.apply(summary, bugs["PScreen_Summary"], "test"))
-    assert_includes RetrodexSource.apply("  trace = ex.backtrace || caller\n  script_id = 1", bugs["Marin Scripting Utilities"], "test"), "raise ex\n"
+    assert_includes RetrodexSource.apply("  trace = ex.backtrace || caller\n  script_id = 1", bugs["Marin Scripting Utilities"][0, 1], "test"), "raise ex\n"
     assert_includes RetrodexSource.apply("getCurrentStorage.pbDelete(pkmn)", bugs["Pokemon_Storage"], "test"), "(box,index)"
     assert_includes RetrodexSource.apply("if !scene.pbIsOpposing?(attacker.index)", bugs["PItem_ItemEffects"], "test"), "battler.battle"
     refute RetrodexSolar.game?
