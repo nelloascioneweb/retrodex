@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="load_archive">Charger l\'archive du jeu (.zip / .obb)</string>
+    <string name="back_to_library">Retour à la Bibliothèque</string>
+    <string name="import_saves">Importer les sauvegardes</string>
+    <string name="export_saves">Exporter les sauvegardes</string>
+    <string name="show_fps">Afficher les FPS</string>
     <string name="controls">Commandes</string>
     <string name="report_problem">Signaler un problème</string>
     <string name="report_saved">Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque.</string>

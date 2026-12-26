@@ -14,7 +14,7 @@ on:
       - "modules/retrodex-engine/android/src/main/java/com/mkxpz/gamepad/PadLayout.java"
       - "modules/retrodex-engine/ios/RetrodexPadLayout.h"
       - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
-      - "modules/retrodex-engine/src/preload.generated.ts"
+      - "metro.config.js"
       - "scripts/gen-preload.mjs"
       - ".github/workflows/preload-test.yml"
 
@@ -64,6 +64,10 @@ jobs:
       - run: modules/retrodex-engine/test/pad/run.sh
       - name: The sound of a faster GBA or DS game
         run: c++ -std=c++17 -Wall modules/retrodex-engine/test/speed/speed_test.cpp -o "$RUNNER_TEMP/speed" && "$RUNNER_TEMP/speed"
-      # The copy of the preload inside the JS bundle (sent with EAS Update)
-      # must match the .rb file.
-      - run: node scripts/gen-preload.mjs && git diff --exit-code modules/retrodex-engine/src/preload.generated.ts
+      # The copy of the preload inside the JS bundle (sent with EAS Update) is
+      # made from the .rb file at every bundle (metro.config.js): it must not
+      # come back into the repository, and it must say the same twice.
+      - run: |
+          ! git ls-files --error-unmatch modules/retrodex-engine/src/preload.generated.ts 2>/dev/null
+          node scripts/gen-preload.mjs && cp modules/retrodex-engine/src/preload.generated.ts "$RUNNER_TEMP/first.ts"
+          node scripts/gen-preload.mjs && cmp modules/retrodex-engine/src/preload.generated.ts "$RUNNER_TEMP/first.ts"

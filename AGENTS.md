@@ -15,8 +15,8 @@ Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
 ```bash
 npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
 npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
+npm run lint                # lint (writes the generated preload file first)
+npm run typecheck           # typecheck (same)
 npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```
@@ -48,6 +48,12 @@ Docs: https://docs.expo.dev/eas/index.md
 - The SDK registry hosts (api.expo.dev, docs.expo.dev) may be blocked in sandboxes: pick versions from `node_modules/expo/bundledNativeModules.json`.
 
 - Corrections without a new version go out with `scripts/ota.sh "what it corrects"`, never with `eas update` alone: it also reaches Windows and Mac (branch `ota/<version>`, desktop-update.yml). New versions: the computer app installs them from the GitHub release, which needs `latest.yml`, `latest-mac.yml` and the Mac `.zip`.
+- `scripts/ota.sh` sends the commit to `ota/<version>` first and publishes to phones after. If it says the branch moved, merge the newer correction and run it again: never force the push, never publish with `eas update` to get around it.
+- A correction goes over the air only from code that is already in a pull request to `main`. `scripts/ota-in-main.sh` lists the corrections that `main` lacks, and the release draft stops on them. One that is over the air on purpose and must not reach `main` goes in `scripts/ota-only.txt` with its reason.
+- `modules/retrodex-engine/src/preload.generated.ts` is not in the repository: `metro.config.js`, `npm run lint` and `npm run typecheck` write it from `win32_wrap.rb`. Never commit it. A branch older than this rule that changed it conflicts on merge: `git rm` the file.
+- Do not open a pull request on top of another pull request's branch. If one is stacked anyway, merge both with a merge commit, never a squash: a squash of the lower one puts the upper one in conflict.
+- New functions close one day before a version: after that only corrections enter it, in one merge.
+- "Mac app" builds on a branch only when the branch changes what the Mac app is made of. A branch that changes only `win32_wrap.rb`, its Ruby tests or phone-only code skips it; `main` always builds.
 - A page may run in an older computer app of the same version: check that a function of `DesktopBridge` exists before calling it.
 
 ### Before calling a feature done
