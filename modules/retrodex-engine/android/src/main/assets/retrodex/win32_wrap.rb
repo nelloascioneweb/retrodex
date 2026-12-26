@@ -9733,6 +9733,84 @@ module RetrodexFarSprites
 end
 # <<< retrodex-far-sprites
 
+# >>> retrodex-stalls (tested by modules/retrodex-engine/test/retrodex_stalls_test.rb)
+# The picture standing still for a moment, say as a battle begins: which of the
+# game's methods were running goes in the log that "Report a problem" sends. On
+# a computer the same moment can be too short to notice.
+module RetrodexStalls
+	AFTER = 0.25 # seconds without a new picture
+	EVERY = 0.03
+	LINES = 12 # in the log, for one run of the game
+	@seen = nil
+	@lines = 0
+
+	def self.now
+		Process.clock_gettime(Process::CLOCK_MONOTONIC)
+	end
+
+	# Who asks for a picture: the game's main thread.
+	def self.frame
+		return if @lines >= LINES
+		last, @last = @last, now
+		seen, @seen = @seen, nil
+		tell(@last - last, seen) if last && seen && !seen.empty?
+		watch(Thread.current) unless @watcher && @watcher.alive?
+	rescue StandardError
+		@lines = LINES
+	end
+
+	def self.watch(main)
+		@watcher = Thread.new do
+			Thread.current.report_on_exception = false
+			loop do
+				still = now - @last
+				# The game was closed, or waits in the background.
+				break if still > 20 || @lines >= LINES
+				if still < AFTER
+					sleep AFTER - still + 0.01
+				else
+					at = main.backtrace(0, 16)
+					break unless at
+					seen = (@seen ||= Hash.new(0))
+					seen[where(at)] += 1
+					sleep EVERY
+				end
+			end
+		end
+	end
+
+	# The innermost method, and the two of the game's own that led to it.
+	def self.where(at)
+		at = at.reject { |l| l.include?('RetrodexStalls') }
+		names = at.map { |l| l =~ /([^\/]*):(\d+):in [`'](.*)'/ ? [$1, $2, $3] : [l, '', ''] }
+		inner = names.first or return '?'
+		# A built-in method stands at the line that calls it.
+		own = names.reject { |n| n[0].start_with?('<internal') }.chunk_while { |a, b| a[0, 2] == b[0, 2] }.map(&:last)
+		own = own.uniq { |file, _, method| [file, method.sub(/\Ablock .*in /, '')] }.first(3).map { |file, line, method| "#{file}:#{line} #{method}" }
+		own.unshift(inner[2]) unless own.first.to_s.end_with?(" #{inner[2]}")
+		own.join(' < ')
+	end
+
+	def self.tell(seconds, seen)
+		return if seconds < AFTER
+		@lines += 1
+		all = seen.values.sum
+		most = seen.sort_by { |_, n| -n }.first(4).map { |at, n| format('%d%% %s', 100 * n / all, at) }
+		System.puts(format('[Retrodex] picture still for %.1f s: %s', seconds, most.join('; ')))
+	end
+
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_stalls, :update
+			def update(*args)
+				RetrodexStalls.frame
+				retrodex_update_before_stalls(*args)
+			end
+		end
+	end
+end
+# <<< retrodex-stalls
+
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
@@ -9766,3 +9844,4 @@ RetrodexEssentialsFixes.run
 RetrodexKeysPage.run
 RetrodexFarSprites.run
 RetrodexSpeedLog.run
+RetrodexStalls.run
