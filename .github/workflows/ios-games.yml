@@ -78,7 +78,15 @@ jobs:
       - run: npm ci
       - run: npx expo prebuild -p ios --no-install
       - working-directory: ios
-        run: pod install
+        env:
+          # Only for this branch: the GBA emulator with the save fix of claude/gba-save-bank.
+          RETRODEX_IOS_EMU_TAG: emu-ios-build--claude-gba-save-bank
+        run: |
+          pod install
+          EMU=../modules/retrodex-engine/ios/Emu
+          echo "emulators: $(cat $EMU/.tag)"
+          [ "$(cat $EMU/.tag)" = "$RETRODEX_IOS_EMU_TAG" ]
+          find $EMU/mgba_libretro.xcframework -type f -name mgba_libretro -exec shasum -a 256 {} +
       - name: Build for the simulator
         working-directory: ios
         run: |
