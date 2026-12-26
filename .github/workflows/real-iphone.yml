@@ -1,0 +1,108 @@
+# Measures the engine's speed on real iPhones (AWS Device Farm, Nello's
+# account) with our own heavy test game. Somebody else's game never goes there.
+# Only by hand, from main: minutes on those phones can cost money. run.py starts
+# nothing once the free ones are nearly over, and the account's role
+# "retrodex-iphone" can use the farm and nothing else.
+# Secret: AWS_ACCOUNT, the account's 12 digits.
+name: Speed on real iPhones
+
+on:
+  workflow_dispatch:
+    inputs:
+      iphones:
+        description: "Models separated by commas (empty = only list what the farm has)"
+        default: ""
+      app_run:
+        description: "Run of this workflow whose app and test to use again (empty = build them)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-iphone
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ inputs.iphones && !inputs.app_run }}
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Pick the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+      # Only in this build: the test gives the app its game in a variable.
+      - name: Let the test bring its game
+        run: git apply engine/ios/test/farm/app.patch
+      - name: Install
+        run: npm ci
+      - name: Prebuild (iOS)
+        run: npx expo prebuild -p ios --no-install
+      - name: Pods
+        working-directory: ios
+        run: pod install
+      - name: Build
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Retrodex.xcworkspace -scheme Retrodex -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Retrodex.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO archive 2>&1 |
+            tee ../archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          grep -q "ARCHIVE SUCCEEDED" ../archive.log || { grep -B5 -A20 "error:" ../archive.log | head -150; exit 1; }
+      - name: Package
+        run: engine/ios/test/farm/package.sh "$RUNNER_TEMP/Retrodex.xcarchive/Products/Applications/Retrodex.app" farm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: farm
+          path: farm/*.ipa
+          retention-days: 7
+
+  iphones:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run || !inputs.iphones) && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read # the packages of another run (input app_run)
+      id-token: write # to become the account's role, without any stored key
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - if: ${{ inputs.iphones }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: farm
+          path: farm
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Run
+        env:
+          AWS_ACCOUNT: ${{ secrets.AWS_ACCOUNT }}
+          IPHONES: ${{ inputs.iphones }}
+          AWS_WEB_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/token
+          AWS_ROLE_SESSION_NAME: retrodex
+          AWS_REGION: us-west-2
+        run: |
+          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          export AWS_ROLE_ARN="arn:aws:iam::$AWS_ACCOUNT:role/retrodex-iphone"
+          IFS=, read -ra MODELS <<< "$IPHONES"
+          if [ ${#MODELS[@]} = 0 ]; then
+            python3 engine/ios/test/farm/run.py --devices
+          else
+            python3 engine/ios/test/farm/run.py farm results "${MODELS[@]}"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() && inputs.iphones }}
+        with:
+          name: results
+          path: results
+          retention-days: 30
