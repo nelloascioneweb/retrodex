@@ -9498,21 +9498,12 @@ module RetrodexEssentialsFixes
 		RetrodexBattlePictures.fix(src)
 	end
 
-<<<<<<< ours
-	def self.fix_battle_waiter(src)
-		RetrodexSteadyWaiter.fix(src)
-=======
 	def self.fix_outline(src)
 		RetrodexOutline.fix(src)
 	end
 
-	def self.fix_map_ground(src)
-		RetrodexMapLayer.fix(src)
-	end
-
-	def self.fix_darkness(src)
-		RetrodexDarkness.fix(src)
->>>>>>> theirs
+	def self.fix_battle_waiter(src)
+		RetrodexSteadyWaiter.fix(src)
 	end
 
 	FIXES = [
@@ -9522,12 +9513,7 @@ module RetrodexEssentialsFixes
 		[:fix_empty_tiles, 'empty tiles past the edge of the map left alone'],
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
-<<<<<<< ours
-=======
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
-		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
-		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
->>>>>>> theirs
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
