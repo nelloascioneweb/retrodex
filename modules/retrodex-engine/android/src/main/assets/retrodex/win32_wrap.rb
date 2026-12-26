@@ -8875,6 +8875,215 @@ module RetrodexSlotKeys
 end
 # <<< retrodex-slot-keys
 
+# >>> retrodex-autotile-strips (tested by modules/retrodex-engine/test/retrodex_autotile_strips_test.rb)
+# Essentials 20 and 21 draw the 48 shapes of an animated tile a quarter at a
+# time, for each frame of the animation: 192 copies a frame, up to 3840 for one
+# tile, while the map changes. Here the frames are first put side by side, half
+# rows that lie one below the other together (29 copies a frame), and then each
+# shape is copied for all the frames at once (78 copies in all).
+module RetrodexAutotileStrips
+	TILE = 32
+	HALF = 16
+	FULL = [1, 2, 4, 8].freeze # shapes with a tile of their own in sheets 6 tiles high
+
+	class << self
+		def fix(src)
+			return nil unless src.is_a?(String) && src.include?("  module AutotileExpander\n") && !src.include?('RetrodexAutotileStrips')
+			return nil unless src.include?("        pattern = TileDrawingHelper::AUTOTILE_PATTERNS[id >> 3][id % TILESET_TILES_PER_ROW]\n") &&
+				src.include?("      expanded_format = (bitmap.height == SOURCE_TILE_HEIGHT * 6)\n") &&
+				src.include?("            new_bitmap.blt(dest_x, dest_y, bitmap, rect)\n")
+			first = "      return bitmap if bitmap.height == SOURCE_TILE_HEIGHT\n"
+			return nil unless src.scan(first).size == 1
+			src.sub(first) { first + "      retrodex_drawn = RetrodexAutotileStrips.expand(bitmap) and return retrodex_drawn\n" }
+		end
+
+		# The same picture the game would make, or nil: the game makes it.
+		def expand(sheet)
+			frames = [sheet.width / (3 * TILE), 1].max
+			return nil if TilemapRenderer::SOURCE_TILE_WIDTH != TILE || TilemapRenderer::SOURCE_TILE_HEIGHT != TILE ||
+				Bitmap.max_size < 4096 || frames * TILE > 4096 || sheet.width > Bitmap.max_size
+			return nil if (sheet.respond_to?(:animated?) && sheet.animated?) || (sheet.respond_to?(:hires) && sheet.hires)
+			pieces = shapes(sheet.height == 6 * TILE)
+			rows = strips(pieces)
+			strip = out = nil
+			strip = Bitmap.new(frames * TILE, rows.values.sum { |r| r[:high] })
+			rows.each do |(left, right, down), r|
+				sides = right == left + 1 && down == 0 ? [[left, 0, r[:first], TILE]] : [[left, 0, r[:first], HALF], [right, HALF, r[:first] + down, HALF]]
+				sides.each do |column, x, row, wide|
+					rect = Rect.new(0, row * HALF, wide, r[:high])
+					frames.times do |f|
+						rect.x = f * 3 * TILE + column * HALF
+						strip.blt(f * TILE + x, r[:at], sheet, rect)
+					end
+				end
+			end
+			out = Bitmap.new(frames * TILE, 48 * TILE)
+			pieces.each { |y, key, row, high| out.blt(0, y, strip, Rect.new(0, rows[key][:at] + (row - rows[key][:first]) * HALF, frames * TILE, high)) }
+			out
+		rescue StandardError => e
+			out.dispose if out
+			out = nil
+			System.puts("[Retrodex] animated tiles drawn as before: #{e.class}: #{e.message}") rescue nil
+			nil
+		ensure
+			strip.dispose if strip
+		end
+
+		# [y in the result, [left column, right column, how much lower the right one is], row of the left, height]
+		def shapes(tall)
+			TileDrawingHelper::AUTOTILE_PATTERNS.flatten(1).each_with_index.flat_map do |quarters, id|
+				if tall && FULL.include?(id)
+					next [[id * TILE, id == 1 || id == 8 ? [0, 1, 0] : [2, 3, 0], id < 4 ? 8 : 10, TILE]]
+				end
+				a, b = quarters.map { |q| q - 1 }.each_slice(2).map { |l, r| [[l % 6, r % 6, r / 6 - l / 6], l / 6] }
+				next [[id * TILE, a[0], a[1], TILE]] if a[0] == b[0] && b[1] == a[1] + 1
+				[[id * TILE, a[0], a[1], HALF], [id * TILE + HALF, b[0], b[1], HALF]]
+			end
+		end
+
+		# For each kind of half row, the rows of the sheet it needs and its place in the strip.
+		def strips(pieces)
+			at = 0
+			pieces.group_by { |p| p[1] }.transform_values do |list|
+				first = list.map { |p| p[2] }.min
+				high = list.map { |p| p[2] * HALF + p[3] }.max - first * HALF
+				r = { first: first, high: high, at: at }
+				at += high
+				r
+			end
+		end
+	end
+end
+# <<< retrodex-autotile-strips
+
+# >>> retrodex-bush (tested by modules/retrodex-engine/test/retrodex_bush_test.rb)
+# Essentials draws a character in tall grass from a copy of its whole
+# sheet, made with 12 copies of which 8 are see-through, and throws it away
+# each time the character steps in or out or starts running. On a phone's
+# graphics chip those are the most expensive copies there are. The copies of
+# the last sheets are kept here and used again.
+# A sheet is known by the object itself, which is held here: no other picture
+# can be taken for it. Whatever draws on a sheet or on a kept copy ends its use.
+module RetrodexBush
+	MOST = 24
+	Kept = Struct.new(:sheet, :depth, :copy, :users, :left_at, :over)
+	@kept = []
+
+	# Added to the sheets and copies held here only, not to the class Bitmap.
+	module Watched
+		%i[blt stretch_blt fill_rect gradient_fill_rect clear clear_rect set_pixel hue_change
+		   draw_text blur radial_blur raw_data= replace_raw mask play goto_and_play goto_and_stop
+		   add_frame remove_frame next_frame previous_frame hires=].each do |m|
+			next unless Bitmap.method_defined?(m)
+			define_method(m) do |*a, **k, &b|
+				RetrodexBush.changed(self)
+				k.empty? ? super(*a, &b) : super(*a, **k, &b)
+			end
+		end
+	end
+
+	class << self
+		attr_reader :kept
+
+		# The same class, worded in three ways: Essentials 16 to 18, 19, and 20 to 21.
+		def fix(src)
+			return nil if !src.is_a?(String) || !src.include?('class BushBitmap') || src.include?('RetrodexBush')
+			body = src[/^class BushBitmap\b.*?^end\b/m] or return nil
+			return nil unless body =~ /^\s*def bitmap\s*$/ && body =~ /@bitmaps\.each|for b in @bitmaps/ &&
+				body =~ /current\s*=\s*\(?@isBitmap\)?\s*\?\s*0\s*:\s*@bitmap\.currentIndex/ &&
+				body =~ /@bitmaps\[current\]\s*=\s*(?:Sprite_Character\.)?pbBushDepthBitmap\(thisBitmap\s*,\s*(?:@depth|\d+)\)/
+			src.sub(/^class BushBitmap\b/, 'class BushBitmap; prepend RetrodexBush;')
+		end
+
+		# The kept copy for this sheet, or the one the block makes. A copy that
+		# is not kept belongs to the game, as before.
+		def copy(sheet, depth)
+			drop_dead
+			i = @kept.index { |k| !k.over && k.depth == depth && k.sheet.equal?(sheet) }
+			if i
+				@kept.push(k = @kept.delete_at(i))
+			else
+				made = yield
+				return made unless room?
+				[sheet, made].each { |b| b.extend(Watched) unless b.singleton_class.include?(Watched) }
+				@kept.push(k = Kept.new(sheet, depth, made, 0, 0, false))
+			end
+			k.users += 1
+			k.copy
+		end
+
+		# True if the copy is one of these: it is not the game's to free.
+		def let_go(copy)
+			k = @kept.find { |x| x.copy.equal?(copy) } or return false
+			k.users -= 1 if k.users > 0
+			k.left_at = Graphics.frame_count
+			true
+		end
+
+		def changed(bitmap)
+			@kept.each { |k| k.over = true if k.sheet.equal?(bitmap) || k.copy.equal?(bitmap) }
+		end
+
+		# Copies nobody shows that cannot be used again.
+		def drop_dead
+			@kept.each { |k| k.over = true if k.sheet.disposed? || k.copy.disposed? }
+			@kept.reject! { |k| k.over && free(k) }
+		end
+
+		def room?
+			return true if @kept.size < MOST
+			i = @kept.index { |k| free(k) } or return false
+			@kept.delete_at(i)
+			true
+		end
+
+		# A shadow or a reflection may show it for one more frame.
+		def free(k)
+			return false if k.users > 0 || (Graphics.frame_count - k.left_at).between?(0, 1)
+			k.copy.dispose unless k.copy.disposed?
+			true
+		end
+	end
+
+	def bitmap
+		return super if @isTile || @isBitmap || !@bitmap.respond_to?(:length) || @bitmap.length != 1 || @bitmaps[0]
+		sheet = @bitmap.bitmap
+		return super if !sheet || sheet.disposed? || (sheet.respond_to?(:animated?) && sheet.animated?) ||
+			(sheet.respond_to?(:hires) && sheet.hires)
+		@bitmaps[0] = RetrodexBush.copy(sheet, @depth) { super }
+	end
+
+	def dispose
+		@bitmaps.map! { |b| b && RetrodexBush.let_go(b) ? nil : b }
+		super
+	end
+end
+# <<< retrodex-bush
+
+# >>> retrodex-empty-tiles (tested by modules/retrodex-engine/test/retrodex_bush_test.rb)
+# Essentials 21 empties every tile of the screen that is past the edge of the
+# map, 3 a cell, at every frame, also when it is empty already: six calls to
+# the engine for each. In a small room that is up to 47% of the scripts' time.
+module RetrodexEmptyTiles
+	def self.fix(src)
+		return nil unless src.is_a?(String) && src.include?("class TilemapRenderer\n") && src.include?("  class TileSprite < Sprite\n")
+		return nil if src.include?('RetrodexEmptyTiles')
+		return nil unless src.include?("          tile.set_bitmap(\"\", 0, false, false, 0, nil)\n") &&
+			src.include?("      @need_refresh     = true\n")
+		src.sub("  class TileSprite < Sprite\n", "  class TileSprite < Sprite; prepend RetrodexEmptyTiles\n")
+	end
+
+	# What this leaves alone is a tile emptied by this same call and not touched since.
+	def set_bitmap(filename, tile_id, autotile, animated, priority, bitmap)
+		empty = bitmap.nil? && filename == '' && tile_id == 0 && !autotile && !animated && priority == 0
+		return if empty && @retrodex_empty && @need_refresh && @filename == '' && @tile_id == 0 &&
+			!@is_autotile && !@animated && @priority == 0 && !@shows_reflection && !@bridge && !visible && self.bitmap.nil?
+		super
+		@retrodex_empty = empty
+	end
+end
+# <<< retrodex-empty-tiles
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # >>> retrodex-steady-waiter (tested by modules/retrodex-engine/test/retrodex_steady_waiter_test.rb)
 # Elite Battle: DX (Re:Union and others) paces its battle animations by the
@@ -9120,12 +9329,19 @@ module RetrodexEssentialsFixes
 		RetrodexLeanShadow.fix(src)
 	end
 
+	def self.fix_autotile_strips(src); RetrodexAutotileStrips.fix(src); end
+	def self.fix_bush(src); RetrodexBush.fix(src); end
+	def self.fix_empty_tiles(src); RetrodexEmptyTiles.fix(src); end
+
 	def self.fix_battle_waiter(src)
 		RetrodexSteadyWaiter.fix(src)
 	end
 
 	FIXES = [
 		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
+		[:fix_autotile_strips, 'animated tiles drawn a strip at a time'],
+		[:fix_bush, 'characters in tall grass drawn once'],
+		[:fix_empty_tiles, 'empty tiles past the edge of the map left alone'],
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
