@@ -11,6 +11,7 @@ on:
       - ".github/workflows/handheld.yml"
       - "engine/handheld/**"
       - "emulators/versions.env"
+      - "emulators/patches/mgba/**"
       - "emulators/xdelta/**"
       - "modules/retrodex-engine/ios/RetrodexRomPatch.*"
       - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
@@ -35,6 +36,8 @@ jobs:
           export PATH="$DEVKITARM/bin:$PATH"
           arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/slow-save.s -o slow-save.o
           arm-none-eabi-objcopy -O binary slow-save.o roms/slow-save.gba
+          arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/flash-bank.s -o flash-bank.o
+          arm-none-eabi-objcopy -O binary flash-bank.o roms/flash-bank.gba
           for f in ppu/hello save/sram; do
             curl -sSfL --retry 5 -o "roms/${f##*/}.gba" "https://raw.githubusercontent.com/jsmolka/gba-tests/master/$f.gba"
           done

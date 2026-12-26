@@ -2,7 +2,7 @@
 # Tries the finished player with free test programs: play, save, save states,
 # going on from where the player left, touch screen, patches.
 #   try.sh PLAYER ROMS WORK
-# ROMS holds slow-save.gba (slow-save.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
+# ROMS holds slow-save.gba (slow-save.s), flash-bank.gba (flash-bank.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
 # (engine/ios/test/handheld/ds) with a.xdelta, which adds "hello world" to it. The pictures stay in WORK.
 set -euo pipefail
 player=$1 roms=$2 work=$3
@@ -63,6 +63,17 @@ grep -q "normal start" "$work/gba-old-2.log" || fail "a point of before hid a la
 # Leaving while the game writes its save (300 bytes): never half of it.
 play gba-slow gba slow-save.gba "wait 150;quit"
 [ "$(tr -dc Z <"$work/sàve ñ gba-slow-save/game.sav" | wc -c)" -eq 300 ] || fail "half a save"
+
+# 128 KB flash (FireRed and the games made from it): a state saved and loaded while
+# the game writes its save in the second half keeps writing there, never in the first.
+play gba-flash gba flash-bank.gba "wait 120;key Escape;wait 5;key Down;key Return;wait 5;key Right;key Return;wait 20;wait 100;key Escape;key Down;key Down;key Return;wait 5;key Return;wait 400;quit"
+python3 - "$work/sàve ñ gba-flash-bank/game.sav" <<'PY' || fail "a save state sent the flash save to the wrong half"
+import sys
+b = open(sys.argv[1], "rb").read()
+first = sum(x != 0xFF for x in b[:0x10000]); second = b[0x10000:0x10000 + 300].count(0x5A)
+print("flash: %d bytes of %d, first half %d changed, second half %d of 300" % (len(b), 0x20000, first, second))
+sys.exit(len(b) != 0x20000 or first or second != 300)
+PY
 
 play gba-4 gba hello.gba "wait 60;key Escape;wait 5;shot $work/menu.png;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;shot $work/load.png;key Return;wait 10;shot $work/loaded.png;quit"
 s="$work/sàve ñ gba-hello"
