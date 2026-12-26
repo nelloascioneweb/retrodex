@@ -52,7 +52,7 @@ static BOOL sRunning = NO;
   // From the run loop, not from the main queue: a queue runs one block at a
   // time, so a game started from it would hold back everything iOS sends
   // there until it ends (the keyboard never opened to type a name).
-  void (^start)(void) = ^{
+  CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
     SDL_SetMainReady();
     static char arg0[] = "retrodex";
     char *argv[] = { arg0, NULL };
@@ -73,11 +73,8 @@ static BOOL sRunning = NO;
     }
     if (completion)
       completion(code);
-  };
-  [RetrodexGamepad turn:appWindow.windowScene then:^{
-    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, start);
-    CFRunLoopWakeUp(CFRunLoopGetMain());
-  }];
+  });
+  CFRunLoopWakeUp(CFRunLoopGetMain());
   return YES;
 }
 

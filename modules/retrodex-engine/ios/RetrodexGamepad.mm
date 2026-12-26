@@ -683,19 +683,6 @@ static CFTimeInterval sGameStart;
     UIWindowScene *scene = gameWindow.windowScene;
     static CFTimeInterval lastAsk;
     CFTimeInterval now = CACurrentMediaTime();
-    static CFTimeInterval lastLog;
-    if (getenv("RETRODEX_TEST_TURN") && now - lastLog > 3) {
-      lastLog = now;
-      [self logTurn:@"in the game" scene:scene window:gameWindow];
-      Class sdl = gameWindow.rootViewController.class;
-      if (@available(iOS 26.0, *)) {
-        if (RetrodexTurn("lock") && class_addMethod(sdl, NSSelectorFromString(@"prefersInterfaceOrientationLocked"), imp_implementationWithBlock(^BOOL(id me) { return YES; }), "B@:"))
-          [gameWindow.rootViewController performSelector:NSSelectorFromString(@"setNeedsUpdateOfPrefersInterfaceOrientationLocked")];
-        if (RetrodexTurn("one"))
-          [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight]
-                                         errorHandler:^(NSError *error) { NSLog(@"[Retrodex] turn one failed: %@", error); }];
-      }
-    }
     if (scene && UIInterfaceOrientationIsPortrait(scene.interfaceOrientation) && gameWindow.isKeyWindow && now - lastAsk > 1.5) {
       lastAsk = now;
       [gameWindow.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
@@ -768,52 +755,6 @@ static CFTimeInterval sGameStart;
   view.hidden = controller;
   [gameWindow addSubview:view];
   sView = view;
-}
-
-// Which way of turning an upright iPad with iPadOS 26 works (simulator only,
-// RETRODEX_TEST_TURN): "first" turns the app before the game's window exists,
-// "lock" also asks to keep the side, "one" asks for one side only.
-static BOOL RetrodexTurn(const char *way)
-{
-  const char *asked = getenv("RETRODEX_TEST_TURN");
-  return asked && strstr(asked, way);
-}
-
-+ (void)logTurn:(NSString *)when scene:(UIWindowScene *)scene window:(UIWindow *)window
-{
-  id<UICoordinateSpace> fixed = scene.screen.fixedCoordinateSpace;
-  NSLog(@"[Retrodex] turn %s %@: interface %ld device %ld window %@ screen %@ native %@ in the fixed screen %@",
-        getenv("RETRODEX_TEST_TURN") ?: "-", when, (long)scene.interfaceOrientation, (long)UIDevice.currentDevice.orientation,
-        NSStringFromCGRect(window.bounds), NSStringFromCGRect(scene.screen.bounds), NSStringFromCGRect(scene.screen.nativeBounds),
-        NSStringFromCGRect([window convertRect:window.bounds toCoordinateSpace:fixed]));
-}
-
-+ (void)turn:(UIWindowScene *)scene then:(void (^)(void))start
-{
-  if (!scene || !RetrodexTurn("first")) {
-    start();
-    return;
-  }
-  Class side = objc_allocateClassPair(UIViewController.class, "RetrodexSideController", 0);
-  if (side) {
-    class_addMethod(side, @selector(supportedInterfaceOrientations), imp_implementationWithBlock(^UIInterfaceOrientationMask(id me) { return UIInterfaceOrientationMaskLandscape; }), "Q@:");
-    objc_registerClassPair(side);
-  }
-  UIWindow *blank = [[UIWindow alloc] initWithWindowScene:scene];
-  blank.windowLevel = UIWindowLevelNormal + 2;
-  blank.rootViewController = [NSClassFromString(@"RetrodexSideController") new];
-  blank.rootViewController.view.backgroundColor = UIColor.blackColor;
-  [blank makeKeyAndVisible];
-  if (@available(iOS 16.0, *)) {
-    [blank.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
-    [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape]
-                                   errorHandler:^(NSError *error) { NSLog(@"[Retrodex] turn first failed: %@", error); }];
-  }
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    [self logTurn:@"before the game" scene:scene window:blank];
-    start();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ blank.hidden = YES; });
-  });
 }
 
 + (void)startHidingAppWindow:(UIWindow *)appWindow
