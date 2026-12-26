@@ -37,10 +37,13 @@ function find(disk: Disk, dir: string, path: string): boolean {
   return parts.length > 0;
 }
 
+/** An mkxp.json without its comments. */
+const bare = (json: string) =>
+  json.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (_, text?: string) => text ?? '');
+
 /** The bank set in an mkxp.json, which may contain comments. */
 export function bankIn(json: string): string | null {
-  const bare = json.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (_, text?: string) => text ?? '');
-  const m = /"midiSoundFont"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(bare);
+  const m = /"midiSoundFont"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(bare(json));
   try {
     return m ? (JSON.parse(m[1]) as string) || null : null;
   } catch {
@@ -66,6 +69,13 @@ export function needsSpare(disk: Disk, game: string): boolean {
   return hasMidi(disk, game + '/' + audio.slice(0, -1));
 }
 
+function save(disk: Disk, file: string, conf: Record<string, unknown>): void {
+  // Plain ASCII, because the engine guesses the encoding: a single accent (a
+  // Windows user called Niccolò) may be read as something else.
+  const json = JSON.stringify(conf, null, 2);
+  disk.write(file, json.replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+}
+
 /**
  * Tells the engine to use the spare bank, or no longer, in the mkxp.json of
  * the game's save folder (read after the game's own, which stays as it is).
@@ -87,10 +97,33 @@ export function setSpare(disk: Disk, saves: string, bank: string | null): void {
   }
   delete conf.midiSoundFont;
   if (bank) conf.midiSoundFont = bank;
-  // Plain ASCII, because the engine guesses the encoding: a single accent (a
-  // Windows user called Niccolò) may be read as something else.
-  const json = JSON.stringify(conf, null, 2);
-  disk.write(file, json.replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
+  save(disk, file, conf);
+}
+
+/**
+ * Engines before 0.1.19 on Android: in a folder with an accent ("Ópalo V2.10")
+ * the first require called itself until the stack ended, and on some phones the
+ * game closed at the start. The same folder given here as the place of the scripts reaches
+ * Ruby as plain bytes, with nothing to convert. For the game nothing changes:
+ * without this setting the engine uses the game's folder too.
+ */
+export function setLoadPath(disk: Disk, saves: string, game: string): void {
+  if (/^[\x00-\x7f]*$/.test(game)) return;
+  // Set by the game's author: it already goes that way.
+  if (/"rubyLoadpath"\s*:/.test(bare(disk.read(game + '/mkxp.json') ?? ''))) return;
+  const file = saves + '/mkxp.json';
+  let conf: Record<string, unknown>;
+  try {
+    conf = JSON.parse(disk.read(file) ?? '{}') as Record<string, unknown>;
+  } catch {
+    return; // Written by hand, with comments.
+  }
+  const now = conf.rubyLoadpath;
+  const name = game.split('/').filter(Boolean).pop();
+  // Ours, from when the game was in another place.
+  const old = Array.isArray(now) && now.length === 1 && now[0] !== game && String(now[0]).endsWith('/' + name);
+  if (now !== undefined && !old) return;
+  save(disk, file, { ...conf, rubyLoadpath: [game] });
 }
 
 /** Pauses before trying a failed download again; then at the next occasion. */
