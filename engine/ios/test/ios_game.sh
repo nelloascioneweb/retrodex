@@ -111,6 +111,7 @@ if [ $RESULT = 0 ] && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/nul
   xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
   SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME_PATH" SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=$TIMES \
   SIMCTL_CHILD_RETRODEX_TEST_RPG_EXIT=${REOPEN_SECONDS:-35} SIMCTL_CHILD_RETRODEX_TEST_PRESS_A=9999 \
+  SIMCTL_CHILD_MallocScribble=1 SIMCTL_CHILD_MallocPreScribble=1 \
     xcrun simctl launch --stdout="$SHOTS/reopen.txt" --stderr="$SHOTS/reopen-err.txt" "$DEVICE" $APP
   ENDS=0
   for i in $(seq 1 $((TIMES * 20))); do

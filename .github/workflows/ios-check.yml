@@ -141,6 +141,7 @@ jobs:
           LOGPID=$!
           SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/TestGame.zip|$DATA/tmp/DosGame.zip" \
           SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
+          SIMCTL_CHILD_MallocScribble=1 SIMCTL_CHILD_MallocPreScribble=1 \
             xcrun simctl launch --stdout="$PWD/shots/engine-stdout.txt" --stderr="$PWD/shots/engine-stderr.txt" \
             "$DEVICE" io.github.nelloascioneweb.retrodex
           for i in $(seq -w 1 20); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/test-$i.png" >/dev/null 2>&1 || true; done
@@ -153,6 +154,10 @@ jobs:
           # The test game starts twice in the same Ruby: neither start may end
           # in an engine error dialog (saved as an error report).
           if grep -h "error report saved" shots/engine-stdout.txt; then echo "::error::the test game stopped with an error"; FAILED=1; fi
+          # Both starts must get to the end (freed memory is scribbled over, so
+          # using something of the first game in the second closes the app).
+          [ "$(grep -c '^frames ' "$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt")" -ge 2 ] || {
+            echo "::error::the game did not get to the end twice in the same app"; FAILED=1; }
           echo "--- engine stderr"; tail -100 shots/engine-stderr.txt || true
           echo "--- app log (filtered)"
           grep -vE "\((CoreFoundation|AudioToolbox|AudioToolboxCore|libEmbeddedSystemAUs.dylib|CoreAudio|caulk|UIKitCore|FrontBoardServices|RunningBoardServices|BaseBoard|CFNetwork|libsystem_info.dylib|Network|CoreMotion|GameController)\)" app.log | tail -150 || true
