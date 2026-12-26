@@ -72,6 +72,11 @@ public class RetrodexEngineModule: Module {
 
     Function("getGamesDirectory") { RetrodexPaths.games.path }
 
+    // Where the engine keeps the saves and the settings of a game (src/lib/spare-sound).
+    Function("saveFolder") { (gamePath: String) -> String in
+      try RetrodexPaths.saveDir(for: URL(fileURLWithPath: gamePath)).path
+    }
+
     Function("isEngineInstalled") { true }
 
     Function("engineTag") {
@@ -80,11 +85,7 @@ public class RetrodexEngineModule: Module {
 
     Function("listGames") { () -> [[String: String]] in
       let fm = FileManager.default
-      let dirs = (try? fm.contentsOfDirectory(at: RetrodexPaths.games, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-      return dirs
-        .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-        .sorted { $0.lastPathComponent.lowercased() < $1.lastPathComponent.lowercased() }
-        .compactMap { RetrodexImport.findGameFolder($0) }
+      return RetrodexImport.installedGames()
         .compactMap { dir -> [String: String]? in
           let ini = dir.appendingPathComponent("Game.ini")
           let meta = RetrodexImport.readMeta(dir)
@@ -355,8 +356,8 @@ public class RetrodexEngineModule: Module {
     let meta = RetrodexImport.readMeta(game)
     return RetrodexCloudSaves(
       game: game,
-      saves: RetrodexPaths.saveDir(for: game),
-      backups: RetrodexPaths.saveBackups(for: game),
+      saves: try RetrodexPaths.saveDir(for: game),
+      backups: try RetrodexPaths.saveBackups(for: game),
       handheld: RetrodexHandheld.isHandheldGame(game),
       installedAt: max((meta["importedAt"] as? Double) ?? 0, (meta["patchedAt"] as? Double) ?? 0))
   }
@@ -418,6 +419,8 @@ public class RetrodexEngineModule: Module {
   }
 
   static func importAny(uri: String, name: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
+    // Those of before keep their saves, whatever the new one is called.
+    try RetrodexPaths.saveFolders.settle()
     if let rom = try RetrodexHandheld.importRom(uri: uri, pickedName: name, progress: progress) { return rom }
     let folder = RetrodexImport.folder(uri: uri, pickedName: name)
     let old = RetrodexImport.findGameFolder(folder)
@@ -427,9 +430,30 @@ public class RetrodexEngineModule: Module {
     if old == nil {
       let saves = try cloudSaves(path)
       saves.installed([])
-      if !RetrodexImport.othersWithSaves(of: URL(fileURLWithPath: path), top: folder) { try saves.shelve() }
+      let game = URL(fileURLWithPath: path)
+      if RetrodexPaths.saveFolders.isOwn(game) { try saves.shelve() }
+      // Without them the game is installed all the same, and the other one keeps its saves.
+      do { try offerSavesOfOtherVersion(game) } catch { NSLog("[Retrodex] saves of the other version not offered: %@", "\(error)") }
     }
     return path
+  }
+
+  /// [game] is another version of one that stays installed (same folder name
+  /// inside, and same title if that is just "Game"): its saves are offered as
+  /// a safety copy.
+  private static func offerSavesOfOtherVersion(_ game: URL) throws {
+    func title(_ g: URL) -> String? { RetrodexPaths.readTitle(g.appendingPathComponent("Game.ini")) }
+    let any = game.lastPathComponent.lowercased() != "game", name = title(game)
+    let own = game.standardizedFileURL.path
+    let others = try RetrodexImport.installedGames()
+      .filter {
+        $0.standardizedFileURL.path != own && $0.lastPathComponent == game.lastPathComponent
+          && !RetrodexHandheld.isHandheldGame($0) && (any || title($0) == name)
+      }
+      .map { try cloudSaves($0.path).list() }
+      .filter { !$0.isEmpty }
+    func last(_ saves: [RetrodexCloudSaves.Item]) -> Double { saves.map(\.mtime).max() ?? 0 }
+    if let newest = others.max(by: { last($0) < last($1) }) { try cloudSaves(game.path).offer(newest) }
   }
 
   static func applyAny(uri: String, name: String, gamePath: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> Int {
@@ -493,7 +517,7 @@ public class RetrodexEngineModule: Module {
       RetrodexImport.writeMeta(dir) { $0["namesComposed"] = true }
     }
     RetrodexPaths.installEngineFiles()
-    let saves = RetrodexPaths.saveDir(for: dir)
+    let saves = try RetrodexPaths.saveDir(for: dir)
     RetrodexInGameMenu.gamePath = dir.path
     RetrodexEngineLog.begin(game: RetrodexInGameMenu.gamePath ?? "")
     RetrodexGameLauncher.setEngineEnv("RETRODEX_SAVE_DIR", value: saves.path)
@@ -534,17 +558,21 @@ enum RetrodexPaths {
     return (RetrodexImport.findGameFolder(dir) ?? dir).path
   }
 
-  static func saveDir(for game: URL) -> URL {
+  static var saveFolders: RetrodexSaveFolders {
+    RetrodexSaveFolders(root: support, gameRoot: games) { RetrodexImport.installedGames() }
+  }
+
+  static func saveDir(for game: URL) throws -> URL {
     let dir = support.appendingPathComponent("saves", isDirectory: true)
-      .appendingPathComponent(game.lastPathComponent, isDirectory: true)
+      .appendingPathComponent(try saveFolders.of(game), isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
   }
 
   /// Copies of the saves replaced by a cloud save.
-  static func saveBackups(for game: URL) -> URL {
+  static func saveBackups(for game: URL) throws -> URL {
     support.appendingPathComponent("save-backups", isDirectory: true)
-      .appendingPathComponent(game.lastPathComponent, isDirectory: true)
+      .appendingPathComponent(try saveFolders.of(game), isDirectory: true)
   }
 
   /// Copies the preload script and rbconfig.rb from the app bundle and tells

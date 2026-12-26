@@ -322,6 +322,11 @@ public final class CloudSaves {
         keep(list());
     }
 
+    /** Saves of another version of this game: a safety copy, which the app offers when it has none. */
+    public void offer(Map<String, File> others) throws IOException {
+        keep(others);
+    }
+
     /** The safety copies, newest first. */
     public List<File> copies() {
         File[] all = backups.listFiles((dir, name) -> name.matches("\\d{1,18}"));

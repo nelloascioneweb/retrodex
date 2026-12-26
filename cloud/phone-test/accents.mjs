@@ -6,67 +6,16 @@
  * go on, and a game without accents must work as always.
  *   node cloud/phone-test/accents.mjs app.apk
  */
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { APP, adb, find, go, has, install, screen, sh, shot, tap, wait } from './phone.mjs';
+import { APP, adb, find, install, sh, shot, tap, wait } from './phone.mjs';
+import { en, FILES, importZip, makeZip, PLAY, plays } from './small-game.mjs';
 
-const { scripts, zip } = await import('../../desktop/test/zip.mjs');
-const root = fileURLToPath(new URL('../..', import.meta.url));
-const en = JSON.parse(readFileSync(join(root, 'src/i18n/locales/en.json'), 'utf8'));
-const tmp = mkdtempSync(join(tmpdir(), 'accents-'));
-const FILES = `/data/data/${APP}/files`;
 // The app sees the save that is already there, and asks.
 const RESUME = en.library.keptYes;
-const PLAY = /^\W*(play|continue)\W*$/i;
 const GAMES = ['Ópalo V2.10', 'Pokémon Añil çüß', 'Plain Game'];
 
-const saveOf = (game) => sh(`cat "${FILES}/saves/${game}/Game.rxdata" 2>/dev/null || true`).trim();
-/** Goes past the page of the controls until the game writes its save. */
-async function plays(game, text, seconds = 100) {
-  for (const end = Date.now() + seconds * 1000; ; await wait(4000)) {
-    const now = saveOf(game);
-    if (now === text) break;
-    if (now.startsWith('bad')) throw new Error(now);
-    if (Date.now() > end) throw new Error(`The save says "${now}", not "${text}"; engine running: ${!!sh(`pidof ${APP}:engine || true`).trim()}`);
-    const [, w, h] = /cur=(\d+)x(\d+)/.exec(sh('dumpsys window displays')).map(Number);
-    if (sh(`pidof ${APP}:engine || true`).trim()) sh(`input swipe ${w / 2} ${h / 2} ${w / 2} ${h / 2} 200`);
-  }
-  console.log(`ok: ${game}: ${text}`);
-}
-
 async function add(game) {
-  const icon = readFileSync(join(root, 'desktop/build/icon.png'));
-  const file = zip(join(tmp, 'game.zip'), [
-    [`${game}/Game.ini`, `[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=${game}\r\n`],
-    [`${game}/Data/Scripts.rxdata`, scripts(readFileSync(new URL('./accents.rb', import.meta.url), 'utf8'))],
-    [`${game}/Data/Città.txt`, 'ciao'],
-    [`${game}/Data/Città.rxdata`, Buffer.from([4, 8, 0x5b, 7, 0x69, 6, 0x69, 7])],
-    [`${game}/Graphics/Pictures/Città.png`, icon],
-    [`${game}/Graphics/Titles/title.png`, icon],
-  ]);
-  sh('rm -f /sdcard/Download/*.zip');
-  adb('push', file, `/sdcard/Download/${game}.zip`);
-  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
-  await wait(6000);
-  if (screen().some(([t]) => has(t, en.guide.skip))) await tap(en.guide.skip);
-  await go(en.tabs.add, en.add.choose);
-  // The first of the two boxes: the game, not the patch.
-  const [, x, y] = screen().find(([t]) => has(t, en.add.choose));
-  sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
-  const row = ([t]) => t.normalize('NFC').startsWith(`${game}.zip`);
-  await wait(4000);
-  if (!screen().some(row)) {
-    await tap('Show roots');
-    await tap('Downloads');
-    await wait(3000);
-  }
-  const hit = screen().find(row);
-  if (!hit) throw new Error('Not in the file window: ' + screen().map(([t]) => t).join(' | '));
-  sh(`input tap ${Math.round(hit[1])} ${Math.round(hit[2])}`);
-  await wait(2000);
-  await tap(en.add.import);
+  makeZip(game);
+  await importZip(game);
   await find(RESUME, 90);
   const ini = sh(`find ${FILES}/games -name Game.ini`).split('\n').find((l) => l.trim().endsWith(`/${game}/Game.ini`));
   if (!ini) throw new Error('The folder has another name: ' + sh(`find ${FILES}/games -name Game.ini`));

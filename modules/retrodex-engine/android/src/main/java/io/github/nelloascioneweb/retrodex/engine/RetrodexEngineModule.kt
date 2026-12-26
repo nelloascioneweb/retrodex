@@ -68,13 +68,7 @@ class RetrodexEngineModule : Module() {
       super.read(b, off, len).also { if (it > 0) count += it }
   }
 
-  /** Folder that contains Game.ini: [dir] itself or a subfolder (max 3 levels). */
-  private fun findGameFolder(dir: File, depth: Int = 0): File? {
-    if (File(dir, "Game.ini").isFile || GameNames.adopt(dir)) return dir
-    if (depth >= 3) return null
-    return dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }
-      ?.firstNotNullOfOrNull { findGameFolder(it, depth + 1) }
-  }
+  private fun findGameFolder(dir: File): File? = InstalledGames.find(dir)
 
   /** Streams a zip (from the system file picker) into [dest]. */
   private fun extractZipStream(uri: Uri, dest: File, charset: java.nio.charset.Charset, size: Long, key: String) {
@@ -117,17 +111,11 @@ class RetrodexEngineModule : Module() {
   private val context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
-  /** Folder for games copied by hand over USB (Android/data/<package>/files/games). */
-  private fun gamesDir(): File {
-    val base = context.getExternalFilesDir(null) ?: context.filesDir
-    return File(base, "games").apply { mkdirs() }
-  }
+  private fun gamesDir(): File = InstalledGames.byHand(context)
 
-  /**
-   * Folder for games imported by the app. Internal storage: always owned by the
-   * app (folders created from a PC inside Android/data can be unreadable).
-   */
-  private fun importedGamesDir(): File = File(context.filesDir, "games").apply { mkdirs() }
+  private fun importedGamesDir(): File = InstalledGames.imported(context)
+
+  private fun saveFolders(): SaveFolders = InstalledGames.saveFolders(context)
 
   private fun readTitle(ini: File): String? = try {
     ini.readLines(Charsets.UTF_8)
@@ -147,7 +135,14 @@ class RetrodexEngineModule : Module() {
    * Null when the graphics are packed in an encrypted archive.
    */
   /** Folder with the cover art chosen or downloaded for a game (outside the game folder). */
-  private fun artDir(game: File): File = File(context.filesDir, "art/${game.name}")
+  private fun artDir(game: File): File = File(
+    File(context.filesDir, "art"),
+    try {
+      saveFolders().of(game)
+    } catch (e: java.io.UncheckedIOException) {
+      game.name // only pictures: the Library must open
+    }
+  )
 
   private val artKinds = listOf("custom", "hero", "grid")
 
@@ -942,8 +937,7 @@ class RetrodexEngineModule : Module() {
   // GBA / GB / DS games (ROMs run by HandheldActivity)
   // ---------------------------------------------------------------------------
 
-  private fun isHandheldGame(dir: File): Boolean =
-    dir.isDirectory && Handheld.isRomSystem(readMeta(dir).optString("system", null))
+  private fun isHandheldGame(dir: File): Boolean = InstalledGames.isHandheld(dir)
 
   /** An RPG Maker game (Game.ini) or a GBA/DS game (retrodex.json with a system). */
   private fun isGameDir(dir: File) = File(dir, "Game.ini").isFile || isHandheldGame(dir)
@@ -969,11 +963,24 @@ class RetrodexEngineModule : Module() {
     }
   }
 
-  /** Two versions of a game can have the same folder name inside, and so the same save folder. */
-  private fun othersWithSavesOf(game: File, top: File): Boolean =
-    listOf(importedGamesDir(), gamesDir()).flatMap { it.listFiles()?.toList() ?: emptyList() }
-      .filter { it.isDirectory && it.canonicalFile != top.canonicalFile }
-      .any { ((if (isHandheldGame(it)) it else findGameFolder(it)) ?: it).name == game.name }
+  /**
+   * [game] is another version of one that stays installed (same folder name
+   * inside, and same title if that is just "Game"): its saves are offered as
+   * a safety copy.
+   */
+  private fun offerSavesOfOtherVersion(game: File) = try {
+    val any = !game.name.equals("Game", true)
+    val title = readTitle(File(game, "Game.ini"))
+    InstalledGames.all(context)
+      .filter { it.canonicalFile != game.canonicalFile && it.name == game.name && !isHandheldGame(it) && (any || readTitle(File(it, "Game.ini")) == title) }
+      .map { cloudSaves(it).list() }
+      .filter { it.isNotEmpty() }
+      .maxByOrNull { saves -> saves.values.maxOf { it.lastModified() } }
+      ?.let { cloudSaves(game).offer(it) }
+  } catch (e: Exception) {
+    // The game is installed all the same, and the other one keeps its saves.
+    android.util.Log.w("Retrodex", "Saves of the other version not offered", e)
+  }
 
   /** What titles.ts names a GBA/GB/DS game from. */
   private fun romFacts(game: File, system: String, meta: JSONObject): Map<String, String> {
@@ -1342,6 +1349,9 @@ class RetrodexEngineModule : Module() {
       }
     }
 
+    // Where the engine keeps the saves and the settings of a game (src/lib/spare-sound).
+    Function("saveFolder") { gamePath: String -> MainActivity.saveDirFor(context, gamePath).absolutePath }
+
     // One save, base64.
     AsyncFunction("readSave") { gamePath: String, name: String ->
       val file = cloudSaves(File(gamePath)).list()[name] ?: throw IOException("Save not found: $name")
@@ -1349,7 +1359,7 @@ class RetrodexEngineModule : Module() {
     }
 
     // Puts [{ name, sha, data (base64) }] in place of the current saves; the
-    // old ones are copied to files/save-backups/<game> first.
+    // old ones are copied to files/save-backups/ first.
     AsyncFunction("replaceSaves") { gamePath: String, files: List<Map<String, String>> ->
       val content = LinkedHashMap<String, ByteArray>()
       for (f in files) {
@@ -1486,6 +1496,8 @@ class RetrodexEngineModule : Module() {
 
     // Extracts a picked zip into games/<zip name>/; resolves with the game folder path.
     AsyncFunction("importZip") { uriString: String, pickedName: String, pickedSize: Double ->
+      // Those of before keep their saves, whatever the new one is called.
+      saveFolders().settle()
       val ready = prepared[uriString]
       val uri = sourceFor(uriString)
       val size = ready?.size?.toDouble() ?: pickedSize
@@ -1527,7 +1539,8 @@ class RetrodexEngineModule : Module() {
       }
       if (installed == null) {
         cloudSaves(game).installed(emptyMap())
-        if (!othersWithSavesOf(game, dest)) cloudSaves(game).shelve()
+        if (saveFolders().isOwn(game)) cloudSaves(game).shelve()
+        offerSavesOfOtherVersion(game)
       }
       game.absolutePath
     }
@@ -1713,11 +1726,7 @@ class RetrodexEngineModule : Module() {
     }
 
     Function("listGames") {
-      val games: List<Map<String, String>> = listOf(importedGamesDir(), gamesDir())
-        .flatMap { it.listFiles()?.toList() ?: emptyList() }
-        .filter { it.isDirectory }
-        .sortedBy { it.name.lowercase() }
-        .mapNotNull { if (isHandheldGame(it)) it else findGameFolder(it) }
+      val games: List<Map<String, String>> = InstalledGames.all(context)
         .map { dir ->
           val meta = readMeta(dir)
           val system = meta.optString("system", null)?.takeIf { Handheld.isRomSystem(it) }
@@ -1764,10 +1773,15 @@ class RetrodexEngineModule : Module() {
           cloudSaves(game).snapshot()
         }
       }
+      val saves = MainActivity.saveDirFor(context, game.absolutePath)
+      val art = artDir(game)
+      val own = saveFolders().isOwn(game)
       // The game first: if that fails its saves stay.
       if (!top.deleteRecursively()) throw IOException("Could not delete $top")
-      if (!othersWithSavesOf(game, top)) MainActivity.saveDirFor(context, game.absolutePath).deleteRecursively()
-      artDir(top).deleteRecursively()
+      if (own) {
+        saves.deleteRecursively()
+        art.deleteRecursively()
+      }
     }
 
     // Records which translation patch a game already contains (language,

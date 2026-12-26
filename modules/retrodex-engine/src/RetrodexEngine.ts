@@ -183,6 +183,8 @@ export type NativeEngine = {
   canSyncSaves?(): boolean;
   gameInfo?(gamePath: string): Promise<InstalledGameInfo>;
   listSaves?(gamePath: string): Promise<SaveItem[]>;
+  /** Where the engine keeps the saves and settings of a game (since 0.2.22). */
+  saveFolder?(gamePath: string): string;
   readSave?(gamePath: string, name: string): Promise<string>;
   replaceSaves?(gamePath: string, files: { name: string; sha: string; data: string }[]): Promise<void>;
   listSaveCopies?(gamePath: string): Promise<SaveCopy[]>;
@@ -474,6 +476,11 @@ export function cloudNative(): Required<
   } catch {
     return null;
   }
+}
+
+/** Where the engine keeps the saves and settings of a game; null in builds that name it like the game's own folder. */
+export function saveFolder(gamePath: string): string | null {
+  return native?.saveFolder?.(gamePath) ?? null;
 }
 
 /** A safety copy of a game's saves, made by itself before each session and before every replacement. */
