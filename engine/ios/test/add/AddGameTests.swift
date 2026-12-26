@@ -251,6 +251,118 @@ final class AddGameTests: XCTestCase {
     }
   }
 
+  /// "Game screen" in the Settings: games with the phone upright, or on its side as always.
+  func choose(upright: Bool) {
+    tab("Impostazioni").tap()
+    let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", upright ? "Verticale" : "Orizzontale")).firstMatch
+    reach(row, "games \(upright ? "upright" : "on their side")", scroll: true).tap()
+    sleep(1)
+    tab("Libreria").tap()
+  }
+
+  /// A game with the phone upright, the choice of the Settings: it stands, its
+  /// buttons are below and reach the game with real touches (touches.txt and
+  /// speeds.txt, read by run.sh), turning the phone changes nothing, the
+  /// picture moves in "Button and screen layout" and goes back.
+  func test8UprightPad() throws {
+    try add("ADD_UPRIGHT_TOUCH", "upright")
+    choose(upright: true)
+    try picture("upright-settings")
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Upright Touch'")).firstMatch
+    reach(game, "the game", scroll: true).tap()
+    let menu = app.buttons["Menu"].firstMatch
+    XCTAssertTrue(menu.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    sleep(4)
+    try picture("upright-pad")
+    XCTAssertGreaterThan(app.frame.height, app.frame.width, "The game is not upright")
+    guard let keys = try padKeys(), keys.count == 10 else {
+      return XCTFail("Not ten buttons over the game\n\(app.debugDescription)")
+    }
+    print("add test: upright pad \(keys) window \(app.frame)")
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    func press(_ r: CGRect, _ x: CGFloat, _ y: CGFloat) {
+      origin.withOffset(CGVector(dx: r.minX + r.width * x, dy: r.minY + r.height * y)).press(forDuration: 0.3)
+    }
+    // All of them in the lower half, under the picture.
+    for r in keys { XCTAssertGreaterThan(r.minY, app.frame.midY - 1, "A button is over the picture: \(r)") }
+    // 1x is the long one in the middle; the others in any order.
+    guard let speed = keys.dropFirst().first(where: { abs($0.midX - app.frame.midX) < 4 && $0.width > $0.height * 1.3 }) else {
+      return XCTFail("No speed button in the middle: \(keys)")
+    }
+    for (x, y) in [(0.5, 0.15), (0.5, 0.85), (0.15, 0.5), (0.85, 0.5)] { press(keys[0], x, y) }
+    for r in keys.dropFirst() where r != speed { press(r, 0.5, 0.5) }
+    for n in 1...3 {
+      press(speed, 0.5, 0.5)
+      sleep(2)
+      if n == 2 { try picture("upright-3x") }
+    }
+    // The phone on its side: an upright game stays as it is.
+    XCUIDevice.shared.orientation = .landscapeLeft
+    sleep(4)
+    try picture("upright-turned")
+    print("add test: upright turned window \(app.frame) buttons \(try padKeys() ?? [])")
+    XCTAssertGreaterThan(app.frame.height, app.frame.width, "The game turned with the phone")
+    XCTAssertEqual(try padKeys(), keys, "The buttons moved when the phone was turned")
+    XCUIDevice.shared.orientation = .portrait
+    sleep(3)
+    // The picture, moved down and saved.
+    menu.tap()
+    reach(app.buttons["Posizione tasti e schermo"].firstMatch, "button and screen layout", scroll: false).tap()
+    reach(app.buttons["Schermo"].firstMatch, "the page of the picture")
+    reach(app.buttons["Tasti"].firstMatch, "the page of the buttons")
+    try picture("upright-layout")
+    let top = app.frame.height * 0.35
+    origin.withOffset(CGVector(dx: app.frame.midX, dy: top)).press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: app.frame.midX, dy: top + 70)))
+    sleep(1)
+    try picture("upright-moved")
+    reach(app.buttons["Salva"].firstMatch, "save").tap()
+    sleep(2)
+    try picture("upright-saved")
+    menu.tap()
+    // There only once something was moved.
+    reach(app.buttons["Ripristina tasti e schermo"].firstMatch, "restore buttons and screen").tap()
+    reach(app.alerts.buttons["Ripristina"].firstMatch, "restore").tap()
+    sleep(1)
+    menu.tap()
+    XCTAssertFalse(app.buttons["Ripristina tasti e schermo"].firstMatch.isHittable, "Still something to restore")
+    reach(app.buttons["Torna alla libreria"].firstMatch, "back to the Library").tap()
+    for _ in 0..<60 where !tab("Libreria").exists { sleep(1) }
+    XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
+    choose(upright: false)
+  }
+
+  /// Typing a name with the phone upright: the keyboard opens under the
+  /// picture, its letters reach the game (typed.txt) and it closes, three times.
+  func test9UprightKeyboard() throws {
+    showKeyboard()
+    try add("ADD_UPRIGHT_TYPE", "upright-type")
+    choose(upright: true)
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Upright Type'")).firstMatch
+    reach(game, "the game", scroll: true).tap()
+    XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons\n\(app.debugDescription)")
+    let keyboard = app.keyboards.firstMatch
+    for time in 1...3 {
+      let there = keyboard.waitForExistence(timeout: 30)
+      sleep(2)
+      XCTAssertEqual(app.state, .runningForeground, "The app closed with the keyboard, time \(time)")
+      try picture("upright-keyboard-\(time)")
+      XCTAssertTrue(there, "The keyboard does not open, time \(time)")
+      XCTAssertGreaterThan(app.frame.height, app.frame.width, "The game is not upright")
+      print("add test: upright keyboard \(time) \(keyboard.frame) window \(app.frame)")
+      let tip = app.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Continua'}")).firstMatch
+      if tip.exists { tip.tap() }
+      for letter in ["c", "i", "a", "o"] { keyboard.keys[letter].firstMatch.tap() }
+      try picture("upright-typed-\(time)")
+      XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 40), "The keyboard stays open, time \(time)")
+      sleep(1)
+    }
+    // The game ends by itself after the third name.
+    for _ in 0..<60 where !tab("Libreria").exists { sleep(1) }
+    XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
+    choose(upright: false)
+  }
+
   /// The buttons over a game: the d-pad, the eight others in any order, then
   /// the speed's where the game has it. They have no names for accessibility,
   /// and how the system nests or sorts them is its own business: they are known

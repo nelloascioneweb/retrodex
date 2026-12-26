@@ -372,7 +372,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     [self menuItem:MenuText(@"close") action:@selector(closeMenu)],
   ]];
   // Only when some button, or the picture, was moved.
-  stack.arrangedSubviews[4].hidden = RetrodexPadSaved(self.kind).empty() && RetrodexPadSaved(RetrodexPadScreens(self.kind)).empty();
+  stack.arrangedSubviews[4].hidden = RetrodexPadSaved(self.kind).empty() && (!_upright || RetrodexPadSaved(RetrodexPadScreens(self.kind)).empty());
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -486,10 +486,12 @@ static CGFloat RetrodexGameScale(CGSize size)
 {
   int w = 0, h = 0;
   const char *said = getenv("RETRODEX_SIZE");
-  if (!_upright || !said || sscanf(said, "%dx%d", &w, &h) != 2 || w < 16 || h < 16)
+  // Not while the player places the picture: the page has its shape.
+  if (!_upright || _editor || !said || sscanf(said, "%dx%d", &w, &h) != 2)
     return;
-  double shape = (double)h / w;
-  if (fabs(shape - _shape) < 0.001)
+  // Not what no game is: a broken answer would hide the picture.
+  double shape = w > 0 ? (double)h / w : 0;
+  if (w < 160 || h < 120 || shape < 0.3 || shape > 2 || fabs(shape - _shape) < 0.001)
     return;
   _shape = shape;
   [self setNeedsLayout];

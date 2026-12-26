@@ -32,6 +32,7 @@ NSString *RetrodexPadText(NSString *key)
         @"cancel": @"Annulla",
         @"screens_title": @"Posizione tasti e schermo",
         @"screens_head": @"Tasti e schermo",
+        @"screen_head": @"Tasti e schermo",
         @"tab_screens": @"Schermi",
         @"tab_buttons": @"Tasti",
         @"upper": @"Schermo sopra",
@@ -67,6 +68,7 @@ NSString *RetrodexPadText(NSString *key)
         @"cancel": @"Cancel",
         @"screens_title": @"Button and screen layout",
         @"screens_head": @"Buttons and screens",
+        @"screen_head": @"Buttons and screen",
         @"tab_screens": @"Screens",
         @"tab_buttons": @"Buttons",
         @"upper": @"Upper screen",
@@ -102,6 +104,7 @@ NSString *RetrodexPadText(NSString *key)
         @"cancel": @"Cancelar",
         @"screens_title": @"Posición de botones y pantalla",
         @"screens_head": @"Botones y pantalla",
+        @"screen_head": @"Botones y pantalla",
         @"tab_screens": @"Pantallas",
         @"tab_buttons": @"Botones",
         @"upper": @"Pantalla superior",
@@ -137,6 +140,7 @@ NSString *RetrodexPadText(NSString *key)
         @"cancel": @"Annuler",
         @"screens_title": @"Position des boutons et de l'écran",
         @"screens_head": @"Boutons et écran",
+        @"screen_head": @"Boutons et écran",
         @"tab_screens": @"Écrans",
         @"tab_buttons": @"Boutons",
         @"upper": @"Écran du haut",
@@ -447,7 +451,7 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
   __weak RetrodexPadEditor *weak = self;
 
   BOOL wide = _onPage && _area.size.width > _area.size.height;
-  UILabel *title = [self label:RetrodexPadText(_hasScreens ? @"screens_head" : @"title") size:16 color:kWhite bold:YES];
+  UILabel *title = [self label:RetrodexPadText(self.alone ? @"screen_head" : _hasScreens ? @"screens_head" : @"title") size:16 color:kWhite bold:YES];
   [title setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
   UIButton *fold = [self plain:_small ? @"more" : @"less" enabled:YES action:^{
     RetrodexPadEditor *me = weak;

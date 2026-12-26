@@ -1445,7 +1445,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 84), y(584), 84 * s, 30 * s) round:NO];
       [self dpad:CGRectMake(ox + 24 * s, y(626), 120 * s, 120 * s)];
       [self button:@"A" key:RETRO_DEVICE_ID_JOYPAD_A frame:CGRectMake(right(18, 56), y(640), 56 * s, 56 * s) round:YES];
-      [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(78, 56), y(690), 56 * s, 56 * s) round:YES];
+      [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(70, 56), y(690), 56 * s, 56 * s) round:YES];
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 132 * s, y(722), 54 * s, 24 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(ox + 194 * s, y(722), 54 * s, 24 * s) round:NO];
       [self speedButton:CGRectMake(ox + 162 * s, y(640), 56 * s, 26 * s)];

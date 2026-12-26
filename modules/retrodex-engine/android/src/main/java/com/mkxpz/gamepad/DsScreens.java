@@ -81,14 +81,16 @@ public class DsScreens
 
     /**
      * The one picture of a game played with the phone upright, where the app
-     * puts it: as wide as the phone, in the middle of the room above the
-     * buttons and never under the camera, like the two screens of a DS.
+     * puts it: in the middle of the room between the camera and the buttons,
+     * as wide as the phone when that room is high enough (on a tablet it is
+     * not), and never so small that it cannot be seen.
      */
     public static DsScreens upright(double width, double height, double camera, double shape)
     {
-        double unit = width / 380, w = Math.min(width, (height - camera) / shape);
+        double unit = width / 380, room = height - camera - BUTTONS * unit;
+        double w = Math.min(width, Math.max(room, height * 0.3) / shape);
         DsScreens s = one(width, height, unit, camera, shape);
-        s.setHome(UPPER, (width - w) / 2, Math.max(camera, (height - BUTTONS * unit - w * shape) / 2), w);
+        s.setHome(UPPER, (width - w) / 2, camera + Math.max(0, (room - w * shape) / 2), w);
         return s;
     }
 

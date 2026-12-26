@@ -51,12 +51,14 @@ class DsScreens {
   static constexpr double kButtons = 196;
 
   // The one picture of a game played with the phone upright, where the app
-  // puts it: as wide as the phone, in the middle of the room above the buttons
-  // and never under the camera.
+  // puts it: in the middle of the room between the camera and the buttons, as
+  // wide as the phone when that room is high enough (on a tablet it is not),
+  // and never so small that it cannot be seen.
   static DsScreens upright(double width, double height, double camera, double shape) {
-    double unit = width / 380, w = std::min(width, (height - camera) / shape);
+    double unit = width / 380, room = height - camera - kButtons * unit;
+    double w = std::min(width, std::max(room, height * 0.3) / shape);
     DsScreens s = one(width, height, unit, camera, shape);
-    s.setHome(kUpper, (width - w) / 2, std::max(camera, (height - kButtons * unit - w * shape) / 2), w);
+    s.setHome(kUpper, (width - w) / 2, camera + std::max(0.0, (room - w * shape) / 2), w);
     return s;
   }
 

@@ -3,6 +3,7 @@
 # With "type" after the folder: one that asks for a name, as games do (on
 # every frame), and writes down what was typed once nothing more comes: three
 # times, with the keyboard closed in between.
+# A third word is the game's title, for a second copy with saves of its own.
 # Both skip the page with the controls that waits for A at a first start.
 require 'zlib'
 require 'fileutils'
@@ -10,7 +11,7 @@ require 'fileutils'
 out = ARGV.fetch(0)
 FileUtils.mkdir_p(File.join(out, 'Data'))
 File.write(File.join(out, 'Game.ini'),
-           "[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=#{ARGV[1] == 'type' ? 'Type' : 'Touch'} Test\r\n")
+           "[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=#{ARGV[2] || (ARGV[1] == 'type' ? 'Type' : 'Touch')} Test\r\n")
 main = <<~'RUBY'
   $RETRODEX_FIRST_TIME = false
   dir = ENV['RETRODEX_SAVE_DIR'].to_s
