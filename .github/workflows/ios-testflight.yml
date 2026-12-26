@@ -1,6 +1,6 @@
 # Builds the Retrodex app for real iPhones, signs it and uploads it to
 # TestFlight (App Store Connect). Started by hand from the Actions tab, or by
-# changing engine/ios/TESTFLIGHT (one line: why this build is uploaded).
+# changing engine/ios/TESTFLIGHT on main (one line: why this build is uploaded).
 #
 # Needs these repository secrets (Settings > Secrets and variables > Actions):
 #   APPLE_TEAM_ID   the 10-character Team ID of the Apple developer account
@@ -14,8 +14,11 @@ name: iOS TestFlight
 on:
   workflow_dispatch:
   push:
-    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
-    branches: ["**"]
+    # Only main: a push of any other branch whose last commit differs in this
+    # file (a branch moved onto main, a new branch) would publish a TestFlight build for the testers
+    # from that branch. From a branch, start it by hand in the Actions tab.
+    # Not for a version's tag either: there GitHub ignores "paths" and would run them all.
+    branches: [main]
     paths:
       - "engine/ios/TESTFLIGHT"
 

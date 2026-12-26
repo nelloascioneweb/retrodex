@@ -23,6 +23,8 @@ env:
   ENGINE_REPO: https://codeberg.org/warmwinter/mkxp-z.git
   # A fixed commit: to take newer engine code, read its changes and update both workflows.
   ENGINE_REF: ${{ github.event.inputs.ref || '17a5ec6cb3e8d2de05a82451bc4910f36517d322' }}
+  # Only main writes engine-build: another branch builds into engine-build--<branch>,
+  # so a test build never reaches what the others use (engine/IOS_RELEASE…).
   RELEASE_TAG: engine-build
   # Keep in sync with node_modules/react-native/gradle/libs.versions.toml
   NDK_VERSION: 27.1.12297006
@@ -47,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || RELEASE_TAG="$RELEASE_TAG--$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
           gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --prerelease \
               --title "Engine build (development)" \
@@ -157,6 +160,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || RELEASE_TAG="$RELEASE_TAG--$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
           files="build-tail.log"
           [ -s engine-jnilibs-arm64-v8a.tar.gz ] && files="$files engine-jnilibs-arm64-v8a.tar.gz"
           [ -s engine-ruby-stdlib.tar.gz ] && files="$files engine-ruby-stdlib.tar.gz"

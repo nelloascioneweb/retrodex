@@ -7,6 +7,7 @@ import {
   applyPatch,
   canApplyPatches,
   emulatorsAvailable,
+  hackOfCode,
   importZip,
   inspectZip,
   isEngineAvailable,
@@ -99,7 +100,7 @@ export default function AddGameScreen() {
   useFocusEffect(useCallback(() => () => setForGame(false), []));
 
   /** Short title + a message in plain words; the full error goes to the log. */
-  const showError = (title: string, e: unknown, picked?: PickedZip | null) => {
+  const showError = (title: string, e: unknown, picked?: PickedZip | null, gamePath?: string | null) => {
     console.warn('[Retrodex] import error', e);
     reportError('import', e, {
       step: title,
@@ -148,6 +149,13 @@ export default function AddGameScreen() {
       ERR_PATCH_DAMAGED: t('add.errorPatchDamaged'),
       ERR_PATCH_XDELTA: t('add.errorPatchXdelta'),
     };
+    // A patch for the original ROM, put on a copy that already is that hack
+    // (a "v1.0.9" zip with the 1.1.0 patch): say so, instead of a wrong ROM.
+    const hack =
+      code === 'ERR_ROM_WRONG' && gamePath
+        ? hackOfCode(listGames().find((g) => g.path === gamePath)?.headerCode)
+        : null;
+    if (hack) messages.ERR_ROM_WRONG = t('add.errorRomIsHack', { name: hack });
     const message = (code && messages[code]) || ((e as Error).message ?? String(e));
     Alert.alert(title, message);
   };
@@ -271,8 +279,8 @@ export default function AddGameScreen() {
     const total = (game?.zip.size ?? 0) + (patch?.zip.size ?? 0) || 1;
     const offset = game?.zip.size ?? 0;
     const percent = (done: number) => Math.min(100, Math.floor((done / total) * 100));
+    let gamePath = target;
     try {
-      let gamePath = target;
       if (game) {
         setBusy({ label: t('add.stepGame'), percent: 0 });
         gamePath = await importZip(game.zip, (done) =>
@@ -294,7 +302,7 @@ export default function AddGameScreen() {
       setTarget(null);
       router.navigate({ pathname: '/', params: gamePath && game ? { added: gamePath } : {} });
     } catch (e) {
-      showError(t('add.importErrorTitle'), e);
+      showError(t('add.importErrorTitle'), e, null, gamePath);
     } finally {
       setBusy(null);
     }
