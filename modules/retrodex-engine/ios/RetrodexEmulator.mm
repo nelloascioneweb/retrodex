@@ -2226,6 +2226,63 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_TURN = 1: a DS game on its side;
 //   RETRODEX_TEST_TURNS = 1: a DS game turned again and again, from the start
 //     and with "Button and screen layout" open.
+//   RETRODEX_TEST_EMU_SCRIPT = a text file played line by line (runScript).
+// A line: wait S | hold BUTTON S | keys BUTTONS [S between them] |
+// mash S BUTTONS (at random) | load N | speed | shot NAME (the picture goes in
+// the saves folder) | exit. Buttons: u d l r a b s(tart) e(select).
+- (void)runScript:(NSString *)path
+{
+  NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+  __weak RetrodexEmuViewController *weak = self;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    auto pause = [](double s) { usleep((useconds_t)(s * 1e6)); };
+    auto hold = [&](unichar c, double s) {
+      static const struct { char name; unsigned key; } names[] = {
+        { 'u', RETRO_DEVICE_ID_JOYPAD_UP }, { 'd', RETRO_DEVICE_ID_JOYPAD_DOWN }, { 'l', RETRO_DEVICE_ID_JOYPAD_LEFT },
+        { 'r', RETRO_DEVICE_ID_JOYPAD_RIGHT }, { 'a', RETRO_DEVICE_ID_JOYPAD_A }, { 'b', RETRO_DEVICE_ID_JOYPAD_B },
+        { 's', RETRO_DEVICE_ID_JOYPAD_START }, { 'e', RETRO_DEVICE_ID_JOYPAD_SELECT } };
+      for (const auto &n : names) if (n.name == c) gTouchButtons.store(1u << n.key);
+      pause(s);
+      gTouchButtons.store(0);
+    };
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+      NSArray<NSString *> *w = [line componentsSeparatedByString:@" "];
+      NSString *what = w[0], *arg = w.count > 1 ? w[1] : @"", *more = w.count > 2 ? w[2] : @"";
+      if (!what.length) continue;
+      if (!weak) break;
+      printf("emu test: %s\n", line.UTF8String);
+      fflush(stdout);
+      if ([what isEqual:@"wait"]) pause(arg.doubleValue);
+      else if ([what isEqual:@"hold"]) hold([arg characterAtIndex:0], more.doubleValue);
+      else if ([what isEqual:@"keys"]) {
+        for (NSUInteger i = 0; i < arg.length; i++) {
+          hold([arg characterAtIndex:i], 0.12);
+          pause(more.length ? more.doubleValue : 0.5);
+        }
+      } else if ([what isEqual:@"mash"]) {
+        CFTimeInterval end = CACurrentMediaTime() + arg.doubleValue;
+        while (weak && CACurrentMediaTime() < end) {
+          unichar c = [more characterAtIndex:arc4random_uniform((uint32_t)more.length)];
+          hold(c, strchr("udlr", c) ? 0.5 : 0.12);
+          pause(0.25);
+        }
+      } else {
+        dispatch_sync(dispatch_get_main_queue(), ^{
+          RetrodexEmuViewController *me = weak;
+          if ([what isEqual:@"load"]) [me loadState:arg.intValue];
+          else if ([what isEqual:@"speed"]) [me changeSpeed:retrodex::nextSpeed(gSpeed.load())];
+          else if ([what isEqual:@"exit"]) [me exitGame];
+          else if ([what isEqual:@"shot"] && me)
+            [[me thumbnailPNG] writeToFile:[me->_saveDir stringByAppendingFormat:@"/test-%@.png", arg] atomically:YES];
+        });
+        pause(0.5);
+      }
+    }
+    printf("emu test: script done\n");
+    fflush(stdout);
+  });
+}
+
 - (void)testTurn:(BOOL)side
 {
   gTestTurn = side ? UIInterfaceOrientationMaskLandscapeRight : UIInterfaceOrientationMaskPortrait;
@@ -2322,6 +2379,7 @@ static void WarnNotSaved(void)
     }];
   }
   if (env[@"RETRODEX_TEST_TURNS"]) [self testTurns];
+  if (NSString *script = env[@"RETRODEX_TEST_EMU_SCRIPT"]) [self runScript:script];
   if (double pad = [env[@"RETRODEX_TEST_PAD"] doubleValue]) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(pad * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       RetrodexEmuViewController *me = weak;
