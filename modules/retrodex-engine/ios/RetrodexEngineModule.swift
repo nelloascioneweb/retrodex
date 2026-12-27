@@ -60,14 +60,18 @@ public class RetrodexEngineModule: Module {
         }
         // RETRODEX_TEST_UPRIGHT: as with "Upright" chosen in the Settings.
         if env["RETRODEX_TEST_UPRIGHT"] != nil { RetrodexGameLauncher.upright = true }
+        // RETRODEX_TEST_PAD_FORGET: every button back where the app puts it.
+        // In a start of its own: a place forgotten and saved again the same
+        // within one start was not kept (pad.sh, the page of the Settings).
+        if env["RETRODEX_TEST_PAD_FORGET"] != nil {
+          let kept = UserDefaults.standard
+          for key in kept.dictionaryRepresentation().keys where key.hasPrefix("retrodex.pad.") { kept.removeObject(forKey: key) }
+          testLog("[retrodex] pad places forgotten")
+        }
         // RETRODEX_TEST_PAD_SETUP = "rpg", "gba" or "ds": "Button and screen
-        // layout" as the Settings open it, once the app is up, with every
-        // button back where the app puts it.
+        // layout" as the Settings open it, once the app is up.
         if let kind = env["RETRODEX_TEST_PAD_SETUP"], !kind.isEmpty {
           DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-            // From nothing: what is kept at the end was saved by this page.
-            let kept = UserDefaults.standard
-            for key in kept.dictionaryRepresentation().keys where key.hasPrefix("retrodex.pad.") { kept.removeObject(forKey: key) }
             let opened = RetrodexEmulator.openPadSetup(kind, upright: RetrodexGameLauncher.upright, completion: nil)
             testLog("[retrodex] pad setup \(kind): \(opened ? "opened" : "refused")")
           }

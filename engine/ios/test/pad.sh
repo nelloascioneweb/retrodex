@@ -86,7 +86,10 @@ setup() {
   local games=$1 kind=$2; shift 2
   local log="$PWD/shots/pad-$NAME-setup-$games.txt"
   xcrun simctl terminate "$DEVICE" $APP 2>/dev/null; sleep 2
-  # The app forgets the places first: what is kept at the end was saved here.
+  # The app forgets the places first, in a start of its own: what is kept at
+  # the end was saved by the page.
+  SIMCTL_CHILD_RETRODEX_TEST_PAD_FORGET=1 xcrun simctl launch "$DEVICE" $APP; sleep 8
+  [ -z "$(kept "${kind%%|*}")" ] || { echo "::error::$NAME: the places were not forgotten before the page of the Settings"; FAILED=1; }
   env "$@" SIMCTL_CHILD_RETRODEX_TEST_PAD_SETUP="$games" xcrun simctl launch --stdout="$log" "$DEVICE" $APP
   for i in $(seq -w 1 30); do
     sleep 2; shot "setup-$games-$i"
