@@ -183,6 +183,8 @@
     "reports": "Error reports",
     "reportsSend": "Send error reports",
     "reportsBody": "When a game or the app fails, Retrodex sends the developers the error message, the log, the game and patch names, the versions, the phone model and a random code. Never saves, game files or personal data.",
+    "speedSend": "Send how smooth games are",
+    "speedBody": "After you play an RPG Maker game, Retrodex tells the developers how smooth it was: the game's title, the phone model, the app version, frames per second and jerks. No code, name or time: we don't know whose it is. It helps us fix slow games.",
     "gamesScreen": "Games screen",
     "gamesSideways": "Sideways",
     "gamesUpright": "Upright",

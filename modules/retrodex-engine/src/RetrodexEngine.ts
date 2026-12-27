@@ -552,12 +552,17 @@ export async function deleteGame(path: string): Promise<void> {
  * played on this device, so the game opens on the page of its controls. `keys`:
  * the names of the keys on this computer's keyboard, by phone button.
  * `upright`: the player holds the phone upright (not for DS games, which turn
- * with it).
+ * with it). `measure`: the game counts its frames for speed-report.ts.
  */
 export function launchGame(
   path: string,
   language?: string,
-  { firstTime = false, keys = {}, upright = false }: { firstTime?: boolean; keys?: Record<string, string>; upright?: boolean } = {}
+  {
+    firstTime = false,
+    keys = {},
+    upright = false,
+    measure = false,
+  }: { firstTime?: boolean; keys?: Record<string, string>; upright?: boolean; measure?: boolean } = {}
 ): void {
   if (!native) throw new Error('Engine not available in this build');
   // Hand the engine the preload script from this JS bundle, so fixes to it
@@ -568,6 +573,8 @@ export function launchGame(
     `$RETRODEX_LANG = '${lang}'`,
     `$RETRODEX_FIRST_TIME = ${firstTime}`,
     `$RETRODEX_KEYS = {${names.map(([button, key]) => `'${button}' => '${key}'`).join(', ')}}`,
+    // Encoded: only letters, digits and % in the script, whatever the folder is called.
+    ...(measure ? [`$RETRODEX_SPEED_REPORT = '${encodeURIComponent(path).replaceAll("'", '%27')}'`] : []),
   ];
   native.setPreload?.(`${start.join('\n')}\n${PRELOAD_SOURCE}`);
   native.setUpright?.(upright);
