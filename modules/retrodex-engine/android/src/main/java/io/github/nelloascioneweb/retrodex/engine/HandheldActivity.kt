@@ -622,7 +622,7 @@ class HandheldActivity : Activity() {
   private fun putButtons(w: Float, h: Float, unit: Float) {
     val home = PadLayout(w.toDouble(), h.toDouble(), unit.toDouble())
     for (b in placed) {
-      home.add(b.id, b.x.toDouble(), b.y.toDouble(), b.width.toDouble(), b.height.toDouble(), b.id.length == 1 && b.id in "ABXY")
+      home.add(b.id, b.x.toDouble(), b.y.toDouble(), b.width.toDouble(), b.height.toDouble(), b.id == PadLayout.MENU || (b.id.length == 1 && b.id in "ABXY"))
     }
     padHome = home
     val saved = padStore.load(padKind())
@@ -630,7 +630,7 @@ class HandheldActivity : Activity() {
     // Where the player had moved another button before there was this one: the
     // menu has the speed too, and "Button layout" shows both to part them.
     // The same for the menu button and the two of the quick state, newer still.
-    val over = if (saved.isEmpty()) emptySet() else home.clashes().flatMap { it.split('|') }.toSet()
+    val over = if (saved.isEmpty()) emptySet<String>() else home.clashes().flatMap { it.split('|') }.toSet()
     for (b in placed) {
       if (b.id in ADDED && b.id in over) continue
       val k = home.key(b.id)
