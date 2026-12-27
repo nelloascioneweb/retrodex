@@ -11,7 +11,14 @@ import { answerConsent } from '@/lib/consent';
 export function ConsentPrompt() {
   const { t } = useTranslation();
   return (
-    <PromptFrame onClose={() => {}}>
+    <PromptFrame
+      onClose={() => {}}
+      buttons={
+        <>
+          <Button label={t('consent.yes')} onPress={() => void answerConsent(true)} />
+          <Button label={t('consent.no')} variant="secondary" onPress={() => void answerConsent(false)} />
+        </>
+      }>
       <Text style={styles.title}>{t('consent.title')}</Text>
       <Text style={styles.body}>{t('consent.body')}</Text>
       <View style={styles.notes}>
@@ -29,10 +36,6 @@ export function ConsentPrompt() {
         style={[styles.hint, { color: Colors.accent }]}>
         {t('cloud.privacy')}
       </Text>
-      <View style={styles.buttons}>
-        <Button label={t('consent.yes')} onPress={() => void answerConsent(true)} />
-        <Button label={t('consent.no')} variant="secondary" onPress={() => void answerConsent(false)} />
-      </View>
     </PromptFrame>
   );
 }

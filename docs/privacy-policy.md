@@ -48,7 +48,6 @@ You can turn error reports off at any time in **Settings → Error reports**.
 To show a cover for your games, Retrodex sends the **game title** to our server,
 which looks it up on [SteamGridDB](https://www.steamgriddb.com/) and returns the
 pictures. Only the title is sent. You can also pick a cover from your phone instead.
-From version 0.2.23 the app for iPhone and iPad does not do this search.
 
 ### 3. Players online counter (optional)
 
@@ -240,7 +239,7 @@ Puoi disattivarli in qualsiasi momento in **Impostazioni → Rapporti di errore*
 Per mostrare la copertina dei giochi, Retrodex invia il **titolo del gioco** al
 nostro server, che la cerca su [SteamGridDB](https://www.steamgriddb.com/) e
 restituisce le immagini. Viene inviato solo il titolo. Puoi anche scegliere una
-copertina dal telefono. Dalla versione 0.2.23 l'app per iPhone e iPad non fa questa ricerca.
+copertina dal telefono.
 
 ### 3. Contatore dei giocatori online (facoltativo)
 

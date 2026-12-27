@@ -1,5 +1,5 @@
 // Every page as text. The build uses it to write the site, the preview to draw it in the browser.
-import { icon, PLAY, POLICY, REPO } from './pages-shared.js';
+import { icon, MAIL, PLAY, POLICY, REPO } from './pages-shared.js';
 import { COMPONENTS, CREDITS } from './credits.js';
 import { CREATURES } from './sprites.js';
 import { FAQ, LANGS, LANG_NAMES, NEWS, SLUGS, textIn } from './strings.js';
@@ -143,6 +143,17 @@ export function site({ lang, release, link, asset }) {
         <div><h2>${t('discordTitle')}</h2><p class="lead">${t('discordText')}</p>${discord('btn')}</div>
       </div></section>`,
 
+    assistenza: () => `
+      <section class="band pale first"><div class="wrap narrow">${crumbs(t('supTitle'))}
+        <h1>${t('supTitle')}</h1><p class="lead">${t('supText')}</p>
+        <div class="facts"><div><h2>${t('supMail')}</h2><p><a class="more" href="mailto:${MAIL}?subject=Retrodex">${MAIL}</a></p><p>${t('supMailt')}</p></div>
+          ${[1, 2, 3].map((n) => `<div><h2>${t('sup' + n)}</h2><p>${t(`sup${n}t`)}</p></div>`).join('')}</div>
+        <a class="more" href="${to('aiuto')}">${t('supFaq')}</a>
+      </div></section>
+      <section class="band violet"><div class="wrap narrow">
+        <h2>${t('discordTitle')}</h2><p class="lead">${t('discordText')}</p>${discord('btn')}
+      </div></section>`,
+
     privacy: () => `
       <section class="band pale first"><div class="wrap narrow">${crumbs(t('footPrivacy'))}
         <h1>${t('privTitle')}</h1><p class="lead">${t('privText')}</p>
@@ -187,7 +198,7 @@ export function site({ lang, release, link, asset }) {
         <div>${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>
           <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button></div>
         <div><h2>${t('footSite')}</h2>${[['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
-        <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>
+        <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['assistenza', 'supTitle'], ['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>
       </div>
       <nav class="langs" aria-label="${t('language')}">${LANGS.map((l, n) => `<a href="${link(known(page), l)}" hreflang="${l}" lang="${l}" ${l === lang ? 'aria-current="true"' : ''}>${LANG_NAMES[n]}</a>`).join('')}</nav>
       <p class="legal">${t('footLegal')}</p><p class="legal">${t('footMade')}</p>

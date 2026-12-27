@@ -1,19 +1,34 @@
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 
+type Props = {
+  children: React.ReactNode;
+  onClose: () => void;
+  /** Always in sight below the rest, which then scrolls where it does not fit. */
+  buttons?: React.ReactNode;
+};
+
 /** The box of the popups of the app (updates, fixed problems, notifications). */
-export function PromptFrame({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+export function PromptFrame({ children, onClose, buttons }: Props) {
+  const fits = buttons ? promptStyles.fits : null;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={promptStyles.backdrop}>
-        <View style={promptStyles.frame}>
-          <View style={promptStyles.inner}>
+        <View style={[promptStyles.frame, fits]}>
+          <View style={[promptStyles.inner, fits]}>
             {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
               <View key={c} style={[promptStyles.corner, promptStyles[c]]} />
             ))}
             <Text style={promptStyles.star}>★</Text>
-            {children}
+            {buttons ? (
+              <ScrollView style={promptStyles.scroll} contentContainerStyle={promptStyles.scrolled}>
+                {children}
+              </ScrollView>
+            ) : (
+              children
+            )}
+            {buttons && <View style={promptStyles.buttons}>{buttons}</View>}
           </View>
         </View>
       </View>
@@ -77,4 +92,7 @@ export const promptStyles = StyleSheet.create({
   fixNote: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
   progress: { gap: Spacing.sm },
   buttons: { gap: Spacing.sm },
+  fits: { flexShrink: 1 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  scrolled: { gap: Spacing.md },
 });
