@@ -70,7 +70,7 @@ function look() {
   const head = raw.length - w * h * 4;
   const points = [];
   // The middle of the screen: the buttons are at the sides or below.
-  for (let y = 0.1; y < 0.5; y += 0.02) for (let x = 0.3; x < 0.7; x += 0.02) {
+  for (let y = 0.1; y < 0.5; y += 0.01) for (let x = 0.3; x < 0.7; x += 0.01) {
     points.push(raw.readUInt32LE(head + (Math.floor(y * h) * w + Math.floor(x * w)) * 4) & 0xffffff);
   }
   return points;
@@ -88,7 +88,8 @@ async function handheld(folder, info) {
     open();
     const looks = [];
     for (let i = 0; i < 24; i++) {
-      await key(i % 4 === 3 ? 'START' : 'A');
+      await key(part === 'start' ? (i % 4 === 3 ? 'START' : 'A') : ['A', 'B', 'START', 'A'][i % 4]);
+      if (part === 'reopen') sh(`input keyevent KEYCODE_DPAD_${['DOWN', 'RIGHT', 'UP', 'LEFT'][i % 4]}`);
       await wait(1800);
       looks.push(look());
     }
@@ -192,6 +193,7 @@ async function run(part, folder, minutes) {
   let last = '';
   let moved = Date.now();
   let gone = 0;
+  let real = 0;
   let scene = Date.now();
   let seen = 0;
   let end;
@@ -211,7 +213,9 @@ async function run(part, folder, minutes) {
       sh(`input swipe ${w / 2} ${h / 2} ${w / 2} ${h / 2} 200`);
     }
     // A game that reads the buttons in its own way (the languages of Uranium): a real key.
-    if ((part === 'start' || part === 'reopen') && Date.now() - scene > 45_000) sh('input keyevent --longpress KEYCODE_ENTER');
+    if ((part === 'start' || part === 'reopen') && Date.now() - scene > 45_000) {
+      sh(`input keyevent --longpress KEYCODE_${['ENTER', 'ENTER', 'DPAD_LEFT', 'ENTER', 'DPAD_UP'][real++ % 5]}`);
+    }
     gone = engine() ? 0 : gone + 1;
     if (/^done\t/m.test(raw)) end = 'done';
     else if (gone > 2) end = 'the game closed';

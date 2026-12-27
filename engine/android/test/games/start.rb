@@ -32,11 +32,12 @@ module QARound
 	module TitleMenu
 		def pbChoose(commands, *rest)
 			want = PART == :start ? 'New Game' : 'Continue'
+			return super unless commands.is_a?(Array)
 			names = [want, (_INTL(want) rescue want)]
 			at = commands.index { |c| names.include?(c.to_s) }
 			window = @sprites && @sprites['cmdwindow']
-			QARound.note('info', "#{PART}: title menu of #{commands.length}, cursor at #{window ? window.index.inspect : '?'}, #{want} at #{at.inspect}")
-			window.index = at if at && window
+			QARound.note('info', "#{PART}: title menu of #{commands.length}, cursor at #{window.respond_to?(:index) ? window.index.inspect : '?'}, #{want} at #{at.inspect}")
+			window.index = at if at && window.respond_to?(:index=)
 			super
 		end
 	end

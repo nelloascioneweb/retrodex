@@ -124,7 +124,14 @@ module QA
 			who.money = 4321
 			# A game that hides why it could not save tells it here.
 			hidden = []
-			trace = TracePoint.new(:raise) { |t| hidden << t.raised_exception }
+			trace = TracePoint.new(:raise) do |t|
+				hidden << t.raised_exception
+				# Only the names of the variables in that line of the game.
+				at = t.raised_exception.backtrace_locations&.find { |l| l.lineno > 0 && l.path =~ /\A\d+:/ }
+				next unless at
+				line = $RGSS_SCRIPTS[at.path.to_i][3].to_s.lines[at.lineno - 1].to_s.b rescue next
+				QARound.note('info', "save: with #{line.scan(/[$@][a-z_]\w*(?:\.\w+)*/i).join(', ')}")
+			end
 			ok = trace.enable { save_game }
 			hidden[0, 5].each { |e| QARound.error('save, hidden by the game', e) } unless ok
 			if defined?(SaveData)
@@ -150,8 +157,10 @@ module QA
 		end
 
 		def save_game
-			# Copper keeps many saves, each with its name.
-			return Game.save('File A') if defined?(SaveData) && SaveData.respond_to?(:get_newest_save_slot)
+			# Games with the plugin Auto Multi Save keep many saves, each with its name.
+			if defined?(SaveData) && SaveData.respond_to?(:get_newest_save_slot)
+				return Game.save(defined?(SaveData::MANUAL_SLOTS) ? SaveData::MANUAL_SLOTS[0] : 'File A')
+			end
 			return Game.save if defined?(Game) && Game.respond_to?(:save)
 			pbSave
 		end

@@ -23,6 +23,7 @@
 = fix: Anil: pause menu buttons (PauseMenuDP): changed
 = fix: Anil: phone buttons in the pause menu (PauseMenuDP): changed
 = fix: Deluxe Battle Kit/[000] Essentials Patches/[002] Damage Calc Refactor.rb: damage with a defense of 0
+= fix: Fancy Badges/Script.rb: badge turned around in one go
 = fix: Luka's Scripting Utilities/003_Sprites/001_Base.rb: battle shadows drawn only when they change
 = fix: Pantalla de Título Animada/[000] Scripts/Scene Intro.rb: delete save data with Down + B + L
 = fix: Cable Club/[001] Cable Club Client/006_CableClub_UI.rb: A confirms and B cancels typed text

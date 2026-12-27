@@ -24,6 +24,7 @@
 = fix: Unbreakable Ties: summary names B (BW Summary Screen): changed
 = fix: Luka's Scripting Utilities/script.rb: battle shadows drawn only when they change
 = fix: Modular Title Screen/[000] Scripts/Scene Intro.rb: delete save data with Down + B + L
+= fix: Fancy Badges/Script.rb: badge turned around in one go
 = fix: BW Text Entry Scene/BW_TextEntry.rb: A confirms and B cancels typed text
 = step: start: the page of the controls opens and closes
 = fix: Unbreakable Ties: turbo text names Y

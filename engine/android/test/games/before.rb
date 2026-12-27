@@ -48,7 +48,12 @@ class << System
 	end
 end
 
+# The last errors met, also those the game shows by itself: told if it closes.
+$qa_met = []
+TracePoint.new(:raise) { |t| $qa_met = [*$qa_met, t.raised_exception][-3, 3] || [*$qa_met, t.raised_exception] }.enable
+
 at_exit do
+	$qa_met.each { |x| QARound.error('before the game ended', x) unless x.is_a?(SystemExit) }
 	e = $!
 	QARound.error('the game ended', e) if e && !e.is_a?(SystemExit)
 	QARound.note('step', "the game closed itself") if e.is_a?(SystemExit) || e.nil?
