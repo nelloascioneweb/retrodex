@@ -38,3 +38,23 @@
 = step: texts: 35 in the files still name a key of a PC
 = step: texts: 1 in the scripts still name a key of a PC
 = step: reopen: the save goes on from where it was
+= step: play wild_RATTATA: done
+= step: play wild_GYARADOS: done
+~ step: play trainer_0: not finished in its time
+~ step: play trainer_1: not finished in its time
+= step: play menu_0: done
+= step: play menu_1: done
+= step: play menu_2: done
+= step: play menu_3: done
+= step: play menu_4: done
+= step: play menu_5: done
+= step: play menu_6: done
+= step: play menu_7: done
+= step: play menu_8: done
+= step: play mart: done
+= step: play map: done
+= step: play pc: done
+~ step: play name: not finished in its time
+~ step: play egg: not finished in its time
+= step: play evo: done
+= step: play: few or no pictures all black

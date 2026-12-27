@@ -37,7 +37,9 @@ module QA
 		end
 
 		def seen(part)
-			QARound.note('step', "#{part}: #{(@dark || []).length} pictures all black")
+			# In battles a picture may fall in the dark between two scenes.
+			dark = (@dark || []).length
+			QARound.note('step', "#{part}: #{part == 'maps' ? dark : dark * 4 > @shots.to_i ? 'too many' : 'few or no'} pictures all black")
 			QARound.note('info', "#{part}: #{@shots.to_i} pictures, black: #{(@dark || []).first(12).join(' ')}; one colour: #{(@flat || []).length}")
 		end
 

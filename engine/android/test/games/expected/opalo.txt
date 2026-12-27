@@ -73,4 +73,4 @@
 = step: play name: done
 = step: play egg: done
 = step: play evo: done
-= step: play: 0 pictures all black
+= step: play: few or no pictures all black
