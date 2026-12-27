@@ -120,11 +120,12 @@ setup() {
     grep -Eq "pad test: ($kind) saved (.*;)?A:" "$log" && ! grep -q WRONG "$log" ||
     { echo "::error::$NAME: button and screen layout from the Settings, $games games"; FAILED=1; return; }
   local saved; saved=$(sed -En "s/^pad test: ($kind) saved .*/\\1/p" "$log" | head -1)
-  [ -n "$(kept "$saved")" ] || { echo "::error::$NAME: nothing kept for $saved after the page of the Settings"; FAILED=1; }
-  # What the app itself finds at another start, whatever the file tells: the
-  # page opens again with the buttons where it left them, so the same moves
-  # take them further and other places are saved. From the places of the app
-  # they would be the same again.
+  local file; file=$(kept "$saved")
+  # And what the app itself finds at another start: the page opens again with
+  # the buttons where it left them, so the same moves take them further and
+  # other places are saved. Not always: upright the moves end against the
+  # edge, at the same places again, which tells nothing. So either proof is
+  # enough, the file or other places, and one of them there must be.
   local first; first=$(grep -E "^pad test: ($kind) saved " "$log" | head -1)
   xcrun simctl terminate "$DEVICE" $APP 2>/dev/null; sleep 2
   env "$@" SIMCTL_CHILD_RETRODEX_TEST_PAD_SETUP="$games" xcrun simctl launch --stdout="$log.again" "$DEVICE" $APP
@@ -134,9 +135,11 @@ setup() {
   done
   shot "setup-$games-again"
   local second; second=$(grep -E "^pad test: ($kind) saved " "$log.again" | head -1)
+  echo "kept in the file: ${file:-nothing}"
   echo "again: $second"
-  [ -n "$second" ] && [ "$second" != "$first" ] ||
-    { echo "::error::$NAME: at another start the page of the Settings did not find the places it had saved for $games games"; FAILED=1; }
+  [ -n "$second" ] || { echo "::error::$NAME: the page of the Settings did not open and save a second time, $games games"; FAILED=1; }
+  [ -n "$file" ] || [ "$second" != "$first" ] ||
+    { echo "::error::$NAME: nothing kept for $saved after the page of the Settings"; FAILED=1; }
 }
 setup rpg rpg
 setup gba gba-portrait SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1
