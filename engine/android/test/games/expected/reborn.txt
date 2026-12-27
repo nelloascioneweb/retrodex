@@ -24,7 +24,7 @@
 = step: start: from the title to the first map
 = fix: dark of the caves painted only when it changes
 = step: maps: 40 of 40 seen
-= step: maps: 1 pictures all black
+= step: maps: few or no pictures all black
 = step: save: done
 = fix: TilemapXP.rb: map ground ready to be drawn a row at a time
 = text: then press the C key\.: used

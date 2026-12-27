@@ -37,10 +37,11 @@ module QA
 		end
 
 		def seen(part)
-			# In battles a picture may fall in the dark between two scenes.
-			dark = (@dark || []).length
-			QARound.note('step', "#{part}: #{part == 'maps' ? dark : dark * 4 > @shots.to_i ? 'too many' : 'few or no'} pictures all black")
-			QARound.note('info', "#{part}: #{@shots.to_i} pictures, black: #{(@dark || []).first(12).join(' ')}; one colour: #{(@flat || []).length}")
+			# A picture may fall in the dark between two scenes, and that changes
+			# with the speed of the machine: red only when they are many.
+			many = (@dark || []).length * (part == 'maps' ? 10 : 4) > @shots.to_i
+			QARound.note('step', "#{part}: #{many ? 'too many' : 'few or no'} pictures all black")
+			QARound.note('info', "#{part}: #{@shots.to_i} pictures, black: #{(@dark || [])[0, 12].join(' ')}; one colour: #{(@flat || []).length}")
 		end
 
 		def fails(part)

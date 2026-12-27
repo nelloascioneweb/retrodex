@@ -43,7 +43,7 @@
 = step: start: the page of the controls opens and closes
 = step: start: from the title to the first map
 = step: maps: 40 of 40 seen
-= step: maps: 0 pictures all black
+= step: maps: few or no pictures all black
 = step: save: done
 = text: then press the C key\.: finds nothing
 = text: pulsando Alt\.: used

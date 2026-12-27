@@ -2,6 +2,7 @@
 # writes in the log is missed. Every line goes to files/qa/round.txt, which
 # run.mjs reads, cleans of the game's own words and compares with
 # expected/<game>.txt.
+# Array#first is written again by a game (This Gym of Mine): not used here.
 module QARound
 	FILE = File.open(File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), '../qa/round.txt'), 'a')
 	FILE.sync = true
@@ -14,7 +15,7 @@ module QARound
 	# What an error is, without the words of the game: run.mjs keeps only its
 	# class, the unknown name and the places.
 	def self.error(where, e)
-		places = (e.backtrace || []).reject { |l| l =~ /<internal/ }.first(3).join(' < ')
+		places = (e.backtrace || []).reject { |l| l =~ /<internal/ }[0, 3].join(' < ')
 		note('error', "#{where}\t#{e.class}\t#{e.message.to_s[0, 300]}\t#{places}")
 	end
 end
@@ -25,7 +26,7 @@ Thread.new do
 	at = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), '../qa/stack.txt')
 	loop do
 		sleep 8
-		File.write(at, (main.backtrace || []).reject { |l| l =~ /<internal/ }.first(14).join(' < '))
+		File.write(at, (main.backtrace || []).reject { |l| l =~ /<internal/ }[0, 14].join(' < '))
 	rescue StandardError
 	end
 end
