@@ -9556,6 +9556,190 @@ module RetrodexOutline
 end
 # <<< retrodex-outline
 
+# >>> retrodex-badge (tested by modules/retrodex-engine/test/retrodex_badge_test.rb)
+# "Fancy Badges" by Luka S.J. (Xenoverse, Opalo, Pokemon Z, Gadir and others)
+# turns a badge around when the player gets it. For each frame it asks the
+# engine for some 670 copies one point wide: a frame every half a second on an
+# iPhone. Here the two pictures of a frame are put together in memory, with the
+# engine's own rules for stretching, cutting and mixing, and given to it whole.
+module RetrodexBadge
+	FRAME = /^[ \t]*badge_f\.bitmap\.clear[ \t]*\r?\n.*?(?=^[ \t]*zoom_x -= 0\.050\*k\*speed)/m
+	CLEARS = /\A(?:[ \t]*(?:badge_f\.bitmap|badge_s\.bitmap|temp|side_temp)\.clear[ \t]*\r?\n){4}/
+	SETUP = /\A[ \t]*points = [^\n]*\n[ \t]*ratio1 = [^\n]*\n[ \t]*ratio2 = [^\n]*\n/
+	# The lines of a frame without spaces and remarks: only this very code.
+	KNOWN = 0xa990f579
+
+	class << self
+		def fix(src)
+			return nil if !src.is_a?(String) || !src.include?('badge_s.bitmap.stretch_blt') || src.include?('RetrodexBadge')
+			require 'zlib' unless defined?(Zlib)
+			out = src.gsub(FRAME) do |code|
+				next code unless Zlib.crc32(code.b.gsub(/#[^\n]*/n, '').gsub(/\s+/n, '')) == KNOWN
+				clears = code[CLEARS]
+				rest = code[clears.size..-1]
+				setup = rest[SETUP]
+				"#{setup}    unless RetrodexBadge.draw([front, back, side], width_side, badge_f.bitmap, badge_s.bitmap, points, ratio1, ratio2, zoom_x, isBack, reverse, offset)\n" \
+					"#{clears}#{rest[setup.size..-1]}    end\n"
+			end
+			out == src ? nil : out
+		end
+
+		# The front (or back) and the edge of the badge, at this point of its turn.
+		# false: not drawn, the game does it.
+		def draw(panels, side, face, edge, points, tall, tall2, zoom, is_back, reverse, offset)
+			return false unless [*panels, face, edge].all? { |b| whole?(b) }
+			read(panels) unless @panels && @panels.zip(panels).all? { |a, b| a.equal?(b) }
+			full = face.height
+			@side = side
+			return false unless face.width == @w && edge.width == @w && edge.height == full && offset >= 0 && @h + offset.to_i <= full
+			face.raw_data = face_points(@rows[is_back ? 1 : 0], full, tall, zoom, reverse, offset.to_i)
+			edge.raw_data = edge_points(full, points, tall, tall2, zoom, reverse, offset)
+			true
+		end
+
+		private
+
+		def whole?(bitmap)
+			bitmap.respond_to?(:raw_data) && bitmap.respond_to?(:raw_data=) && !(bitmap.respond_to?(:mega?) && bitmap.mega?) &&
+				!(bitmap.respond_to?(:animated?) && bitmap.animated?) && !(bitmap.respond_to?(:hires) && bitmap.hires)
+		end
+
+		def read(panels)
+			@w, @h = panels[0].width, panels[0].height
+			@rows = panels.map { |b| b.raw_data.unpack('V*').each_slice(b.width).to_a }
+				@blank = ("\0" * (@w * 4)).b
+			@strips = {}
+			@spans = {}
+			@panels = panels
+		end
+
+		def single(value)
+			[value].pack('e').unpack1('e')
+		end
+
+		# Where a stretched copy lands once the engine has cut what falls outside:
+		# [first point, the source's point for each of them]. nil: nowhere.
+		# A negative length is a copy seen in a mirror (the badge edge-on).
+		def span(from, to, size, room)
+			if to < 0
+				start, map = span(from + to, -to, size, room)
+				return map && [start, map.map { |i| size - 1 - i }]
+			end
+			key = [from, to, size, room]
+			return @spans[key] if @spans.key?(key)
+			@spans[key] = begin
+				first, count, start, length = 0, size, from, to
+				gone = to == 0
+				if !gone && !(from >= 0 && from + to < room)
+					if from >= room || from + to < 0
+						gone = true
+					else
+						s, s_len, d, d_len = from, to, 0.0, size.to_f
+						over = from + to - room
+						if over > 0
+							cut = single(single(over / s_len.to_f) * d_len)
+							s_len -= over
+							d_len = single(d_len - cut)
+						end
+						if s < 0
+							cut = single(single(s / s_len.to_f) * d_len)
+							s_len += s
+							s = 0
+							d = single(d - cut)
+							d_len = single(d_len + cut)
+						end
+						start, length, first, count = s, s_len, d.round, d_len.round
+						gone = length == 0 || count == 0
+					end
+				end
+				gone ? nil : [start, Array.new(length) { |i| first + (2 * i + 1) * count / (2 * length) }]
+			end
+		end
+
+		# Columns next to each other that are stretched alike, stretched together.
+		def columns(rows, full, first, last)
+			runs = []
+			(first...last).each do |x|
+				at = yield(x)
+				runs.last && runs.last[2] == at ? runs.last[1] += 1 : runs << [x, 1, at]
+			end
+			lines = Array.new(full) { @blank[0, first * 4] }
+			runs.each do |x, n, (y, height)|
+				start, map = span(y, height, rows.size, full)
+				none = @blank[0, n * 4]
+				lines.each_with_index do |line, i|
+					source = map && i >= start && map[i - start]
+					row = source && rows[source]
+					line << (row ? row.byteslice(x * 4, n * 4) : none)
+				end
+			end
+			tail = @blank[0, (@w - last) * 4]
+			lines.each { |line| line << tail }
+			lines.join
+		end
+
+		def face_points(panel, full, tall, zoom, reverse, offset)
+			w = @w * zoom
+			x = (@w - w) * 0.5 - (reverse ? @side * (1.0 - zoom) : 0).floor
+			start, map = span((reverse ? x.ceil : x.floor).to_i, w.to_i, @w, @w)
+			return @blank * full unless map
+			left = @blank[0, start * 4]
+			right = @blank[0, (@w - start - map.size) * 4]
+			rows = Array.new(full)
+			panel.each_with_index { |row, y| rows[y + offset] = left + row.values_at(*map).pack('V*') + right }
+			columns(rows, full, start, start + map.size) do |c|
+				h = full * tall[c]
+				[((full - h) * 0.5).floor, h.to_i]
+			end
+		end
+
+		def edge_points(full, points, tall, tall2, zoom, reverse, offset)
+			rows = Array.new(@h)
+			x = ((@w - @w * zoom) * 0.5).floor
+			width = (@side * (1.0 - zoom)).ceil
+			first, last = @w, 0
+			y2 = -1
+			@h.times do |y|
+				next unless (ends = points[y])
+				y2 += 1
+				done = []
+				ends.each do |at|
+					o = reverse ? (at * zoom).floor : (at * zoom).ceil
+					start, map = span(x + o - width + (reverse ? 0 : 2), width, @side, @w)
+					next unless map
+					finish = start + map.size
+					strip = (@strips[[map, y2]] ||= @rows[2][y2].values_at(*map).pack('V*'))
+					row = (rows[y] ||= @blank.dup)
+					strip = mixed(strip, row.byteslice(start * 4, strip.bytesize)) if done.any? { |a, b| a < finish && start < b }
+					row[start * 4, strip.bytesize] = strip
+					done << [start, finish]
+					first = start if start < first
+					last = finish if finish > last
+				end
+			end
+			return @blank * full if first >= last
+			columns(rows, full, first, last) do |c|
+				at = (((reverse ? @w - 1 - c : c) / @w.to_f) * @side).floor
+				h = (@h * tall[c] * tall2[at]).ceil
+				[(((@h - h) * 0.5).floor + offset).to_i, h]
+			end
+		end
+
+		# A copy over points already drawn, as the engine's shader mixes them.
+		def mixed(over, under)
+			over.unpack('V*').zip(under.unpack('V*')).map do |s, d|
+				a, b = s >> 24, d >> 24
+				next s if a == 255 || b == 0
+				next d if a == 0
+				rest = b * (255 - a) / 255.0
+				sum = a + rest
+				[0, 8, 16].inject(sum.round << 24) { |v, k| v | ((((s >> k & 255) * a + (d >> k & 255) * rest) / sum).round << k) }
+			end.pack('V*')
+		end
+	end
+end
+# <<< retrodex-badge
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # >>> retrodex-steady-waiter (tested by modules/retrodex-engine/test/retrodex_steady_waiter_test.rb)
 # Elite Battle: DX (Re:Union and others) paces its battle animations by the
@@ -9817,6 +10001,10 @@ module RetrodexEssentialsFixes
 		RetrodexOutline.fix(src)
 	end
 
+	def self.fix_badge(src)
+		RetrodexBadge.fix(src)
+	end
+
 	def self.fix_map_ground(src)
 		RetrodexMapLayer.fix(src)
 	end
@@ -9833,6 +10021,7 @@ module RetrodexEssentialsFixes
 		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
+		[:fix_badge, 'badge turned around in one go'],
 		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
 		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
 		[:fix_commands_with_help, 'command window closes its message state'],
