@@ -135,6 +135,11 @@ module QA
 			# Uranium counts the time played from here (the title screen sets them).
 			$totalPlayTime ||= 0
 			$loadTime ||= Time.now.to_i
+			# Uranium: 0 is no save yet, its page of the saves gives the number.
+			if $PokemonSystem.respond_to?(:lastsave=) && $PokemonSystem.lastsave == 0
+				$PokemonSystem.lastsave = 1
+				QARound.note('info', "save: number 1, #{Object.instance_method(:pbSave).parameters.inspect}")
+			end
 			ok = trace.enable { save_game }
 			hidden[0, 5].each { |e| QARound.error('save, hidden by the game', e) } unless ok
 			if defined?(SaveData)
