@@ -26,7 +26,7 @@ Thread.new do
 	at = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), '../qa/stack.txt')
 	loop do
 		sleep 8
-		File.write(at, (main.backtrace || []).reject { |l| l =~ /<internal/ }[0, 14].join(' < '))
+		File.write(at, (main.backtrace || []).reject { |l| l =~ /<internal/ }[0, 60].join(' < '))
 	rescue StandardError
 	end
 end

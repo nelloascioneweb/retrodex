@@ -20,5 +20,5 @@ const GAMES = {
   'pokemon-void': { name: 'void', bmap: 2, more: 'wild: %i[TERRADUA CORELET], mn: 5,', own: ['void.rb'] },
 };
 /** The parts of a round, with the minutes each may take. */
-const PARTS = [['start', 6], ['maps', 25], ['reopen', 6], ['play', 45]];
+const PARTS = [['start', 12], ['maps', 25], ['reopen', 12], ['play', 45]];
 export const gameOf = (slug) => ({ parts: PARTS, name: slug, more: '', early: [], late: [], own: [], ...GAMES[slug] });

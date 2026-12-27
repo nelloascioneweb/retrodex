@@ -208,7 +208,7 @@ async function run(part, folder, minutes) {
     gone = engine() ? 0 : gone + 1;
     if (/^done\t/m.test(raw)) end = 'done';
     else if (gone > 2) end = 'the game closed';
-    else if (Date.now() - moved > 300_000) end = 'the game hangs';
+    else if (Date.now() - moved > (part === 'start' || part === 'reopen' ? 600_000 : 300_000)) end = 'the game hangs';
     else if (Date.now() - started > minutes * 60_000) end = 'the time ended';
   }
   const at = raw.split('\n').filter((l) => /^(at|cur|page)\t/.test(l)).at(-1)?.replace('\t', ' ') ?? 'nothing yet';
@@ -220,7 +220,7 @@ async function run(part, folder, minutes) {
     problem(`${part}: ${end}${part === 'start' ? '' : ` at ${at}`}`);
     why();
     const stack = sh(`cat ${QA}/stack.txt 2>/dev/null || true`).trim();
-    if (stack) console.log(`the scripts were at: ${stack.split(' < ').map(place).join(' < ')}`);
+    if (stack) console.log(`the scripts were at: ${stack.split(' < ').filter((l, i) => !i || !l.includes('win32_wrap')).slice(0, 16).map(place).join(' < ')}`);
   }
   sh(`am force-stop ${APP}`);
 }

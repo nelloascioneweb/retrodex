@@ -2,12 +2,13 @@
 # engine/ios/test/compat/ingame do the work; here no picture is kept, only what
 # it looked like, and the words of the game are only counted.
 
-# Until the tools start, the confirm button is pressed every now and then: some
-# games ask for the language before their first scene (Unbreakable Ties).
+# Until the new game is ready, the confirm button is pressed every now and then:
+# some games ask for the language before their first scene (Unbreakable Ties),
+# or something when a game starts (Copper).
 module QAConfirm
 	%i[trigger? press? repeat?].each do |m|
 		define_method(m) do |b, *rest|
-			next super(b, *rest) if $qa_started || $qa_pre_frames.to_i % 30 != 0
+			next super(b, *rest) if $qa_ready || $qa_pre_frames.to_i % 30 != 0
 			b == (Input.const_get(:C) rescue nil) || %i[C USE].include?(b.to_s.to_sym) || super(b, *rest)
 		end
 	end
@@ -29,6 +30,13 @@ module QA
 				QARound.note('error', "#{CFG[:parts][0]} stopped\t#{$1}\t#{$2}\t#{$3}") if text =~ /([A-Z]\w*(?:::\w+)*): (.*) @ (.*)\z/m
 				QARound.note('done', 'stopped')
 			end
+		end
+
+		alias_method :round_setup, :setup_game
+		def setup_game
+			round_setup
+		ensure
+			$qa_ready = true
 		end
 
 		def heard_cur(text)
@@ -125,6 +133,8 @@ module QA
 		end
 
 		def save_game
+			# Copper keeps many saves, each with its name.
+			return Game.save('File A') if defined?(SaveData) && SaveData.respond_to?(:get_newest_save_slot)
 			return Game.save if defined?(Game) && Game.respond_to?(:save)
 			pbSave
 		end
@@ -193,7 +203,7 @@ module QA
 		# Battles, menus and the rest: each result is told as soon as y_play.rb
 		# writes it, so that a round cut short still says how far it got.
 		if method_defined?(:part_play)
-			WAIT = 300 # seconds for one battle or one menu
+			WAIT = 200 # seconds for one battle or one menu
 
 			def told(msg)
 				tag, what, = msg.chomp.split("\t", 3)
