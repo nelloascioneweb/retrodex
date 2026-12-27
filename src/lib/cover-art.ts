@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { Platform } from 'react-native';
+
 import { canManageArt, downloadArt, type InstalledGame } from '../../modules/retrodex-engine';
 
 /**
@@ -17,8 +19,9 @@ const RETRY_MS = 3 * 24 * 3600 * 1000;
 type Image = { url: string; width: number; height: number; author?: { name?: string } };
 type ArtState = Record<string, { tried: number; index: number; id?: number }>;
 
+/** Not on iPhone and iPad: the App Store wants rights on third-party pictures (5.2). */
 export function onlineArtAvailable(): boolean {
-  return canManageArt();
+  return canManageArt() && Platform.OS !== 'ios';
 }
 
 async function api<T>(path: string): Promise<T[]> {

@@ -1,9 +1,9 @@
 # Retrodex – Privacy Policy
 
-_Last updated: 27 December 2026 (how smooth the games are)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
+_Last updated: 27 December 2026 (iPhone and iPad)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
 
 Retrodex is a free, open-source app (GPL v3) for playing games made with
-RPG Maker XP that you already own. It is developed by niohammer as a hobby
+RPG Maker XP, GBA and DS games that you already own. It is developed by niohammer as a hobby
 project. This page explains which data the app sends over the internet and why.
 
 ## In short
@@ -29,12 +29,12 @@ Retrodex sends a technical report so the problem can be fixed. A report contains
 - what you write, if you choose "Report a problem" in a game's menu (this one is sent even with automatic reports turned off);
 - the name of the game folder, the game title and the name of the translation patch, if any;
 - the versions of the app, of the update and of the game engine;
-- the phone model (for example "OPPO CPH2659") and the Android version (on a PC, only the Windows version);
+- the phone model (for example "OPPO CPH2659" or "iPhone13,3") and the version of Android, iOS or iPadOS (on a PC, only the Windows version);
 - a random installation ID, created by the app, that is not linked to you,
-  your Google account or your phone's hardware identifiers.
+  your Google or Apple account or your phone's hardware identifiers.
 
 Reports **never** contain your saves, game files, name, e-mail, contacts,
-location or Google account. They are sent over an encrypted connection (HTTPS)
+location, Google or Apple account. They are sent over an encrypted connection (HTTPS)
 and stored in a database hosted by Supabase, which processes them on our behalf.
 Only the developer can read them. Reports are used only to fix bugs and are
 never sold or shared with anyone.
@@ -46,6 +46,7 @@ You can turn error reports off at any time in **Settings → Error reports**.
 To show a cover for your games, Retrodex sends the **game title** to our server,
 which looks it up on [SteamGridDB](https://www.steamgriddb.com/) and returns the
 pictures. Only the title is sent. You can also pick a cover from your phone instead.
+From version 0.2.23 the app for iPhone and iPad does not do this search.
 
 ### 3. Players online counter (optional)
 
@@ -65,8 +66,8 @@ it off in **Settings → Players online → Count me too**; the counter stays vi
 ### 4. App updates
 
 Retrodex checks for small updates of the app (Expo EAS Update). The update server
-receives the app version and the platform (Android), as with any app download.
-The Google Play version is updated by Google Play.
+receives the app version and the platform (Android or iOS), as with any app download.
+New versions come from Google Play or the App Store, if you got Retrodex there.
 
 The Windows and Mac apps look on GitHub for newer versions and corrections and download
 them from there. GitHub receives only what any download sends, such as the IP address.
@@ -142,7 +143,8 @@ If you had already turned error reports off, this starts turned off too.
 - **Internet**: error reports, how smooth the games are, players online counter, cover art, updates and, if you sign in, cloud saves.
 - **Notifications**: asked only if you want to know when a problem you had is fixed or a new version is out.
 - **Vibration**: feedback of the on-screen buttons.
-- Games, patches and covers are chosen by you with Android's file picker; the app
+- **Bluetooth** (iPhone and iPad): only to connect wireless game controllers.
+- Games, patches and covers are chosen by you with the system's file picker; the app
   has no access to your other files.
 
 ## Children
@@ -152,7 +154,7 @@ data from them.
 
 ## Deleting your data
 
-Retrodex (on Google Play: "Retrodex: Retro RPG Player") keeps on its side only the
+Retrodex (on Google Play and the App Store: "Retrodex: Retro RPG Player") keeps on its side only the
 error reports described above, the daily totals of how smooth the games are (which cannot be
 traced back to anyone), for at most 3 hours the anonymous code of the
 players counter, if you said yes to notifications the code of your phone and, if you
@@ -186,10 +188,10 @@ new date.
 
 # Informativa sulla privacy (italiano)
 
-_Ultimo aggiornamento: 27 dicembre 2026 (fluidità dei giochi)_
+_Ultimo aggiornamento: 27 dicembre 2026 (iPhone e iPad)_
 
 Retrodex è un'app gratuita e open source (GPL v3) per giocare ai giochi creati con
-RPG Maker XP che possiedi già. È sviluppata da niohammer come progetto amatoriale.
+RPG Maker XP e ai giochi GBA e DS che possiedi già. È sviluppata da niohammer come progetto amatoriale.
 Questa pagina spiega quali dati l'app invia su internet e perché.
 
 ## In breve
@@ -217,12 +219,12 @@ problema. Contiene:
 - quello che scrivi tu, se scegli «Segnala un problema» nel menu di un gioco (parte anche con i rapporti automatici spenti);
 - il nome della cartella del gioco, il titolo del gioco e il nome dell'eventuale patch di traduzione;
 - le versioni dell'app, dell'aggiornamento e del motore di gioco;
-- il modello del telefono (per esempio "OPPO CPH2659") e la versione di Android (su PC solo la versione di Windows);
+- il modello del telefono (per esempio "OPPO CPH2659" o "iPhone13,3") e la versione di Android, iOS o iPadOS (su PC solo la versione di Windows);
 - un codice di installazione casuale, creato dall'app, non collegato a te, al tuo
-  account Google o agli identificativi del telefono.
+  account Google o Apple o agli identificativi del telefono.
 
 I rapporti **non** contengono mai salvataggi, file dei giochi, nome, e-mail,
-contatti, posizione o account Google. Viaggiano su connessione cifrata (HTTPS) e
+contatti, posizione, account Google o Apple. Viaggiano su connessione cifrata (HTTPS) e
 sono conservati in un database ospitato da Supabase, che li tratta per nostro
 conto. Solo lo sviluppatore può leggerli. Servono solo a correggere gli errori e
 non vengono mai venduti né condivisi.
@@ -234,7 +236,7 @@ Puoi disattivarli in qualsiasi momento in **Impostazioni → Rapporti di errore*
 Per mostrare la copertina dei giochi, Retrodex invia il **titolo del gioco** al
 nostro server, che la cerca su [SteamGridDB](https://www.steamgriddb.com/) e
 restituisce le immagini. Viene inviato solo il titolo. Puoi anche scegliere una
-copertina dal telefono.
+copertina dal telefono. Dalla versione 0.2.23 l'app per iPhone e iPad non fa questa ricerca.
 
 ### 3. Contatore dei giocatori online (facoltativo)
 
@@ -255,8 +257,8 @@ contatore resta visibile.
 ### 4. Aggiornamenti
 
 Retrodex controlla i piccoli aggiornamenti dell'app (Expo EAS Update). Il server
-riceve la versione dell'app e la piattaforma (Android), come per qualsiasi
-download. La versione del Google Play si aggiorna tramite Google Play.
+riceve la versione dell'app e la piattaforma (Android o iOS), come per qualsiasi
+download. Le versioni nuove arrivano da Google Play o dall'App Store, se hai preso Retrodex lì.
 
 Le app per Windows e Mac cercano su GitHub versioni più recenti e correzioni e le
 scaricano da lì. GitHub riceve solo ciò che ogni download invia, come l'indirizzo IP.
@@ -332,7 +334,8 @@ fluidità dei giochi**. Se avevi già spento i rapporti di errore, parte spenta 
 - **Internet**: rapporti di errore, fluidità dei giochi, contatore dei giocatori online, copertine, aggiornamenti e, se accedi, salvataggi nel cloud.
 - **Notifiche**: chieste solo se vuoi sapere quando un problema che hai avuto è risolto o esce una nuova versione.
 - **Vibrazione**: risposta dei tasti sullo schermo.
-- Giochi, patch e copertine li scegli tu con il selettore file di Android; l'app
+- **Bluetooth** (iPhone e iPad): solo per collegare i controller senza fili.
+- Giochi, patch e copertine li scegli tu con il selettore file del sistema; l'app
   non accede agli altri tuoi file.
 
 ## Minori
@@ -341,7 +344,7 @@ Retrodex non è rivolta ai minori di 13 anni e non raccoglie consapevolmente i l
 
 ## Cancellazione dei dati
 
-Retrodex (sul Google Play: "Retrodex: Retro RPG Player") conserva solo i rapporti di
+Retrodex (su Google Play e App Store: "Retrodex: Retro RPG Player") conserva solo i rapporti di
 errore descritti sopra, i totali giornalieri della fluidità dei giochi (che non si possono
 ricondurre a nessuno), per al massimo 3 ore il codice anonimo del contatore dei
 giocatori, se hai detto sì alle notifiche il codice del tuo telefono e, se hai fatto

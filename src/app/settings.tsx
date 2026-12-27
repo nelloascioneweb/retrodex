@@ -8,6 +8,7 @@ import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet,
 import { canPlayUpright, canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
+import { PRIVACY_URL } from '@/cloud/config';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Screen } from '@/components/screen';
@@ -220,6 +221,9 @@ export default function SettingsScreen() {
         <InfoRow label={t('settings.license')} value="GPL v3" />
         <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
+        </Pressable>
+        <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} accessibilityRole="link">
+          <InfoRow label={t('cloud.privacy')} value="↗" divider link />
         </Pressable>
         <ComponentsRows />
       </Card>

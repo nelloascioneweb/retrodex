@@ -612,5 +612,19 @@
       "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included, and GBA and DS games too. Here is everything in one minute.",
       "playTip": "Press ⋯ on a game in the Library for saves, cover and patch. Each game shows its keys the first time. See them again with Fn + F1."
     }
+  },
+  "ios": {
+    "add": {
+      "intro": "You need the game file. If there is a patch (a translation or a modified game), pick that too. Only use files you have the right to use.",
+      "errorRomEncrypted": "The first part of this copy of the ROM is encrypted, as on the cartridge, so the patch can't be applied. The ROM was not changed."
+    },
+    "guide": {
+      "welcomeBody": "Retrodex lets you play the RPG Maker, GBA and DS games you already have on iPhone and iPad, translation patches included. Here is everything in one minute.",
+      "gamesTitle": "You bring the games",
+      "gamesBody": "Retrodex contains no games: you add them, with files you have the right to use. If one doesn't work, tell us and we'll try to fix it.",
+      "downloadTitle": "1. Get the file ready",
+      "downloadBody": "Put the game file in the Files app (.zip, .rar or .7z, or .gba, .gb or .nds), and the patch too if there is one. No need to extract them, Retrodex does it.",
+      "downloadWarn": "The file must be on your device: opened straight from a cloud or a chat, it is very slow or won't open."
+    }
   }
 }

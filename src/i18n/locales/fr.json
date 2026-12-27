@@ -615,5 +615,19 @@
       "welcomeBody": "Avec Retrodex, tu joues sur Mac à tes fan games préférés, même avec les patchs de traduction, et aux jeux GBA et DS. Je t'explique tout en une minute.",
       "playTip": "Clique sur ⋯ sur un jeu de la Bibliothèque pour les sauvegardes, la jaquette et le patch. Chaque jeu te montre ses touches la première fois. Revois-les avec Fn + F1."
     }
+  },
+  "ios": {
+    "add": {
+      "intro": "Il te faut le fichier du jeu. S'il y a un patch (une traduction ou un jeu modifié), choisis-le aussi. Utilise uniquement des fichiers que tu as le droit d'utiliser.",
+      "errorRomEncrypted": "Le début de cette copie de la ROM est chiffré, comme sur la cartouche, et le patch ne peut pas être appliqué. La ROM n'a pas été modifiée."
+    },
+    "guide": {
+      "welcomeBody": "Avec Retrodex, tu joues sur iPhone et iPad aux jeux RPG Maker, GBA et DS que tu as déjà, même avec des patchs de traduction. Je t'explique tout en une minute.",
+      "gamesTitle": "Les jeux, c'est toi qui les ajoutes",
+      "gamesBody": "Retrodex ne contient aucun jeu : tu les ajoutes, avec des fichiers que tu as le droit d'utiliser. Si l'un d'eux ne marche pas, dis-le-nous et nous essaierons de le corriger.",
+      "downloadTitle": "1. Prépare le fichier",
+      "downloadBody": "Mets le fichier du jeu dans l'app Fichiers (.zip, .rar ou .7z, ou .gba, .gb ou .nds), et le patch s'il y en a un. Pas besoin de les extraire, Retrodex s'en charge.",
+      "downloadWarn": "Le fichier doit être sur l'appareil : ouvert directement depuis un cloud ou une discussion, il est très lent ou ne s'ouvre pas."
+    }
   }
 }
