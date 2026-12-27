@@ -29,6 +29,12 @@ NSString *RetrodexPadText(NSString *key);
 // "Put the buttons (and the screens of a DS game, or the picture of an upright one) back as they were?"; done runs once they are.
 UIAlertController *RetrodexPadRestoreAlert(NSString *kind, void (^done)(void), void (^_Nullable cancelled)(void));
 
+// A picture in place of a game, for this page opened from the Settings, where
+// no game runs: screen 0 is a map, screen 1 the touch screen of a DS. width and
+// height are those of the game, in its own pixels. The Android twin is
+// com/mkxpz/gamepad/SampleGame.java, with the same drawing.
+UIImage *RetrodexSampleGame(int width, int height, int screen);
+
 @interface RetrodexPadEditor : UIView
 - (instancetype)initWithFrame:(CGRect)frame onClose:(void (^)(void))onClose;
 // Opens on this layout (its buttons where the app puts them), or goes on with

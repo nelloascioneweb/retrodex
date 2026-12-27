@@ -286,15 +286,33 @@ static CGFloat RetrodexGameScale(CGSize size)
   double _shape;              // upright: how high the game's picture is, for one of width
   retrodex::DsScreens _pictureHome; // upright: the picture where the app puts it, in _area
   retrodex::DsScreens _placed;      // and where it is
+  UIImageView *_sample;             // from the Settings: a picture in place of the game
+  void (^_onSetupClose)(void);      // and what closes the page there
 }
 
-- (instancetype)init
+- (instancetype)init { return [self initUpright:RetrodexGameLauncher.upright]; }
+
+// From the Settings (RetrodexGamepad setupViewUpright:onClose:): no game runs,
+// the page opens at once and closing it closes all.
+- (instancetype)initForSetupUpright:(BOOL)upright onClose:(void (^)(void))onClose
+{
+  if ((self = [self initUpright:upright])) {
+    _onSetupClose = [onClose copy];
+    _hasSpeed = YES; // most games have the speed button: it has its place too
+    _sample = [[UIImageView alloc] initWithImage:RetrodexSampleGame(640, 480, 0)];
+    _sample.layer.magnificationFilter = kCAFilterNearest;
+    [self insertSubview:_sample atIndex:0];
+  }
+  return self;
+}
+
+- (instancetype)initUpright:(BOOL)upright
 {
   if ((self = [super initWithFrame:CGRectZero])) {
     self.backgroundColor = UIColor.clearColor;
     self.multipleTouchEnabled = YES;
     self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _upright = RetrodexGameLauncher.upright;
+    _upright = upright;
     _shape = 0.75;
     _dpad = [RetrodexPadDPad new];
     _a = [[RetrodexPadButton alloc] initWithLabel:@"A" scancode:kScanC round:YES];
@@ -529,6 +547,12 @@ static CGFloat RetrodexGameScale(CGSize size)
     RetrodexGamepadView *me = weak;
     if (!me) return;
     me->_editor = nil;
+    if (me->_onSetupClose) {
+      void (^close)(void) = me->_onSetupClose;
+      me->_onSetupClose = nil;
+      close();
+      return;
+    }
     me->_menuButton.enabled = YES;
     for (UIView *v in me.keys) v.hidden = NO;
     [me setNeedsLayout];
@@ -537,6 +561,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     RetrodexGamepadView *me = weak;
     if (!me) return;
     me->_placed = screens;
+    [me placeSample];
     [RetrodexGamepad placePicture];
   };
   [self addSubview:_editor];
@@ -546,6 +571,21 @@ static CGFloat RetrodexGameScale(CGSize size)
 - (void)showEditor
 {
   [_editor showKind:self.kind layout:_home area:_area screens:_upright ? &_pictureHome : nullptr];
+}
+
+// From the Settings: the sample picture where a game's would be, upright in
+// its place and sideways in the middle, as big as fits.
+- (void)placeSample
+{
+  if (!_sample)
+    return;
+  CGRect r = self.picture;
+  if (!_upright) {
+    CGSize all = self.bounds.size;
+    CGFloat w = MIN(all.width, all.height / _shape);
+    r = CGRectMake((all.width - w) / 2, (all.height - w * _shape) / 2, w, w * _shape);
+  }
+  _sample.frame = r;
 }
 
 - (void)restoreButtons
@@ -680,7 +720,12 @@ static CGFloat RetrodexGameScale(CGSize size)
       if (("|" + pair + "|").find("|SPEED|") != std::string::npos) _speed.hidden = YES;
   }
   // The page goes on with what is not saved yet, and shows the picture there.
-  [self showEditor];
+  // From the Settings it opens by itself, once the buttons have their places.
+  if (_onSetupClose && !_editor)
+    [self moveButtons];
+  else
+    [self showEditor];
+  [self placeSample];
   [RetrodexGamepad placePicture];
 }
 
@@ -689,6 +734,11 @@ static CGFloat RetrodexGameScale(CGSize size)
 #pragma mark - Attaching to the game window
 
 @implementation RetrodexGamepad
+
++ (UIView *)setupViewUpright:(BOOL)upright onClose:(void (^)(void))onClose
+{
+  return [[RetrodexGamepadView alloc] initForSetupUpright:upright onClose:onClose];
+}
 
 static NSTimer *sTimer;
 static __weak RetrodexGamepadView *sView;

@@ -60,6 +60,18 @@ public class RetrodexEngineModule: Module {
         }
         // RETRODEX_TEST_UPRIGHT: as with "Upright" chosen in the Settings.
         if env["RETRODEX_TEST_UPRIGHT"] != nil { RetrodexGameLauncher.upright = true }
+        // RETRODEX_TEST_PAD_SETUP = "rpg", "gba" or "ds": "Button and screen
+        // layout" as the Settings open it, once the app is up, with every
+        // button back where the app puts it.
+        if let kind = env["RETRODEX_TEST_PAD_SETUP"], !kind.isEmpty {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            // From nothing: what is kept at the end was saved by this page.
+            let kept = UserDefaults.standard
+            for key in kept.dictionaryRepresentation().keys where key.hasPrefix("retrodex.pad.") { kept.removeObject(forKey: key) }
+            let opened = RetrodexEmulator.openPadSetup(kind, upright: RetrodexGameLauncher.upright, completion: nil)
+            testLog("[retrodex] pad setup \(kind): \(opened ? "opened" : "refused")")
+          }
+        }
         if let auto = env["RETRODEX_AUTOPLAY"], !auto.isEmpty {
           // "@imported" = the game just imported above. Several games, one per
           // line, are started in turn.
@@ -161,6 +173,12 @@ public class RetrodexEngineModule: Module {
     // The choice in the Settings, told before each start.
     Function("setUpright") { (on: Bool) in
       RetrodexGameLauncher.upright = on
+    }
+
+    // "Button and screen layout" from the Settings: the page a game's menu
+    // opens, for the games of a kind ("rpg", "gba", "ds"), with no game running.
+    Function("openPadSetup") { (kind: String, upright: Bool) in
+      DispatchQueue.main.async { _ = RetrodexEmulator.openPadSetup(kind, upright: upright, completion: nil) }
     }
 
     Function("launchGame") { (path: String) in
