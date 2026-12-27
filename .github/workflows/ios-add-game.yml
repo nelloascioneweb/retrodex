@@ -61,8 +61,11 @@ jobs:
           # Or this branch's own, when ios-check.yml has built one: for a change to the native
           # part, run this again once that build is done.
           ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-simulator-app&per_page=100" \
-            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0].id")
+            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0] | \"\(.id) \(.workflow_run.head_branch) \(.workflow_run.head_sha)\"")
+          read -r ID FROM BUILT <<< "$ID"
           [ "$ID" != null ] || { echo "::error::run ios-check.yml on main first"; exit 1; }
+          # An app built before a native part it needs hides what the tests look for.
+          echo "::notice::the native part is the one of $FROM, commit ${BUILT:0:7}"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > app.zip
           unzip -q app.zip && mv Retrodex.app.tar.gz js/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
