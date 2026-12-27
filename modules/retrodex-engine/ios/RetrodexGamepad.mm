@@ -270,6 +270,8 @@ static CGFloat RetrodexGameScale(CGSize size)
 @interface RetrodexGamepadView : UIView
 // Upright: where the game's picture goes in this view; empty with the phone on its side.
 @property (nonatomic, readonly) CGRect picture;
+// From the Settings, where no game runs: see setupViewUpright:onClose:.
+- (instancetype)initForSetupUpright:(BOOL)upright onClose:(void (^)(void))onClose;
 @end
 
 @implementation RetrodexGamepadView {
@@ -574,7 +576,7 @@ static CGFloat RetrodexGameScale(CGSize size)
 }
 
 // From the Settings: the sample picture where a game's would be, upright in
-// its place and sideways in the middle, as big as fits.
+// its place and sideways in the middle, as big as a game is.
 - (void)placeSample
 {
   if (!_sample)
@@ -582,7 +584,8 @@ static CGFloat RetrodexGameScale(CGSize size)
   CGRect r = self.picture;
   if (!_upright) {
     CGSize all = self.bounds.size;
-    CGFloat w = MIN(all.width, all.height / _shape);
+    // Smaller on an iPad, as the game is there.
+    CGFloat w = MIN(all.width, all.height / _shape) * RetrodexGameScale(all);
     r = CGRectMake((all.width - w) / 2, (all.height - w * _shape) / 2, w, w * _shape);
   }
   _sample.frame = r;

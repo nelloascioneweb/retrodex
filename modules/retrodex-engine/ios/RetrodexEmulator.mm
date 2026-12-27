@@ -1254,6 +1254,13 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 // is in its place and the page is open; closing it closes the screen.
 @property (nonatomic) BOOL setup;
 @property (nonatomic) BOOL setupUpright; // the player's choice in the Settings
+@property (nonatomic, readonly) BOOL isDS;
+// The other games, when the player chose to hold the phone upright.
+@property (nonatomic, readonly) BOOL isUpright;
+@end
+
+@interface RetrodexEmulator ()
++ (UIWindow *)appWindow;
 @end
 
 @interface RetrodexEmuWindow : UIWindow
@@ -1294,7 +1301,6 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 - (BOOL)isDS { return [_system isEqualToString:@"nds"]; }
 // "Button and screen layout" from the Settings, for the RPG Maker games.
 - (BOOL)isRPG { return _setup && [_system isEqualToString:@"rpg"]; }
-// The other games, when the player chose to hold the phone upright.
 - (BOOL)isUpright { return !self.isDS && (_setup ? _setupUpright : RetrodexGameLauncher.upright); }
 // The player can move the picture: the two screens of a DS, the one of an upright game.
 - (BOOL)placesScreens { return self.isDS || self.isUpright; }
