@@ -326,6 +326,19 @@ class SpeedTest < Minitest::Test
     assert_equal 3, RetrodexSpeed.speed
   end
 
+  def test_on_a_computer_f_is_only_the_speed
+    Input.down = [0x46, :F, 0x74]
+    assert Input.pressex?(0x46), 'on a phone nothing changes'
+    $RETRODEX_DESKTOP = true
+    refute Input.pressex?(0x46)
+    refute Input.pressex?(:F)
+    assert Input.pressex?(0x74)
+    Graphics.update
+    assert_equal 2, RetrodexSpeed.speed
+    Input.text_input = true
+    assert Input.pressex?(:F), 'a letter of a name'
+  end
+
   # Old Essentials read the keys of a name themselves (This Gym of Mine).
   def test_a_letter_of_a_name_typed_the_old_way
     $RETRODEX_DESKTOP = true

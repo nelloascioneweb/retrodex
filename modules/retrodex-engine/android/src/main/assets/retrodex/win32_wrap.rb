@@ -552,6 +552,7 @@ def common_keystate(vkey)
 		pressed = state_pressed(states, scan)
 	end
 
+	pressed = false if pressed && RetrodexSpeed.takes?(vkey)
 	return pressed ? 1 : 0
 end
 
@@ -10960,6 +10961,12 @@ module RetrodexSpeed
 			pressed
 		end
 
+		# On a computer F is the key of the speed: many games also use a registered
+		# item with it, which stays on F5. A name still gets its letter.
+		def takes?(key)
+			$RETRODEX_DESKTOP && (key == 0x46 || key == :F) && @ready && available? && !typing? ? true : false
+		end
+
 		# One frame of the game. true: the engine must not draw it.
 		def frame
 			ENV[SHOWN] = '1x' if @ticks == 0 && available?
@@ -11076,6 +11083,11 @@ module RetrodexSpeed
 			end
 			Input.singleton_class.class_eval do
 				define_method(:repeat?) { |button, *args| RetrodexSpeed.repeat?(button, args) }
+				%i[pressex? triggerex? repeatex?].each do |name|
+					next unless method_defined?(name)
+					engine = instance_method(name)
+					define_method(name) { |key, *args| engine.bind(self).call(key, *args) && !RetrodexSpeed.takes?(key) }
+				end
 			end
 			@ready = true
 		rescue Exception => e
