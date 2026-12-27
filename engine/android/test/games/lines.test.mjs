@@ -28,8 +28,8 @@ const error = 'error\tplay\tTypeError\tx\t';
 assert.equal(compare([...good, ...gather(error)], list).red.length, 1);
 assert.equal(compare([...good, ...gather(error)], `${list}\n~ ${gather(error)[0]}`).red.length, 0);
 assert.deepEqual(compare([...good, 'fix: Opalo: Y: changed'], list).news, ['fix: Opalo: Y: changed']);
-// A battle or two that end late are only told, three are red.
-const plays = (n, end) => [1, 2, 3, 4].map((i) => `step: play battle_${i}: ${i <= n ? end : 'done'}`);
+// A third of the battles and menus that end late are only told, more are red.
+const plays = (n, end) => [1, 2, 3, 4, 5, 6].map((i) => `step: play battle_${i}: ${i <= n ? end : 'done'}`);
 const late = (n) => compare(plays(n, 'not finished in its time'), propose(plays(0)));
 assert.deepEqual([late(2).missing.length, late(2).red.length, late(2).news.length], [0, 0, 2]);
 assert.equal(late(3).missing.length, 3);

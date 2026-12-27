@@ -64,10 +64,12 @@ export function compare(lines, expected) {
     else if (l.startsWith('~ ')) may.add(l.slice(2).trim());
   }
   const got = new Set(lines);
-  // The machines are not all as fast: one or two battles that end late are only
-  // told, more of them are no longer a slow machine.
+  // The machines are not all as fast, and a battle is not as long every time:
+  // some that end late are only told, more than a third of what is played are
+  // no longer a slow machine.
+  const played = [...must].filter((l) => LATE.test(l.replace(/: done$/, `: ${TIME}`))).length;
   const late = [...must].filter((l) => LATE.test(l.replace(/: done$/, `: ${TIME}`)) && !got.has(l) && got.has(l.replace(/: done$/, `: ${TIME}`)));
-  const missing = [...must].filter((l) => !got.has(l) && !(late.length <= 2 && late.includes(l)));
+  const missing = [...must].filter((l) => !got.has(l) && !(late.length * 3 <= played && late.includes(l)));
   const extra = lines.filter((l) => !must.has(l) && !may.has(l) && !l.startsWith('info: '));
   const bad = (l) => l.startsWith('error: ') || (l.startsWith('fix: ') && LOST.test(l)) || (l.startsWith('step: ') && !/^step: play \w+: done$/.test(l) && !LATE.test(l));
   return { known: must.size > 0, missing, red: extra.filter(bad), news: extra.filter((l) => !bad(l)) };
