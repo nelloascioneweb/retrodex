@@ -31,6 +31,15 @@ Thread.new do
 	end
 end
 
+# The table being read when nothing more comes: only the names every Essentials has.
+module QARound
+	TABLES = /\A(?:abilities|animations|berry_\w+|connections|encounters|items|map_metadata|messages\w*|metadata|moves|phone|player_metadata|regional_dexes|ribbons|species\w*|town_map|trainer\w*|types|shadow_\w+|dungeon\w*)\.dat\z/i
+	def self.reading(name)
+		base = File.basename(name.to_s)
+		note('reading', base =~ TABLES ? base : 'another file')
+	end
+end
+
 class << System
 	alias_method :qa_round_puts, :puts
 	def puts(*args)

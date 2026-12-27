@@ -7,9 +7,18 @@
 # or something when a game starts (Copper).
 module QAConfirm
 	%i[trigger? press? repeat?].each do |m|
+		engine = Input.singleton_class.instance_method(m)
 		define_method(m) do |b, *rest|
-			next super(b, *rest) if $qa_ready || $qa_pre_frames.to_i % 30 != 0
-			b == (Input.const_get(:C) rescue nil) || %i[C USE].include?(b.to_s.to_sym) || super(b, *rest)
+			# As in start.rb: a game that keeps the old method would come back here.
+			next engine.bind_call(self, b, *rest) if @qa_asking
+			next true if !$qa_ready && $qa_pre_frames.to_i % 30 == 0 &&
+				(b == (Input.const_get(:C) rescue nil) || %i[C USE].include?(b.to_s.to_sym))
+			begin
+				@qa_asking = true
+				super(b, *rest)
+			ensure
+				@qa_asking = false
+			end
 		end
 	end
 end

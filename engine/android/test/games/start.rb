@@ -5,15 +5,23 @@ module QARound
 	QA_DIR = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), '../qa')
 	PART = eval(File.read(File.join(QA_DIR, 'cfg.rb')))[:parts][0]
 
+	# Games that write Input.trigger? again and keep the old one under another
+	# name (Uranium) would come back here for ever: from inside, go straight to
+	# the engine's.
 	module Press
-		def self.now?
-			QARound.press
-		end
 		CONFIRM = [:C, :USE]
 		%i[trigger? press? repeat?].each do |m|
+			engine = Input.singleton_class.instance_method(m)
 			define_method(m) do |b, *rest|
+				next engine.bind_call(self, b, *rest) if @qa_asking
 				hit = b.is_a?(Integer) ? b == QARound.confirm : CONFIRM.include?(b.to_s.to_sym)
-				hit && Press.now? ? true : super(b, *rest)
+				next true if hit && QARound.press
+				begin
+					@qa_asking = true
+					super(b, *rest)
+				ensure
+					@qa_asking = false
+				end
 			end
 		end
 	end
@@ -65,6 +73,7 @@ module QARound
 				want = File.read(File.join(QA_DIR, 'saved.txt')).split("\t") rescue []
 				trainer = (defined?($player) && $player) || $Trainer
 				same = [$game_map.map_id.to_s, trainer.money.to_s] == want
+				note('info', "reopen: map #{$game_map.map_id}, money #{trainer.money}, saved #{want.join(', ')}")
 				note('step', "reopen: the save goes on #{same ? 'from where it was' : 'from ANOTHER place'}")
 			end
 			over
@@ -109,3 +118,12 @@ if defined?(RetrodexKeysPage)
 		end
 	end
 end
+
+# Which table is being read, for a start that never ends.
+module QAReading
+	def load_data(name, *rest)
+		QARound.reading(name) unless $scene
+		super
+	end
+end
+Object.prepend(QAReading)

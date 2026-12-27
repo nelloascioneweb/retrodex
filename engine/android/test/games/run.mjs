@@ -220,6 +220,14 @@ async function run(part, folder, minutes) {
     problem(`${part}: ${end}${part === 'start' ? '' : ` at ${at}`}`);
     why();
     const stack = sh(`cat ${QA}/stack.txt 2>/dev/null || true`).trim();
+    const pid = engine();
+    if (pid) {
+      // What the engine does when its scripts say nothing.
+      console.log('processor and memory:', sh(`top -b -n 1 -p ${pid} | tail -1`).trim().split(/\s+/).slice(4, 11).join(' '));
+      console.log(sh(`debuggerd -b ${pid} 2>/dev/null | grep -E 'lib(mkxp|ruby|SDL)' | head -40 || true`).replace(/^\s*(#\d+) pc (\S+)\s+\S*\/([^/\s]+)/gm, '$1 $2 $3').replace(/\(BuildId.*/g, ''));
+    }
+    const tables = raw.split('\n').filter((l) => l.startsWith('reading\t')).slice(-3).map((l) => l.slice(8));
+    if (tables.length) console.log(`last tables read: ${tables.join(', ')}`);
     if (stack) console.log(`the scripts were at: ${stack.split(' < ').filter((l, i) => !i || !l.includes('win32_wrap')).slice(0, 16).map(place).join(' < ')}`);
   }
   sh(`am force-stop ${APP}`);
