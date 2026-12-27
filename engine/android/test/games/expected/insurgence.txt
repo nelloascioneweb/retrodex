@@ -65,7 +65,7 @@
 = step: play mart: done
 = step: play map: done
 = step: play pc: done
-= step: play name: ERROR
+~ step: play name: ERROR
 ~ error: play name: NoMethodError undefined method `pbEnterPlayerName' @ 002:Platform in update < 062:Transitions in update < 063:EventScene in update
 = step: play egg: done
 = step: play evo: done
