@@ -19,7 +19,7 @@ module QA
 
 		# No picture is kept: only whether there was anything to see.
 		def shot(name)
-			b = Graphics.snap_to_bitmap
+			b = Graphics.qa_snap
 			colors = (0...16).to_a.product((0...12).to_a).map { |x, y| c = b.get_pixel(x * b.width / 16, y * b.height / 12); [c.red.to_i, c.green.to_i, c.blue.to_i] }
 			b.dispose
 			QARound.note('info', "#{CFG[:parts][0]}: picture #{name} is of one colour") if colors.uniq.length == 1

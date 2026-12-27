@@ -151,7 +151,7 @@ function preload(part) {
   const mine = (f) => readFileSync(join(here, f), 'utf8');
   const all = [`$RETRODEX_LANG = 'it'\n$RETRODEX_FIRST_TIME = ${part === 'start'}\n$RETRODEX_KEYS = {}`, mine('before.rb'),
     readFileSync(join(source, 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb'), 'utf8')];
-  if (slug === 'oneshot') all.push(read('qa_core.rb'), read('oneshot.rb'), mine('round_oneshot.rb'));
+  if (slug === 'oneshot') all.push(read('qa_core.rb'), read('x_maps.rb'), read('y_play.rb'), read('oneshot.rb'), mine('round_oneshot.rb'));
   else if (part === 'start' || part === 'reopen') all.push(mine('start.rb'));
   else {
     all.push(...game.early.map(read), read('qa_core.rb'), read('x_maps.rb'), ...game.late.map(read));
