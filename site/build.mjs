@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { site, PAGE_IDS } from './src/pages.js';
-import { PLAY, REPO } from './src/pages-shared.js';
+import { APP_STORE, PLAY, REPO } from './src/pages-shared.js';
 import { LANGS, META, NEWS, SLUGS } from './src/strings.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -43,17 +43,17 @@ const url = (page, lang) => ORIGIN + (link(page, lang) === '/' ? '/' : link(page
 const attr = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 const LOCALES = { it: 'it_IT', en: 'en_US', es: 'es_ES', fr: 'fr_FR' };
 // The words the browser needs for its own windows; everything else is already in the page.
-const CLIENT = /^(close|yours|getFor|btnIos|install|dl|discord|dex|meet|online|pad|creatures|hints)/;
+const CLIENT = /^(close|yours|getFor|btnIos|install|dl|dex|meet|online|pad|creatures|hints)/;
 const GAME = /^(story|getApp)$/;
 
 function data(page, lang, s) {
   const [title, description] = META[page][LANGS.indexOf(lang)];
   const app = {
     '@type': 'SoftwareApplication', '@id': `${ORIGIN}/#app`, name: 'Retrodex', url: url('home', lang), description: META.home[LANGS.indexOf(lang)][1],
-    applicationCategory: 'GameApplication', operatingSystem: ['Android', ...(release.files.win ? ['Windows'] : []), ...(release.files.mac ? ['macOS'] : [])].join(', '),
+    applicationCategory: 'GameApplication', operatingSystem: ['Android', 'iOS', 'iPadOS', ...(release.files.win ? ['Windows'] : []), ...(release.files.mac ? ['macOS'] : [])].join(', '),
     softwareVersion: release.version, datePublished: '2026-12-16', dateModified: news.d, downloadUrl: url('scarica', lang), installUrl: PLAY, releaseNotes: url('novita', lang),
     screenshot: `${ORIGIN}/img/library-${lang}.webp`, image: `${ORIGIN}/icon-512.png`, inLanguage: LANGS, isAccessibleForFree: true,
-    license: 'https://www.gnu.org/licenses/gpl-3.0.html', offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' }, author: { '@id': `${ORIGIN}/#author` }, sameAs: [REPO, PLAY],
+    license: 'https://www.gnu.org/licenses/gpl-3.0.html', offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' }, author: { '@id': `${ORIGIN}/#author` }, sameAs: [REPO, PLAY, APP_STORE],
   };
   const graph = [
     { '@type': 'WebSite', '@id': `${ORIGIN}/#site`, name: 'Retrodex', url: `${ORIGIN}/`, inLanguage: LANGS, publisher: { '@id': `${ORIGIN}/#author` } },
@@ -112,7 +112,7 @@ ${['client', 'pages-shared', 'sprites', 'world', ...(page === 'home' ? ['game', 
 <footer>${s.footer(page)}</footer>
 <dialog id="box"></dialog>
 <div id="wipe" aria-hidden="true"></div>
-<script type="application/json" id="text">${JSON.stringify({ ...words, discord: release.discord }).replaceAll('<', '\\u003c')}</script>
+<script type="application/json" id="text">${JSON.stringify(words).replaceAll('<', '\\u003c')}</script>
 <script type="module" src="/js/${stamp}/live.js"></script>
 </body>
 </html>

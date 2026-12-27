@@ -24,9 +24,9 @@ function render(top) {
   const s = site({ lang, release: next ? after : release, link, asset: (p) => p.slice(1) });
   document.documentElement.lang = lang;
   document.querySelector('header').innerHTML = s.header(page);
-  document.querySelector('main').innerHTML = s.page(page).replaceAll('#scarica#ios', '#scarica');
+  document.querySelector('main').innerHTML = s.page(page);
   document.querySelector('footer').innerHTML = s.footer(page);
-  mount(s.text, { discord: release.discord, device, preview: true, go: (to) => { location.hash = to; } });
+  mount(s.text, { device, preview: true, go: (to) => { location.hash = to; } });
   pick('#pvpage').value = page; pick('#pvdevice').value = device;
   if (top) scrollTo(0, 0);
 }

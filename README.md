@@ -25,7 +25,7 @@
 | Platform | State |
 | --- | --- |
 | Android (64-bit) | On [Google Play](https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex) and as an [APK](https://github.com/nelloascioneweb/retrodex/releases/latest) |
-| iPhone and iPad | Closed test on TestFlight |
+| iPhone and iPad | On the App Store |
 | Windows (64-bit) and Mac (macOS 12 or later) | [Installer and disk image](https://github.com/nelloascioneweb/retrodex/releases/latest) |
 
 ## What it does

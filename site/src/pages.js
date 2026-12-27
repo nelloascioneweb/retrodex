@@ -1,10 +1,12 @@
 // Every page as text. The build uses it to write the site, the preview to draw it in the browser.
-import { icon, MAIL, PLAY, POLICY, REPO } from './pages-shared.js';
+import { APP_STORE, icon, MAIL, PLAY, POLICY, REPO } from './pages-shared.js';
 import { COMPONENTS, CREDITS } from './credits.js';
 import { CREATURES } from './sprites.js';
 import { FAQ, LANGS, LANG_NAMES, NEWS, SLUGS, textIn } from './strings.js';
 
 const PLATFORMS = ['play', 'apk', 'win', 'mac', 'ios'];
+// Width of each store badge at 48 pixels of height, in the order of LANGS.
+const BADGES = { 'app-store': [144, 144, 144, 152], 'google-play': [162, 162, 162, 162] };
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const outside = 'target="_blank" rel="noopener"';
 
@@ -42,7 +44,7 @@ export function site({ lang, release, link, asset }) {
   function button(p) {
     const label = t('btn' + cap(p));
     if (p === 'play') return `<a class="btn quiet" href="${PLAY}" ${outside}>${label}</a>`;
-    if (p === 'ios') return `<a class="btn quiet" href="${to('scarica')}#ios" data-get="ios">${label}</a>`;
+    if (p === 'ios') return `<a class="btn quiet" href="${APP_STORE}" ${outside}>${label}</a>`;
     return files[p] ? `<a class="btn quiet" href="${files[p].url}" data-get="${p}">${label}</a>` : `<span class="btn off">${t('soon')}</span>`;
   }
   const card = (h) => (p) => `<li class="card" data-platform="${p}"><span class="tile">${icon(p)}</span>
@@ -190,16 +192,21 @@ export function site({ lang, release, link, asset }) {
     <button class="btn quiet burger" id="burger" aria-expanded="false" aria-controls="drawer">${t('menu')}</button>
     <div id="drawer" hidden>${[['home', 'navHome'], ['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}${picker(page, 'lang2')}</div>`;
 
+  // The stores' own badges, unchanged. Apple asks for its badge first, Google for one at least as tall.
+  const badge = (store, address, key) => `<a href="${address}" ${outside}><img src="${asset(`/img/badges/${store}-${lang}.svg`)}" width="${BADGES[store][i]}" height="48" alt="${t(key)}" loading="lazy" decoding="async"></a>`;
+  const stores = `<div class="stores" role="group" aria-label="${t('footStores')}">${badge('app-store', APP_STORE, 'badgeIos')}${badge('google-play', PLAY, 'badgePlay')}</div>`;
+
   const footer = (page) => `${scene('camp', 400, 90)}
     <div class="ground"><div class="wrap">
       <div class="cols">
         <div>${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>
-          <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button></div>
+          <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button>
+          ${stores}</div>
         <div><h2>${t('footSite')}</h2>${[['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
         <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['assistenza', 'supTitle'], ['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>
       </div>
       <nav class="langs" aria-label="${t('language')}">${LANGS.map((l, n) => `<a href="${link(known(page), l)}" hreflang="${l}" lang="${l}" ${l === lang ? 'aria-current="true"' : ''}>${LANG_NAMES[n]}</a>`).join('')}</nav>
-      <p class="legal">${t('footLegal')}</p><p class="legal">${t('footMade')}</p>
+      <p class="legal">${t('footLegal')}</p><p class="legal">${t('footBrands')}</p><p class="legal">${t('footMade')}</p>
     </div></div>`;
 
   return { header, footer, page: (id) => PAGES[id](), questions, text, t };

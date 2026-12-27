@@ -18,6 +18,7 @@ for (const [path, page] of pages) {
   if (all(page, /(<h1)/g).length !== 1) bad('needs exactly one h1');
   if (/undefined|NaN|\{[a-z]\}|Pok[eé]mon/.test(page.replace(/<(script|style)[^>]*>.*?<\/\1>/gs, ''))) bad('unfinished text or a name we do not use');
   for (const img of all(page, /(<img[^>]*>)/g)) if (!/ alt="/.test(img) || !/ width="/.test(img)) bad(`image without alt or size: ${img}`);
+  if (/"https:\/\/apps\.apple\.com\/app\/id(?!\d{9,}")/.test(page)) bad('the App Store link has no app number: set APP_STORE in src/pages-shared.js');
   let level = 0;
   for (const h of all(page, /<h([1-6])/g).map(Number)) { if (h > level + 1) bad(`heading jumps from h${level} to h${h}`); level = h; }
   for (const to of all(page, / (?:href|src)="(\/[^"]*)"/g)) {

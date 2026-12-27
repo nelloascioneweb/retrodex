@@ -17,8 +17,8 @@ if (root.dataset.page === 'persi' && LANGS.includes(here) && here !== root.lang)
 }
 
 const { mount } = await import('./client.js');
-const { discord, ...words } = JSON.parse(document.querySelector('#text').textContent);
-mount(words, { discord, go(url) { store('retrodex.lang', 'chosen'); location.href = url; } });
+const words = JSON.parse(document.querySelector('#text').textContent);
+mount(words, { go(url) { store('retrodex.lang', 'chosen'); location.href = url; } });
 
 // Offer the visitor's language, never force it: search engines must see every page.
 const SUGGEST = { it: 'Leggi questa pagina in italiano', en: 'Read this page in English', es: 'Lee esta página en español', fr: 'Lire cette page en français' };
