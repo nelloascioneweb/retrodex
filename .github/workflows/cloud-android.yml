@@ -183,7 +183,8 @@ jobs:
           name: buttons-pictures
           path: cloud/phone-test/pictures
           if-no-files-found: ignore
-  # RPG Maker and GBA games with the phone upright (Settings, "Games screen").
+  # RPG Maker and GBA games with the phone upright (Settings, "Games screen"), and
+  # "Button and screen layout" opened from there without a game.
   upright:
     needs: [app, ds-rom]
     runs-on: ubuntu-latest
@@ -218,7 +219,9 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           emulator-options: -no-snapshot -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none -dns-server 127.0.0.1
-          script: node cloud/phone-test/upright.mjs phone-test.apk hello.gba RetrodexDS.nds
+          script: |
+            node cloud/phone-test/upright.mjs phone-test.apk hello.gba RetrodexDS.nds
+            node cloud/phone-test/pad-setup.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

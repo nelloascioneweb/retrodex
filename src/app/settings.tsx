@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canPlayUpright, canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
+import { canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDirectory, isEngineAvailable, isMac, openPadSetup } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
@@ -78,6 +78,9 @@ export default function SettingsScreen() {
     isReportingEnabled().then(setReports);
     isGamesUpright().then(setUpright);
   }, []);
+
+  // "Button and screen layout": the kinds of games to pick from, shown under the button.
+  const [padKinds, setPadKinds] = useState(false);
 
   const chooseUpright = (value: boolean) => {
     setUpright(value);
@@ -158,6 +161,29 @@ export default function SettingsScreen() {
               </Pressable>
             ))}
             <Text style={[styles.folderBody, styles.rowDivider, styles.listNote]}>{t('settings.gamesScreenBody')}</Text>
+            {canSetUpPad() && (
+              <View style={styles.padSetup}>
+                <Button
+                  label={t('settings.padSetup')}
+                  variant={padKinds ? 'secondary' : 'primary'}
+                  onPress={() => setPadKinds((open) => !open)}
+                />
+              </View>
+            )}
+            {padKinds &&
+              (['rpg', 'gba', 'ds'] as const).map((kind) => (
+                <Pressable
+                  key={kind}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setPadKinds(false);
+                    openPadSetup(kind, upright);
+                  }}
+                  style={[styles.row, styles.rowDivider]}>
+                  <Text style={styles.rowLabel}>{t(`settings.padSetupKind.${kind}`)}</Text>
+                  <Text style={styles.rowChevron}>›</Text>
+                </Pressable>
+              ))}
           </Card>
         </>
       )}
@@ -546,6 +572,8 @@ const styles = StyleSheet.create({
   rowDivider: { borderTopWidth: 1, borderTopColor: Colors.border },
   listNote: { paddingVertical: Spacing.sm + 4 },
   rowLabel: { color: Colors.text, fontSize: 16 },
+  rowChevron: { color: Colors.textSecondary, fontSize: 20 },
+  padSetup: { paddingBottom: Spacing.sm + 4 },
   rowValue: { color: Colors.textSecondary, fontSize: 16 },
   link: { color: Colors.accent },
   shrink: { flexShrink: 1, paddingRight: Spacing.sm },
