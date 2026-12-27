@@ -172,6 +172,7 @@ export function site({ lang, release, link, asset }) {
       <section class="band pale"><div class="wrap">
         <h2>${t('credParts')}</h2><p class="lead">${t('credPartsText')}</p>
         <div class="parts">${COMPONENTS.map((g) => `<div><h3>${t(g.group)}</h3><ul>${g.items.map((c) => `<li><a href="${c.url}" ${outside}>${c.name}</a><span>${c.by}</span><span>${c.license}</span></li>`).join('')}</ul></div>`).join('')}</div>
+        <p class="fine">${t('credBrands')}</p>
       </div></section>`,
 
     persi: () => `

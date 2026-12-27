@@ -190,6 +190,7 @@ export const STRINGS = {
   credApp: ['App e caratteri', 'App and fonts', 'App y fuentes', 'App et polices'],
   credSite: ['Caratteri del sito', 'Fonts on this site', 'Fuentes del sitio', 'Polices du site'],
   credEnd: ['E grazie a te che giochi', 'And thank you for playing', 'Y gracias a ti por jugar', 'Et merci à toi qui joues'],
+  credBrands: ['Apple, il logo Apple, App Store, iPhone, iPad, Mac e macOS sono marchi di Apple Inc., registrati negli Stati Uniti e in altri Paesi. Google Play e il logo di Google Play sono marchi di Google LLC.', 'Apple, the Apple logo, App Store, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. Google Play and the Google Play logo are trademarks of Google LLC.', 'Apple, el logotipo de Apple, App Store, iPhone, iPad, Mac y macOS son marcas comerciales de Apple Inc., registradas en EE. UU. y otros países. Google Play y el logotipo de Google Play son marcas de Google LLC.', 'Apple, le logo Apple, App Store, iPhone, iPad, Mac et macOS sont des marques d’Apple Inc., déposées aux États-Unis et dans d’autres pays. Google Play et le logo Google Play sont des marques de Google LLC.'],
   credOpen: ['Il codice è aperto, licenza GPL v3', 'The code is open, GPL v3 licence', 'El código es abierto, licencia GPL v3', 'Le code est ouvert, licence GPL v3'],
 
   lostTitle: ['Questa strada finisce qui', 'The road ends here', 'El camino termina aquí', 'La route s’arrête ici'],
