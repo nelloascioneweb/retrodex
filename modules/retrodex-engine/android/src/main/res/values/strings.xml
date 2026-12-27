@@ -45,7 +45,7 @@
     <string name="emu_quick_loaded">Quick state loaded</string>
     <string name="emu_quick_none">No quick state yet: touch the save button first</string>
     <string name="emu_slot_quick">Quick</string>
-    <string name="emu_slot_quick_before">Quick, %1$d before</string>
+    <string name="emu_slot_quick_before">Quick −%1$d</string>
     <string name="emu_undo_load">Undo the last load</string>
     <string name="emu_load_undone">Back to before the load</string>
     <string name="emu_quick_keys_on">Quick state buttons: on</string>

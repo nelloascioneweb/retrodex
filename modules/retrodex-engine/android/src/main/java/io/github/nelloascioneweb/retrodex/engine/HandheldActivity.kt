@@ -585,23 +585,23 @@ class HandheldActivity : Activity() {
       Mode.GBA_PORTRAIT, Mode.DS_PORTRAIT -> speedButton(162 * w / 380f, h - 140 * w / 380f, w / 380f, 56f)
       Mode.DS_LANDSCAPE -> speedButton(w - 105 * h / 380f, 136 * h / 380f, h / 380f, 60f)
     }
-    // The menu, which the Back gesture opens too, and the two of the quick state:
-    // at the outer edges, far from the buttons pressed without looking.
+    // The menu where the iPhone has it (the Back gesture opens it too), and the two
+    // of the quick state at the outer edges, far from the buttons pressed without looking.
     when (mode) {
       Mode.GBA -> {
         val s = h / 380f
-        menuButton(32 * s, 60 * s, s)
+        menuButton(w / 2 - 15 * s, 4 * s, s)
         quickButtons(14 * s, w - 58 * s, 104 * s, 44 * s, 40 * s)
       }
       Mode.GBA_PORTRAIT, Mode.DS_PORTRAIT -> {
         val s = w / 380f
         val y = h - (780f - DS_BUTTONS_TOP) * s
-        menuButton(160 * s, y + 2 * s, s)
+        menuButton(w / 2 - 15 * s, y, s)
         quickButtons(106 * s, w - 146 * s, y, 40 * s, 30 * s)
       }
       Mode.DS_LANDSCAPE -> {
         val s = h / 380f
-        menuButton(w - 120 * s, 88 * s, s)
+        menuButton(w - 90 * s, 92 * s, s)
         quickButtons(118 * s, w - 54 * s, 12 * s, 40 * s, 30 * s, loadY = 84 * s)
       }
     }
@@ -738,11 +738,11 @@ class HandheldActivity : Activity() {
 
   private fun menuButton(x: Float, y: Float, s: Float) {
     val b = GamepadButton(this)
-    b.setBackgroundResource(R.drawable.gamepad_button_square)
+    b.setBackgroundResource(R.drawable.gamepad_button_circle)
     b.setForegroundResource(R.drawable.gamepad_menu)
     b.contentDescription = getString(R.string.emu_menu)
     b.setOnKeyUpListener { openMenu() }
-    placed.add(Placed(PadLayout.MENU, b, x, y, 60 * s, 26 * s))
+    placed.add(Placed(PadLayout.MENU, b, x, y, 30 * s, 30 * s))
   }
 
   /** Save at the left and load at the right, unless the player turned them off in the menu. */

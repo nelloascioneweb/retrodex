@@ -3,11 +3,11 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="128dp"
     android:height="128dp"
-    android:viewportWidth="295"
+    android:viewportWidth="128"
     android:viewportHeight="128"
 >
     <path
-        android:pathData="M117,40L178,40M117,64L178,64M117,88L178,88"
+        android:pathData="M42,45L86,45M42,64L86,64M42,83L86,83"
         android:strokeColor="#ffffff"
         android:strokeWidth="9"
         android:strokeLineCap="round"

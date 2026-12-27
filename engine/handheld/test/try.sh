@@ -84,6 +84,17 @@ s="$work/sàve ñ gba-hello"
 play gba-5 gba sram.gba "wait 60;key Escape;wait 5;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;key Return;wait 10;quit"
 cmp "$work/còpie gba-sram"/[0-9]*/game.sav "$work/sàve ñ gba-sram/game.sav" || fail "no copy before loading a state"
 
+# F5 and F8: the last three quick states stay, apart from the slots of the menu, and the moment
+# before a load can be taken back from the menu, in this run of the game only.
+play gba-6 gba hello.gba "wait 60;key F5;wait 20;key F5;wait 20;key F5;wait 20;key F5;wait 20;key F8;wait 20;shot $work/quick-loaded.png;key Escape;wait 5;shot $work/menu-undo.png;key Down;key Down;key Return;wait 5;shot $work/load-quick.png;key Escape;key Down;key Down;key Down;key Return;wait 20;shot $work/undone.png;quit"
+s="$work/sàve ñ gba-hello"
+for n in 1 2 3; do [ -s "$s/rapid-$n.state" ] && [ -s "$s/rapid-$n.png" ] || fail "no quick state $n"; done
+[ ! -e "$s/rapid-4.state" ] || fail "a fourth quick state"
+[ -s "$s/state-2.state" ] || fail "a quick state took a slot of the menu"
+[ -s "$s/before-load.state" ] || fail "the moment before the load is not kept"
+play gba-7 gba hello.gba "wait 60;quit"
+[ ! -e "$s/before-load.state" ] || fail "the way back of another run is still there"
+
 play nds-1 nds RetrodexDS.nds "wait 240;down C;touch 0.5 0.75;wait 30;shot $work/nds-touch.png;release;up C;size 1100 620;wait 60;shot $work/nds-wide.png;key Tab;wait 60;shot $work/nds-swap.png;wait 1000;quit"
 grep -q "fps=" "$work/nds-1.log" || fail "no speed"
 ! grep -qE "undefined ARM|abort" "$work/nds-1.log" || fail "the DS emulator runs the program wrong"

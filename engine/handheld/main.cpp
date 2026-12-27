@@ -53,6 +53,9 @@
 using std::string;
 
 static const int SLOTS = 3;
+// The quick states of F5 and F8, as slots after those of the menu: the last one,
+// which F8 loads, and the two before it. The same files as on the phones.
+static const int QUICKS = 3, QUICK = SLOTS + 1;
 static const int THUMB = 320;
 static const Uint32 AUTOSAVE_MS = 2 * 1000;
 
@@ -85,6 +88,15 @@ static bool writeFile(const string &path, const void *data, size_t size) {
 #endif
   if (!ok) unlink(part.c_str());
   return ok;
+}
+
+/** Takes the place of the file that was there; false without the file to move. */
+static bool moveFile(const string &from, const string &to) {
+#ifdef _WIN32
+  return MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+  return rename(from.c_str(), to.c_str()) == 0;
+#endif
 }
 
 static time_t fileTime(const string &path) {
@@ -779,9 +791,19 @@ static const char *t(const char *key) {
       {"replaceTitle", {"Sostituire lo slot %d?", "Replace slot %d?", "¿Reemplazar la ranura %d?", "Remplacer l’emplacement %d ?"}},
       {"replace", {"Sostituisci", "Replace", "Reemplazar", "Remplacer"}},
       {"cancel", {"Annulla", "Cancel", "Cancelar", "Annuler"}},
-      {"restart", {"Ricomincia da capo", "Start over", "Empezar de nuevo", "Recommencer"}},
-      {"restartTitle", {"Ricominciare il gioco?", "Start the game over?", "¿Empezar el juego de nuevo?", "Recommencer le jeu ?"}},
-      {"restartBody", {"I salvataggi e gli slot restano come sono", "Your saves and the slots stay as they are", "Tus partidas y las ranuras se quedan como están", "Tes sauvegardes et les emplacements restent tels quels"}},
+      {"restart", {"Riavvia il gioco", "Restart the game", "Reiniciar el juego", "Redémarrer le jeu"}},
+      {"restartTitle", {"Riavviare il gioco?", "Restart the game?", "¿Reiniciar el juego?", "Redémarrer le jeu ?"}},
+      {"restartBody", {"Riparte dal titolo, come spegnere e riaccendere la console", "Back to the title screen, like turning the console off and on", "Vuelve al título, como apagar y encender la consola", "Retour à l’écran titre, comme éteindre et rallumer la console"}},
+      {"restartBody2", {"Il salvataggio fatto nel gioco e gli slot restano", "Your in-game save and the slots stay", "Tu partida guardada y las ranuras se quedan", "Ta sauvegarde du jeu et les emplacements restent"}},
+      {"quickSave", {"Salva stato rapido", "Save quick state", "Guardar estado rápido", "Sauvegarder l’état rapide"}},
+      {"quickLoad", {"Carica stato rapido", "Load quick state", "Cargar estado rápido", "Charger l’état rapide"}},
+      {"quickSaved", {"Stato rapido salvato. F8 lo ricarica", "Quick state saved. F8 loads it", "Estado rápido guardado. F8 lo carga", "État rapide sauvegardé. F8 le charge"}},
+      {"quickLoaded", {"Stato rapido caricato", "Quick state loaded", "Estado rápido cargado", "État rapide chargé"}},
+      {"quickNone", {"Nessuno stato rapido: premi prima F5", "No quick state yet: press F5 first", "Aún no hay estado rápido: pulsa antes F5", "Pas encore d’état rapide : appuie d’abord sur F5"}},
+      {"slotQuick", {"Rapido", "Quick", "Rápido", "Rapide"}},
+      {"slotQuickBefore", {"Rapido −%d", "Quick −%d", "Rápido −%d", "Rapide −%d"}},
+      {"undoLoad", {"Annulla l’ultimo caricamento", "Undo the last load", "Deshacer la última carga", "Annuler le dernier chargement"}},
+      {"loadUndone", {"Sei tornato a prima del caricamento", "Back to before the load", "Has vuelto a antes de la carga", "Tu es revenu à avant le chargement"}},
       {"resumed", {"Ripreso da dove eri. Esc: menu e comandi", "Back where you left off. Esc: menu and controls", "Has vuelto a donde lo dejaste. Esc: menú", "De retour là où tu étais. Échap : menu"}},
       {"resumedPad", {"Ripreso da dove eri. Levetta destra premuta: menu", "Back where you left off. Click the right stick: menu", "Has vuelto a donde lo dejaste. Pulsa el stick derecho: menú", "De retour là où tu étais. Clic du stick droit : menu"}},
       {"finishing", {"Finisco di salvare la partita…", "Finishing your save…", "Terminando de guardar la partida…", "Fin de la sauvegarde en cours…"}},
@@ -857,6 +879,7 @@ class Window {
     std::function<void()> action;
     bool on = true;
     int slot = 0;
+    bool lastOfRow = false; // a card: the next one starts a row
     SDL_Rect box = {0, 0, 0, 0};
   };
 
@@ -877,7 +900,8 @@ class Window {
   bool keysOnly = false; // the page of the keys opened over the game, not from the menu
   int chosen = 0, replacing = 0;
   std::vector<Item> items;
-  Slot slots[SLOTS + 1];
+  Slot slots[SLOTS + QUICKS + 1];
+  bool canUndoLoad = false; // before-load.state is of this run
   string toast;
   Uint32 toastUntil = 0;
   int stickX = 0, stickY = 0;
@@ -912,11 +936,20 @@ class Window {
     toast = text;
     toastUntil = SDL_GetTicks() + ms;
   }
-  string stateFile(int slot) const { return gSaves + (slot == 1 ? "/quick.state" : "/state-" + std::to_string(slot) + ".state"); }
-  string pictureFile(int slot) const { return gSaves + "/state-" + std::to_string(slot) + ".png"; }
+  string stateFile(int slot) const {
+    if (slot >= QUICK) return gSaves + "/rapid-" + std::to_string(slot - SLOTS) + ".state";
+    return gSaves + (slot == 1 ? "/quick.state" : "/state-" + std::to_string(slot) + ".state");
+  }
+  string pictureFile(int slot) const {
+    return gSaves + (slot >= QUICK ? "/rapid-" + std::to_string(slot - SLOTS) : "/state-" + std::to_string(slot)) + ".png";
+  }
+  /** The moment before the last state was loaded, to go back to after a wrong press. Only of this run of the game. */
+  string beforeLoadFile() const { return gSaves + "/before-load.state"; }
+  string slotName(int slot) const { return slot == QUICK ? string(t("slotQuick")) : slot > QUICK ? t("slotQuickBefore", slot - QUICK) : t("slot", slot); }
   void readSlots();
   void saveState(int slot);
   void loadState(int slot);
+  void loadFrom(const string &file, const string &done, bool undo = false);
   string when(time_t time) const;
   bool shot(const string &file);
   void runScript();
@@ -1102,7 +1135,7 @@ string Window::when(time_t time) const {
 }
 
 void Window::readSlots() {
-  for (int s = 1; s <= SLOTS; s++) {
+  for (int s = 1; s <= SLOTS + QUICKS; s++) {
     Slot &slot = slots[s];
     if (slot.picture) SDL_DestroyTexture(slot.picture);
     slot = Slot();
@@ -1130,6 +1163,8 @@ void Window::show(Page p) {
       items.push_back({t("continue"), [this] { show(Page::None); }});
       items.push_back({t("save"), [this] { show(Page::Save); }});
       items.push_back({t("load"), [this] { show(Page::Load); }});
+      if (canUndoLoad && fileTime(beforeLoadFile()))
+        items.push_back({t("undoLoad"), [this] { loadFrom(beforeLoadFile(), t("loadUndone"), true); }});
       // The menu stays: the next press is the next speed.
       items.push_back({t("speed", gSpeed), [this] {
         changeSpeed();
@@ -1159,9 +1194,14 @@ void Window::show(Page p) {
     case Page::Save:
     case Page::Load:
       readSlots();
-      for (int s = 1; s <= SLOTS; s++) {
+      // To load: first the quick states of F5, when there are, in a row of their own.
+      for (int n = p == Page::Load ? 0 : QUICKS; n < QUICKS + SLOTS; n++) {
+        const int s = n < QUICKS ? QUICK + n : n - QUICKS + 1;
+        if (s >= QUICK && !slots[s].time) continue;
+        if (s == 1 && !items.empty()) items.back().lastOfRow = true;
         Item i;
         i.slot = s;
+        i.lastOfRow = s == SLOTS;
         i.on = p == Page::Save || slots[s].time;
         i.action = [this, s, p] {
           if (p == Page::Load) loadState(s);
@@ -1370,6 +1410,8 @@ void Window::drawMenu() {
       if (k.badge == "R") keys.back() = {"L / R", keys.back().second + " / " + k.key};
       else keys.push_back({k.what, k.key});
     }
+    keys.push_back({t("quickSave"), "F5"});
+    keys.push_back({t("quickLoad"), "F8"});
     keys.push_back({t("full"), "F11"});
     keys.push_back({t("keys"), KEYS_KEY});
     keys.push_back({"Menu", pad ? t("stickR") : "Esc"});
@@ -1381,8 +1423,10 @@ void Window::drawMenu() {
   const bool note = page == Page::Restart;
   // Closer together when the window is low: the DS has many.
   const int row = keys.empty() ? 0 : std::min(u * 2, (h - u * 9) / (int)keys.size());
-  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + (note ? u * 5 / 2 : 0) + u;
-  bh += cards ? cardH + gap + line : (int)items.size() * (line + gap / 2);
+  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + (note ? u * 4 : 0) + u;
+  int cardRows = 0;
+  for (const Item &it : items) cardRows += it.lastOfRow;
+  bh += cards ? cardRows * (cardH + gap) + line : (int)items.size() * (line + gap / 2);
   SDL_Rect box = {(w - bw) / 2, std::max(0, (h - bh) / 2), bw, bh};
   ui.panel(box, 0x1B1340, 0x5B3FD9);
   ui.text(title, w / 2, box.y + u * 2, u * 5 / 4, 0xFFFFFF, Ui::Center, bw - u * 2);
@@ -1395,7 +1439,8 @@ void Window::drawMenu() {
   if (!keys.empty()) y += u;
   if (note) {
     ui.text(t("restartBody"), w / 2, y + u / 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
-    y += u * 5 / 2;
+    ui.text(t("restartBody2"), w / 2, y + u * 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
+    y += u * 4;
   }
   int x = box.x + u;
   for (size_t i = 0; i < items.size(); i++) {
@@ -1414,10 +1459,13 @@ void Window::drawMenu() {
         at.y = view.y + (view.h - at.h) / 2;
         SDL_RenderCopy(renderer, s.picture, nullptr, &at);
       }
-      ui.text(t("slot", it.slot), x + u / 2, view.y + view.h + u, u, it.on ? 0xFFFFFF : 0x6E63A0, Ui::Left, cardW - u);
+      ui.text(slotName(it.slot), x + u / 2, view.y + view.h + u, u, it.on ? 0xFFFFFF : 0x6E63A0, Ui::Left, cardW - u);
       ui.text(s.time ? when(s.time) : string(t("empty")), x + u / 2, view.y + view.h + u * 5 / 2, u * 4 / 5, 0xB9B0E0, Ui::Left, cardW - u);
       x += cardW + gap;
-      if (it.slot == SLOTS) y += cardH + gap;
+      if (it.lastOfRow) {
+        x = box.x + u;
+        y += cardH + gap;
+      }
     } else {
       it.box = {box.x + u, y, bw - u * 2, line};
       ui.panel(it.box, now ? 0x5B3FD9 : 0x261B57, now ? 0x7CFFC4 : 0x261B57);
@@ -1436,6 +1484,13 @@ void Window::saveState(int slot) {
     if (data.empty() || !core.serialize(data.data(), data.size())) data.clear();
     saveCartridge();
   });
+  // The last quick states stay behind the new one: a press at the wrong moment does not lose the good one.
+  if (!data.empty() && slot == QUICK) {
+    for (int older = QUICK + QUICKS - 1; older > QUICK; older--) {
+      if (!moveFile(stateFile(older - 1), stateFile(older))) continue;
+      if (!moveFile(pictureFile(older - 1), pictureFile(older))) unlink(pictureFile(older).c_str());
+    }
+  }
   bool ok = !data.empty() && writeFile(stateFile(slot), data.data(), data.size());
   if (ok) {
     std::vector<uint32_t> pixels;
@@ -1450,20 +1505,33 @@ void Window::saveState(int slot) {
     if (png.empty() || !writeFile(pictureFile(slot), png.data(), png.size())) unlink(pictureFile(slot).c_str());
   }
   show(Page::None);
-  say(ok ? t("saved", slot) : string(t("error")));
+  say(!ok ? string(t("error")) : slot == QUICK ? string(t("quickSaved")) : t("saved", slot));
 }
 
 void Window::loadState(int slot) {
-  std::vector<uint8_t> data;
-  bool ok = readFile(stateFile(slot), data) && !data.empty();
+  if (!fileTime(stateFile(slot))) return say(t(slot == QUICK ? "quickNone" : "none"));
+  loadFrom(stateFile(slot), slot >= QUICK ? string(t("quickLoaded")) : t("loaded", slot));
+}
+
+/** [undo]: back to the moment before the last state was loaded. */
+void Window::loadFrom(const string &file, const string &done, bool undo) {
+  std::vector<uint8_t> data, now;
+  bool ok = readFile(file, data) && !data.empty();
   if (ok) onCore([&] {
     // The save of the game as it was: a copy, in case the state was picked by mistake.
     if (!cartridgeWriting()) saveCartridge();
     keepCopy();
+    // And the moment of now, for "Undo the last load".
+    if (!undo) {
+      now.resize(core.serialize_size());
+      if (now.empty() || !core.serialize(now.data(), now.size())) now.clear();
+    }
     ok = core.unserialize(data.data(), data.size());
   });
+  // Without room the state is loaded all the same, without the way back.
+  if (ok) canUndoLoad = !undo && !now.empty() && writeFile(beforeLoadFile(), now.data(), now.size());
   show(Page::None);
-  say(ok ? t("loaded", slot) : string(t("error")));
+  say(ok ? done : string(t("error")));
 }
 
 // ---------------------------------------------------------------- input
@@ -1516,6 +1584,9 @@ void Window::press(SDL_Keysym key, bool down) {
     }
     if (alt) return;
     if (key.scancode == SDL_SCANCODE_F) return changeSpeed();
+    // Apart from each other and from the keys of the game: neither is pressed by mistake for the other.
+    if (key.scancode == SDL_SCANCODE_F5) return saveState(QUICK);
+    if (key.scancode == SDL_SCANCODE_F8) return loadState(QUICK);
   }
   int b = buttonOf(key.scancode);
   if (b < 0) return;
@@ -1827,6 +1898,8 @@ int main(int argc, char **argv) {
   }
   // Some cores load a state only once they have run.
   for (int i = 0; i < 3; i++) core.run();
+  // Of the run before: its way back is not offered any more.
+  unlink((gSaves + "/before-load.state").c_str());
   const bool resumed = loadResume();
   Window window;
   if (!window.open(resumed)) {

@@ -41,7 +41,7 @@
     <string name="emu_quick_loaded">Stato rapido caricato</string>
     <string name="emu_quick_none">Nessuno stato rapido: tocca prima il tasto per salvare</string>
     <string name="emu_slot_quick">Rapido</string>
-    <string name="emu_slot_quick_before">Rapido, %1$d prima</string>
+    <string name="emu_slot_quick_before">Rapido −%1$d</string>
     <string name="emu_undo_load">Annulla l\'ultimo caricamento</string>
     <string name="emu_load_undone">Sei tornato a prima del caricamento</string>
     <string name="emu_quick_keys_on">Tasti di stato rapido: accesi</string>
