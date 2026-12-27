@@ -32,6 +32,15 @@ read[printed].each do |line|
   end
 end
 
+# game_errors.sh: "... (NoMethodError)" stops the game, unless a finalizer said it.
+left = %w[reopen reopen-err].flat_map do |name|
+  file = File.join(out, 'shots', "#{name}.txt")
+  lines = File.file?(file) ? read[file] : []
+  lines.each_index.select { |i| lines[i] =~ /\([A-Z][A-Za-z:]*Error\)\z/ && (i.zero? || !lines[i - 1].include?('Exception in finalizer')) }
+    .map { |i| error("#{lines[i][/\w+Error\)\z/]} #{lines[i]} #{lines[i + 1, 6].to_a.grep(/:\d+:in /).join(' ')}") }
+end
+counted('stopped while opened again', left)
+
 parts = Dir.glob(File.join(out, 'qa', '*', '*.txt')).group_by { |f| File.basename(f) }
 files = ->(name) { (parts[name] || []).flat_map(&read) }
 counted('battles and menus', files['play.txt'].filter_map { |line|
