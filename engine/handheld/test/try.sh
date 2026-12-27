@@ -107,11 +107,16 @@ fast() { # name system rom least-fps
 fast gba-fast gba hello.gba 150
 fast nds-fast nds RetrodexDS.nds 61
 
-# The first time the page of the controls is over the game: its button starts it, F1 shows it again.
-play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 20;shot $work/first-game.png;key F1;wait 5;shot $work/first-again.png;key F1;wait 20;shot $work/first-back.png;quit" --keys first
-cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the controls"
-! cmp -s "$work/first-keys.png" "$work/first-game.png" || fail "the controls do not go away"
-cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the controls"
+# The first time the page of the controls is over the game: its button starts it. Then F1 is the
+# panel, the small panel, nothing: over the game, which goes on and gets the keys.
+play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 1300;shot $work/first-game.png;key F1;wait 5;shot $work/panel.png;down W;wait 5;shot $work/panel-lit.png;up W;key F1;wait 5;shot $work/panel-small.png;key F1;wait 5;shot $work/reminder.png;wait 1000;shot $work/first-back.png;quit" --keys first
+different() { for a in "${@:2}"; do ! cmp -s "$work/$1.png" "$work/$a.png" || fail "$1 and $a are the same picture"; done; }
+different first-game first-keys panel panel-small reminder
+different panel first-keys panel-lit panel-small
+cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the panel"
+play panel-ds nds RetrodexDS.nds "size 1100 620;wait 60;key F1;wait 5;shot $work/panel-ds.png;down C;wait 60;shot $work/panel-ds-lit.png;up C;key F1;wait 5;shot $work/panel-ds-small.png;size 400 600;wait 60;shot $work/panel-ds-narrow.png;quit"
+play panel-pad gba hello.gba "wait 60;pad on;wait 20;key F1;wait 5;shot $work/panel-pad.png;key F1;wait 5;key F1;wait 5;shot $work/panel-pad-again.png;quit"
+different panel-pad panel panel-small
 play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
 
 # "Report a problem" in the menu: one line for the app, with the console and the ROM's name.

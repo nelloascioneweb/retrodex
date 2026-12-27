@@ -18,7 +18,40 @@ begin
   RetrodexKeysPage.define_singleton_method(:down?) { |_| (ticks += 1).between?(480, 490) }
   Graphics.update
   log << "keys page #{ticks > 480 && !$RETRODEX_FIRST_TIME ? "closed after #{ticks} frames" : "ERROR not shown (#{ticks})"}, brightness #{Graphics.brightness}"
-  320.times do
+  # Then F1, over the game that goes on: the test takes a picture of the screen for
+  # each file it finds, and deletes it.
+  look = lambda do |name|
+    file = File.join(ENV['RETRODEX_SAVE_DIR'], "look-#{name}")
+    File.write(file, '')
+    900.times do
+      Graphics.update
+      Input.update
+      break unless File.exist?(file)
+    end
+    File.delete(file) if File.exist?(file)
+  end
+  4.times { Graphics.update }
+  look['reminder']
+  # As with the keyboard, then with a controller, whatever this computer has; with
+  # the longest texts of a real game.
+  RetrodexControls.singleton_class.send(:alias_method, :real_keyboard?, :keyboard?)
+  RetrodexXeno.singleton_class.send(:alias_method, :real_game?, :game?)
+  RetrodexXeno.define_singleton_method(:game?) { true }
+  lang = $RETRODEX_LANG
+  $RETRODEX_LANG = 'it'
+  want = { 'full' => :full, 'small' => :small, 'none' => nil, 'pad' => :full, 'none again' => nil }
+  want.each do |name, mode|
+    RetrodexControls.define_singleton_method(:keyboard?) { !%w[pad none\ again].include?(name) }
+    RetrodexKeysPanel.cycle
+    Graphics.update
+    corner = Graphics.snap_to_bitmap.get_pixel(480, 100)
+    log << "keys panel #{RetrodexKeysPanel.mode.inspect}#{' ERROR not this one' unless RetrodexKeysPanel.mode == mode}#{' ERROR in the picture of the game' unless corner.red.to_i == 91}#{' ERROR off' if RetrodexKeysPanel.off?}"
+    look[name] if mode
+  end
+  $RETRODEX_LANG = lang
+  RetrodexXeno.singleton_class.send(:alias_method, :game?, :real_game?)
+  RetrodexControls.singleton_class.send(:alias_method, :keyboard?, :real_keyboard?)
+  60.times do
     Graphics.update
     Input.update
   end

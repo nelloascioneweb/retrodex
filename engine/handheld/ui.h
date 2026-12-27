@@ -18,6 +18,11 @@ class Ui {
   void text(const std::string &text, int x, int y, int size, uint32_t color, Align align, int room = 0);
   void fill(SDL_Rect r, uint32_t color);
   void panel(SDL_Rect r, uint32_t color, uint32_t border);
+  /** A see-through box: [alpha] 0 to 255. */
+  void tint(SDL_Rect r, uint32_t color, int alpha);
+  void glass(SDL_Rect r, uint32_t color, int alpha, uint32_t border);
+  /** A key of the keyboard, or a button: round corners and a lower edge. */
+  void cap(SDL_Rect r, uint32_t color, uint32_t edge);
   SDL_Texture *picture(const std::vector<uint8_t> &png, int &w, int &h);
   /** What is written on that key of this keyboard. */
   static std::string keyName(SDL_Scancode key);
