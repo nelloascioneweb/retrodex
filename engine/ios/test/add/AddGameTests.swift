@@ -265,6 +265,11 @@ final class AddGameTests: XCTestCase {
   /// speeds.txt, read by run.sh), turning the phone changes nothing, the
   /// picture moves in "Button and screen layout" and goes back.
   func test8UprightPad() throws {
+    // Held upright, as who plays this way holds it: the game before left the
+    // simulator on its side, and iPadOS 26 then shows an upright app small in
+    // the middle, where the places of the buttons are not the ones it tells.
+    XCUIDevice.shared.orientation = .portrait
+    sleep(2)
     try add("ADD_UPRIGHT_TOUCH", "upright")
     choose(upright: true)
     try picture("upright-settings")
@@ -334,6 +339,11 @@ final class AddGameTests: XCTestCase {
   /// Typing a name with the phone upright: the keyboard opens under the
   /// picture, its letters reach the game (typed.txt) and it closes, three times.
   func test9UprightKeyboard() throws {
+    // Held upright, as who plays this way holds it: the game before left the
+    // simulator on its side, and iPadOS 26 then shows an upright app small in
+    // the middle, where the places of the buttons are not the ones it tells.
+    XCUIDevice.shared.orientation = .portrait
+    sleep(2)
     showKeyboard()
     try add("ADD_UPRIGHT_TYPE", "upright-type")
     choose(upright: true)
