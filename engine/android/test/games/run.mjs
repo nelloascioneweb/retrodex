@@ -227,6 +227,8 @@ async function run(part, folder, minutes) {
 try {
   await install(apk);
   const { folder, info } = await importGame();
+  // The pictures are drawn by the processor here: a quarter of the points, more frames.
+  sh('wm size 540x1200; wm density 210');
   if (info.system) await handheld(folder, info);
   else for (const [part, minutes] of game.parts) await run(part, folder, minutes);
 } catch (e) {
