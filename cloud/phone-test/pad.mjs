@@ -239,7 +239,8 @@ try {
   await turn(0);
   await find(words.pad_save);
   shot('ds-turned-page');
-  hold = await drag([t.now.L.x, t.now.L.y], [t.now.L.x + 90, t.now.L.y + 5]);
+  // Upwards: at its right stands the quick save button.
+  hold = await drag([t.now.L.x, t.now.L.y], [t.now.L.x + 5, t.now.L.y - 90]);
   await hold();
   await back();
   await find(words.pad_save_ask);
