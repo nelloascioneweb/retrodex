@@ -264,7 +264,7 @@ class HandheldActivity : Activity() {
     val core = if (system == "nds") "libmelondsds_libretro.so" else "libmgba_libretro.so"
     val config = SessionConfig(
       coreFilePath = File(applicationInfo.nativeLibraryDir, core).absolutePath,
-      game = SessionConfig.GameSource.Path(rom),
+      game = SessionConfig.GameSource.Path(checkNotNull(rom)), // checked above: only the Settings come without one
       systemDirectory = File(filesDir, "emu/system").apply { mkdirs() }.absolutePath,
       savesDirectory = saveDir.absolutePath,
       variables = coreVariables() + trialVariables(),
