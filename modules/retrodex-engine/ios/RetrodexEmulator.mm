@@ -1296,6 +1296,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   RetrodexPadEditor *_editor; // open while the player moves the buttons
   retrodex::PadLayout _home;  // the buttons where the app puts them
   CGRect _area;               // where _home is in the view
+  BOOL _setupWaited;          // from the Settings, the turn did not come: see relayout
 }
 
 - (BOOL)isDS { return [_system isEqualToString:@"nds"]; }
@@ -1561,8 +1562,22 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [self placeImage];
   BOOL tall = mode == RetrodexEmuModeDSPortrait || mode == RetrodexEmuModeGBAPortrait;
   [self putButtonsIn:safe unit:(tall ? w : h) / 380 controller:controller];
-  if (_setup)
-    [self moveButtons];
+  // Not on the screen as it was a moment before the turn (the Settings stand):
+  // places read at that size would not be the saved ones, and the page would
+  // ask to save them. A screen that does not turn gets the page all the same.
+  if (_setup && !_editor) {
+    if (self.isDS || (h > w) == self.isUpright || _setupWaited) {
+      [self moveButtons];
+    } else {
+      __weak RetrodexEmuViewController *weak = self;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        RetrodexEmuViewController *me = weak;
+        if (!me || me->_exiting) return;
+        me->_setupWaited = YES;
+        [me relayout];
+      });
+    }
+  }
 }
 
 - (NSString *)padKind

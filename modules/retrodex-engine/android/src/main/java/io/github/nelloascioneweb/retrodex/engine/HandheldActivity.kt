@@ -97,6 +97,7 @@ class HandheldActivity : Activity() {
   private var mode = Mode.GBA
   /** The player chose to hold the phone upright (Settings, "Games screen"); a DS game turns with the phone anyway. */
   private var upright = false
+  private var setupWaited = false // the turn did not come: see relayout
   /** Where the two DS screens are, or the picture of an upright game, for the size and orientation of now. */
   private var screens: DsScreens? = null
   private var started = false
@@ -398,7 +399,13 @@ class HandheldActivity : Activity() {
     }
     if (!leaving) buildControls(w, h)
     padEditor?.let { showIn(it, w, h) }
-    if (setup && padEditor == null && !isFinishing) openPadEditor()
+    // Not on the screen as it was a moment before the turn (the Settings stand): places
+    // read at that size would not be the saved ones, and the page would ask to save them.
+    // A screen that does not turn (a big tablet may refuse) gets the page all the same.
+    if (setup && padEditor == null && !isFinishing) {
+      if (system == "nds" || (h > w) == upright || setupWaited) openPadEditor()
+      else handler.postDelayed({ setupWaited = true; relayout() }, 1500)
+    }
   }
 
   /** The editor gets screens of its own: what the player moves there is not saved yet. */
