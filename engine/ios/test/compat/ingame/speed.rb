@@ -251,6 +251,9 @@ module QA
 
 		def part_walk
 			setup_game
+			# Uranium takes a game without this for one of an old version, and starts it over at every frame.
+			Object.class_eval { def pbConvertDex(*a); end }
+			$game_switches[NEW_VERSION_SWITCH] = true if defined?(NEW_VERSION_SWITCH)
 			Object.class_eval { def pbGetTimeNow; Time.local(2026, 12, 25, 12, 30, 0); end }
 			Input.singleton_class.prepend(Module.new do
 				%i[dir4 dir8].each { |m| define_method(m) { $qa_dir || super() } }
