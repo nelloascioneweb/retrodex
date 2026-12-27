@@ -94,17 +94,23 @@ async function handheld(folder, info) {
       await wait(1800);
       looks.push(look());
     }
+    const running = emu();
+    sh('input keyevent HOME');
+    await wait(5000);
+    // A page of the game can wait for one button and nothing else: what the
+    // console has in its memory tells a game that runs from one that is stuck.
+    const state = resume().split('\n')[0];
+    const moved = part === 'reopen' && state ? Number(sh(`cmp -l /data/local/tmp/left.state '${state}' | wc -l`).trim()) || 0 : 0;
+    if (state) sh(`cp '${state}' /data/local/tmp/left.state`);
     const colors = Math.max(...looks.map((l) => new Set(l).size));
     const changes = looks.filter((l, i) => i && l.some((c, k) => c !== looks[i - 1][k])).length;
     // One character for each look: a new picture or the same.
-    console.log(`${part}: up to ${colors} colours, ${changes} changes (${looks.map((l, i) => (i && l.some((c, k) => c !== looks[i - 1][k]) ? 'x' : '.')).join('')})`);
-    rows.push(`step\t${part}: the emulator ${emu() ? 'is running' : 'CLOSED'}, the picture ${colors > 3 ? 'is there' : 'is EMPTY'} and ${changes > 1 ? 'changes' : 'is STILL'}`);
+    console.log(`${part}: up to ${colors} colours, ${changes} changes, ${moved} bytes moved since it was left (${looks.map((l, i) => (i && l.some((c, k) => c !== looks[i - 1][k]) ? 'x' : '.')).join('')})`);
+    rows.push(`step\t${part}: the emulator ${running ? 'is running' : 'CLOSED'}, the picture ${colors > 3 ? 'is there' : 'is EMPTY'} and ${changes > 1 || moved > 100 ? 'changes' : 'is STILL'}`);
     const said = adb('logcat', '-d', '-s', 'Retrodex[Handheld]:E').split('\n').filter((l) => / E /.test(l)).length;
     if (said) rows.push(`step\t${part}: ${said} errors in the log`);
-    if (!emu()) why();
-    sh('input keyevent HOME');
-    await wait(5000);
-    rows.push(`step\t${part}: the point to go on from ${resume() ? 'is kept' : 'is NOT kept'}`);
+    if (!running) why();
+    rows.push(`step\t${part}: the point to go on from ${state ? 'is kept' : 'is NOT kept'}`);
     sh(`am force-stop ${APP}`);
     await wait(2000);
   }
