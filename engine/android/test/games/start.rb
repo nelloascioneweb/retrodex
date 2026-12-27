@@ -91,7 +91,6 @@ module QARound
 		def arrived
 			if PART == :start
 				note('step', 'start: from the title to the first map')
-				save_here if const_defined?(:SAVE_AT_START)
 			else
 				want = File.read(File.join(QA_DIR, 'saved.txt')).split("\t") rescue []
 				trainer = (defined?($player) && $player) || $Trainer
@@ -100,11 +99,6 @@ module QARound
 				note('step', "reopen: the save goes on #{same ? 'from where it was' : 'from ANOTHER place'}")
 			end
 			over
-		end
-
-		def save_here
-			($Trainer || $player).money = 4321
-			note('info', "start: saved, #{pbSave ? 'yes' : 'no'}")
 		end
 
 		def over
