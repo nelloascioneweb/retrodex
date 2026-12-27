@@ -228,7 +228,7 @@ async function run(part, folder, minutes) {
     }
     const tables = raw.split('\n').filter((l) => l.startsWith('reading\t')).slice(-3).map((l) => l.slice(8));
     if (tables.length) console.log(`last tables read: ${tables.join(', ')}`);
-    if (stack) console.log(`the scripts were at: ${stack.split(' < ').filter((l, i) => !i || !l.includes('win32_wrap')).slice(0, 16).map(place).join(' < ')}`);
+    if (stack) console.log(`the scripts were at: ${stack.split(' < ').filter((l, i) => !i || !l.includes('win32_wrap')).slice(0, 16).map((l) => `${place(l)}:${/:(\d+)(?::in |$)/.exec(l)?.[1]}`).join(' < ')}`);
   }
   sh(`am force-stop ${APP}`);
 }
