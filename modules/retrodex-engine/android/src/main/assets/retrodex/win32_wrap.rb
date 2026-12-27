@@ -7236,6 +7236,7 @@ module RetrodexHM7
 			return if key == @key
 			@key = key
 			@rows = RetrodexHM7.strips(Graphics.height, t.pivot, t.cos_alpha / 2048.0, t.sin_alpha / 2048.0, t.distance_h.to_f, t.zoom_sprites)
+			@rows.each { |row| row << 320 / row[3] << (Graphics.width - 320) / row[3] }
 			fade(t.sin_alpha / 2048.0)
 		end
 
@@ -7258,23 +7259,32 @@ module RetrodexHM7
 			top = $game_map.display_y.to_i / 4 + $game_temp.pivot
 			seen = {}
 			n = 0
-			@rows.each do |y, line, rows, zoom|
+			from_x = to_x = from_y = to_y = in_y = across = nil
+			@rows.each do |y, line, rows, zoom, before, after|
 				gy = @ground.line(top + line)
 				cy = gy.div(CHUNK)
-				left = (middle - 320 / zoom).floor
-				right = (middle + (Graphics.width - 320) / zoom).ceil
+				left = (middle - before).floor
+				right = (middle + after).ceil
+				# Lines of the same tiles follow one another: only the first asks for
+				# them. A pixel more on each side, for a picture that is smoothed.
+				x1, x2, y1, y2 = (left - 1) >> 5, (right + 1) >> 5, (gy - 1) >> 5, (gy + rows) >> 5
+				fresh = cy != in_y || y1 != from_y || y2 != to_y || x1 < from_x || x2 > to_x
+				across = {} if cy != in_y
+				from_x, to_x, from_y, to_y, in_y = x1, x2, y1, y2, cy if fresh
 				first = left.div(CHUNK)
 				last = right.div(CHUNK)
 				(first..last).each do |cx|
-					square = @ground.square(cx, cy)
+					square = across.key?(cx) ? across[cx] : across[cx] = @ground.square(cx, cy)
 					next unless square
-					seen[square.object_id] = true
 					from = gy - cy * CHUNK
-					# A pixel more on each side, for a picture that is smoothed.
-					@ground.show(square, left - cx * CHUNK - 1, from - 1, right - cx * CHUNK + 1, from + rows)
+					if fresh
+						seen[square.object_id] = true
+						@ground.show(square, left - cx * CHUNK - 1, from - 1, right - cx * CHUNK + 1, from + rows)
+					end
+					bitmap = square.bitmap
 					s = sprite(@strips, n)
 					n += 1
-					s.bitmap = square.bitmap unless s.bitmap.equal?(square.bitmap)
+					s.bitmap = bitmap unless s.bitmap.equal?(bitmap)
 					s.src_rect.set(0, from, CHUNK, rows)
 					s.x = 320
 					s.y = y
