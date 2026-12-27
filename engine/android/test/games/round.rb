@@ -1,6 +1,19 @@
 # Round of the games, parts "maps" and "play": the tools of
 # engine/ios/test/compat/ingame do the work; here no picture is kept, only what
 # it looked like, and the words of the game are only counted.
+
+# Until the tools start, the confirm button is pressed every now and then: some
+# games ask for the language before their first scene (Unbreakable Ties).
+module QAConfirm
+	%i[trigger? press? repeat?].each do |m|
+		define_method(m) do |b, *rest|
+			next super(b, *rest) if $qa_started || $qa_pre_frames.to_i % 30 != 0
+			b == (Input.const_get(:C) rescue nil) || %i[C USE].include?(b.to_s.to_sym) || super(b, *rest)
+		end
+	end
+end
+Input.singleton_class.prepend(QAConfirm)
+
 module QA
 	class << self
 		alias_method :round_log, :log

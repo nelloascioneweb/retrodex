@@ -196,7 +196,8 @@ async function run(part, folder, minutes) {
   while (!end) {
     await wait(4000);
     raw = sh(`cat ${QA}/round.txt 2>/dev/null || true`);
-    const mark = raw.length + sh(`cat ${QA}/${game.name}/*.txt 2>/dev/null | wc -c`);
+    // The app's own lines go on also while the game waits for something.
+    const mark = raw.split('\n').filter((l) => !l.startsWith('fix\t')).length + sh(`cat ${QA}/${game.name}/*.txt 2>/dev/null | wc -c`);
     if (mark !== last) moved = Date.now();
     last = mark;
     const pages = raw.match(/^page\t\w+/gm) ?? [];
