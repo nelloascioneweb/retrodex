@@ -4,8 +4,9 @@
 # release "ios-test-games" of the private repository in GAMES_REPO holds them
 # encrypted (AES-256), and only this workflow can open them with the
 # IOS_GAMES_KEY secret. TEST_FILES_TOKEN reads that repository. Each job
-# imports one game through the real zip import (plus its patch), starts it,
-# and keeps screenshots and logs. The decrypted files are deleted at the end.
+# imports one game through the real zip import (plus its patch) and starts it.
+# The log says what was found without the game's words and pictures
+# (compat/quiet.rb): everyone can read it. The decrypted files are deleted at the end.
 name: iOS games check
 
 on:
@@ -31,13 +32,23 @@ on:
         type: boolean
         default: false
       only:
-        description: "Only these parts of qa_ios.sh (such as walk), empty = all"
+        description: "Only these parts of qa_ios.sh (such as walk) and reopen, empty = all"
         required: false
         default: ""
       app_run:
         description: "Run of this workflow whose app to use, instead of building one"
         required: false
         default: ""
+
+      macs:
+        description: "Macs at once"
+        type: choice
+        options: ["1", "2"]
+        default: "2"
+      pictures:
+        description: "Keep the whole log and the pictures (everyone can see them)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -125,7 +136,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: ${{ fromJSON(inputs.macs || '2') }}
       matrix:
         games: ${{ fromJSON(needs.list.outputs.lanes) }}
     steps:
@@ -153,16 +164,23 @@ jobs:
           ONLY_REOPEN: ${{ inputs.reopen }}
           KEEP: ${{ inputs.switch }}
           QA_ONLY: ${{ inputs.only }}
+          PICTURES: ${{ inputs.pictures }}
           QA_LINES: ${{ inputs.only && 400 || 60 }}
         run: |
           failed=""
           for GAME in $LANE; do
             echo "=== $GAME"
-            bash engine/ios/test/ios_game.sh "$GAME" || failed="$failed $GAME"
+            if [ "$PICTURES" = true ]; then
+              bash engine/ios/test/ios_game.sh "$GAME" || failed="$failed $GAME"
+            else
+              bash engine/ios/test/ios_game.sh "$GAME" > "$RUNNER_TEMP/game.log" 2>&1 || failed="$failed $GAME"
+              ruby engine/ios/test/compat/quiet.rb "$GAME" "$RUNNER_TEMP/game.log" "out/$GAME"
+            fi
           done
           if [ "$KEEP" = true ]; then
             echo "=== one game after another"
-            bash engine/ios/test/ios_switch.sh $LANE || failed="$failed switch"
+            bash engine/ios/test/ios_switch.sh $LANE > "$RUNNER_TEMP/switch.log" 2>&1 || failed="$failed switch"
+            [ "$PICTURES" != true ] || cat "$RUNNER_TEMP/switch.log"
           fi
           echo "failed:${failed:- none}"
           [ -z "$failed" ]
@@ -172,10 +190,9 @@ jobs:
           # Never keep the game files.
           rm -rf games enc key*.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: always() && inputs.pictures
         with:
-          # Screenshots of the games: only as a short-lived artifact, never in a
-          # public release (the old ios-games-shots release is gone).
+          # Screenshots of the games: only when asked, as a short-lived artifact.
           name: ios-games-${{ strategy.job-index }}
           path: out
           retention-days: 3
