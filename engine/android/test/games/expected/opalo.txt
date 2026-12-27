@@ -74,3 +74,4 @@
 = step: play egg: done
 = step: play evo: done
 = step: play: few or no pictures all black
+= fix: Fancy Badges: badge turned around in one go

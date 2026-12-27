@@ -82,8 +82,10 @@ async function handheld(folder, info) {
   const emu = () => sh(`pidof ${APP}:emu || true`).trim();
   const open = () => sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath '${folder}' --es rom '${folder}/${info.rom}' --es system ${info.system} --es title Test${info.system === 'nds' ? " --es variables 'melonds_jit_enable=disabled'" : ''}`);
   const resume = () => sh(`find ${FILES}/saves -name resume.state -size +0 2>/dev/null || true`).trim();
-  for (const part of ['start', 'reopen']) {
+  for (const part of ['start', 'reopen', 'without']) {
     console.log(`--- ${part}`);
+    // For a try: the same game from its beginning, without the point it was left at.
+    if (part === 'without') sh(`find ${FILES}/saves -name 'resume.state*' -delete`);
     sh('logcat -c -b all');
     open();
     const looks = [];
@@ -95,7 +97,8 @@ async function handheld(folder, info) {
     }
     const colors = Math.max(...looks.map((l) => new Set(l).size));
     const changes = looks.filter((l, i) => i && l.some((c, k) => c !== looks[i - 1][k])).length;
-    console.log(`${part}: up to ${colors} colours, ${changes} changes`);
+    // One character for each look: a new picture or the same.
+    console.log(`${part}: up to ${colors} colours, ${changes} changes (${looks.map((l, i) => (i && l.some((c, k) => c !== looks[i - 1][k]) ? 'x' : '.')).join('')})`);
     rows.push(`step\t${part}: the emulator ${emu() ? 'is running' : 'CLOSED'}, the picture ${colors > 3 ? 'is there' : 'is EMPTY'} and ${changes > 1 ? 'changes' : 'is STILL'}`);
     const said = adb('logcat', '-d', '-s', 'Retrodex[Handheld]:E').split('\n').filter((l) => / E /.test(l)).length;
     if (said) rows.push(`step\t${part}: ${said} errors in the log`);
@@ -153,7 +156,7 @@ function preload(part) {
   const all = [`$RETRODEX_LANG = 'it'\n$RETRODEX_FIRST_TIME = ${part === 'start'}\n$RETRODEX_KEYS = {}`, mine('before.rb'),
     readFileSync(join(source, 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb'), 'utf8')];
   if (slug === 'oneshot') all.push(read('qa_core.rb'), read('x_maps.rb'), read('y_play.rb'), read('oneshot.rb'), mine('round_oneshot.rb'));
-  else if (part === 'start' || part === 'reopen') all.push(mine('start.rb'));
+  else if (part === 'start' || part === 'reopen') all.push(mine('start.rb'), game.start ? mine(game.start) : '');
   else {
     all.push(...game.early.map(read), read('qa_core.rb'), read('x_maps.rb'), ...game.late.map(read));
     if (part === 'play') all.push(read('y_play.rb'));

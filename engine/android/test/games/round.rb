@@ -132,11 +132,18 @@ module QA
 				line = $RGSS_SCRIPTS[at.path.to_i][3].to_s.lines[at.lineno - 1].to_s.b rescue next
 				QARound.note('info', "save: with #{line.scan(/[$@][a-z_]\w*(?:\.\w+)*/i).join(', ')}")
 			end
+			# Uranium counts the time played from here (the title screen sets them).
+			$totalPlayTime ||= 0
+			$loadTime ||= Time.now
 			ok = trace.enable { save_game }
 			hidden[0, 5].each { |e| QARound.error('save, hidden by the game', e) } unless ok
 			if defined?(SaveData)
 				ways = %i[exists? get_newest_save_slot get_full_path each_slot].select { |m| SaveData.respond_to?(m) }
 				QARound.note('info', "save: #{Game.method(:save).parameters.inspect}, #{ways.join(' ')}, #{SaveData.respond_to?(:exists?) && SaveData.method(:exists?).arity <= 0 ? SaveData.exists? : '?'}")
+				if defined?(SaveData::MANUAL_SLOTS)
+					path = SaveData.get_full_path(SaveData::MANUAL_SLOTS[0]).to_s
+					QARound.note('info', "save: #{SaveData::MANUAL_SLOTS.length} slots, file #{File.size?(path).inspect}, folder #{File.directory?(File.dirname(path))}, writable #{File.writable?(File.dirname(path))}, answer #{ok.class}, errors #{hidden.map(&:class).tally}")
+				end
 			end
 			files = Dir.glob('{*,*/*}.rxdata').reject { |f| f =~ /\AData/i }.select { |f| Time.now - File.mtime(f) < 120 }
 			QARound.note('step', "save: #{ok ? 'done' : 'NOT done'}")
