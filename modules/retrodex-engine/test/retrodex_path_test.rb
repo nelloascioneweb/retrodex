@@ -167,6 +167,133 @@ class RetrodexPathTest < Minitest::Test
     assert File.exist?(p)
   end
 
+  # A folder whose files have been there for a while, as in a game.
+  def settle(dir = "Graphics/Pictures")
+    t = Time.now - 60
+    File.utime(t, t, dir)
+    RetrodexPath.forget
+  end
+
+  def disk_calls
+    calls = 0
+    exact = File.method(:retrodex_exact_exist?).to_proc
+    File.stub(:retrodex_exact_exist?, ->(*a) { calls += 1; exact.call(*a) }) { yield }
+    calls
+  end
+
+  # Every sound is tried with several endings at each step: names that are not
+  # there cost nothing once the folder has been read.
+  def test_missing_names_of_a_known_folder_do_not_touch_the_disk
+    settle
+    refute File.exist?("Graphics/Pictures/First.png")
+    assert_equal 0, disk_calls { 20.times { |i| refute File.exist?("Graphics/Pictures/Nobody#{i}.png") } }
+    assert System::LOG.any? { |l| l.include?("missing file: Graphics/Pictures/Nobody7.png") }
+  end
+
+  def test_answers_hold_while_the_folder_does_not_change
+    settle
+    assert File.exist?("Graphics/Pictures/Guitariste.png")
+    sleep RetrodexPath::KEEP + 0.1
+    assert_equal 0, disk_calls { assert File.exist?("Graphics/Pictures/Guitariste.png") }
+  end
+
+  def test_known_folder_sees_changes_at_once
+    settle
+    p = "Graphics/Pictures/Shot.png"
+    refute File.exist?(p)
+    File.open("Graphics/Pictures/shot.png", "wb") { |f| f.write("x"); assert File.exist?(p) }
+    assert File.exist?(p)
+    settle
+    assert File.exist?(p)
+    File.delete("Graphics/Pictures/shot.png")
+    refute File.exist?(p)
+  end
+
+  # A FAT card: the folder keeps its time.
+  def test_folder_that_keeps_its_time
+    settle
+    t = File.mtime("Graphics/Pictures")
+    refute File.exist?("Graphics/Pictures/Shot.png")
+    File.write("Graphics/Pictures/shot.png", "x")
+    File.utime(t, t, "Graphics/Pictures")
+    assert File.exist?("Graphics/Pictures/Shot.png")
+  end
+
+  def test_known_folder_sees_files_put_there_by_others
+    settle
+    p = "Graphics/Pictures/Later.png"
+    refute File.exist?(p)
+    system("touch Graphics/Pictures/later.png")
+    sleep RetrodexPath::KEEP + 0.1
+    assert File.exist?(p)
+  end
+
+  def test_same_names_in_another_folder_with_the_same_time
+    settle
+    t = File.mtime("Graphics/Pictures")
+    p = "Graphics/Pictures/Guitariste.png"
+    assert File.exist?(p)
+    Dir.mktmpdir do |other|
+      FileUtils.mkdir_p("#{other}/Graphics/Pictures")
+      File.utime(t, t, "#{other}/Graphics/Pictures")
+      Dir.chdir(other) { refute File.exist?(p) }
+    end
+    assert File.exist?(p)
+  end
+
+  # The quick way and the search give the same answer for every spelling.
+  def test_same_answers_as_the_search
+    IO.binwrite("Graphics/Pictures/caf\u00e9.png", "x")
+    IO.binwrite("Graphics/Pictures/two words (1).png", "x")
+    IO.binwrite("Graphics/Pictures/pepper.PNG", "x")
+    Dir.mkdir("Graphics/Pictures/Sub")
+    settle
+    names = ["PEPPER.png", "pepper.PNG", "Pepper.png", "caf\u00e9.png", "CAF\u00e9.png", "Two Words (1).png", "sub", "Sub/", "Sub/x.png",
+             "none.png", "none.", "none ", "", ".", "..", "../Pictures/VINCENT.png", "Vincent", "Vincent.png/x"]
+    ["Graphics/Pictures/", "graphics/pictures/", "./Graphics/Pictures/", "Graphics\\Pictures\\", "Graphics//Pictures/", "Graphics/None/"].each do |dir|
+      names.each do |n|
+        path = dir + n
+        2.times { assert_equal RetrodexPath.look_up(path), RetrodexPath.asset(path), path.inspect }
+      end
+    end
+  end
+
+  # A save changes nothing in the game's folders: they are not read again.
+  def test_a_save_does_not_forget_the_folders
+    settle
+    refute File.exist?("Graphics/Pictures/Nobody.png")
+    File.open("Game.rxdata", "wb") { |f| f.write("s") }
+    assert_equal 0, disk_calls { refute File.exist?("Graphics/Pictures/Somebody.png") }
+  end
+
+  # A picture or a sound made while playing and used at once.
+  def test_every_way_to_write_is_seen_at_once
+    ways = {
+      "File.open" => ->(p) { File.open(p, "wb") { |f| f.write("x") } },
+      "File.new" => ->(p) { f = File.new(p, "w"); f.write("x"); f.close },
+      "open" => ->(p) { open(p, "wb") { |f| f.write("x") } },
+      "File.write" => ->(p) { File.write(p, "x") },
+      "IO.binwrite" => ->(p) { IO.binwrite(p, "x") },
+      "IO.copy_stream" => ->(p) { IO.copy_stream("Graphics/Pictures/Vincent.png", p) },
+      "IO.sysopen" => ->(p) { IO.for_fd(IO.sysopen(p, "w")).close },
+      "File.rename" => ->(p) { IO.binwrite("new.tmp", "x"); File.rename("new.tmp", p) },
+      "FileUtils.cp" => ->(p) { FileUtils.cp("Graphics/Pictures/Vincent.png", p) },
+      "FileUtils.mv" => ->(p) { IO.binwrite("new.tmp", "x"); FileUtils.mv("new.tmp", p) },
+      "absolute" => ->(p) { File.write(File.expand_path(p), "x") },
+      "Pathname" => ->(p) { require "pathname"; Pathname.new(p).binwrite("x") },
+    }
+    ways.each_with_index do |(name, write), i|
+      settle
+      t = File.mtime("Graphics/Pictures")
+      path = "Graphics/Pictures/made#{i}.png"
+      refute File.exist?(path)
+      write.call(path)
+      File.utime(t, t, "Graphics/Pictures") # also where the folder keeps its time
+      assert File.exist?(path), name
+      assert File.exist?(path.sub("made", "MADE")), name
+    end
+  end
+
   def test_write_into_real_folder_keeps_name
     File.open("graphics/pictures/Save1.rxdata", "wb") { |f| f.write("s") }
     assert File.retrodex_exact_exist?("Graphics/Pictures/Save1.rxdata")

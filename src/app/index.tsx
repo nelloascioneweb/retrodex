@@ -97,6 +97,7 @@ import {
   playTime,
   type PlayHistory,
 } from '@/lib/play-history';
+import { gamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
 import { askAfterGame, reportSent } from '@/lib/notifications';
 import { markInGame } from '@/lib/online-players';
@@ -234,7 +235,7 @@ export default function LibraryScreen() {
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
     prepareSpareSound(game);
     try {
-      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {} });
+      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright() });
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);

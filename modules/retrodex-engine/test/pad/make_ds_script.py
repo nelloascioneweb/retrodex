@@ -3,6 +3,8 @@
 
   make_ds_script.py hand     the commands whose answers are in expected-ds.txt
   make_ds_script.py random   random moves, both ways up and on many screens
+  make_ds_script.py one-hand, one-random   the same for the one picture of an
+                             RPG or GBA game played with the phone upright
 """
 import random
 import sys
@@ -23,6 +25,25 @@ def side(w, h):
     top = min(max(0, 112 * s - fh / 3), max(0, h - fh))
     return [f"screen {w} {h} {s} 0", f"home 0 {f / 4} {top} {f * .75}", f"home 1 0 {top + fh / 3} {f / 4}"]
 
+
+def alone(w, h, camera=0, shape=0.75):
+    """The picture where the app puts it."""
+    return [f"upright {w} {h} {camera} {shape}"]
+
+
+ONE = [
+    *alone(1080, 2400, 100),
+    "load", "pick 500 900 -1", "pick 500 300 -1", "pick 1060 1380 -1",
+    # Down, then up until it snaps under the camera; in the middle it grows on both sides.
+    "begin 0 0", "move 0 300", "end", "begin 0 0", "move 0 -260", "move 0 -500", "end", "begin 0 1", "move -100 0", "end",
+    "begin 0 0", "move -60 0", "end", "begin 0 1", "move 40 0", "end", "undo", "undo", "undo", "undo", "undo",
+    "resize 0 -10", "resize -1 -10", "resize 1 5", "resize 0 500", "resize 0 -500", "mirror 1", "flip", "reset", "undo",
+    # Broken texts, the other screen of a DS, too small, too big, out of the phone.
+    "load upper:1:2", "load touch:50000:70000:50000", "load upper:50000:50000:1", "load upper:50000:50000:9999999", "load upper:0:100000:60000",
+    # A GBA picture (3:2), and the same text on a tablet and on a phone held sideways.
+    *alone(1080, 2400, 100, 2 / 3), "load", "begin 0 1", "move -80 0", "end", "resize 0 5", "reset",
+    *alone(1600, 2560, 0), "load upper:50000:20000:80000", *alone(2400, 1080, 0), "load upper:50000:20000:80000",
+]
 
 HAND = [
     *upright(1080, 2400, 100),
@@ -55,7 +76,32 @@ def main():
     if sys.argv[1] == "hand":
         print("\n".join(HAND))
         return
+    if sys.argv[1] == "one-hand":
+        print("\n".join(ONE))
+        return
     r = random.Random(11)
+    if sys.argv[1] == "one-random":
+        for s in [alone(1080, 2400, 100), alone(1080, 1920, 0, 2 / 3), alone(768, 1366, 0, 0.5625), alone(1600, 2560), alone(1812, 2176, 90, 0.9),
+                  alone(2400, 1080), alone(1024, 1366, 0, 2 / 3)] * 2:
+            print("\n".join(s))
+            for _ in range(400):
+                c = r.random()
+                if c < 0.05:
+                    print("set", r.choice(["guides", "snap"]), r.randint(0, 1))
+                elif c < 0.6:
+                    print("begin 0", r.randint(0, 1))
+                    for _ in range(r.randint(1, 4)):
+                        print("move", r.randint(-600, 600) / 2, r.randint(-600, 600) / 2)
+                    print("end")
+                elif c < 0.8:
+                    print("resize", r.randint(-1, 1), r.choice([-10, -5, 5, 10]))
+                elif c < 0.9:
+                    print("undo")
+                elif c < 0.95:
+                    print("load", f"upper:{r.randint(0, 100000)}:{r.randint(0, 100000)}:{r.randint(0, 110000)}")
+                else:
+                    print("reset")
+        return
     screens = [upright(1080, 2400, 100), upright(1080, 1920), upright(1440, 3200, 140), upright(768, 1366), upright(1600, 2560), upright(1812, 2176, 90),
                side(2400, 1080), side(1920, 1080), side(1366, 1024), side(844, 390), side(2176, 1812)]
     texts = [""]

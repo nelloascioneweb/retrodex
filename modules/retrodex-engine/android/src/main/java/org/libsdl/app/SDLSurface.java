@@ -171,6 +171,11 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             }
         }
 
+        // Retrodex: upright the surface is the picture of the game, wide in a tall phone.
+        if (skip && SDLActivity.mSingleton.surfaceHasOwnShape()) {
+            skip = false;
+        }
+
         if (skip) {
            Log.v("SDL", "Skip .. Surface is not ready.");
            mIsSurfaceReady = false;
