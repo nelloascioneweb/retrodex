@@ -80,6 +80,10 @@ main = <<~'RUBY'
     # where it was and a line of grass showed through the trees.
     if ENV['RETRODEX_TEST_BETWEEN'] == '1' && Graphics.respond_to?(:retrodex_between)
       Graphics.retrodex_between(0) # from now on, on any screen
+      # Every frame is to be drawn: one left out because the one before was
+      # slow would be twice as far from the last that was.
+      skips = Graphics.frameskip
+      Graphics.frameskip = false
       bg.visible = box.visible = false
       w, h, t = Graphics.width, Graphics.height, 32
       map_view = Viewport.new(0, 0, w, h)
@@ -133,6 +137,7 @@ main = <<~'RUBY'
       end
       made = wrong = none = frame = 0
       first = nil
+      bad = []
       [[0, 4, 40], [0, -4, 40], [4, 0, 40], [-4, 0, 40], [4, 4, 24], [0, 8, 20], [-8, 0, 20], [0, 0, 3], [0, -4, 12]].each do |dx, dy, steps|
         steps.times do
           ox += dx
@@ -152,6 +157,7 @@ main = <<~'RUBY'
             a, b = got.raw_data, want.raw_data
             unless a == b
               wrong += 1
+              bad << frame
               # Where the first one differs: rows and columns of the screen.
               first ||= begin
                 rows = (0...h).select { |y| a[y * w * 4, w * 4] != b[y * w * 4, w * 4] }
@@ -164,7 +170,8 @@ main = <<~'RUBY'
           end
         end
       end
-      line = "between: #{made} pictures, #{wrong} wrong, #{none} not drawn#{first && " (first: #{first})"}"
+      line = "between: #{made} pictures, #{wrong} wrong, #{none} not drawn#{first && " (first: #{first}; frames #{bad.uniq.first(12).join(' ')})"}"
+      Graphics.frameskip = skips
       log << line
       System.puts("[Retrodex test] #{line}") rescue nil
       ([ground] + tiles).each(&:dispose)

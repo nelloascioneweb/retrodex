@@ -40,21 +40,26 @@ index 894163b..efebb71 100644
      _rb_define_module_function(module, "resize_window", graphicsResizeWindow);
      _rb_define_module_function(module, "center", graphicsCenter);
 diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
-index eb2d230..451558f 100644
+index eb2d230..67f65e5 100644
 --- a/src/display/graphics.cpp
 +++ b/src/display/graphics.cpp
-@@ -677,6 +677,9 @@ namespace Motion {
+@@ -677,6 +677,10 @@ namespace Motion {
      float back = 0;
      bool active = false;
      Crowd crowd;
 +    /* A test asked for pictures in between: what moves is followed on any
-+     * screen, also while none are shown (Graphics::snapBetween) */
++     * screen, and none are shown, so that every frame is drawn once whatever
++     * the time it took (Graphics::snapBetween) */
 +    static bool asked = false;
  }
  
  struct FPSLimiter {
-@@ -1110,7 +1113,7 @@ struct GraphicsPrivate {
-             !Motion::Pacer::wanted(1 / period, frameRate) || rest) {
+@@ -1107,10 +1111,10 @@ struct GraphicsPrivate {
+         ++Motion::frame;
+         
+         if (!RetrodexVsync || !RetrodexVsync(&sync, &period) || fpsLimiter.disabled ||
+-            !Motion::Pacer::wanted(1 / period, frameRate) || rest) {
++            !Motion::Pacer::wanted(1 / period, frameRate) || rest || Motion::asked) {
              if (rest) --rest;
              pacer.reset();
 -            Motion::active = false;
@@ -62,7 +67,7 @@ index eb2d230..451558f 100644
              return false;
          }
          
-@@ -1646,6 +1649,17 @@ Bitmap *Graphics::snapToBitmap() {
+@@ -1646,6 +1650,17 @@ Bitmap *Graphics::snapToBitmap() {
      return new Bitmap(p->screen.getPP().frontBuffer());
  }
  
@@ -81,7 +86,7 @@ index eb2d230..451558f 100644
  
  int Graphics::height() const { return p->scResLores.y; }
 diff --git a/src/display/graphics.h b/src/display/graphics.h
-index ac5ab55..6956623 100644
+index ac5ab55..15350ef 100644
 --- a/src/display/graphics.h
 +++ b/src/display/graphics.h
 @@ -55,6 +55,11 @@ public:
@@ -90,8 +95,8 @@ index ac5ab55..6956623 100644
  	Bitmap *snapToBitmap();
 +	/* Retrodex: the screen as drawn in between the frame before and this one
 +	 * (motion.h), 'back' of the way back. For the tests: from the first call
-+	 * on, what moves is followed on any screen; 0 until a frame has been
-+	 * drawn since. */
++	 * on, what moves is followed on any screen and no picture in between is
++	 * shown any more; 0 until a frame has been drawn since. */
 +	Bitmap *snapBetween(float back);
  
  	int width() const;
