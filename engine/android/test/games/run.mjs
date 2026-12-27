@@ -69,8 +69,9 @@ function look() {
   const [w, h] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
   const head = raw.length - w * h * 4;
   const points = [];
-  // The middle of the screen: the buttons are at the sides or below.
-  for (let y = 0.1; y < 0.5; y += 0.01) for (let x = 0.3; x < 0.7; x += 0.01) {
+  // Down to the bottom, where the texts of a game are: a dialogue that goes on
+  // changes nothing in the upper half.
+  for (let y = 0.05; y < 0.95; y += 0.01) for (let x = 0.2; x < 0.8; x += 0.005) {
     points.push(raw.readUInt32LE(head + (Math.floor(y * h) * w + Math.floor(x * w)) * 4) & 0xffffff);
   }
   return points;
@@ -82,10 +83,8 @@ async function handheld(folder, info) {
   const emu = () => sh(`pidof ${APP}:emu || true`).trim();
   const open = () => sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath '${folder}' --es rom '${folder}/${info.rom}' --es system ${info.system} --es title Test${info.system === 'nds' ? " --es variables 'melonds_jit_enable=disabled'" : ''}`);
   const resume = () => sh(`find ${FILES}/saves -name resume.state -size +0 2>/dev/null || true`).trim();
-  for (const part of ['start', 'reopen', 'without']) {
+  for (const part of ['start', 'reopen']) {
     console.log(`--- ${part}`);
-    // For a try: the same game from its beginning, without the point it was left at.
-    if (part === 'without') sh(`find ${FILES}/saves -name 'resume.state*' -delete`);
     sh('logcat -c -b all');
     open();
     const looks = [];

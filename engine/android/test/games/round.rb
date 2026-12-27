@@ -134,15 +134,15 @@ module QA
 			end
 			# Uranium counts the time played from here (the title screen sets them).
 			$totalPlayTime ||= 0
-			$loadTime ||= Time.now
+			$loadTime ||= Time.now.to_i
 			ok = trace.enable { save_game }
 			hidden[0, 5].each { |e| QARound.error('save, hidden by the game', e) } unless ok
 			if defined?(SaveData)
 				ways = %i[exists? get_newest_save_slot get_full_path each_slot].select { |m| SaveData.respond_to?(m) }
 				QARound.note('info', "save: #{Game.method(:save).parameters.inspect}, #{ways.join(' ')}, #{SaveData.respond_to?(:exists?) && SaveData.method(:exists?).arity <= 0 ? SaveData.exists? : '?'}")
-				if defined?(SaveData::MANUAL_SLOTS)
-					path = SaveData.get_full_path(SaveData::MANUAL_SLOTS[0]).to_s
-					QARound.note('info', "save: #{SaveData::MANUAL_SLOTS.length} slots, file #{File.size?(path).inspect}, folder #{File.directory?(File.dirname(path))}, writable #{File.writable?(File.dirname(path))}, answer #{ok.class}, errors #{hidden.map(&:class).tally}")
+				if SaveData.respond_to?(:get_newest_save_slot)
+					path = SaveData.get_full_path(slot).to_s
+					QARound.note('info', "save: slots from #{SaveData.constants.sort.join(' ')}, file #{File.size?(path).inspect}, folder #{File.directory?(File.dirname(path))}, writable #{File.writable?(File.dirname(path))}, answer #{ok.class}, errors #{hidden.map(&:class).tally}")
 				end
 			end
 			files = Dir.glob('{*,*/*}.rxdata').reject { |f| f =~ /\AData/i }.select { |f| Time.now - File.mtime(f) < 120 }
@@ -166,10 +166,17 @@ module QA
 		def save_game
 			# Games with the plugin Auto Multi Save keep many saves, each with its name.
 			if defined?(SaveData) && SaveData.respond_to?(:get_newest_save_slot)
-				return Game.save(defined?(SaveData::MANUAL_SLOTS) ? SaveData::MANUAL_SLOTS[0] : 'File A')
+				return Game.save(slot)
 			end
 			return Game.save if defined?(Game) && Game.respond_to?(:save)
 			pbSave
+		end
+
+		def slot
+			return SaveData::MANUAL_SLOTS[0] if defined?(SaveData::MANUAL_SLOTS)
+			names = []
+			SaveData.each_slot { |name, *| names << name } if SaveData.respond_to?(:each_slot)
+			names.find { |name| name.is_a?(String) && name !~ /auto/i } || 'File A'
 		end
 
 		# Corrections of the texts (RetrodexKeyTexts): which find their sentence,
