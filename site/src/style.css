@@ -111,7 +111,7 @@ footer{position:relative;background:var(--night)}.pale+footer,.violet+footer{mar
 .camp{height:clamp(170px,22vw,250px)}
 .ground{background:var(--ground);padding:36px 0 44px;text-align:center}.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px) minmax(0,1fr);gap:36px 40px;align-items:start}.mid{display:grid;justify-items:center}.mid p{margin-top:14px;color:#d5e4ea;max-width:32ch;text-wrap:balance}
 .cols h2{font-size:21px;margin-bottom:8px}.cols>:not(.mid) a{display:block;width:fit-content;margin-inline:auto;padding:7px 0;text-decoration:none}.cols>:not(.mid) a:hover{text-decoration:underline}
-.stores{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:24px 0}.stores a,.stores img{display:block}.stores img{height:48px;width:auto}
+.stores{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:24px 0;font-size:48px}.stores a{display:flex;align-items:center;justify-content:center;height:1em}.stores img{flex:none;width:auto;max-width:none;font-size:14px}@media(max-width:400px){.stores{font-size:44px}}
 .legal{font-size:14px;color:#b9ced6;margin:16px auto 0;max-width:86ch;text-wrap:balance}
 
 dialog{border:4px solid var(--light);outline:4px solid var(--ink);background:var(--surface);color:#fff;padding:30px;width:min(520px,100% - 32px);max-height:calc(100dvh - 40px);overflow:auto}dialog.wide{width:min(760px,100% - 32px)}

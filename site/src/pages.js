@@ -5,8 +5,10 @@ import { CREATURES } from './sprites.js';
 import { FAQ, LANGS, LANG_NAMES, NEWS, SLUGS, textIn } from './strings.js';
 
 const PLATFORMS = ['play', 'apk', 'win', 'mac', 'ios'];
-// Width of each store badge at 48 pixels of height, in the order of LANGS.
-const BADGES = { 'app-store': [144, 144, 144, 152], 'google-play': [162, 162, 162, 162] };
+// The stores' badge files, in the order of LANGS: width and height of the file, then of the badge drawn in it.
+// Google leaves an empty edge around its own, wider in English, so files alone would not come out equally tall.
+const APPLE = [120, 40, 120, 40], GOOGLE = [646, 250, 646, 191];
+const BADGES = { 'app-store.svg': [APPLE, APPLE, APPLE, [127, 40, 127, 40]], 'google-play.png': [GOOGLE, [646, 250, 564, 168], GOOGLE, GOOGLE] };
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const outside = 'target="_blank" rel="noopener"';
 
@@ -193,8 +195,11 @@ export function site({ lang, release, link, asset }) {
     <div id="drawer" hidden>${[['home', 'navHome'], ['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}${picker(page, 'lang2')}</div>`;
 
   // The stores' own badges, unchanged. Apple asks for its badge first, Google for one at least as tall.
-  const badge = (store, address, key) => `<a href="${address}" ${outside}><img src="${asset(`/img/badges/${store}-${lang}.svg`)}" width="${BADGES[store][i]}" height="48" alt="${t(key)}" loading="lazy" decoding="async"></a>`;
-  const stores = `<div class="stores" role="group" aria-label="${t('footStores')}">${badge('app-store', APP_STORE, 'badgeIos')}${badge('google-play', PLAY, 'badgePlay')}</div>`;
+  const badge = (file, address, key) => {
+    const [w, h, drawnW, drawnH] = BADGES[file][i];
+    return `<a href="${address}" ${outside} style="width:${(drawnW / drawnH).toFixed(3)}em"><img src="${asset(`/img/badges/${file.replace('.', `-${lang}.`)}`)}" width="${w}" height="${h}" style="height:${(100 * h / drawnH).toFixed(1)}%" alt="${t(key)}" decoding="async"></a>`;
+  };
+  const stores = `<div class="stores" role="group" aria-label="${t('footStores')}">${badge('app-store.svg', APP_STORE, 'badgeIos')}${badge('google-play.png', PLAY, 'badgePlay')}</div>`;
 
   const footer = (page) => `${scene('camp', 400, 90)}
     <div class="ground"><div class="wrap">
