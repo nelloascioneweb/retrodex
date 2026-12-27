@@ -11687,6 +11687,40 @@ module RetrodexFarSprites
 end
 # <<< retrodex-far-sprites
 
+# >>> retrodex-offline (tested by modules/retrodex-engine/test/retrodex_offline_test.rb)
+# Without a network the engine's HTTPLite raises MKXPError, which is not a
+# StandardError: the plain "rescue" that the games have around their requests
+# does not catch it, and GS Vitro closed itself before the title. The same
+# failure is now an error that "rescue" catches, and "rescue MKXPError" too.
+module RetrodexOffline
+	class NoAnswer < StandardError; end
+
+	module Requests
+		%i[get post post_body].each do |name|
+			define_method(name) do |*args|
+				super(*args)
+			rescue MKXPError => e
+				raise if e.is_a?(NoAnswer)
+				System.puts('[Retrodex] online request without an answer')
+				raise NoAnswer, e.message
+			end
+		end
+	end
+
+	module Known
+		def ===(error)
+			super || (equal?(::MKXPError) && error.is_a?(NoAnswer))
+		end
+	end
+
+	def self.run
+		return unless defined?(::HTTPLite) && defined?(::MKXPError)
+		::MKXPError.singleton_class.prepend(Known)
+		::HTTPLite.singleton_class.prepend(Requests)
+	end
+end
+# <<< retrodex-offline
+
 # >>> retrodex-stalls (tested by modules/retrodex-engine/test/retrodex_stalls_test.rb)
 # The picture standing still for a moment, say as a battle begins: which of the
 # game's methods were running goes in the log that "Report a problem" sends. On
@@ -11734,13 +11768,15 @@ module RetrodexStalls
 	end
 
 	# The innermost method, and the two of the game's own that led to it.
+	# [0, 3] and not first(3): GS Vitro and This Gym of Mine write Array#first
+	# again without a number.
 	def self.where(at)
 		at = at.reject { |l| l.include?('RetrodexStalls') }
 		names = at.map { |l| l =~ /([^\/]*):(\d+):in [`'](.*)'/ ? [$1, $2, $3] : [l, '', ''] }
 		inner = names.first or return '?'
 		# A built-in method stands at the line that calls it.
 		own = names.reject { |n| n[0].start_with?('<internal') }.chunk_while { |a, b| a[0, 2] == b[0, 2] }.map(&:last)
-		own = own.uniq { |file, _, method| [file, method.sub(/\Ablock .*in /, '')] }.first(3).map { |file, line, method| "#{file}:#{line} #{method}" }
+		own = own.uniq { |file, _, method| [file, method.sub(/\Ablock .*in /, '')] }[0, 3].map { |file, line, method| "#{file}:#{line} #{method}" }
 		own.unshift(inner[2]) unless own.first.to_s.end_with?(" #{inner[2]}")
 		own.join(' < ')
 	end
@@ -11749,7 +11785,7 @@ module RetrodexStalls
 		return if seconds < AFTER
 		@lines += 1
 		all = seen.values.sum
-		most = seen.sort_by { |_, n| -n }.first(4).map { |at, n| format('%d%% %s', 100 * n / all, at) }
+		most = seen.sort_by { |_, n| -n }[0, 4].map { |at, n| format('%d%% %s', 100 * n / all, at) }
 		System.puts(format('[Retrodex] picture still for %.1f s: %s', seconds, most.join('; ')))
 	end
 
@@ -11802,3 +11838,4 @@ RetrodexKeysPage.run
 RetrodexFarSprites.run
 RetrodexSpeedLog.run
 RetrodexStalls.run
+RetrodexOffline.run

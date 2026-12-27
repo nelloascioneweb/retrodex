@@ -32,6 +32,18 @@ class RetrodexStallsTest < Minitest::Test
     assert_match(/picture still for 0\.[67] s: .*heavy_picture/, System::LOG[0])
   end
 
+  # GS Vitro and This Gym of Mine write Array#first again, without a number.
+  def test_names_it_also_where_the_game_has_its_own_first
+    Array.class_eval do
+      alias_method :first_of_ruby, :first
+      def first(*) = self[0]
+    end
+    heavy_picture(0.7)
+    Graphics.update
+    Array.class_eval { alias_method :first, :first_of_ruby }
+    assert_match(/heavy_picture/, System::LOG[0].to_s)
+  end
+
   def test_play_as_usual_says_nothing
     20.times { heavy_picture(0.02); Graphics.update }
     assert_empty System::LOG
