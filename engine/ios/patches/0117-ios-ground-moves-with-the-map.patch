@@ -177,7 +177,7 @@ index fdc5d79..7bcadda 100644
  	struct Pacer
  	{
 diff --git a/src/display/sprite.cpp b/src/display/sprite.cpp
-index fbdcf83..c786350 100644
+index fbdcf83..9fa24ae 100644
 --- a/src/display/sprite.cpp
 +++ b/src/display/sprite.cpp
 @@ -73,6 +73,9 @@ struct SpritePrivate
@@ -198,7 +198,27 @@ index fbdcf83..c786350 100644
          bushDirty = true;
          
          if (wave.active)
-@@ -620,6 +624,31 @@ struct SpritePrivate
+@@ -462,6 +466,19 @@ struct SpritePrivate
+         IntRect self = adjustedSrcRect;
+         self.setPos(trans.getPositionI() + trans.getGlobalOffset() - trans.getAdjustedOriginI());
+         
++        /* Retrodex: in between two frames it is drawn up to a step back
++         * (motion.h). Just off the screen, its edge can be on it then: left
++         * out, the ground showed for a pixel or two along the edge of the
++         * screen where a row of tiles came into view. */
++        if (Motion::active)
++        {
++            const int step = (int) Motion::maxStep;
++            self.x -= step;
++            self.y -= step;
++            self.w += 2 * step;
++            self.h += 2 * step;
++        }
++        
+         isVisible = SDL_HasIntersection(&self, &sceneGeo.rect);
+     }
+     
+@@ -620,6 +637,31 @@ struct SpritePrivate
          wave.qArray.commit();
      }
      
@@ -230,7 +250,7 @@ index fbdcf83..c786350 100644
      /* The sprite's place at this refresh of the screen */
      const float *getShownMatrix()
      {
-@@ -655,6 +684,7 @@ struct SpritePrivate
+@@ -655,6 +697,7 @@ struct SpritePrivate
          const IntRect rect = realSrcRect->toIntRect();
          const Motion::Crowd::What what = { viewport, realBitmap, rect.x, rect.y, rect.w, rect.h };
          motion.set(mat[12], mat[13], what);
@@ -238,7 +258,7 @@ index fbdcf83..c786350 100644
          
          updateVisibility();
          
-@@ -1157,7 +1187,10 @@ void Sprite::draw()
+@@ -1157,7 +1200,10 @@ void Sprite::draw()
      if (p->wave.active)
          p->wave.qArray.draw();
      else

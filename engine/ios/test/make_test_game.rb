@@ -149,9 +149,15 @@ main = <<~'RUBY'
             place.call(ox, oy, false)
             Graphics.snap_to_bitmap.dispose # the engine is told the true places again
             made += 1
-            unless got.raw_data == want.raw_data
+            a, b = got.raw_data, want.raw_data
+            unless a == b
               wrong += 1
-              first ||= "frame #{frame}, step #{dx},#{dy}, #{back.round(2)} back"
+              # Where the first one differs: rows and columns of the screen.
+              first ||= begin
+                rows = (0...h).select { |y| a[y * w * 4, w * 4] != b[y * w * 4, w * 4] }
+                cols = (0...w).select { |x| rows.any? { |y| a[(y * w + x) * 4, 4] != b[(y * w + x) * 4, 4] } }
+                "frame #{frame}, step #{dx},#{dy}, #{back.round(2)} back, rows #{rows.first}-#{rows.last}, columns #{cols.first}-#{cols.last}"
+              end
             end
             got.dispose
             want.dispose
