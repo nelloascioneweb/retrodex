@@ -206,6 +206,20 @@ export const STRINGS = {
   meetGo: ['Ciao!', 'Bye!', '¡Adiós!', 'Salut !'],
   dexOpen: ['Vedi le creature', 'See the creatures', 'Ver las criaturas', 'Voir les créatures'],
 
+  supTitle: ['Assistenza', 'Support', 'Soporte', 'Assistance'],
+  supText: ['Hai un problema o una domanda su Retrodex? Scrivici. Rispondiamo in italiano e in inglese.', 'Do you have a problem or a question about Retrodex? Write to us. We answer in English and Italian.', '¿Tienes un problema o una duda sobre Retrodex? Escríbenos. Respondemos en inglés y en italiano.', 'Un problème ou une question sur Retrodex ? Écris-nous. Nous répondons en anglais et en italien.'],
+  supDisc: ['Prima di tutto, Discord', 'Discord first', 'Primero, Discord', 'D’abord, Discord'],
+  supDisct: ['È il posto migliore per chiedere aiuto: trovi chi sviluppa Retrodex e altri giocatori. Scrivi il nome del gioco, il tuo dispositivo e cosa succede.', 'It’s the best place to ask for help: you’ll find Retrodex’s developer and other players. Write the game’s name, your device and what happens.', 'Es el mejor sitio para pedir ayuda: encontrarás a quien desarrolla Retrodex y a otros jugadores. Escribe el nombre del juego, tu dispositivo y qué pasa.', 'C’est le meilleur endroit pour demander de l’aide : tu y trouveras l’équipe de Retrodex et d’autres joueurs. Écris le nom du jeu, ton appareil et ce qui se passe.'],
+  supMail: ['Non usi Discord? Scrivici un’e-mail', 'Not on Discord? Send us an e-mail', '¿No usas Discord? Envíanos un correo', 'Pas sur Discord ? Écris-nous un e-mail'],
+  supMailt: ['Scrivi il nome del gioco, il tuo dispositivo e la versione di Retrodex, che trovi nelle Impostazioni. Aiuta anche uno screenshot.', 'Tell us the game’s name, your device and the Retrodex version, shown in Settings. A screenshot helps too.', 'Dinos el nombre del juego, tu dispositivo y la versión de Retrodex, que está en Ajustes. También ayuda una captura.', 'Indique le nom du jeu, ton appareil et la version de Retrodex, affichée dans les Réglages. Une capture d’écran aide aussi.'],
+  sup1: ['Un gioco non va', 'A game doesn’t work', 'Un juego no funciona', 'Un jeu ne marche pas'],
+  sup1t: ['Nella Libreria apri il menu del gioco, scegli «Segnala un problema» e scrivi in che punto eri. Ci arrivano anche i dettagli tecnici che servono per correggerlo.', 'In the Library open the game’s menu, choose “Report a problem” and write where you were. We also get the technical details we need to fix it.', 'En la Biblioteca abre el menú del juego, elige «Informar de un problema» y escribe en qué punto estabas. También recibimos los detalles técnicos para corregirlo.', 'Dans la Bibliothèque, ouvre le menu du jeu, choisis « Signaler un problème » et écris où tu en étais. Nous recevons aussi les détails techniques utiles.'],
+  sup2: ['Account e dati', 'Account and data', 'Cuenta y datos', 'Compte et données'],
+  sup2t: ['Puoi cancellare l’account dall’app: Impostazioni, Account, Elimina account. Se non riesci a entrare, scrivici un’e-mail e lo facciamo noi.', 'You can delete your account in the app: Settings, Account, Delete account. If you can’t sign in, e-mail us and we’ll do it.', 'Puedes eliminar tu cuenta en la app: Ajustes, Cuenta, Eliminar cuenta. Si no puedes entrar, escríbenos y lo hacemos nosotros.', 'Tu peux supprimer ton compte dans l’app : Réglages, Compte, Supprimer le compte. Si tu ne peux pas te connecter, écris-nous et nous le ferons.'],
+  sup3: ['Diritti su un’immagine o un contenuto', 'Rights on a picture or content', 'Derechos sobre una imagen o un contenido', 'Droits sur une image ou un contenu'],
+  sup3t: ['Se una copertina o un altro contenuto ti appartiene e non vuoi che compaia, scrivici con il link o il nome: lo togliamo.', 'If a cover or other content is yours and you don’t want it shown, write to us with its link or name: we will remove it.', 'Si una portada u otro contenido es tuyo y no quieres que aparezca, escríbenos con el enlace o el nombre: lo quitamos.', 'Si une jaquette ou un autre contenu t’appartient et que tu ne veux pas qu’il apparaisse, écris-nous avec le lien ou le nom : nous le retirons.'],
+  supFaq: ['Leggi le risposte già pronte', 'Read the ready answers', 'Lee las respuestas ya listas', 'Lis les réponses déjà prêtes'],
+
   footText: ['Lettore gratuito e open source per fan game RPG.', 'Free, open-source player for fan-made RPGs.', 'Reproductor gratuito y de código abierto para fan games RPG.', 'Lecteur gratuit et open source pour fan games RPG.'],
   footSite: ['Il sito', 'The site', 'El sitio', 'Le site'],
   footProject: ['Il progetto', 'The project', 'El proyecto', 'Le projet'],
@@ -328,6 +342,7 @@ export const SLUGS = {
   guida: ['guida', 'guide', 'guia', 'guide'],
   novita: ['novita', 'news', 'novedades', 'nouveautes'],
   aiuto: ['aiuto', 'help', 'ayuda', 'aide'],
+  assistenza: ['assistenza', 'support', 'soporte', 'assistance'],
   privacy: ['privacy', 'privacy', 'privacidad', 'confidentialite'],
   crediti: ['crediti', 'credits', 'creditos', 'credits'],
 };
@@ -359,6 +374,11 @@ export const META = {
     ['Retrodex help: questions about games, patches and saves', 'Which fan games work, how to apply a translation patch, where your saves are and what to do if a game won’t start. Short answers.'],
     ['Ayuda de Retrodex: juegos, parches y partidas guardadas', 'Qué fan games funcionan, cómo aplicar un parche en español, dónde están tus partidas y qué hacer si un juego no arranca. Respuestas breves.'],
     ['Aide Retrodex : jeux, patchs et sauvegardes', 'Quels fan games fonctionnent, comment appliquer un patch français, où sont tes sauvegardes et que faire si un jeu ne démarre pas. Réponses courtes.']],
+  assistenza: [
+    ['Assistenza Retrodex: come contattarci', 'Scrivi a chi sviluppa Retrodex: un gioco che non va, una domanda sull’app, l’account da cancellare o i diritti su un contenuto.'],
+    ['Retrodex support: how to contact us', 'Write to the developer of Retrodex: a game that doesn’t work, a question about the app, an account to delete or rights on some content.'],
+    ['Soporte de Retrodex: cómo contactarnos', 'Escribe a quien desarrolla Retrodex: un juego que no funciona, una duda sobre la app, una cuenta que eliminar o derechos sobre un contenido.'],
+    ['Assistance Retrodex : comment nous contacter', 'Écris à l’équipe de Retrodex : un jeu qui ne marche pas, une question sur l’app, un compte à supprimer ou des droits sur un contenu.']],
   privacy: [
     ['Privacy di Retrodex: quali dati usa e quali no', 'Niente pubblicità né tracciamento. Cosa resta sul tuo dispositivo, cosa invia Retrodex, per quanto tempo e come cancellare tutto.'],
     ['Retrodex privacy: which data it uses and which it doesn’t', 'No ads and no tracking. What stays on your device, what Retrodex sends, for how long and how to delete everything.'],

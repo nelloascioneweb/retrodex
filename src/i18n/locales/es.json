@@ -615,5 +615,30 @@
       "welcomeBody": "Con Retrodex juegas en el Mac a tus fan games favoritos, también con los parches de traducción, y a los juegos de GBA y DS. Te lo explico todo en un minuto.",
       "playTip": "Pulsa ⋯ en un juego de la Biblioteca para partidas, portada y parche. Cada juego te enseña sus teclas la primera vez. Vuelve a verlas con Fn + F1."
     }
+  },
+  "consent": {
+    "title": "¿Nos ayudas a mejorar Retrodex?",
+    "body": "Si dices que sí, Retrodex envía algunos datos anónimos a los desarrolladores:",
+    "errors": "los errores, con el nombre del juego y el modelo del dispositivo",
+    "speed": "lo fluidos que van los juegos de RPG Maker",
+    "online": "que estás en línea, para el contador de jugadores",
+    "hint": "Nunca partidas, archivos de juegos ni tu nombre. Todo funciona aunque digas que no, y puedes cambiar de idea en Ajustes.",
+    "yes": "Sí, os ayudo",
+    "no": "No, gracias"
+  },
+  "ios": {
+    "add": {
+      "intro": "Necesitas el archivo del juego. Si hay un parche (una traducción o un juego modificado), elígelo también. Usa solo archivos que tengas derecho a usar.",
+      "errorRomEncrypted": "Esta copia de la ROM tiene la parte inicial cifrada, como en el cartucho, y el parche no se puede aplicar. La ROM no se ha modificado."
+    },
+    "guide": {
+      "welcomeBody": "Con Retrodex juegas en iPhone y iPad a los juegos de RPG Maker, GBA y DS que ya tienes, también con parches de traducción. Te lo explico todo en un minuto.",
+      "gamesTitle": "Los juegos los pones tú",
+      "gamesBody": "Retrodex no contiene juegos: los añades tú, con archivos que tengas derecho a usar. Si alguno no funciona, dínoslo e intentaremos arreglarlo.",
+      "downloadTitle": "1. Prepara el archivo",
+      "downloadBody": "Pon el archivo del juego en la app Archivos (.zip, .rar o .7z, o .gba, .gb o .nds), y también el parche si lo hay. No hace falta descomprimirlos, lo hace Retrodex.",
+      "downloadWarn": "El archivo debe estar en el dispositivo: abierto directamente desde una nube o un chat va muy lento o no se abre.",
+      "helpBody": "Si un juego se bloquea y nos has dado permiso, Retrodex nos envía un informe anónimo. Corregimos el error y la app te avisa cuando está resuelto."
+    }
   }
 }

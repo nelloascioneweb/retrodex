@@ -8,6 +8,7 @@ import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet,
 import { canPlayUpright, canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
+import { PRIVACY_URL } from '@/cloud/config';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Screen } from '@/components/screen';
@@ -19,6 +20,7 @@ import { ApkBody, ElsewhereBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates, useSmallUpdate } from '@/lib/app-updates';
 import { runningUpdate } from '@/lib/running-update';
+import { useConsent } from '@/lib/consent';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
 import { isGamesUpright, setGamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
@@ -75,10 +77,14 @@ export default function SettingsScreen() {
   const [upright, setUpright] = useState<boolean | null>(null);
   const [expertOpen, setExpertOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
+  const consent = useConsent();
 
   useEffect(() => {
     isReportingEnabled().then(setReports);
     if (canReportSpeed()) isSpeedReportEnabled().then(setSpeed);
+  }, [consent]);
+
+  useEffect(() => {
     isGamesUpright().then(setUpright);
   }, []);
 
@@ -221,6 +227,9 @@ export default function SettingsScreen() {
         <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
         </Pressable>
+        <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} accessibilityRole="link">
+          <InfoRow label={t('cloud.privacy')} value="↗" divider link />
+        </Pressable>
         <ComponentsRows />
       </Card>
       {isEngineAvailable() && (
@@ -358,10 +367,11 @@ function OnlineCard() {
   const count = offline ? null : state;
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const blink = useBlink(ONLINE_BLINK);
+  const consent = useConsent();
 
   useEffect(() => {
     isOnlineEnabled().then(setEnabled);
-  }, []);
+  }, [consent]);
 
   const toggle = (value: boolean) => {
     setEnabled(value);

@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getLocales } from 'expo-localization';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { Platform } from 'react-native';
 
 import { desktopBridge, isMac } from '../../modules/retrodex-engine';
 
@@ -64,6 +65,14 @@ if (desktopBridge()) {
   for (const [code, { translation }] of Object.entries(resources)) {
     i18n.addResourceBundle(code, 'translation', translation.pc, true, true);
     if (isMac()) i18n.addResourceBundle(code, 'translation', translation.mac, true, true);
+  }
+}
+
+// iPhone and iPad: what the App Store wants said differently (no invitation to
+// download games) is in the `ios` section of each language file.
+if (Platform.OS === 'ios') {
+  for (const [code, { translation }] of Object.entries(resources)) {
+    i18n.addResourceBundle(code, 'translation', translation.ios, true, true);
   }
 }
 

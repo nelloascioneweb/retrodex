@@ -612,5 +612,30 @@
       "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included, and GBA and DS games too. Here is everything in one minute.",
       "playTip": "Press ⋯ on a game in the Library for saves, cover and patch. Each game shows its keys the first time. See them again with Fn + F1."
     }
+  },
+  "consent": {
+    "title": "Will you help us improve Retrodex?",
+    "body": "If you say yes, Retrodex sends the developers some anonymous data:",
+    "errors": "errors, with the game's name and the device model",
+    "speed": "how smooth RPG Maker games are",
+    "online": "that you are online, for the players counter",
+    "hint": "Never saves, game files or your name. Everything works if you say no too, and you can change your mind in Settings.",
+    "yes": "Yes, I'll help",
+    "no": "No, thanks"
+  },
+  "ios": {
+    "add": {
+      "intro": "You need the game file. If there is a patch (a translation or a modified game), pick that too. Only use files you have the right to use.",
+      "errorRomEncrypted": "The first part of this copy of the ROM is encrypted, as on the cartridge, so the patch can't be applied. The ROM was not changed."
+    },
+    "guide": {
+      "welcomeBody": "Retrodex lets you play the RPG Maker, GBA and DS games you already have on iPhone and iPad, translation patches included. Here is everything in one minute.",
+      "gamesTitle": "You bring the games",
+      "gamesBody": "Retrodex contains no games: you add them, with files you have the right to use. If one doesn't work, tell us and we'll try to fix it.",
+      "downloadTitle": "1. Get the file ready",
+      "downloadBody": "Put the game file in the Files app (.zip, .rar or .7z, or .gba, .gb or .nds), and the patch too if there is one. No need to extract them, Retrodex does it.",
+      "downloadWarn": "The file must be on your device: opened straight from a cloud or a chat, it is very slow or won't open.",
+      "helpBody": "If a game crashes and you allowed it, Retrodex sends us an anonymous report. We fix the error and the app tells you when it's solved."
+    }
   }
 }
