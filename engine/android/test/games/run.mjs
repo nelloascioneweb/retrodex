@@ -192,6 +192,8 @@ async function run(part, folder, minutes) {
   let last = '';
   let moved = Date.now();
   let gone = 0;
+  let scene = Date.now();
+  let seen = 0;
   let end;
   while (!end) {
     await wait(4000);
@@ -200,11 +202,16 @@ async function run(part, folder, minutes) {
     const mark = raw.split('\n').filter((l) => !l.startsWith('fix\t')).length + sh(`cat ${QA}/${game.name}/*.txt 2>/dev/null | wc -c`);
     if (mark !== last) moved = Date.now();
     last = mark;
+    const steps = raw.split('\n').filter((l) => /^(at|page|step)\t/.test(l)).length;
+    if (steps !== seen) scene = Date.now();
+    seen = steps;
     const pages = raw.match(/^page\t\w+/gm) ?? [];
     if (/open$/.test(pages.at(-1) ?? '')) {
       const [w, h] = size();
       sh(`input swipe ${w / 2} ${h / 2} ${w / 2} ${h / 2} 200`);
     }
+    // A game that reads the buttons in its own way (the languages of Uranium): a real key.
+    if ((part === 'start' || part === 'reopen') && Date.now() - scene > 45_000) sh('input keyevent --longpress KEYCODE_ENTER');
     gone = engine() ? 0 : gone + 1;
     if (/^done\t/m.test(raw)) end = 'done';
     else if (gone > 2) end = 'the game closed';

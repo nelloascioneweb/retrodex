@@ -122,7 +122,15 @@ module QA
 			frames(3)
 			who = trainer_now
 			who.money = 4321
-			ok = save_game
+			# A game that hides why it could not save tells it here.
+			hidden = []
+			trace = TracePoint.new(:raise) { |t| hidden << t.raised_exception }
+			ok = trace.enable { save_game }
+			hidden[0, 5].each { |e| QARound.error('save, hidden by the game', e) } unless ok
+			if defined?(SaveData)
+				ways = %i[exists? get_newest_save_slot get_full_path each_slot].select { |m| SaveData.respond_to?(m) }
+				QARound.note('info', "save: #{Game.method(:save).parameters.inspect}, #{ways.join(' ')}, #{SaveData.respond_to?(:exists?) && SaveData.method(:exists?).arity <= 0 ? SaveData.exists? : '?'}")
+			end
 			files = Dir.glob('{*,*/*}.rxdata').reject { |f| f =~ /\AData/i }.select { |f| Time.now - File.mtime(f) < 120 }
 			QARound.note('step', "save: #{ok ? 'done' : 'NOT done'}")
 			QARound.note('info', "save: #{files.length} files next to the game")
