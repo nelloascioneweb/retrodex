@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDirectory, isEngineAvailable, isMac, openPadSetup } from '../../modules/retrodex-engine';
@@ -10,7 +10,7 @@ import { canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDi
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
-import { Screen } from '@/components/screen';
+import { Screen, type ScreenHandle } from '@/components/screen';
 import { COMPONENTS, CREDITS } from '@/constants/credits';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { LANGUAGES, type LanguagePreference } from '@/i18n';
@@ -81,6 +81,9 @@ export default function SettingsScreen() {
 
   // "Button and screen layout": the kinds of games to pick from, shown under the button.
   const [padKinds, setPadKinds] = useState(false);
+  // They unfold at the bottom of the screen: the page scrolls to show them.
+  const page = useRef<ScreenHandle>(null);
+  const padKindsView = useRef<ComponentRef<typeof View>>(null);
 
   const chooseUpright = (value: boolean) => {
     setUpright(value);
@@ -104,7 +107,7 @@ export default function SettingsScreen() {
       : (options.find((o) => o.value === preference)?.name ?? '');
 
   return (
-    <Screen title={t('settings.title')}>
+    <Screen title={t('settings.title')} handle={page}>
       <OnlineCard />
 
       {cloudAvailable && <AccountCard />}
@@ -170,20 +173,23 @@ export default function SettingsScreen() {
                 />
               </View>
             )}
-            {padKinds &&
-              (['rpg', 'gba', 'ds'] as const).map((kind) => (
-                <Pressable
-                  key={kind}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setPadKinds(false);
-                    openPadSetup(kind, upright);
-                  }}
-                  style={[styles.row, styles.rowDivider]}>
-                  <Text style={styles.rowLabel}>{t(`settings.padSetupKind.${kind}`)}</Text>
-                  <Text style={styles.rowChevron}>›</Text>
-                </Pressable>
-              ))}
+            {padKinds && (
+              <View ref={padKindsView} onLayout={() => page.current?.show(padKindsView.current)}>
+                {(['rpg', 'gba', 'ds'] as const).map((kind) => (
+                  <Pressable
+                    key={kind}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setPadKinds(false);
+                      openPadSetup(kind, upright);
+                    }}
+                    style={[styles.row, styles.rowDivider]}>
+                    <Text style={styles.rowLabel}>{t(`settings.padSetupKind.${kind}`)}</Text>
+                    <Text style={styles.rowChevron}>›</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </Card>
         </>
       )}

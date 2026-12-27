@@ -30,8 +30,9 @@ const says = (word) => screen().some(([t]) => t === word);
 /** From the Settings: the choice of "Games screen", then the page for this kind of games. */
 const open = async (upright, kind) => {
   await tap(upright ? en.settings.gamesUpright : en.settings.gamesSideways);
-  await go(en.settings.padSetup, en.settings.padSetupKind[kind]);
-  await tap(en.settings.padSetupKind[kind]);
+  // One tap: a second one folds the kinds away again. The page scrolls to show them.
+  await tap(en.settings.padSetup);
+  await tap(en.settings.padSetupKind[kind], 12);
   await find(words.pad_save);
   await wait(1500);
 };
