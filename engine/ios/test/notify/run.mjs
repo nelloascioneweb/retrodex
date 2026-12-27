@@ -30,6 +30,7 @@ async function until(test) {
 }
 const texts = {
   skip: en.guide.skip,
+  help: en.consent.yes,
   askError: en.notify.reportsAskError,
   yes: en.notify.yes,
   on: en.notify.reportsOn,

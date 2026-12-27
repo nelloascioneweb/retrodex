@@ -2,15 +2,16 @@ import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canPlayUpright, canReportErrors, desktopBridge, getGamesDirectory, isEngineAvailable, isMac } from '../../modules/retrodex-engine';
+import { canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDirectory, isEngineAvailable, isMac, openPadSetup } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
+import { PRIVACY_URL } from '@/cloud/config';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
-import { Screen } from '@/components/screen';
+import { Screen, type ScreenHandle } from '@/components/screen';
 import { COMPONENTS, CREDITS } from '@/constants/credits';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { LANGUAGES, type LanguagePreference } from '@/i18n';
@@ -19,6 +20,7 @@ import { ApkBody, ElsewhereBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates, useSmallUpdate } from '@/lib/app-updates';
 import { runningUpdate } from '@/lib/running-update';
+import { useConsent } from '@/lib/consent';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
 import { isGamesUpright, setGamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
@@ -75,12 +77,22 @@ export default function SettingsScreen() {
   const [upright, setUpright] = useState<boolean | null>(null);
   const [expertOpen, setExpertOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
+  const consent = useConsent();
 
   useEffect(() => {
     isReportingEnabled().then(setReports);
     if (canReportSpeed()) isSpeedReportEnabled().then(setSpeed);
+  }, [consent]);
+
+  useEffect(() => {
     isGamesUpright().then(setUpright);
   }, []);
+
+  // "Button and screen layout": the kinds of games to pick from, shown under the button.
+  const [padKinds, setPadKinds] = useState(false);
+  // They unfold at the bottom of the screen: the page scrolls to show them.
+  const page = useRef<ScreenHandle>(null);
+  const padKindsView = useRef<ComponentRef<typeof View>>(null);
 
   const chooseUpright = (value: boolean) => {
     setUpright(value);
@@ -109,7 +121,7 @@ export default function SettingsScreen() {
       : (options.find((o) => o.value === preference)?.name ?? '');
 
   return (
-    <Screen title={t('settings.title')}>
+    <Screen title={t('settings.title')} handle={page}>
       <OnlineCard />
 
       {cloudAvailable && <AccountCard />}
@@ -166,6 +178,32 @@ export default function SettingsScreen() {
               </Pressable>
             ))}
             <Text style={[styles.folderBody, styles.rowDivider, styles.listNote]}>{t('settings.gamesScreenBody')}</Text>
+            {canSetUpPad() && (
+              <View style={styles.padSetup}>
+                <Button
+                  label={t('settings.padSetup')}
+                  variant={padKinds ? 'secondary' : 'primary'}
+                  onPress={() => setPadKinds((open) => !open)}
+                />
+              </View>
+            )}
+            {padKinds && (
+              <View ref={padKindsView} onLayout={() => page.current?.show(padKindsView.current)}>
+                {(['rpg', 'gba', 'ds'] as const).map((kind) => (
+                  <Pressable
+                    key={kind}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setPadKinds(false);
+                      openPadSetup(kind, upright, i18n.language);
+                    }}
+                    style={[styles.row, styles.rowDivider]}>
+                    <Text style={styles.rowLabel}>{t(`settings.padSetupKind.${kind}`)}</Text>
+                    <Text style={styles.rowChevron}>›</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </Card>
         </>
       )}
@@ -220,6 +258,9 @@ export default function SettingsScreen() {
         <InfoRow label={t('settings.license')} value="GPL v3" />
         <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
+        </Pressable>
+        <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} accessibilityRole="link">
+          <InfoRow label={t('cloud.privacy')} value="↗" divider link />
         </Pressable>
         <ComponentsRows />
       </Card>
@@ -358,10 +399,11 @@ function OnlineCard() {
   const count = offline ? null : state;
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const blink = useBlink(ONLINE_BLINK);
+  const consent = useConsent();
 
   useEffect(() => {
     isOnlineEnabled().then(setEnabled);
-  }, []);
+  }, [consent]);
 
   const toggle = (value: boolean) => {
     setEnabled(value);
@@ -568,6 +610,8 @@ const styles = StyleSheet.create({
   rowDivider: { borderTopWidth: 1, borderTopColor: Colors.border },
   listNote: { paddingVertical: Spacing.sm + 4 },
   rowLabel: { color: Colors.text, fontSize: 16 },
+  rowChevron: { color: Colors.textSecondary, fontSize: 20 },
+  padSetup: { paddingBottom: Spacing.sm + 4 },
   rowValue: { color: Colors.textSecondary, fontSize: 16 },
   link: { color: Colors.accent },
   shrink: { flexShrink: 1, paddingRight: Spacing.sm },

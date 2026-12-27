@@ -204,6 +204,8 @@ export type NativeEngine = {
   setUpright?(on: boolean): void;
   /** Android: false on a TV or a Chromebook, whose screen cannot stand. */
   canPlayUpright?(): boolean;
+  /** Phones and tablets from 0.2.23: "Button and screen layout" without a game, from the Settings. */
+  openPadSetup?(kind: PadSetupKind, upright: boolean, language: string): void;
   setOnlineSession?(json: string): void;
   engineTag?(): string;
   listErrorReports?(): { id: string; json: string }[];
@@ -579,6 +581,24 @@ export function launchGame(
   native.setPreload?.(`${start.join('\n')}\n${PRELOAD_SOURCE}`);
   native.setUpright?.(upright);
   native.launchGame(path);
+}
+
+/** The games whose buttons are placed together: each kind has buttons, and saved places, of its own. */
+export type PadSetupKind = 'rpg' | 'gba' | 'ds';
+
+/** True where the Settings can open "Button and screen layout": phones and tablets from 0.2.23. */
+export function canSetUpPad(): boolean {
+  return !!native?.openPadSetup && canPlayUpright();
+}
+
+/**
+ * Opens "Button and screen layout" around a picture in place of a game.
+ * `upright`: as in the Settings, for RPG and GBA games; the page of DS games
+ * turns with the phone, as they do. `language` is the app's language, as for
+ * a game: no game has told it yet when the app has just been opened.
+ */
+export function openPadSetup(kind: PadSetupKind, upright: boolean, language?: string): void {
+  native?.openPadSetup?.(kind, upright, /^[a-z]{2,3}$/.test(language ?? '') ? language! : 'en');
 }
 
 /** True where games can be played with the device upright: phones and tablets from 0.2.22. */

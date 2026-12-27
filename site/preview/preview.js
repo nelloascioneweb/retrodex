@@ -11,7 +11,7 @@ const bar = document.createElement('div');
 bar.id = 'preview';
 const choice = (id, label, list) => `<label>${label} <select id="${id}">${list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>`;
 bar.innerHTML = `<b>Anteprima</b>
-  ${choice('pvpage', 'Schermata', [['home', 'Inizio'], ['scarica', 'Scarica'], ['guida', 'Guida'], ['novita', 'Novità'], ['aiuto', 'Aiuto'], ['privacy', 'Privacy'], ['crediti', 'Crediti'], ['persi', 'Pagina non trovata']])}
+  ${choice('pvpage', 'Schermata', [['home', 'Inizio'], ['scarica', 'Scarica'], ['guida', 'Guida'], ['novita', 'Novità'], ['aiuto', 'Aiuto'], ['assistenza', 'Assistenza'], ['privacy', 'Privacy'], ['crediti', 'Crediti'], ['persi', 'Pagina non trovata']])}
   ${choice('pvdevice', 'Come da', [['play', 'Android'], ['ios', 'iPhone'], ['win', 'Windows'], ['mac', 'Mac']])}
   ${choice('pvwhen', 'Quando', [['now', `Oggi (${release.version})`], ['next', `Dopo la ${release.next}`]])}`;
 document.body.prepend(bar);

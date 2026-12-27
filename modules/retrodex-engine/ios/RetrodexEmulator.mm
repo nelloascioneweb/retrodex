@@ -14,6 +14,7 @@
 #import "RetrodexEmulator.h"
 #import "RetrodexEmuSpeed.h"
 #import "RetrodexGameLauncher.h"
+#import "RetrodexGamepad.h"
 #import "RetrodexPadEditor.h"
 
 #import <AVFoundation/AVFoundation.h>
@@ -1249,6 +1250,17 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 @property (nonatomic, copy) NSString *gameTitle;
 @property (nonatomic, copy) NSString *saveDir;
 @property (nonatomic, copy, nullable) void (^onExit)(void);
+// "Button and screen layout" from the Settings: no game runs, a sample picture
+// is in its place and the page is open; closing it closes the screen.
+@property (nonatomic) BOOL setup;
+@property (nonatomic) BOOL setupUpright; // the player's choice in the Settings
+@property (nonatomic, readonly) BOOL isDS;
+// The other games, when the player chose to hold the phone upright.
+@property (nonatomic, readonly) BOOL isUpright;
+@end
+
+@interface RetrodexEmulator ()
++ (UIWindow *)appWindow;
 @end
 
 @interface RetrodexEmuWindow : UIWindow
@@ -1284,11 +1296,13 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   RetrodexPadEditor *_editor; // open while the player moves the buttons
   retrodex::PadLayout _home;  // the buttons where the app puts them
   CGRect _area;               // where _home is in the view
+  BOOL _setupWaited;          // from the Settings, the turn did not come: see relayout
 }
 
 - (BOOL)isDS { return [_system isEqualToString:@"nds"]; }
-// The other games, when the player chose to hold the phone upright.
-- (BOOL)isUpright { return !self.isDS && RetrodexGameLauncher.upright; }
+// "Button and screen layout" from the Settings, for the RPG Maker games.
+- (BOOL)isRPG { return _setup && [_system isEqualToString:@"rpg"]; }
+- (BOOL)isUpright { return !self.isDS && (_setup ? _setupUpright : RetrodexGameLauncher.upright); }
 // The player can move the picture: the two screens of a DS, the one of an upright game.
 - (BOOL)placesScreens { return self.isDS || self.isUpright; }
 
@@ -1336,6 +1350,30 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:_menuButton];
 
+  gScreen = self;
+  if (self.isRPG) {
+    // The buttons of an RPG Maker game are a view of their own, with its page.
+    for (UIView *v in @[_controls, _menuButton]) v.hidden = YES;
+    __weak RetrodexEmuViewController *weak = self;
+    UIView *pad = [RetrodexGamepad setupViewUpright:_setupUpright onClose:^{ [weak closeSetup]; }];
+    pad.frame = self.view.bounds;
+    [self.view addSubview:pad];
+#if TARGET_OS_SIMULATOR
+    [self startSetupTest];
+#endif
+    return;
+  }
+  if (_setup) {
+    // Nothing runs: the sample is the picture, for good.
+    _screen.contents = (__bridge id)RetrodexSampleGame(self.isDS ? 256 : 240, self.isDS ? 192 : 160, 0).CGImage;
+    if (self.isDS)
+      _lower.contents = (__bridge id)RetrodexSampleGame(256, 192, 1).CGImage;
+#if TARGET_OS_SIMULATOR
+    [self startSetupTest];
+#endif
+    return;
+  }
+
   _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(showFrame)];
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
   _autosave = [NSTimer scheduledTimerWithTimeInterval:kAutosave repeats:YES block:^(NSTimer *t) {
@@ -1345,7 +1383,6 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _audio = [RetrodexEmuAudio new];
   [_audio start];
 
-  gScreen = self;
   _observers = [NSMutableArray new];
   NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
   __weak RetrodexEmuViewController *weak = self;
@@ -1401,6 +1438,8 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 
 - (void)relayout
 {
+  if (self.isRPG)
+    return; // the pad lays itself out
   CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
   CGFloat w = safe.size.width, h = safe.size.height, ox = safe.origin.x, oy = safe.origin.y;
   if (w <= 0 || h <= 0)
@@ -1410,7 +1449,8 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _area = safe;
   for (UIView *v in _controls.subviews.copy)
     [v removeFromSuperview];
-  BOOL controller = RetrodexEmuControllerConnected();
+  // From the Settings the buttons are placed also with a controller connected.
+  BOOL controller = !_setup && RetrodexEmuControllerConnected();
   _controls.hidden = controller;
 
   // Sizes from the approved Android layout, drawn for a 380 pt tall landscape
@@ -1522,6 +1562,22 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [self placeImage];
   BOOL tall = mode == RetrodexEmuModeDSPortrait || mode == RetrodexEmuModeGBAPortrait;
   [self putButtonsIn:safe unit:(tall ? w : h) / 380 controller:controller];
+  // Not on the screen as it was a moment before the turn (the Settings stand):
+  // places read at that size would not be the saved ones, and the page would
+  // ask to save them. A screen that does not turn gets the page all the same.
+  if (_setup && !_editor) {
+    if (self.isDS || (h > w) == self.isUpright || _setupWaited) {
+      [self moveButtons];
+    } else {
+      __weak RetrodexEmuViewController *weak = self;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        RetrodexEmuViewController *me = weak;
+        if (!me || me->_exiting) return;
+        me->_setupWaited = YES;
+        [me relayout];
+      });
+    }
+  }
 }
 
 - (NSString *)padKind
@@ -1608,6 +1664,10 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
     RetrodexEmuViewController *me = weak;
     if (!me) return;
     me->_editor = nil;
+    if (me->_setup) {
+      [me closeSetup];
+      return;
+    }
     me->_menuButton.enabled = YES;
     [me relayout];
     [me closeMenu];
@@ -1622,6 +1682,14 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _menuButton.enabled = NO;
   [self.view addSubview:_editor];
   [self showEditor];
+}
+
+// From the Settings: the page closed, and with it this screen.
+- (void)closeSetup
+{
+  if (_exiting) return;
+  _exiting = YES;
+  if (_onExit) _onExit();
 }
 
 - (void)restoreButtons
@@ -2347,6 +2415,46 @@ static void WarnNotSaved(void)
   }];
 }
 
+// RETRODEX_TEST_PAD_SETUP (RetrodexEngineModule.swift opens the page as the
+// Settings do): the page's own test moves and saves, which closes it; then the
+// app is back.
+static RetrodexPadEditor *PageIn(UIView *view)
+{
+  if ([view isKindOfClass:RetrodexPadEditor.class]) return (RetrodexPadEditor *)view;
+  for (UIView *v in view.subviews)
+    if (RetrodexPadEditor *page = PageIn(v)) return page;
+  return nil;
+}
+
+- (void)startSetupTest
+{
+  __weak RetrodexEmuViewController *weak = self;
+  if (!getenv("RETRODEX_TEST_PAD_SETUP"))
+    return;
+  NSString *kind = self.isRPG ? @"rpg" : self.isDS ? @"ds" : @"gba";
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    RetrodexEmuViewController *me = weak;
+    if (!me) return;
+    RetrodexPadEditor *page = PageIn(me.view);
+    CGSize all = me.view.bounds.size;
+    BOOL tall = all.height > all.width;
+    BOOL right = me.isDS || tall == me.isUpright;
+    printf("pad setup test: %s open %s page %d window %.0fx%.0f picture %d\n", kind.UTF8String, page && right ? "ok" : "WRONG", page != nil,
+           all.width, all.height, me.isRPG || me->_screen.contents != nil);
+    fflush(stdout);
+    [page runTest];
+  });
+  [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
+    if (weak.view.window && !weak.view.window.hidden)
+      return;
+    [timer invalidate];
+    UIWindow *app = [RetrodexEmulator appWindow];
+    BOOL back = app && !app.hidden && ![app isKindOfClass:RetrodexEmuWindow.class] && !RetrodexEmulator.isRunning;
+    printf("pad setup test: %s closed %s\n", kind.UTF8String, back ? "ok" : "WRONG");
+    fflush(stdout);
+  }];
+}
+
 - (void)startTestScript
 {
   NSDictionary *env = NSProcessInfo.processInfo.environment;
@@ -2461,6 +2569,69 @@ static void CoreOptions(NSString *system)
   gVarsChanged = false;
 }
 
+// The game screen, in its own window (its own turning rules), over the app.
++ (void)show:(RetrodexEmuViewController *)vc completion:(void (^)(void))completion
+{
+  UIWindow *app = [self appWindow];
+  __weak UIWindow *weakApp = app;
+  vc.onExit = ^{
+    UIWindow *appWindow = weakApp;
+    appWindow.hidden = NO;
+    [appWindow makeKeyAndVisible];
+    sWindow.hidden = YES;
+    sWindow = nil;
+    sRunning = NO;
+    if (@available(iOS 16.0, *)) {
+      [appWindow.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+      UIWindowSceneGeometryPreferencesIOS *prefs =
+        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+      [appWindow.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:nil];
+    }
+    if (completion) completion();
+  };
+  UIWindow *window = app.windowScene ? [[RetrodexEmuWindow alloc] initWithWindowScene:app.windowScene]
+                                     : [[RetrodexEmuWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  window.rootViewController = vc;
+  window.windowLevel = UIWindowLevelNormal + 1;
+  [window makeKeyAndVisible];
+  sWindow = window;
+  sRunning = YES;
+  app.hidden = YES;
+  if (@available(iOS 16.0, *)) {
+    [vc setNeedsUpdateOfSupportedInterfaceOrientations];
+    if (!vc.isDS) {
+      // Upright by choice: an iPad that lies on its side is asked to stand.
+      BOOL upright = vc.isUpright;
+      UIWindowSceneGeometryPreferencesIOS *prefs = [[UIWindowSceneGeometryPreferencesIOS alloc]
+        initWithInterfaceOrientations:upright ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape];
+      [window.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *e) {
+        EmuLog(@"%s request failed: %@", upright ? "portrait" : "landscape", e);
+      }];
+    }
+  }
+}
+
++ (BOOL)openPadSetup:(NSString *)kind upright:(BOOL)upright completion:(void (^)(void))completion
+{
+  if (sRunning || !gThreadDone.load() || RetrodexGameLauncher.isRunning)
+    return NO;
+  RetrodexEmuViewController *vc = [RetrodexEmuViewController new];
+  vc.setup = YES;
+  vc.setupUpright = upright;
+  // An RPG Maker game has its own buttons (RetrodexGamepad.mm): they are the screen.
+  vc.system = [kind isEqualToString:@"rpg"] ? @"rpg" : [kind isEqualToString:@"ds"] ? @"nds" : @"gba";
+  {
+    std::lock_guard<std::mutex> lock(gVideoLock);
+    gFrame.clear();
+    gFrameW = 240; // the sample of a GBA game
+    gFrameH = 160;
+    gFrameNew = false;
+    gAspect = 0;
+  }
+  [self show:vc completion:completion];
+  return YES;
+}
+
 + (BOOL)launchRom:(NSString *)rom system:(NSString *)system title:(NSString *)title saveDir:(NSString *)saveDir
        completion:(void (^)(void))completion error:(NSString **)error
 {
@@ -2554,34 +2725,11 @@ static void CoreOptions(NSString *system)
   gThread.stackSize = 8 * 1024 * 1024;
   [gThread start];
 
-  // The game screen, in its own window (its own turning rules), over the app.
-  UIWindow *app = [self appWindow];
   RetrodexEmuViewController *vc = [RetrodexEmuViewController new];
   vc.system = system;
   vc.gameTitle = title;
   vc.saveDir = saveDir;
-  __weak UIWindow *weakApp = app;
-  vc.onExit = ^{
-    UIWindow *appWindow = weakApp;
-    appWindow.hidden = NO;
-    [appWindow makeKeyAndVisible];
-    sWindow.hidden = YES;
-    sWindow = nil;
-    sRunning = NO;
-    if (@available(iOS 16.0, *)) {
-      [appWindow.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
-      UIWindowSceneGeometryPreferencesIOS *prefs =
-        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
-      [appWindow.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:nil];
-    }
-    if (completion) completion();
-  };
-  UIWindow *window = app.windowScene ? [[RetrodexEmuWindow alloc] initWithWindowScene:app.windowScene]
-                                     : [[RetrodexEmuWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  window.rootViewController = vc;
-  window.windowLevel = UIWindowLevelNormal + 1;
-  [window makeKeyAndVisible];
-  sWindow = window;
+  [self show:vc completion:completion];
 
   // Goes on from where the player left (after a few frames: some cores
   // load a state only once they have run).
@@ -2598,21 +2746,6 @@ static void CoreOptions(NSString *system)
     if (resume) EmuLog(@"resume: %@", ok ? @"ok" : @"failed");
     if (ok) dispatch_async(dispatch_get_main_queue(), ^{ [weakVc toast:T(@"resumed")]; });
   });
-  sRunning = YES;
-  app.hidden = YES;
-  if (@available(iOS 16.0, *)) {
-    [vc setNeedsUpdateOfSupportedInterfaceOrientations];
-    if (![system isEqualToString:@"nds"]) {
-      // Upright by choice: an iPad that lies on its side is asked to stand.
-      BOOL upright = RetrodexGameLauncher.upright;
-      UIWindowSceneGeometryPreferencesIOS *prefs = [[UIWindowSceneGeometryPreferencesIOS alloc]
-        initWithInterfaceOrientations:upright ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape];
-      [window.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *e) {
-        EmuLog(@"%s request failed: %@", upright ? "portrait" : "landscape", e);
-      }];
-    }
-  }
-
   return YES;
 }
 

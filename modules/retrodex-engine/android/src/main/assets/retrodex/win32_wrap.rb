@@ -552,6 +552,7 @@ def common_keystate(vkey)
 		pressed = state_pressed(states, scan)
 	end
 
+	pressed = false if pressed && RetrodexSpeed.takes?(vkey)
 	return pressed ? 1 : 0
 end
 
@@ -8488,7 +8489,10 @@ module RetrodexCopper
 	PARTY = [['_INTL("[Special]: To Boxes")', '_INTL("[Special]: To Boxes").sub("Special") { RetrodexControls.label("Y") }']]
 	PLUGINS = [['Copper: phone button in the Bag', [['[["[D] Search / Sort", 6,', '[["[#{RetrodexControls.label("Y")}] Search / Sort", 6,']]],
 	           # The slot's box hid the line of the Pokedex: both fit 16 lower.
-	           ['Copper: Pokedex in the save window', [['@sprites["slotinfo"].y = 160', '@sprites["slotinfo"].y = (@sprites["locwindow"].height > 160) ? 176 : 160']]]]
+	           ['Copper: Pokedex in the save window', [['@sprites["slotinfo"].y = 160', '@sprites["slotinfo"].y = (@sprites["locwindow"].height > 160) ? 176 : 160']]],
+	           # The plane takes off with a sound of 8 seconds: true ones at 2x and 3x too.
+	           ['Copper: scenes that follow a sound', [['timer_start = System.unscaled_uptime', 'timer_start = RetrodexSpeed.now'],
+	                                                   ['until System.unscaled_uptime - timer_start >= seconds', 'until RetrodexSpeed.now - timer_start >= seconds']]]]
 	# The author's PC zip differs from the Android one in this switch only: the
 	# game's own page to set the keys, which reads the keyboard and not the phone's
 	# buttons (R would do nothing). Off on the phone, as in the Android zip.
@@ -8581,7 +8585,6 @@ module RetrodexVoid
 			['B', "Indietro. Tienilo premuto: cambi velocit\u00e0"],
 			['X', 'Menu. Attacchi: Sync. Mappa: vola'],
 			['Y', 'Menu rapido. In lotta: info. Squadra: Box'],
-			['L', "Velocit\u00e0 del gioco (1x, 1,5x, 2x)"],
 			['R', "In lotta: Scan. Elenchi: pagina gi\u00f9"],
 			['SELECT', 'Attacchi: cambia Sync. Elenchi: pagina su'],
 		],
@@ -8591,7 +8594,6 @@ module RetrodexVoid
 			['B', 'Back. Hold it to change speed'],
 			['X', 'Menu. Fight menu: Sync. Map: fly'],
 			['Y', 'Ready menu. In battle: info. Party: Boxes'],
-			['L', 'Game speed (1x, 1.5x, 2x)'],
 			['R', 'In battle: Scan. Lists: page down'],
 			['SELECT', 'Fight menu: switch Sync. Lists: page up'],
 		],
@@ -8601,7 +8603,6 @@ module RetrodexVoid
 			['B', "Atr\u00e1s. Mantenlo para cambiar de velocidad"],
 			['X', "Men\u00fa. Ataques: Sync. Mapa: volar"],
 			['Y', "Men\u00fa r\u00e1pido. Combate: info. Equipo: Cajas"],
-			['L', 'Velocidad del juego (1x, 1,5x, 2x)'],
 			['R', "En combate: Scan. Listas: p\u00e1gina abajo"],
 			['SELECT', "Ataques: cambiar Sync. Listas: p\u00e1gina arriba"],
 		],
@@ -8611,7 +8612,6 @@ module RetrodexVoid
 			['B', 'Retour. Maintiens-le pour changer de vitesse'],
 			['X', 'Menu. Attaques : Sync. Carte : voler'],
 			['Y', "Menu rapide. Combat : infos. \u00c9quipe : Bo\u00eetes"],
-			['L', 'Vitesse du jeu (1x, 1,5x, 2x)'],
 			['R', 'En combat : Scan. Listes : page suivante'],
 			['SELECT', "Attaques : changer Sync. Listes : page pr\u00e9c\u00e9dente"],
 		],
@@ -10783,15 +10783,20 @@ end
 # much as at 1x, which a slow phone can still do. The clocks that new Essentials
 # read (System.uptime, Graphics.delta) run as fast as the frames. The music keeps
 # its own speed, and so do the lists while an arrow is held. Always 1x at the
-# start. A game with a speed of its own keeps that one: they would multiply.
+# start. A game with a speed of its own keeps it, on its own key: while ours is
+# at 2x or 3x that one stays at normal, or they would multiply.
 module RetrodexSpeed
 	MAX = 3
-	# A game whose page of the controls names a speed or turbo key of its own.
-	OWN_ROW = /\bturbo\b|\bgame speed\b|\bgoes faster\b/i
-	# The same in a game that Retrodex does not know: what the usual scripts use.
-	OWN_CODE = /\$GameSpeed\b|\$CanToggle\b|\bSPEEDUP_STAGES\b/
+	# A game that Retrodex does not know, with a speed of its own that is not the
+	# usual $GameSpeed: ours would not know how to hold it at normal.
+	OWN_CODE = /\$CanToggle\b|\bSPEEDUP_STAGES\b/
+	USUAL = /\$GameSpeed\b/
 	# Drawn at least this often (seconds), on a phone that cannot keep up.
 	SLOWEST = 0.05
+	# The first frame after a drawn one often waits for the graphics chip to end
+	# that drawing: with the limit above, every frame of a slow phone was drawn
+	# and 2x changed nothing (Re:Union, Pokemon Z).
+	SLOWEST_FIRST = 0.25
 	REPEAT_START = 0.4
 	REPEAT_EVERY = 0.1
 	# The phone's button for the speed sends a key that no game uses, and shows
@@ -10799,9 +10804,46 @@ module RetrodexSpeed
 	KEY = :SCROLLLOCK
 	SHOWN = 'RETRODEX_SPEED'
 
+	# The games that go faster in a way of their own: back to normal.
+	CALM = {
+		'RetrodexOpalo' => -> { rate(40) if Graphics.frame_rate == 100 },
+		'RetrodexDesolation' => lambda do
+			$speed_up = false
+			rate(40)
+		end,
+		# On or off, apart in battle and outside, and the left trigger of a controller.
+		'RetrodexReborn' => lambda do
+			%i[@@battleTurbo @@overworldTurbo].each { |v| Graphics.class_variable_set(v, false) if Graphics.class_variable_defined?(v) }
+			$speed_up = false
+			rate(40)
+		end,
+		# It starts at 40, but its own key goes back to 60: as it was before instead.
+		'RetrodexAfricanvs' => -> { rate(@before || 40) if Graphics.frame_rate == 120 },
+		# Kept in the save, and set again at every frame.
+		'RetrodexInsurgence' => lambda do
+			next unless $PokemonSystem && $PokemonSystem.turbospeed.to_i > 0
+			$PokemonSystem.turbospeed = 0
+			rate(40)
+			$game_screen.pictures[21].erase if $game_screen && $game_screen.pictures
+		end,
+		'RetrodexSevii' => -> { rate(40) if Graphics.frame_rate == 200 },
+	}
+	# Where the game's own speed is forbidden, and a scene or a minigame counts on
+	# it: ours waits there too, and comes back afterwards.
+	WAITS = {
+		'RetrodexOpalo' => -> { $game_switches && $game_switches[226] },
+		'RetrodexUT' => -> { $game_switches && $game_switches[996] },
+		'RetrodexSevii' => -> { $game_switches && $game_switches[117] },
+		'RetrodexInsurgence' => -> { $game_switches && $game_switches[393] },
+		'RetrodexReunion' => -> { $CanToggle == false },
+		'RetrodexAfricanvs' => -> { RetrodexAfricanvs.wrestling? },
+	}
+
 	@speed = 1
+	@pace = 1 # the speed, or 1 where it waits
 	@skipped = 0
 	@ahead = 0.0
+	@spare = 0.0 # what the clock may still gain
 	@ticks = 0
 	@held = {}
 
@@ -10818,38 +10860,82 @@ module RetrodexSpeed
 			@available = @ready && !own? ? true : false
 		end
 
-		# A game that Retrodex knows: whether it has a speed of its own. Else nil.
-		def known_own?
-			game = RetrodexKeysPage.games.find { |m| m.game? }
-			game && game::ROWS['en'].any? { |_, text| text =~ OWN_ROW }
+		# The name of the section of a game that Retrodex knows, or false.
+		def game
+			return @game unless @game.nil?
+			found = RetrodexKeysPage.games.find { |m| m.game? }
+			@game = found ? found.name : false
 		end
 
+		# A speed that ours cannot hold at normal.
 		def own?
-			known = known_own?
-			return known unless known.nil?
+			return false if game
 			return true if own_plugin?
-			$RGSS_SCRIPTS.is_a?(Array) && $RGSS_SCRIPTS.any? { |s| s.is_a?(Array) && s[3].is_a?(String) && s[3].b =~ OWN_CODE }
+			codes = $RGSS_SCRIPTS.is_a?(Array) ? $RGSS_SCRIPTS.map { |s| s.is_a?(Array) && s[3].is_a?(String) ? s[3].b : '' } : []
+			codes.any? { |c| c =~ OWN_CODE } && codes.none? { |c| c =~ USUAL }
 		end
 
 		# The same script as a plugin of Essentials 20 and 21, which is not among
 		# the game's scripts: known only once the plugins are loaded.
 		def own_plugin?
-			Object.const_defined?(:SPEEDUP_STAGES) || !$GameSpeed.nil? || !$CanToggle.nil?
+			$GameSpeed.nil? && (Object.const_defined?(:SPEEDUP_STAGES) || !$CanToggle.nil?)
+		end
+
+		def rate(n)
+			Graphics.frame_rate = n if Graphics.frame_rate != n
+		end
+
+		# The game's own speed at normal, while ours is on.
+		def calm
+			usual_calm if $GameSpeed.is_a?(Numeric)
+			own = CALM[game]
+			instance_exec(&own) if own
+		rescue StandardError => e
+			System.puts("[Retrodex] speed of the game: #{e.class}: #{e.message}") unless @told rescue nil
+			@told = true
+		end
+
+		# $GameSpeed is a place in SPEEDUP_STAGES or, without them, the speed itself.
+		def usual_calm
+			stages = Object.const_defined?(:SPEEDUP_STAGES) ? SPEEDUP_STAGES : nil
+			normal = stages ? stages.index(1) || stages.index(stages.min) : 1
+			return if $GameSpeed == normal
+			# Some of these multiply the clock, which must not go back.
+			before = System.uptime
+			$GameSpeed = normal
+			back = before - System.uptime
+			@ahead += back if back > 0
+			# Fire Ash starts again at the speed written here.
+			save_speed_setting(normal) if Object.private_method_defined?(:save_speed_setting)
+		end
+
+		def waits?
+			w = WAITS[game]
+			w && instance_exec(&w) ? true : false
+		rescue StandardError
+			false
+		end
+
+		def pace=(n)
+			return if n == @pace && ENV[SHOWN] == "#{n}x"
+			@pace = n
+			@spare = 0.0
+			@skipped = 0
+			@held = {}
+			ENV[SHOWN] = "#{n}x"
 		end
 
 		def speed=(n)
 			return unless available?
 			# The first frame came before the game's plugins: it has its own after all.
-			if n > 1 && known_own?.nil? && own_plugin?
+			if n > 1 && !game && own_plugin?
 				@available = false
-				@speed = 1
+				@speed = @pace = 1
 				ENV.delete(SHOWN)
 				return
 			end
 			@speed = n
-			@skipped = 0
-			@held = {}
-			ENV[SHOWN] = "#{n}x"
+			self.pace = n > 1 && waits? ? 1 : n
 			System.puts("[Retrodex] speed #{n}x") rescue nil
 		end
 
@@ -10880,19 +10966,49 @@ module RetrodexSpeed
 			pressed
 		end
 
+		# A short touch lasts one Input.update. A game at its own 2x or 3x skips
+		# Graphics.update, and the touch was lost: it is kept for the next one.
+		def hear
+			@heard = true if asked?
+		end
+
+		def heard?
+			hear
+			heard, @heard = @heard, false
+			heard
+		end
+
+		# On a computer F is the key of the speed: many games also use a registered
+		# item with it, which stays on F5. A name still gets its letter.
+		def takes?(key)
+			$RETRODEX_DESKTOP && (key == 0x46 || key == :F) && @ready && available? && !typing? ? true : false
+		end
+
 		# One frame of the game. true: the engine must not draw it.
 		def frame
 			ENV[SHOWN] = '1x' if @ticks == 0 && available?
+			@before = Graphics.frame_rate if Graphics.frame_rate != 120
+			if @speed > 1
+				calm
+				self.pace = waits? ? 1 : @speed
+			end
 			@ticks += 1
 			start = now
-			if @speed > 1 && @tick_at
+			if @pace > 1 && @tick_at
 				# The clocks: a frame of the game never lasts less than it says.
 				lasted = start - @tick_at
 				least = 1.0 / [RATE.call, 1].max
-				@ahead += least - lasted if lasted < least
+				# Nor do they run more than so many times the real one: on a frozen
+				# screen the engine gives back thousands of frames a second (Anil).
+				@spare = [@spare + (@pace - 1) * lasted, 2 * @pace * least].min
+				if lasted < least
+					more = [least - lasted, @spare].min
+					@spare -= more
+					@ahead += more
+				end
 			end
 			@tick_at = start
-			if @speed > 1 && @skipped < @speed - 1 && start - @drawn_at.to_f < SLOWEST
+			if @pace > 1 && @skipped < @pace - 1 && start - @drawn_at.to_f < (@skipped == 0 ? SLOWEST_FIRST : SLOWEST)
 				@skipped += 1
 				return true
 			end
@@ -10910,13 +11026,13 @@ module RetrodexSpeed
 
 		# Graphics.delta: the engine counts from the last frame it drew.
 		def delta(engine)
-			return engine if @speed == 1 || @tick_at.nil?
+			return engine if @pace == 1 || @tick_at.nil?
 			[now - @tick_at, 1.0 / [RATE.call, 1].max].max
 		end
 
 		# Input.repeat? in real time: a tap on an arrow is one step at 3x too.
 		def repeat?(button, args)
-			return REPEAT.call(button, *args) if @speed == 1
+			return REPEAT.call(button, *args) if @pace == 1
 			return false unless RETRODEX_NATIVE_PRESS.call(button)
 			t = now
 			h = @held[button]
@@ -10933,7 +11049,7 @@ module RetrodexSpeed
 		end
 
 		def shorter(frames)
-			frames.is_a?(Integer) && frames > 0 ? [frames / @speed, 1].max : frames
+			frames.is_a?(Integer) && frames > 0 ? [frames / @pace, 1].max : frames
 		end
 
 		# The method of the engine's module itself. Many games have a module of
@@ -10947,7 +11063,6 @@ module RetrodexSpeed
 
 		def run
 			ENV.delete(SHOWN) # the game before, on iPhone
-			return if known_own?
 			const_set(:RATE, Graphics.method(:frame_rate))
 			const_set(:COUNT, Graphics.method(:frame_count))
 			const_set(:SET_COUNT, Graphics.method(:frame_count=))
@@ -10956,7 +11071,7 @@ module RetrodexSpeed
 			Graphics.singleton_class.class_eval do
 				alias_method(:retrodex_update_before_speed, :update)
 				def update
-					RetrodexSpeed.step if RetrodexSpeed.asked?
+					RetrodexSpeed.step if RetrodexSpeed.heard?
 					skip = RetrodexSpeed.frame
 					if skip
 						RetrodexSpeed::SET_COUNT.call(RetrodexSpeed::COUNT.call + 1)
@@ -10993,6 +11108,16 @@ module RetrodexSpeed
 			end
 			Input.singleton_class.class_eval do
 				define_method(:repeat?) { |button, *args| RetrodexSpeed.repeat?(button, args) }
+				alias_method(:retrodex_update_before_speed, :update)
+				def update
+					retrodex_update_before_speed
+					RetrodexSpeed.hear
+				end
+				%i[pressex? triggerex? repeatex?].each do |name|
+					next unless method_defined?(name)
+					engine = instance_method(name)
+					define_method(name) { |key, *args| engine.bind(self).call(key, *args) && !RetrodexSpeed.takes?(key) }
+				end
 			end
 			@ready = true
 		rescue Exception => e
@@ -11067,7 +11192,7 @@ module RetrodexKeysPage
 	}
 	TITLE = { 'it' => '{F1}: comandi', 'en' => '{F1}: controls', 'es' => '{F1}: controles', 'fr' => '{F1} : commandes' }
 	CLOSE = %i[C X RETURN ESCAPE SPACE F1]
-	# The last row, where the game has no speed of its own.
+	# The last row: the speed of Retrodex, also where the game has its own.
 	SPEED = {
 		'it' => { touch: "Velocit\u00e0: tocca qui, o frecce", pc: "Velocit\u00e0 1x, 2x, 3x (qui: frecce)" },
 		'en' => { touch: 'Speed: tap here, or arrows', pc: 'Speed 1x, 2x, 3x (here: arrows)' },
