@@ -3,6 +3,26 @@
 # it looked like, and the words of the game are only counted.
 module QA
 	class << self
+		alias_method :round_log, :log
+		# An error that stops the tool must end the round, not leave it waiting.
+		def log(tag, msg)
+			round_log(tag, msg)
+			text = msg.to_s.dup.force_encoding('UTF-8').scrub('?')
+			case tag.to_s
+			when 'cur' then heard_cur(text)
+			when 'play' then told(text) if @playing
+			when 'fatal'
+				QARound.note('step', "#{CFG[:parts][0]}: the tool STOPPED")
+				QARound.note('error', "#{CFG[:parts][0]} stopped\t#{$1}\t#{$2}\t#{$3}") if text =~ /([A-Z]\w*(?:::\w+)*): (.*) @ (.*)\z/m
+				QARound.note('done', 'stopped')
+			end
+		end
+
+		def heard_cur(text)
+			@began = Process.clock_gettime(Process::CLOCK_MONOTONIC) if @playing
+			QARound.note('cur', text)
+		end
+
 		# Instead of a picture: is there anything to see?
 		def shot(name)
 			b = Graphics.qa_snap
@@ -159,19 +179,8 @@ module QA
 		if method_defined?(:part_play)
 			WAIT = 300 # seconds for one battle or one menu
 
-			alias_method :round_log, :log
-			def log(tag, msg)
-				round_log(tag, msg)
-				if tag.to_s == 'cur' && @playing
-					@began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-					QARound.note('cur', msg)
-				elsif tag.to_s == 'play' && @playing
-					told(msg)
-				end
-			end
-
 			def told(msg)
-				tag, what, = msg.to_s.dup.force_encoding('UTF-8').scrub('?').chomp.split("\t", 3)
+				tag, what, = msg.chomp.split("\t", 3)
 				return unless tag =~ /\A(?:wild|trainer|menu|mart|map|pc|name|egg|evo)(?:_|\z)/ && what
 				case what
 				when /\Aok/ then QARound.note('step', "play #{tag}: done")

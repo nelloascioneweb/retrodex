@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP, adb, find, go, has, install, screen, sh, tap, wait } from '../../../../cloud/phone-test/phone.mjs';
 import { gameOf } from './games.mjs';
-import { compare, gather, propose } from './lines.mjs';
+import { compare, gather, place, propose } from './lines.mjs';
 
 const [apk, slug, source] = process.argv.slice(2);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -182,7 +182,7 @@ async function run(part, folder, minutes) {
   const more = `bmap: ${game.bmap ?? 'nil'}, wild: %i[RATTATA GYARADOS], nt: 2, mn: 8, ${game.more}`;
   writeFileSync('preload.rb', preload(part));
   writeFileSync('cfg.rb', `{game: '${game.name}', parts: [:${part}], scene: true, pl: 0, pics: 1, shots: 3, ${more}}`);
-  sh(`mkdir -p ${QA} ${FILES}/retrodex; rm -rf ${QA}/round.txt ${QA}/${game.name}`);
+  sh(`mkdir -p ${QA} ${FILES}/retrodex; rm -rf ${QA}/round.txt ${QA}/stack.txt ${QA}/${game.name}`);
   adb('push', 'preload.rb', `${FILES}/retrodex/win32_wrap.ota.rb`);
   adb('push', 'cfg.rb', `${QA}/cfg.rb`);
   const owner = sh(`stat -c %U ${FILES}`).trim();
@@ -211,11 +211,15 @@ async function run(part, folder, minutes) {
     else if (Date.now() - started > minutes * 60_000) end = 'the time ended';
   }
   const at = raw.split('\n').filter((l) => /^(at|cur|page)\t/.test(l)).at(-1)?.replace('\t', ' ') ?? 'nothing yet';
+  const growing = sh(`cd ${QA}/${game.name} 2>/dev/null && wc -c *.txt || true`).trim().split('\n').map((l) => l.trim().replace(/^(\d+) (.*)\.txt$/, '$2 $1')).join(', ');
+  if (end !== 'done') console.log(`written by the tools: ${growing}`);
   console.log(`${part}: ${end} after ${Math.round((Date.now() - started) / 1000)} s, last ${at}`);
   rows.push(...raw.split('\n'));
   if (end !== 'done') {
     problem(`${part}: ${end}${part === 'start' ? '' : ` at ${at}`}`);
     why();
+    const stack = sh(`cat ${QA}/stack.txt 2>/dev/null || true`).trim();
+    if (stack) console.log(`the scripts were at: ${stack.split(' < ').map(place).join(' < ')}`);
   }
   sh(`am force-stop ${APP}`);
 }

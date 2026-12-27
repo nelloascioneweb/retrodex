@@ -7,7 +7,7 @@ const CHANGING = /frames per second|late frames|picture still|: speed \d|^speed 
 export const LOST = /script differs|script .* not found|not set\b|not fixed|skipped|left as (?:it is|they are)|drawn as before|not applied|not made|not ready|not read\b|not changed|not added|syntax error still/;
 
 /** "044:TextEntry in update": no line numbers, they move at every correction. */
-function place(p) {
+export function place(p) {
   const m = /^(.*?):\d+(?::in [`'](.*)')?$/.exec(p.trim());
   if (!m) return '?';
   return `${m[1].split('/').pop()}${m[2] ? ` in ${m[2]}` : ''}`;

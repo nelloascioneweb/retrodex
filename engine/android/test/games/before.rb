@@ -19,6 +19,17 @@ module QARound
 	end
 end
 
+# Where the game is, for a round that hangs: written over every few seconds.
+Thread.new do
+	main = Thread.main
+	at = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), '../qa/stack.txt')
+	loop do
+		sleep 8
+		File.write(at, (main.backtrace || []).reject { |l| l =~ /<internal/ }.first(14).join(' < '))
+	rescue StandardError
+	end
+end
+
 class << System
 	alias_method :qa_round_puts, :puts
 	def puts(*args)
