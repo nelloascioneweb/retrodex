@@ -53,10 +53,11 @@ async function pick(name, boxes) {
   sh(`input tap ${Math.round(hit[1])} ${Math.round(hit[2])}`);
   // The app copies and reads the whole archive: then its button says Import.
   let ready = 0;
-  for (const end = Date.now() + 600_000; ready < 2; await wait(2000)) {
-    const seen = screen().map(([t]) => t);
-    const full = seen.filter((t) => has(t, en.add.change)).length === boxes;
-    ready = full && seen.some((t) => has(t, en.add.import)) ? ready + 1 : 0;
+  for (const end = Date.now() + 300_000; ready < 2; await wait(2000)) {
+    const seen = screen();
+    // A button is there twice, for its text and for its description.
+    const full = new Set(seen.filter(([t]) => has(t, en.add.change)).map(([, , y]) => Math.round(y / 40))).size === boxes;
+    ready = full && seen.some(([t]) => has(t, en.add.import)) ? ready + 1 : 0;
     if (Date.now() > end) throw new Error(`the app does not finish reading the file (screen: ${visible()})`);
   }
   console.log(`file ${boxes} chosen`);
