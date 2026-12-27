@@ -66,7 +66,8 @@ try {
   const home = await settled(RPG, 10);
   await tap(words.pad_tab_buttons);
   await wait(800);
-  let drop = await drag([home.A.x, home.A.y], [home.A.x - 0.06 * w, home.A.y - 0.2 * w]);
+  // A little to the left, where nothing is: A, B, X and Y go together, and over R they would be sent back.
+  let drop = await drag([home.A.x, home.A.y], [home.A.x - 0.04 * w, home.A.y]);
   await drop('setup-rpg-dragging');
   await tap(words.pad_save);
   await wait(2500);
@@ -80,8 +81,10 @@ try {
   await wait(20_000);
   const game = await settled(RPG, 10);
   shot('setup-rpg-game');
-  check(game.A.y < home.A.y - 0.1 * w, 'a game then has the button where it was put');
-  check(Math.abs(game.B.x - home.B.x) < 3 && Math.abs(game.B.y - home.B.y) < 3, 'and the others where the page showed them');
+  console.log('A:', JSON.stringify(home.A), JSON.stringify(game.A));
+  check(game.A.x < home.A.x - 0.02 * w && Math.abs(game.A.y - home.A.y) < 0.02 * w, 'a game then has the button where it was put');
+  check(Math.abs(game.B.x - game.A.x - (home.B.x - home.A.x)) < 3, 'with B, X and Y beside it as before');
+  check(Math.abs(game.L.x - home.L.x) < 3 && Math.abs(game.L.y - home.L.y) < 3, 'and the others where the page showed them');
   sh(`am force-stop ${APP}; rm -f ${FILES}/pad/rpg-portrait*.txt`);
   await wait(2500);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
