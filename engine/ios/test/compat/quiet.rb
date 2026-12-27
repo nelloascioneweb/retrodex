@@ -47,3 +47,9 @@ end
 counted('saves', files['gsave.txt'].map { |line| line[/(?:ok|FAIL)\s*\z/].to_s.strip })
 walk = files['walk.txt'].grep(/\A(?:map \d+|\w* ?copies on map)|FAIL/)
 puts '--- walking', walk.first(12).map { |line| "  #{line[0, 220]}" } unless walk.empty?
+# The engine's own line, once a minute: smooth = pictures drawn between two of the game.
+%w[play walk].each do |part|
+  lines = Dir.glob(File.join(out, 'qa', "std*-#{part}.txt")).flat_map(&read)
+  frames = lines.filter_map { |line| line[/\[Retrodex\] frame: ([\w .,:;()]+)/, 1] }
+  puts "--- frames, #{part}", frames.first(8).map { |line| "  #{line}" } unless frames.empty?
+end
