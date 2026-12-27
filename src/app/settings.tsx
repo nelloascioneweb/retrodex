@@ -20,6 +20,7 @@ import { ApkBody, ElsewhereBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates, useSmallUpdate } from '@/lib/app-updates';
 import { runningUpdate } from '@/lib/running-update';
+import { useConsent } from '@/lib/consent';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
 import { isGamesUpright, setGamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
@@ -76,10 +77,14 @@ export default function SettingsScreen() {
   const [upright, setUpright] = useState<boolean | null>(null);
   const [expertOpen, setExpertOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
+  const consent = useConsent();
 
   useEffect(() => {
     isReportingEnabled().then(setReports);
     if (canReportSpeed()) isSpeedReportEnabled().then(setSpeed);
+  }, [consent]);
+
+  useEffect(() => {
     isGamesUpright().then(setUpright);
   }, []);
 
@@ -362,10 +367,11 @@ function OnlineCard() {
   const count = offline ? null : state;
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const blink = useBlink(ONLINE_BLINK);
+  const consent = useConsent();
 
   useEffect(() => {
     isOnlineEnabled().then(setEnabled);
-  }, []);
+  }, [consent]);
 
   const toggle = (value: boolean) => {
     setEnabled(value);

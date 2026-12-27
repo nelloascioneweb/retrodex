@@ -52,6 +52,10 @@ final class NotifyTests: XCTestCase {
     app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
     button(text["skip"]!, seconds: 120).tap()
+    // The anonymous data waits for a yes.
+    _ = button(text["help"]!)
+    try picture("consent")
+    button(text["help"]!).tap()
 
     // A notice about an error nobody wrote about: closed, the question comes in its place.
     _ = find("An-error-nobody-wrote-about")

@@ -16,6 +16,8 @@ project. This page explains which data the app sends over the internet and why.
   how smoothly RPG Maker games run on your phone model (you can turn it off),
   an anonymous "I'm online" signal for the players counter (you can turn it off),
   game titles to find cover art, and update checks.
+- On iPhone and iPad, from version 0.2.23, error reports, smoothness and the online signal
+  start only if **you** say yes to the question at the first start.
 - Notifications on the phone arrive only if **you** say yes. You can turn them off.
 
 ## What the app sends
@@ -205,6 +207,8 @@ Questa pagina spiega quali dati l'app invia su internet e perché.
   fluidi i giochi RPG Maker sul tuo modello di telefono (disattivabile), un segnale
   anonimo "sono online" per il contatore dei giocatori (disattivabile), i titoli
   dei giochi per cercare le copertine e i controlli degli aggiornamenti.
+- Su iPhone e iPad, dalla versione 0.2.23, rapporti di errore, fluidità e segnale
+  "sono online" partono solo se **tu** dici di sì alla domanda del primo avvio.
 - Le notifiche sul telefono arrivano solo se **tu** dici di sì. Puoi spegnerle.
 
 ## Cosa invia l'app

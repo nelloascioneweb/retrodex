@@ -613,6 +613,16 @@
       "playTip": "Premi ⋯ su un gioco nella Libreria per salvataggi, copertina e patch. Ogni gioco ti mostra i suoi tasti la prima volta. Li rivedi con Fn + F1."
     }
   },
+  "consent": {
+    "title": "Ci aiuti a migliorare Retrodex?",
+    "body": "Se dici sì, Retrodex invia alcuni dati anonimi agli sviluppatori:",
+    "errors": "gli errori, con il nome del gioco e il modello del dispositivo",
+    "speed": "quanto sono fluidi i giochi RPG Maker",
+    "online": "che sei online, per il contatore dei giocatori",
+    "hint": "Mai salvataggi, file dei giochi o il tuo nome. Funziona tutto anche se dici no, e puoi cambiare idea in Impostazioni.",
+    "yes": "Sì, vi aiuto",
+    "no": "No, grazie"
+  },
   "ios": {
     "add": {
       "intro": "Serve il file del gioco. Se c'è una patch (una traduzione o un gioco modificato), scegli anche quella. Usa solo file che hai il diritto di usare.",
@@ -624,7 +634,8 @@
       "gamesTitle": "I giochi li metti tu",
       "downloadTitle": "1. Prepara il file",
       "downloadBody": "Metti il file del gioco nell'app File (.zip, .rar o .7z, oppure .gba, .gb o .nds), e anche la patch se c'è. Non serve estrarli, ci pensa Retrodex.",
-      "downloadWarn": "Il file deve essere sul dispositivo: aperto direttamente da un cloud o da una chat è lentissimo o non si apre."
+      "downloadWarn": "Il file deve essere sul dispositivo: aperto direttamente da un cloud o da una chat è lentissimo o non si apre.",
+      "helpBody": "Se un gioco si blocca e hai dato il permesso, Retrodex ci manda un rapporto anonimo. Noi correggiamo l'errore e l'app ti avvisa quando è risolto."
     }
   }
 }

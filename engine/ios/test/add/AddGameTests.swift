@@ -22,6 +22,7 @@ final class AddGameTests: XCTestCase {
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     if skip.waitForExistence(timeout: 5) { skip.tap() }
+    answerConsent()
 
     var link = URLComponents(string: "retrodex:///add")!
     link.queryItems = [URLQueryItem(name: "dropped", value: env[files]!), URLQueryItem(name: "at", value: name)]
@@ -68,6 +69,12 @@ final class AddGameTests: XCTestCase {
     reach(card, "the card of \(name)", scroll: true).press(forDuration: 1.2)
   }
 
+  /// The question about the anonymous data, after the guide of the first start.
+  func answerConsent() {
+    let no = app.buttons["No, grazie"].firstMatch
+    if no.waitForExistence(timeout: 5) { no.tap() }
+  }
+
   /// The app on its Library, with the guide out of the way.
   func open() {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
@@ -75,6 +82,7 @@ final class AddGameTests: XCTestCase {
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     if skip.waitForExistence(timeout: 3) { skip.tap() }
+    answerConsent()
   }
 
   /// In sight and not under something else, after scrolling to it if needed.

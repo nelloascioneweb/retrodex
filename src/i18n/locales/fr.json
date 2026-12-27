@@ -616,6 +616,16 @@
       "playTip": "Clique sur ⋯ sur un jeu de la Bibliothèque pour les sauvegardes, la jaquette et le patch. Chaque jeu te montre ses touches la première fois. Revois-les avec Fn + F1."
     }
   },
+  "consent": {
+    "title": "Tu nous aides à améliorer Retrodex ?",
+    "body": "Si tu dis oui, Retrodex envoie quelques données anonymes aux développeurs :",
+    "errors": "les erreurs, avec le nom du jeu et le modèle de l'appareil",
+    "speed": "la fluidité des jeux RPG Maker",
+    "online": "que tu es en ligne, pour le compteur de joueurs",
+    "hint": "Jamais de sauvegardes, de fichiers de jeu ni ton nom. Tout marche même si tu dis non, et tu peux changer d'avis dans Réglages.",
+    "yes": "Oui, je vous aide",
+    "no": "Non merci"
+  },
   "ios": {
     "add": {
       "intro": "Il te faut le fichier du jeu. S'il y a un patch (une traduction ou un jeu modifié), choisis-le aussi. Utilise uniquement des fichiers que tu as le droit d'utiliser.",
@@ -627,7 +637,8 @@
       "gamesBody": "Retrodex ne contient aucun jeu : tu les ajoutes, avec des fichiers que tu as le droit d'utiliser. Si l'un d'eux ne marche pas, dis-le-nous et nous essaierons de le corriger.",
       "downloadTitle": "1. Prépare le fichier",
       "downloadBody": "Mets le fichier du jeu dans l'app Fichiers (.zip, .rar ou .7z, ou .gba, .gb ou .nds), et le patch s'il y en a un. Pas besoin de les extraire, Retrodex s'en charge.",
-      "downloadWarn": "Le fichier doit être sur l'appareil : ouvert directement depuis un cloud ou une discussion, il est très lent ou ne s'ouvre pas."
+      "downloadWarn": "Le fichier doit être sur l'appareil : ouvert directement depuis un cloud ou une discussion, il est très lent ou ne s'ouvre pas.",
+      "helpBody": "Si un jeu plante et que tu l'as autorisé, Retrodex nous envoie un rapport anonyme. Nous corrigeons l'erreur et l'app te prévient quand c'est résolu."
     }
   }
 }
