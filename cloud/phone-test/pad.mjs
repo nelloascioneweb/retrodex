@@ -1,8 +1,7 @@
 /**
  * "Button layout" on an emulator: the player moves and enlarges the on-screen
  * buttons of an RPG Maker, a GBA and a DS game (both ways up), saves, plays,
- * comes back, and puts them back as they were. Also the speed button of the
- * GBA and DS games.
+ * comes back, and puts them back as they were. Also the speed button.
  *   node cloud/phone-test/pad.mjs app.apk hello.gba RetrodexDS.nds
  * (.github/workflows/cloud-android.yml)
  */
@@ -109,7 +108,7 @@ const kill = async () => {
   await wait(2500);
 };
 
-const RPG = ['+', 'A', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START'];
+const RPG = ['+', 'A', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START', 'SPEED'];
 const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED'];
 const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED'];
 const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
@@ -148,7 +147,7 @@ try {
 
   // ------------------------------------------------------------ RPG Maker
   const pressed = () => sh(`cat "${FILES}/saves/PadTest/pressed.txt" 2>/dev/null || true`).trim().split('\n');
-  let t = await trial('rpg', RPG, 9, rpg);
+  let t = await trial('rpg', RPG, 10, rpg);
   await press(t.now.A, 'rpg-press');
   await wait(1000);
   console.log('the game got:', pressed().join(' | '));
@@ -159,10 +158,11 @@ try {
   // Another start of the app.
   await kill();
   await rpg();
-  const again = await settled(RPG, 9);
+  const again = await settled(RPG, 10);
   check(near(again.A.x, t.now.A.x, 2) && near(again.A.y, t.now.A.y, 2), 'A is still there after a new start');
   await press(again['+'], null);
-  await restore('rpg', RPG, 9, t.home);
+  await faster('rpg', again.SPEED, true);
+  await restore('rpg', RPG, 10, t.home);
   await kill();
 
   // ------------------------------------------------------------------ GBA

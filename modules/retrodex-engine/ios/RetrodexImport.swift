@@ -549,19 +549,22 @@ enum RetrodexImport {
         try saves.snapshot()
       }
     }
+    let saveDir = try RetrodexPaths.saveDir(for: game), art = RetrodexArt.dir(game)
+    let own = RetrodexPaths.saveFolders.isOwn(game)
     // The game first: if that fails its saves stay.
     try FileManager.default.removeItem(at: top)
-    if !othersWithSaves(of: game, top: top) {
-      try? FileManager.default.removeItem(at: RetrodexPaths.support.appendingPathComponent("saves").appendingPathComponent(game.lastPathComponent))
+    if own {
+      try? FileManager.default.removeItem(at: saveDir)
+      try? FileManager.default.removeItem(at: art)
     }
-    try? FileManager.default.removeItem(at: RetrodexArt.dir(game))
   }
 
-  /// Two versions of a game can have the same folder name inside, and so the same save folder.
-  static func othersWithSaves(of game: URL, top: URL) -> Bool {
-    ((try? FileManager.default.contentsOfDirectory(at: RetrodexPaths.games, includingPropertiesForKeys: nil)) ?? [])
-      .filter { $0.lastPathComponent != top.lastPathComponent }
-      .contains { (findGameFolder($0) ?? $0).lastPathComponent == game.lastPathComponent }
+  /// The folder of every installed game.
+  static func installedGames() -> [URL] {
+    ((try? FileManager.default.contentsOfDirectory(at: RetrodexPaths.games, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+      .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+      .sorted { $0.lastPathComponent.lowercased() < $1.lastPathComponent.lowercased() }
+      .compactMap { findGameFolder($0) }
   }
 }
 

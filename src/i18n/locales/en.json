@@ -18,6 +18,7 @@
     "launchError": "Could not start the game: {{message}}",
     "archiveTitle": "Retrodex cannot open this game",
     "archiveText": "The game's files are in an archive Retrodex cannot read. Usually the author has protected them with their own system, and as long as that is so the game cannot start here. It can also be a damaged download: to be sure, download it again.",
+    "archiveSpace": "There is not enough free space to prepare this game's files. Free up some space and try again.",
     "opening": "Opening the game…",
     "openingHint": "The first time, your antivirus may check it before letting it start: it takes about half a minute. If a black window shows up, leave it alone: the game will open by itself.",
     "noGraphics": "The game cannot start on this PC",
@@ -124,6 +125,7 @@
     "applyToEmpty": "No games in the library yet: also choose the game file in box 1.",
     "applyPatch": "Apply patch",
     "stepGame": "Extracting the game",
+    "stepArchive": "Preparing the game's files",
     "stepPatch": "Applying the patch",
     "done": "Done",
     "keepOpen": "Keep Retrodex open until it finishes.",
@@ -143,7 +145,7 @@
     "errorFileAccess": "Retrodex can no longer read this file. Choose it again and retry.",
     "errorFilePending": "This file isn't ready yet: it's either still downloading or in the trash. Wait for the download to finish (or restore it from the trash) and choose it again.",
     "errorGameInstaller": "This is the program that installs the game on Windows, not the game itself: a phone can't open it. Go back to the page you downloaded it from and get the version without an installer, often called \"Zip Version\". If there isn't one, install the game on a Windows PC, compress the installed folder into a .zip and pick that.",
-    "errorInstaller": "This patch is a Windows installer (.bat, .ps1 or .exe files), not a set of files to copy: it can't be applied from the phone yet.",
+    "errorInstaller": "This is only the patch's install program (.bat, .ps1 or .exe): its other files are missing. Download the whole patch and pick its zip as it is, without extracting it. If the zip is already complete, Retrodex doesn't know this kind of installer yet.",
     "errorPatchAlready": "This game is already translated with this patch: there's no need to apply it again.",
     "errorPatchWrongGame": "This patch doesn't recognise the chosen game: check that you matched it with the right game. The game was not changed.",
     "errorPatchVersion": "This version of the game is too different from the one the patch was made for. The game was not changed.",
@@ -181,6 +183,14 @@
     "reports": "Error reports",
     "reportsSend": "Send error reports",
     "reportsBody": "When a game or the app fails, Retrodex sends the developers the error message, the log, the game and patch names, the versions, the phone model and a random code. Never saves, game files or personal data.",
+    "speedSend": "Send how smooth games are",
+    "speedBody": "After you play an RPG Maker game, Retrodex tells the developers how smooth it was: the game's title, the phone model, the app version, frames per second and jerks. No code, name or time: we don't know whose it is. It helps us fix slow games.",
+    "gamesScreen": "Games screen",
+    "gamesSideways": "Sideways",
+    "gamesUpright": "Upright",
+    "gamesScreenBody": "How you hold the phone while you play. Upright, the picture is at the top and the buttons under it, and you can move them from here below or from the game's menu. DS games always turn with the phone.",
+    "padSetup": "Button and screen layout",
+    "padSetupKind": {"rpg": "RPG games", "gba": "GBA games", "ds": "DS games"},
     "credits": "Credits",
     "creditsIdea": "Dreamed up, pushed for and playtested by",
     "creditsPatches": "Translations, videos and outreach",
@@ -348,6 +358,7 @@
     "privacy": "Privacy policy",
     "expiredTitle": "You’ve been signed out",
     "expiredText": "Your saves are safe on this device. Sign in again to start syncing them.",
+    "expiredAway": "Your save is in the cloud: sign in again from Settings to continue it here. If you play without signing in, you start from zero.",
     "auto": "Sync automatically",
     "state": "Status",
     "stateOk": "All good",
@@ -444,6 +455,7 @@
     "behindStay": "Play anyway",
     "behindSafe": "If you go on with the one here nothing is lost: next time you choose which one to keep.",
     "checking": "Checking for a more recent save…",
+    "bringing": "Bringing the cloud save here…",
     "playNow": "Play now",
     "pickTitle": "You have two saves of {{title}}",
     "pickText": "You played on two devices. Which one do you want to continue?",
@@ -545,7 +557,7 @@
     "add": {
       "intro": "You need the game file. If there is a patch (a translation or a modified game), pick that too. Download them from the creators' official pages. You can also drag them into this window. Already have the game in a folder? Pick its Game.exe.",
       "errorGameInstaller": "This is the program that installs the game, not the game itself. Run it on a Windows PC and, when it's done, pick the .exe that starts the game here, in the installed folder. Or download the version without an installer, often called \"Zip Version\".",
-      "errorInstaller": "This patch is an installer that Retrodex doesn't know yet (.bat, .ps1 or .exe files): I can't apply it for you.",
+      "errorInstaller": "This is only the patch's install program (.bat, .ps1 or .exe): its other files are missing. Download the whole patch and pick its zip as it is, without extracting it. If the zip is already complete, Retrodex doesn't know this kind of installer yet.",
       "checkingDownload": "Reading the file… {{percent}}%"
     },
     "settings": {
@@ -601,6 +613,31 @@
     "guide": {
       "welcomeBody": "Retrodex lets you play your favourite fan games on your Mac, translation patches included, and GBA and DS games too. Here is everything in one minute.",
       "playTip": "Press ⋯ on a game in the Library for saves, cover and patch. Each game shows its keys the first time. See them again with Fn + F1."
+    }
+  },
+  "consent": {
+    "title": "Will you help us improve Retrodex?",
+    "body": "If you say yes, Retrodex sends the developers some anonymous data:",
+    "errors": "errors, with the game's name and the device model",
+    "speed": "how smooth RPG Maker games are",
+    "online": "that you are online, for the players counter",
+    "hint": "Never saves, game files or your name. Everything works if you say no too, and you can change your mind in Settings.",
+    "yes": "Yes, I'll help",
+    "no": "No, thanks"
+  },
+  "ios": {
+    "add": {
+      "intro": "You need the game file. If there is a patch (a translation or a modified game), pick that too. Only use files you have the right to use.",
+      "errorRomEncrypted": "The first part of this copy of the ROM is encrypted, as on the cartridge, so the patch can't be applied. The ROM was not changed."
+    },
+    "guide": {
+      "welcomeBody": "Retrodex lets you play the RPG Maker, GBA and DS games you already have on iPhone and iPad, translation patches included. Here is everything in one minute.",
+      "gamesTitle": "You bring the games",
+      "gamesBody": "Retrodex contains no games: you add them, with files you have the right to use. If one doesn't work, tell us and we'll try to fix it.",
+      "downloadTitle": "1. Get the file ready",
+      "downloadBody": "Put the game file in the Files app (.zip, .rar or .7z, or .gba, .gb or .nds), and the patch too if there is one. No need to extract them, Retrodex does it.",
+      "downloadWarn": "The file must be on your device: opened straight from a cloud or a chat, it is very slow or won't open.",
+      "helpBody": "If a game crashes and you allowed it, Retrodex sends us an anonymous report. We fix the error and the app tells you when it's solved."
     }
   }
 }

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="load_archive">Cargar archivo del juego (.zip / .obb)</string>
+    <string name="back_to_library">Volver a la Biblioteca</string>
+    <string name="import_saves">Importar partidas</string>
+    <string name="export_saves">Exportar partidas</string>
+    <string name="show_fps">Mostrar FPS</string>
     <string name="controls">Controles</string>
     <string name="report_problem">Informar de un problema</string>
     <string name="report_saved">Informe guardado: se enviará cuando vuelvas a la Biblioteca.</string>
@@ -85,4 +90,11 @@
     <string name="pad_screens_restore_menu">Restaurar botones y pantalla</string>
     <string name="pad_screens_restore_ask">¿Volver a dejar botones y pantallas como al principio?</string>
     <string name="pad_screens_all_restored">Botones y pantallas han vuelto a su sitio original</string>
+    <!-- A game with one picture, played with the phone upright. -->
+    <string name="pad_screen_head">Botones y pantalla</string>
+    <string name="pad_tab_screen">Pantalla</string>
+    <string name="pad_picture">Imagen del juego</string>
+    <string name="pad_picture_restored">La imagen ha vuelto a su sitio original</string>
+    <string name="pad_screen_restore_ask">¿Volver a dejar botones y pantalla como al principio?</string>
+    <string name="pad_screen_all_restored">Botones y pantalla han vuelto a su sitio original</string>
 </resources>

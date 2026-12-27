@@ -39,6 +39,7 @@ import com.mkxpz.R
 import com.mkxpz.gamepad.GamepadButton
 import com.mkxpz.gamepad.GamepadDPad
 import com.mkxpz.gamepad.PadEditor
+import com.mkxpz.gamepad.SampleGame
 import com.mkxpz.gamepad.DsScreens
 import com.mkxpz.gamepad.PadLayout
 import com.mkxpz.gamepad.PadStore
@@ -68,7 +69,8 @@ import java.io.IOException
  * process-wide singleton, so the process ends with the game.
  *
  * On-screen buttons follow the console: GBA in landscape with the buttons in
- * the side bands; DS in portrait (two screens stacked, buttons below) or in
+ * the side bands, or upright when chosen in the Settings (the picture above,
+ * the buttons below, and never turning with the phone); DS in portrait (two screens stacked, buttons below) or in
  * landscape (one big screen, the other small, swappable), or where the player
  * puts them ([DsScreens]). Touches on the DS touch screen go to the game.
  *
@@ -83,7 +85,7 @@ import java.io.IOException
  * resume could not be written). "Start over" in the menu restarts the game.
  */
 class HandheldActivity : Activity() {
-  private enum class Mode { GBA, DS_PORTRAIT, DS_LANDSCAPE }
+  private enum class Mode { GBA, GBA_PORTRAIT, DS_PORTRAIT, DS_LANDSCAPE }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private val handler = Handler(Looper.getMainLooper())
@@ -93,9 +95,15 @@ class HandheldActivity : Activity() {
   private lateinit var system: String
   private lateinit var saveDir: File
   private var mode = Mode.GBA
-  /** Where the two DS screens are, for the size and orientation of now. */
+  /** The player chose to hold the phone upright (Settings, "Games screen"); a DS game turns with the phone anyway. */
+  private var upright = false
+  private var setupWaited = false // the turn did not come: see relayout
+  /** Where the two DS screens are, or the picture of an upright game, for the size and orientation of now. */
   private var screens: DsScreens? = null
   private var started = false
+  /** "Button and screen layout" opened from the Settings: no game, a picture in its place, and only that page. */
+  private var setup = false
+  private var sample: SampleGame? = null
   private var menuOpen = false
   private val padStore by lazy { PadStore(this) }
   /** The buttons where the app puts them, for the size and orientation of now. */
@@ -202,17 +210,19 @@ class HandheldActivity : Activity() {
     val gamePath = intent.getStringExtra(EXTRA_GAME_PATH)
     val rom = intent.getStringExtra(EXTRA_ROM)
     system = intent.getStringExtra(EXTRA_SYSTEM) ?: "gba"
-    if (gamePath == null || rom == null || !File(rom).isFile) {
+    setup = intent.getBooleanExtra(EXTRA_SETUP, false)
+    if (!setup && (gamePath == null || rom == null || !File(rom).isFile)) {
       Log.e(TAG, "Missing game: $gamePath / $rom")
       finish()
       return
     }
-    saveDir = MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
+    saveDir = if (setup) cacheDir else MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
 
-    requestedOrientation = if (system == "nds") {
-      ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-    } else {
-      ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    upright = system != "nds" && intent.getBooleanExtra(EXTRA_UPRIGHT, false)
+    requestedOrientation = when {
+      system == "nds" -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+      upright -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -242,10 +252,20 @@ class HandheldActivity : Activity() {
       v.onApplyWindowInsets(insets)
     }
 
+    if (setup) {
+      // Nothing to run: the page opens at the first layout (relayout) and closing it ends this.
+      surface.visibility = View.GONE
+      sample = (if (system == "nds") SampleGame(this, 256, 192, 2) else SampleGame(this, 240, 160, 1)).also {
+        root.addView(it, 1, FrameLayout.LayoutParams(-1, -1))
+      }
+      registerBack()
+      return
+    }
+
     val core = if (system == "nds") "libmelondsds_libretro.so" else "libmgba_libretro.so"
     val config = SessionConfig(
       coreFilePath = File(applicationInfo.nativeLibraryDir, core).absolutePath,
-      game = SessionConfig.GameSource.Path(rom),
+      game = SessionConfig.GameSource.Path(checkNotNull(rom)), // checked above: only the Settings come without one
       systemDirectory = File(filesDir, "emu/system").apply { mkdirs() }.absolutePath,
       savesDirectory = saveDir.absolutePath,
       variables = coreVariables() + trialVariables(),
@@ -341,7 +361,7 @@ class HandheldActivity : Activity() {
       .map { Variable(it.substringBefore('='), it.substringAfter('=')) }.toTypedArray()
 
   private fun currentMode(): Mode {
-    if (system != "nds") return Mode.GBA
+    if (system != "nds") return if (upright) Mode.GBA_PORTRAIT else Mode.GBA
     // The real size of the game view decides, once it is laid out: during a
     // rotation the configuration and the view size can briefly disagree.
     val w = if (::root.isInitialized) root.width else 0
@@ -362,27 +382,55 @@ class HandheldActivity : Activity() {
     val h = root.height.toFloat()
     if (w <= 0 || h <= 0) return
     mode = currentMode()
+    screens = screensHome(w, h)?.apply { load(padStore.load(PadStore.screens(padKind()))) }
     if (system == "nds") {
-      screens = dsScreens(w, h).apply { load(padStore.load(PadStore.screens(padKind()))) }
       showScreens(w, h)
     } else {
-      // GBA (3:2) centred, keeping room on both sides for the buttons.
-      val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
-      val fh = frame / (h * 3f / 2f)
-      LibretroDroidSession.viewport = RectF((1f - frame / w) / 2f, (1f - fh) / 2f, (1f + frame / w) / 2f, (1f + fh) / 2f)
+      val at = if (mode == Mode.GBA_PORTRAIT) {
+        val r = screens!!.get(DsScreens.UPPER)
+        RectF(r.x.toFloat(), r.y.toFloat(), r.right().toFloat(), r.bottom().toFloat())
+      } else {
+        // GBA (3:2) centred, keeping room on both sides for the buttons.
+        val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
+        RectF((w - frame) / 2f, (h - frame * 2f / 3f) / 2f, (w + frame) / 2f, (h + frame * 2f / 3f) / 2f)
+      }
+      sample?.put(at)
+      if (started) LibretroDroidSession.viewport = RectF(at.left / w, at.top / h, at.right / w, at.bottom / h)
     }
     if (!leaving) buildControls(w, h)
     padEditor?.let { showIn(it, w, h) }
+    // Not on the screen as it was a moment before the turn (the Settings stand): places
+    // read at that size would not be the saved ones, and the page would ask to save them.
+    // A screen that does not turn (a big tablet may refuse) gets the page all the same.
+    if (setup && padEditor == null && !isFinishing) {
+      if (system == "nds" || (h > w) == upright || setupWaited) openPadEditor()
+      else handler.postDelayed({ setupWaited = true; relayout() }, 1500)
+    }
   }
 
   /** The editor gets screens of its own: what the player moves there is not saved yet. */
   private fun showIn(editor: PadEditor, w: Float, h: Float) =
-    editor.show(padKind(), padHome, if (system == "nds") dsScreens(w, h) else null)
+    editor.show(padKind(), padHome, screensHome(w, h))
+
+  /** What the player can place besides the buttons, where the app puts it: null sideways with one picture. */
+  private fun screensHome(w: Float, h: Float): DsScreens? = when {
+    system == "nds" -> dsScreens(w, h)
+    mode == Mode.GBA_PORTRAIT -> DsScreens.upright(w.toDouble(), h.toDouble(), cutoutTop().toDouble(), pictureShape())
+    else -> null
+  }
+
+  /** Height of the picture for one of width: a Game Boy is almost square. */
+  private fun pictureShape() = if (system == "gba") 2.0 / 3 else 0.9
+
+  /** The page of the buttons places screens too. */
+  private val placesScreens get() = system == "nds" || mode == Mode.GBA_PORTRAIT
 
   private fun showScreens(w: Float, h: Float) {
     val at = screens ?: return
-    LibretroDroidSession.screens = listOf(DsScreens.UPPER, DsScreens.TOUCH).flatMap { id ->
-      val r = at.get(id)
+    val places = listOf(DsScreens.UPPER, DsScreens.TOUCH).map { at.get(it) }
+    sample?.put(*places.map { RectF(it.x.toFloat(), it.y.toFloat(), it.right().toFloat(), it.bottom().toFloat()) }.toTypedArray())
+    if (!started) return
+    LibretroDroidSession.screens = places.flatMap { r ->
       listOf((r.x / w).toFloat(), (r.y / h).toFloat(), (r.w / w).toFloat(), (r.h() / h).toFloat())
     }.toFloatArray()
   }
@@ -458,6 +506,19 @@ class HandheldActivity : Activity() {
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, left(18f), 332 * s, 90 * s, 28 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 332 * s, 90 * s, 28 * s, square = true)
       }
+      Mode.GBA_PORTRAIT -> {
+        // Under the picture, where a DS game has them upright; A and B bigger, as sideways.
+        val s = w / 380f
+        val y = { top: Float -> h - (780f - top) * s }
+        val right = { x: Float, size: Float -> w - (x + size) * s }
+        button("L", KeyEvent.KEYCODE_BUTTON_L1, 14 * s, y(DS_BUTTONS_TOP), 84 * s, 30 * s, square = true)
+        button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 84f), y(DS_BUTTONS_TOP), 84 * s, 30 * s, square = true)
+        dpad(24 * s, y(626f), 120 * s)
+        button("A", KeyEvent.KEYCODE_BUTTON_A, right(18f, 56f), y(640f), 56 * s, 56 * s)
+        button("B", KeyEvent.KEYCODE_BUTTON_B, right(70f, 56f), y(690f), 56 * s, 56 * s)
+        button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 132 * s, y(722f), 54 * s, 24 * s, square = true)
+        button("START", KeyEvent.KEYCODE_BUTTON_START, 194 * s, y(722f), 54 * s, 24 * s, square = true)
+      }
       Mode.DS_PORTRAIT -> {
         val s = w / 380f
         // y measured from the bottom of a 780 px tall screen.
@@ -502,10 +563,10 @@ class HandheldActivity : Activity() {
     // Away from the buttons pressed all the time.
     when (mode) {
       Mode.GBA -> speedButton(w - 92 * h / 380f, 60 * h / 380f, h / 380f, 60f)
-      Mode.DS_PORTRAIT -> speedButton(162 * w / 380f, h - 140 * w / 380f, w / 380f, 56f)
+      Mode.GBA_PORTRAIT, Mode.DS_PORTRAIT -> speedButton(162 * w / 380f, h - 140 * w / 380f, w / 380f, 56f)
       Mode.DS_LANDSCAPE -> speedButton(w - 105 * h / 380f, 136 * h / 380f, h / 380f, 60f)
     }
-    putButtons(w, h, if (mode == Mode.DS_PORTRAIT) w / 380f else h / 380f)
+    putButtons(w, h, if (mode == Mode.DS_PORTRAIT || mode == Mode.GBA_PORTRAIT) w / 380f else h / 380f)
   }
 
   private class Placed(val id: String, val view: GamepadButton, val x: Float, val y: Float, val width: Float, val height: Float)
@@ -513,6 +574,7 @@ class HandheldActivity : Activity() {
 
   private fun padKind() = when (mode) {
     Mode.GBA -> PadStore.GBA
+    Mode.GBA_PORTRAIT -> PadStore.GBA_PORTRAIT
     Mode.DS_PORTRAIT -> PadStore.DS_PORTRAIT
     Mode.DS_LANDSCAPE -> PadStore.DS_LANDSCAPE
   }
@@ -547,18 +609,25 @@ class HandheldActivity : Activity() {
     if (padHome == null) return
     val editor = PadEditor(this) {
       padEditor = null
-      menuOpen = false
-      relayout()
-      if (!isFinishing && !leaving) {
-        setRunning(true)
-        hideSystemBars()
+      if (setup) {
+        // Back to the Settings.
+        finish()
+      } else {
+        menuOpen = false
+        relayout()
+        if (!isFinishing && !leaving) {
+          setRunning(true)
+          hideSystemBars()
+        }
       }
     }
     padEditor = editor
     overlay.visibility = View.INVISIBLE
     root.addView(editor, FrameLayout.LayoutParams(-1, -1))
     showIn(editor, root.width.toFloat(), root.height.toFloat())
-    if (system == "nds") scope.launch {
+    if (setup) {
+      editor.setPicture(sample?.picture())
+    } else if (placesScreens) scope.launch {
       try {
         editor.setPicture(LibretroDroidSession.takeScreenshot(PICTURE_MAX, PICTURE_MAX))
       } catch (e: Throwable) {
@@ -570,12 +639,12 @@ class HandheldActivity : Activity() {
   private fun askRestoreButtons() {
     show(
       AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle(if (system == "nds") R.string.pad_screens_restore_ask else R.string.pad_restore_ask)
+        .setTitle(if (system == "nds") R.string.pad_screens_restore_ask else if (placesScreens) R.string.pad_screen_restore_ask else R.string.pad_restore_ask)
         .setPositiveButton(R.string.pad_restore) { _, _ ->
           padStore.save(padKind(), "")
           padStore.save(PadStore.screens(padKind()), "")
           relayout()
-          toast(getString(if (system == "nds") R.string.pad_screens_all_restored else R.string.pad_restored))
+          toast(getString(if (system == "nds") R.string.pad_screens_all_restored else if (placesScreens) R.string.pad_screen_all_restored else R.string.pad_restored))
         }
         .setNegativeButton(R.string.emu_cancel, null),
     )
@@ -680,7 +749,7 @@ class HandheldActivity : Activity() {
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     // A physical gamepad: its buttons go to the game.
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
-      if (!leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+      if (started && !leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
       return true
     }
     return super.onKeyDown(keyCode, event)
@@ -688,7 +757,7 @@ class HandheldActivity : Activity() {
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
-      LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, keyCode)
+      if (started) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, keyCode)
       return true
     }
     return super.onKeyUp(keyCode, event)
@@ -719,7 +788,7 @@ class HandheldActivity : Activity() {
     items.add(getString(R.string.emu_speed, speed) to { pickSpeed() })
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
-      val ds = system == "nds"
+      val ds = placesScreens
       items.add(getString(if (ds) R.string.pad_screens_title else R.string.pad_title) to { openPadEditor() })
       if (padStore.isChanged(padKind()) || (ds && padStore.isChanged(PadStore.screens(padKind())))) {
         items.add(getString(if (ds) R.string.pad_screens_restore_menu else R.string.pad_restore_menu) to { askRestoreButtons() })
@@ -1157,11 +1226,11 @@ class HandheldActivity : Activity() {
   override fun onStart() {
     super.onStart()
     // Cloud saves: the app copies them while the game runs.
-    com.mkxpz.GameLink.start(this)
+    if (!setup) com.mkxpz.GameLink.start(this)
   }
 
   override fun onStop() {
-    com.mkxpz.GameLink.stop(this)
+    if (!setup) com.mkxpz.GameLink.stop(this)
     super.onStop()
   }
 
@@ -1231,6 +1300,9 @@ class HandheldActivity : Activity() {
     const val EXTRA_ROM = "rom"
     const val EXTRA_TITLE = "title"
     const val EXTRA_VARIABLES = "variables"
+    const val EXTRA_UPRIGHT = "upright"
+    /** No game: only "Button and screen layout", for the system and the orientation of the other extras. */
+    const val EXTRA_SETUP = "setup"
     /** Cartridge save in files/saves/<game>/ (raw SRAM, the same as a .sav on PC). */
     const val SRAM_FILE = "game.sav"
     /** Where the player left, kept when leaving the game. */

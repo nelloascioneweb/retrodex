@@ -1,0 +1,6 @@
+# Corrections published over the air that are NOT wanted in main, one for each
+# line: words of the commit's title. Read by scripts/ota-in-main.sh.
+
+# Engines before 0.1.19 took Android file names for ASCII. From 0.2.22 the
+# engine itself is right (pull request 161).
+Android: games in a folder with an accent open again

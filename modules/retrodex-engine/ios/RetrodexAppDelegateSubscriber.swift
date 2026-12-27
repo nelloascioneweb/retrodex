@@ -1,9 +1,10 @@
 import ExpoModulesCore
 import UIKit
 
-// The app's screens are portrait only, the games landscape only. The game has
+// The app's screens are portrait only, the games landscape only, unless the
+// player chose to play upright (RetrodexGameLauncher.upright). The game has
 // its own window (SDL's), so the choice is made per window: SDL's window is
-// landscape, every other window portrait. Answering "landscape" for the app's
+// landscape or upright, every other window portrait. Answering "landscape" for the app's
 // own window while a game starts would crash UIKit when a portrait-only
 // screen (such as a React Native modal) is still on it.
 public class RetrodexAppDelegateSubscriber: ExpoAppDelegateSubscriber {
@@ -19,6 +20,6 @@ public class RetrodexAppDelegateSubscriber: ExpoAppDelegateSubscriber {
     if let window, NSStringFromClass(type(of: window)) == "RetrodexEmuWindow" {
       return window.rootViewController?.supportedInterfaceOrientations ?? .landscape
     }
-    return RetrodexAppDelegateSubscriber.isGameWindow(window) ? .landscape : .portrait
+    return RetrodexAppDelegateSubscriber.isGameWindow(window) && !RetrodexGameLauncher.upright ? .landscape : .portrait
   }
 }

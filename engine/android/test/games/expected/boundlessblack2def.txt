@@ -1,0 +1,4 @@
+= step: start: the emulator is running, the picture is there and changes
+= step: start: the point to go on from is kept
+= step: reopen: the emulator is running, the picture is there and changes
+= step: reopen: the point to go on from is kept

@@ -18,6 +18,7 @@
     "launchError": "No se pudo iniciar el juego: {{message}}",
     "archiveTitle": "Retrodex no puede abrir este juego",
     "archiveText": "Los archivos del juego están en un paquete que Retrodex no sabe leer. Normalmente es el autor quien los ha protegido con un sistema propio, y mientras siga así el juego no puede arrancar aquí. También puede ser una descarga dañada: para estar seguro, descárgalo de nuevo.",
+    "archiveSpace": "No hay suficiente espacio libre para preparar los archivos de este juego. Libera espacio y vuelve a intentarlo.",
     "opening": "Abriendo el juego…",
     "openingHint": "La primera vez, el antivirus puede revisarlo antes de dejarlo arrancar: tarda alrededor de medio minuto. Si aparece una ventana negra, no la toques: el juego se abrirá solo.",
     "noGraphics": "El juego no puede arrancar en este PC",
@@ -127,6 +128,7 @@
     "applyToEmpty": "Aún no hay juegos en la biblioteca: elige también el archivo del juego en el recuadro 1.",
     "applyPatch": "Aplicar parche",
     "stepGame": "Extrayendo el juego",
+    "stepArchive": "Preparando los archivos del juego",
     "stepPatch": "Aplicando el parche",
     "done": "Hecho",
     "keepOpen": "Mantén Retrodex abierto hasta que termine.",
@@ -146,7 +148,7 @@
     "errorFileAccess": "Retrodex ya no tiene permiso para leer este archivo. Elígelo de nuevo y vuelve a intentarlo.",
     "errorFilePending": "Este archivo aún no está listo: o todavía se está descargando o está en la papelera. Espera a que termine la descarga (o restáuralo de la papelera) y vuelve a elegirlo.",
     "errorGameInstaller": "Este es el programa que instala el juego en Windows, no el juego: el teléfono no puede abrirlo. Vuelve a la página de donde lo descargaste y elige la versión sin instalador, que suele llamarse \"Zip Version\". Si no existe, instala el juego en un PC con Windows, comprime en un .zip la carpeta instalada y elige ese archivo.",
-    "errorInstaller": "Este parche es un instalador para Windows (archivos .bat, .ps1 o .exe), no un conjunto de archivos para copiar: por ahora no se puede aplicar desde el teléfono.",
+    "errorInstaller": "Aquí solo está el programa de instalación del parche (.bat, .ps1 o .exe): faltan los demás archivos. Descarga el parche completo y elige su zip tal cual, sin extraerlo. Si el zip ya está completo, Retrodex todavía no conoce este tipo de instalación.",
     "errorPatchAlready": "Este juego ya está traducido con este parche: no hace falta aplicarlo otra vez.",
     "errorPatchWrongGame": "Este parche no reconoce el juego elegido: comprueba que lo has emparejado con el juego correcto. El juego no se ha modificado.",
     "errorPatchVersion": "Esta versión del juego es demasiado distinta de aquella para la que se hizo el parche. El juego no se ha modificado.",
@@ -184,6 +186,14 @@
     "reports": "Informes de errores",
     "reportsSend": "Enviar informes de errores",
     "reportsBody": "Cuando un juego o la app falla, Retrodex envía a los desarrolladores el mensaje de error, el registro, los nombres del juego y del parche, las versiones, el modelo del teléfono y un código aleatorio. Nunca partidas guardadas, archivos de juegos ni datos personales.",
+    "speedSend": "Enviar la fluidez de los juegos",
+    "speedBody": "Después de jugar a un juego de RPG Maker, Retrodex dice a los desarrolladores lo fluido que iba: título del juego, modelo del teléfono, versión de la app, imágenes por segundo y tirones. Sin códigos, nombres ni horas: no sabemos de quién es. Sirve para arreglar los juegos lentos.",
+    "gamesScreen": "Pantalla de los juegos",
+    "gamesSideways": "Horizontal",
+    "gamesUpright": "Vertical",
+    "gamesScreenBody": "Cómo sujetas el teléfono mientras juegas. En vertical la imagen queda arriba y los botones debajo, y puedes moverlos desde aquí abajo o desde el menú del juego. Los juegos de DS giran siempre con el teléfono.",
+    "padSetup": "Posición de botones y pantalla",
+    "padSetupKind": {"rpg": "Juegos RPG", "gba": "Juegos de GBA", "ds": "Juegos de DS"},
     "credits": "Créditos",
     "creditsIdea": "Ideado, impulsado y probado por",
     "creditsPatches": "Traducciones, vídeos y divulgación",
@@ -351,6 +361,7 @@
     "privacy": "Política de privacidad",
     "expiredTitle": "Tu sesión ha caducado",
     "expiredText": "Tus partidas están a salvo en este dispositivo. Inicia sesión de nuevo para volver a sincronizarlas.",
+    "expiredAway": "Tu partida está en la nube: vuelve a iniciar sesión desde Ajustes para continuarla aquí. Si juegas sin iniciar sesión, empiezas de cero.",
     "auto": "Sincronizar automáticamente",
     "state": "Estado",
     "stateOk": "Todo en orden",
@@ -447,6 +458,7 @@
     "behindStay": "Jugar igualmente",
     "behindSafe": "Si sigues con la de aquí no se pierde nada: la próxima vez eliges cuál conservar.",
     "checking": "Buscando una partida más reciente…",
+    "bringing": "Trayendo aquí la partida de la nube…",
     "playNow": "Jugar ya",
     "pickTitle": "Tienes dos partidas de {{title}}",
     "pickText": "Has jugado en dos dispositivos. ¿Cuál quieres continuar?",
@@ -548,7 +560,7 @@
     "add": {
       "intro": "Necesitas el archivo del juego. Si hay un parche (una traducción o un juego modificado), elígelo también. Descárgalos de las páginas oficiales de sus creadores. También puedes arrastrarlos a esta ventana. ¿Ya tienes el juego en una carpeta? Elige su Game.exe.",
       "errorGameInstaller": "Este es el programa que instala el juego, no el juego. Ábrelo en un PC con Windows y, al terminar, elige aquí el archivo .exe que inicia el juego, en la carpeta instalada. O descarga la versión sin instalador, que suele llamarse \"Zip Version\".",
-      "errorInstaller": "Este parche es un instalador que Retrodex todavía no conoce (archivos .bat, .ps1 o .exe): no puedo aplicarlo por ti.",
+      "errorInstaller": "Aquí solo está el programa de instalación del parche (.bat, .ps1 o .exe): faltan los demás archivos. Descarga el parche completo y elige su zip tal cual, sin extraerlo. Si el zip ya está completo, Retrodex todavía no conoce este tipo de instalación.",
       "checkingDownload": "Leyendo el archivo… {{percent}}%"
     },
     "settings": {
@@ -604,6 +616,31 @@
     "guide": {
       "welcomeBody": "Con Retrodex juegas en el Mac a tus fan games favoritos, también con los parches de traducción, y a los juegos de GBA y DS. Te lo explico todo en un minuto.",
       "playTip": "Pulsa ⋯ en un juego de la Biblioteca para partidas, portada y parche. Cada juego te enseña sus teclas la primera vez. Vuelve a verlas con Fn + F1."
+    }
+  },
+  "consent": {
+    "title": "¿Nos ayudas a mejorar Retrodex?",
+    "body": "Si dices que sí, Retrodex envía algunos datos anónimos a los desarrolladores:",
+    "errors": "los errores, con el nombre del juego y el modelo del dispositivo",
+    "speed": "lo fluidos que van los juegos de RPG Maker",
+    "online": "que estás en línea, para el contador de jugadores",
+    "hint": "Nunca partidas, archivos de juegos ni tu nombre. Todo funciona aunque digas que no, y puedes cambiar de idea en Ajustes.",
+    "yes": "Sí, os ayudo",
+    "no": "No, gracias"
+  },
+  "ios": {
+    "add": {
+      "intro": "Necesitas el archivo del juego. Si hay un parche (una traducción o un juego modificado), elígelo también. Usa solo archivos que tengas derecho a usar.",
+      "errorRomEncrypted": "Esta copia de la ROM tiene la parte inicial cifrada, como en el cartucho, y el parche no se puede aplicar. La ROM no se ha modificado."
+    },
+    "guide": {
+      "welcomeBody": "Con Retrodex juegas en iPhone y iPad a los juegos de RPG Maker, GBA y DS que ya tienes, también con parches de traducción. Te lo explico todo en un minuto.",
+      "gamesTitle": "Los juegos los pones tú",
+      "gamesBody": "Retrodex no contiene juegos: los añades tú, con archivos que tengas derecho a usar. Si alguno no funciona, dínoslo e intentaremos arreglarlo.",
+      "downloadTitle": "1. Prepara el archivo",
+      "downloadBody": "Pon el archivo del juego en la app Archivos (.zip, .rar o .7z, o .gba, .gb o .nds), y también el parche si lo hay. No hace falta descomprimirlos, lo hace Retrodex.",
+      "downloadWarn": "El archivo debe estar en el dispositivo: abierto directamente desde una nube o un chat va muy lento o no se abre.",
+      "helpBody": "Si un juego se bloquea y nos has dado permiso, Retrodex nos envía un informe anónimo. Corregimos el error y la app te avisa cuando está resuelto."
     }
   }
 }

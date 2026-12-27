@@ -37,6 +37,46 @@ module RetrodexReload
 		end
 		done.size
 	end
+
+	# The rest of what a game leaves in Ruby, when another one ran before this
+	# (base = the engine's $__retrodex_base; on Android there is none):
+	# - instance and class variables of Ruby's own classes. Essentials marks
+	#   there what it has done: "if !@oldloadAliased; alias oldload load".
+	#   The alias was undone and the mark was not, so the next game had no
+	#   oldload (Re:Union, then Opalo: Nello's iPad, 26/12);
+	# - global variables: the engine sets them to nil, but defined?($mouse) is
+	#   still true ("defined?($mouse) && $mouse.leftClick?"). Sharing the name
+	#   with one never used makes it undefined again;
+	# - values kept in the thread, which is the same for every game.
+	def self.vars(o)
+		[o.instance_variables, (o.is_a?(Module) && !o.singleton_class? ? o.class_variables(false) : [])]
+	end
+
+	def self.owners(base)
+		base[:mods].keys.flat_map { |m| [m, m.singleton_class] } << TOPLEVEL_BINDING.receiver
+	end
+
+	def self.forget(base)
+		return 0 unless base.is_a?(Hash) && base[:mods].is_a?(Hash)
+		count = 0
+		marks = base[:retrodex_marks]
+		owners(base).each do |o|
+			ivars, cvars = vars(o)
+			# Not recorded yet: a correction that arrived between two games. Ruby's
+			# own classes have no variable that is just true.
+			known = marks ? (marks[o] || [[], []]) : [ivars.reject { |v| o.instance_variable_get(v) == true }, cvars]
+			(ivars - known[0]).each { |v| (o.remove_instance_variable(v); count += 1) rescue nil }
+			(cvars - known[1]).each { |v| (o.remove_class_variable(v); count += 1) rescue nil }
+		end
+		base[:retrodex_marks] ||= {}.compare_by_identity.tap { |h| owners(base).each { |o| h[o] = vars(o) } }
+		(global_variables - base[:globals]).each do |g|
+			next if g.to_s.start_with?('$__retrodex') || !eval(g.to_s).nil?
+			base[:retrodex_gone] = base[:retrodex_gone].to_i + 1
+			(eval("alias #{g} $__retrodex_gone_#{base[:retrodex_gone]}"); count += 1) rescue nil
+		end
+		Thread.current.keys.each { |k| Thread.current[k] = nil if k.to_s.start_with?('retrodex_') }
+		count
+	end
 end
 # A game that watches a global variable (trace_var, see RetrodexSolar::BUGS)
 # leaves its watcher behind too, and it would run in the next game.
@@ -45,6 +85,12 @@ begin
 	n = RetrodexReload.clean
 	System.puts("[Retrodex] hooks of the previous game switched off: #{n}") if n > 0 && defined?(System)
 rescue Exception
+end
+begin
+	n = RetrodexReload.forget($__retrodex_base)
+	System.puts("[Retrodex] variables of the previous game forgotten: #{n}") if n > 0 && defined?(System)
+rescue Exception => e
+	System.puts("[Retrodex] the previous game's variables stay: #{e.class}: #{e.message}") if defined?(System)
 end
 # <<< retrodex-reload
 
@@ -233,6 +279,35 @@ end
 
 $win32KeyStates = nil
 
+# >>> retrodex-shape
+# Retrodex: with the phone upright (Settings, "Games screen") the app gives the
+# picture a place of its own shape, which the player can move: the app reads
+# here how wide and high the game draws. Told again when the game changes it.
+module RetrodexShape
+	NAME = 'RETRODEX_SIZE'
+
+	def self.say
+		ENV[NAME] = "#{Graphics.width}x#{Graphics.height}"
+	rescue Exception
+		nil
+	end
+
+	def self.run
+		ENV.delete(NAME) # the game before, on iPhone
+		return unless defined?(Graphics) && Graphics.respond_to?(:resize_screen)
+		# An alias, not a prepended module: see RetrodexPC.watch_window.
+		class << Graphics
+			alias_method(:retrodex_resize_screen_before_shape, :resize_screen)
+			def resize_screen(width, height)
+				retrodex_resize_screen_before_shape(width, height).tap { RetrodexShape.say }
+			end
+		end
+		say
+	end
+end
+RetrodexShape.run unless $RETRODEX_DESKTOP
+# <<< retrodex-shape
+
 # Retrodex: old Essentials (e.g. Opalo) draws a 512x384 game scaled by
 # $ResizeFactor and on Windows resizes the window to match. Here the window
 # is the phone screen and the engine keeps 640x480, so the picture sat in the
@@ -279,6 +354,7 @@ module Graphics
 			win32wrap_update
 			$win32KeyStates = nil
 			$retrodex_frames_without_input += 1
+			RetrodexOldPresses.frame
 		end
 	end
 end
@@ -295,10 +371,77 @@ module Input
 		def update
 			$retrodex_frames_without_input = 0
 			$win32KeyStates = nil
-			retrodex_native_update
+			RetrodexOldPresses.update
 		end
 	end
 end
+
+# >>> retrodex-old-presses (tested by modules/retrodex-engine/test/retrodex_old_presses_test.rb)
+# The engine keeps the presses made between two Input.update and hands them
+# over later, one after the other, so that a quick tap is never lost. But while
+# a game plays an animation without reading the buttons (Xenoverse: half a
+# second while the battle menu opens, more on a slow phone), those are presses
+# that on Windows it never sees: here two of them, made to go on with the
+# messages, chose Fight and then the move as soon as the menus were ready. After
+# such a pause only the buttons still held down count.
+module RetrodexOldPresses
+	FRAMES = 3 # pictures without reading the buttons; fewer is a quick tap to keep
+	MOST = 600 # the engine keeps at most 255 presses of a key
+	BUTTONS = [2, 4, 6, 8, *11..18, *21..29].freeze
+	@unread = 0
+	@due = []
+
+	class << self
+		def frame
+			@unread += 1
+		end
+
+		def update
+			pause = @unread > FRAMES
+			@unread = 0
+			@due = [] unless @due.empty?
+			Input.retrodex_native_update
+			drop if pause
+		end
+
+		# A press that is over goes up at the next update, a held one stays down:
+		# when nothing changes any more only the held ones are left. They were new
+		# at the first update, and for the game they still are.
+		def drop
+			now = Input.raw_key_states
+			return if now.none? { |k| k && k != 0 }
+			fresh = BUTTONS.select { |b| Input.retrodex_native_trigger?(b) }
+			MOST.times do
+				before = now
+				Input.retrodex_native_update
+				break if (now = Input.raw_key_states) == before
+			end
+			@due = fresh.select { |b| Input.retrodex_native_press?(b) }
+		end
+
+		def due?(button)
+			return false if @due.empty?
+			button = Input.const_get(button) if button.is_a?(Symbol) && Input.const_defined?(button)
+			@due.include?(button)
+		end
+	end
+end
+
+module Input
+	class << self
+		alias_method(:retrodex_native_press?, :press?)
+		alias_method(:retrodex_native_trigger?, :trigger?)
+		def trigger?(button)
+			RetrodexOldPresses.due?(button) || retrodex_native_trigger?(button)
+		end
+
+		alias_method(:retrodex_native_repeat?, :repeat?)
+		def repeat?(button)
+			RetrodexOldPresses.due?(button) || retrodex_native_repeat?(button)
+		end
+	end
+end
+# <<< retrodex-old-presses
 
 # Windows app: the engine only collects typed letters while Input.text_input is
 # on, and some games read them (Input.gets) without ever turning it on: in
@@ -331,13 +474,31 @@ if $RETRODEX_DESKTOP && Input.respond_to?(:gets) && Input.respond_to?(:text_inpu
 	end
 end
 
+# >>> retrodex-typing (tested by modules/retrodex-engine/test/retrodex_typing_test.rb)
+# iPhone and iPad: games ask for the keyboard again on every frame while a name
+# is typed (Xenoverse), and each time the engine throws away the letters the
+# game has not read yet: some were lost. An open keyboard is left alone; when
+# the player closes it, text_input goes off by itself and the next frame opens
+# it again. Android keeps the engine's way: there it can be hidden and still on.
+if RUBY_PLATFORM =~ /darwin/ && !$RETRODEX_DESKTOP && Input.respond_to?(:text_input=)
+	module Input
+		class << self
+			alias_method(:retrodex_native_text_input=, :text_input=)
+			def text_input=(on)
+				self.retrodex_native_text_input = on unless on && text_input
+			end
+		end
+	end
+end
+# <<< retrodex-typing
+
 # The engine's own press?, kept for the mouse buttons below: games that
 # redefine Input.press? on top of GetAsyncKeyState would otherwise recurse.
 RETRODEX_NATIVE_PRESS = Input.method(:press?)
 
 def get_raw_keystates
 	if $win32KeyStates == nil
-		Input.retrodex_native_update if $retrodex_frames_without_input > 3
+		RetrodexOldPresses.update if $retrodex_frames_without_input > 3
 		$win32KeyStates = Input.raw_key_states
 	end
 
@@ -391,6 +552,7 @@ def common_keystate(vkey)
 		pressed = state_pressed(states, scan)
 	end
 
+	pressed = false if pressed && RetrodexSpeed.takes?(vkey)
 	return pressed ? 1 : 0
 end
 
@@ -684,7 +846,8 @@ begin
 			# Old Essentials' picture cache looks for pictures already freed: normal,
 			# and each has its own number, so they alone would fill the list.
 			next if e.is_a?(RangeError) && e.message =~ /recycled object|is not id value/
-			where = (e.backtrace || [])[0, 1].join
+			# Not from the backtrace: making it is slow, and some games raise on every frame.
+			where = "#{tp.path}:#{tp.lineno}"
 			key = "#{e.class}|#{e.message.to_s[0, 200]}|#{where}"
 			next if $retrodex_raise_seen[key]
 			$retrodex_raise_seen[key] = true
@@ -887,6 +1050,104 @@ module RetrodexPath
 		path
 	end
 
+	# Games ask for the same pictures and sounds again and again, some on every
+	# frame (Xenoverse: about 30% of its scripts' time went here, and it ran
+	# slowly on an iPhone). For the game's own pictures, sounds and archives the
+	# answer is kept for a moment; anything the scripts write or rename has it
+	# checked again.
+	KEEP = 1.0
+	ASSET = /\A(?:\.[\\\/])?(?:(?:Graphics|Audio|Fonts)[\\\/]|Game\.rgss)/i
+	# A file straight in one of those folders, with a plain name: letters
+	# outside ASCII, "~" and a last dot or space can stand for another name.
+	PLAIN = /\A((?:Graphics|Audio|Fonts)(?:[\\\/][\w \-]*[\w\-])*)[\\\/]([\x20-\x7d&&[^\\\/:*?"<>|]]*[\x21-\x7d&&[^\\\/:*?"<>|.]])\z/i
+	# Two changes this near each other can leave a folder with the same time.
+	SAME_TIME = 2.0
+	Folder = Struct.new(:real, :stamp, :names, :known, :checked)
+	@known = {}
+	@known_until = 0.0
+	@folders = {}
+
+	# With the paths that were written, when known: a save changes none of the
+	# game's own folders. All is listed again, not only what has a new time: on
+	# a FAT card a folder keeps its time when a file is added.
+	def self.forget(*paths)
+		@known = {}
+		return if !paths.empty? && paths.none? { |p| /graphics|audio|fonts/i.match?(p.to_s) }
+		@folders = {}
+		@listings = {}
+	rescue ArgumentError, EncodingError
+		@folders = {}
+		@listings = {}
+	end
+
+	# A folder of the game and what was found in it. While its time does not
+	# change no file has come or gone, so all of that still holds: one look at
+	# the folder a second, instead of several at the disk for every name. Games
+	# try each sound with .mid, .midi, .ogg... at every step (Re:Union).
+	def self.folder(dir, now)
+		f = @folders[dir]
+		return f if f && f.checked && now - f.checked < KEEP
+		@folders = {} if @folders.size > 300
+		f ||= (@folders[dir] = Folder.new)
+		f.real ||= retrodex_folder(dir)
+		stamp = f.real && (File.retrodex_exact_mtime(f.real) rescue nil)
+		unless stamp && f.names && f.stamp == stamp
+			f.real = retrodex_folder(dir)
+			stamp = f.real && (File.retrodex_exact_mtime(f.real) rescue nil)
+			f.names = nil
+			if stamp && Time.now - stamp > SAME_TIME
+				names = listing(f.real)
+				kept = @listings[f.real]
+				f.names = names if kept && kept[0] == stamp && kept[1].equal?(names)
+			end
+			f.stamp = stamp
+			f.known = {}
+		end
+		f.checked = now
+		f
+	end
+
+	def self.retrodex_folder(dir)
+		to = real(dir)
+		File.retrodex_exact_directory?(to) ? to : nil
+	end
+
+	# [path to use, exists?] for one of those files, nil for any other path.
+	def self.asset(path)
+		return nil unless path.is_a?(String) && ASSET.match?(path)
+		now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		if (plain = PLAIN.match(path))
+			f = folder(plain[1], now)
+			f.known = {} if f.known.size > 5000
+			return f.known[path] ||= begin
+				if f.names && !f.names.key?(plain[2].downcase)
+					log_miss(path)
+					[path.dup.freeze, false].freeze
+				else
+					look_up(path)
+				end
+			end
+		end
+		if now >= @known_until || @known.size > 5000
+			@known = {}
+			@known_until = now + KEEP
+		end
+		@known[path] ||= look_up(path)
+	rescue ArgumentError, EncodingError
+		nil
+	end
+
+	def self.look_up(path)
+		to = real(path)
+		[to.dup.freeze, File.retrodex_exact_exist?(to)].freeze
+	end
+
+	# real(path), remembered for the game's own files.
+	def self.real_known(path)
+		known = asset(path)
+		known ? known[0] : real(path)
+	end
+
 	# For files being written: if only the folder differs in case, write
 	# into the real folder (a new file keeps the name the game asked for).
 	def self.real_for_write(path)
@@ -907,13 +1168,14 @@ class << File
 	alias_method :retrodex_exact_directory?, :directory?
 	alias_method :retrodex_exact_mtime, :mtime
 	def exist?(p)
-		retrodex_exact_exist?(RetrodexPath.real(p))
+		known = RetrodexPath.asset(p)
+		known ? known[1] : retrodex_exact_exist?(RetrodexPath.real(p))
 	end
 	def file?(p)
-		retrodex_exact_file?(RetrodexPath.real(p))
+		retrodex_exact_file?(RetrodexPath.real_known(p))
 	end
 	def directory?(p)
-		retrodex_exact_directory?(RetrodexPath.real(p))
+		retrodex_exact_directory?(RetrodexPath.real_known(p))
 	end
 	# Read-only queries that take a path.
 	[:size, :size?, :zero?, :empty?, :readable?, :mtime, :atime, :ctime,
@@ -966,15 +1228,58 @@ module RetrodexFileOpen
 			if !writing && !a.first.is_a?(Hash) && a.length <= 1
 				k = RetrodexTextMode.read_options(p, mode, k) || k
 			end
-			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real(p)
+			RetrodexPath.forget(p) if writing
+			p = writing ? RetrodexPath.real_for_write(p) : RetrodexPath.real_known(p)
 			# Windows refuses to open a folder (EACCES), Linux opens it and fails
 			# on read (EISDIR); Essentials' pbGetFileChar only rescues the former.
 			raise Errno::EACCES, p.to_s if !writing && File.retrodex_exact_directory?(p)
 		end
 		super(p, *a, **k, &b)
+	ensure
+		RetrodexPath.forget(p) if writing
 	end
 end
 File.prepend(RetrodexFileOpen)
+
+# What changes files, or the folder that names start from, clears what
+# RetrodexPath remembers.
+# Aliases, not prepended modules: a game that wraps one of these in the same
+# way would call itself for ever.
+module RetrodexPathForget
+	def self.on(owner, names)
+		names.each do |m|
+			hidden = owner.private_method_defined?(m)
+			next unless hidden || owner.method_defined?(m)
+			before = "retrodex_#{m}_before_forget"
+			owner.send(:alias_method, before, m)
+			owner.send(:define_method, m) do |*a, **k, &b|
+				begin
+					send(before, *a, **k, &b)
+				ensure
+					RetrodexPath.forget(*a)
+				end
+			end
+			owner.send(:private, m) if hidden
+		end
+	end
+end
+RetrodexPathForget.on(File.singleton_class, [:delete, :unlink, :rename, :symlink, :link])
+RetrodexPathForget.on(IO.singleton_class, [:write, :binwrite, :copy_stream, :sysopen])
+# These two do not go through File.open.
+RetrodexPathForget.on(Kernel, [:open, :save_data])
+RetrodexPathForget.on(Dir.singleton_class, [:mkdir, :rmdir, :delete, :unlink])
+# Pictures that the engine itself writes.
+RetrodexPathForget.on(Bitmap, [:to_file]) if defined?(Bitmap)
+RetrodexPathForget.on(Graphics.singleton_class, [:screenshot]) if defined?(Graphics)
+class << Dir
+	alias_method :retrodex_chdir_before_forget, :chdir
+	def chdir(*a, &b)
+		return retrodex_chdir_before_forget(*a) { |*d| RetrodexPath.forget; b.call(*d) } if b
+		retrodex_chdir_before_forget(*a)
+	ensure
+		RetrodexPath.forget
+	end
+end
 
 class << FileTest
 	def exist?(p); File.exist?(p); end
@@ -2181,6 +2486,114 @@ module Kernel
 end
 # <<< retrodex-discord
 
+# >>> retrodex-linked (tested by modules/retrodex-engine/test/retrodex_linked_test.rb)
+# On iPhone Ruby's own extensions (socket, io/wait, stringio...) are part of the
+# engine, and Ruby can set up each of them only once per process. After a game
+# engine patch 0105 takes away what the game had loaded, so in the next game
+# require 'socket' stopped with "cannot load such file -- socket.so" (Anil,
+# opened again without closing Retrodex: report 196). Here what an extension
+# adds to Ruby is kept aside when it is loaded, and given back, as it was then,
+# to the next game that asks for it. The store is in the engine's
+# $__retrodex_base, which outlives the games; on Android and on computers there
+# is none, each game has its own Ruby, and nothing changes.
+module RetrodexLinked
+	STORE = $__retrodex_base.is_a?(Hash) && $__retrodex_base[:meths] ? ($__retrodex_base[:retrodex_linked] ||= {}) : nil
+
+	def self.key(feature)
+		feature.to_s.sub(/\.so\z/, '')
+	end
+
+	# Only what can be an extension: the rest is Ruby files.
+	def self.candidate?(feature)
+		f = feature.to_s
+		return false if f.start_with?('/', '.') || f.end_with?('.rb') || $LOADED_FEATURES.include?("#{key(f)}.so")
+		return true if f.end_with?('.so')
+		found = ($LOAD_PATH.resolve_feature_path(f) rescue nil)
+		!(found && found[0] == :rb)
+	end
+
+	def self.modules
+		ObjectSpace.each_object(Module).reject(&:singleton_class?)
+	end
+
+	# Constants, methods and class methods of each module.
+	def self.picture(mods)
+		meths = $__retrodex_base[:meths]
+		mods.each_with_object({}.compare_by_identity) do |m, h|
+			h[m] = [m.constants(false), meths.(m), meths.(m.singleton_class)]
+		end
+	end
+
+	def self.record(feature)
+		loaded = $LOADED_FEATURES.dup
+		there = {}.compare_by_identity
+		modules.each { |m| there[m] = true }
+		before = picture($__retrodex_base[:mods].keys)
+		result = yield
+		return result unless result && ($LOADED_FEATURES - loaded).any? { |f| f.end_with?('.so') }
+		added = picture(before.keys).map do |m, (consts, im, sm)|
+			was = before[m]
+			[m, (consts - was[0]).map { |c| [c, m.const_get(c, false)] }, changed(im, was[1]), changed(sm, was[2])]
+		end
+		STORE[key(feature)] = {
+			features: $LOADED_FEATURES - loaded,
+			added: added.reject { |_, *what| what.all?(&:empty?) },
+			own: picture(modules.reject { |m| there[m] })
+		}
+		result
+	end
+
+	def self.changed(now, was)
+		now.reject { |n, (v, um)| was[n] && was[n][0] == v && was[n][1] == um }
+	end
+
+	def self.define(mod, methods)
+		methods.each do |n, (v, um)|
+			mod.send(:define_method, n, um)
+			mod.send(v, n)
+		end
+	end
+
+	def self.give_back(feature)
+		kept = STORE[key(feature)] or return false
+		# The extension's own classes, without what the previous game put in them.
+		kept[:own].each do |m, (consts, im, sm)|
+			(m.constants(false) - consts).each { |c| m.send(:remove_const, c) }
+			[[m, im], [m.singleton_class, sm]].each do |k, saved|
+				now = $__retrodex_base[:meths].(k)
+				(now.keys - saved.keys).each { |n| k.send(:remove_method, n) }
+				define(k, changed(saved, now))
+			end
+		end
+		kept[:added].each do |m, consts, im, sm|
+			consts.each { |c, value| m.const_set(c, value) unless m.const_defined?(c, false) }
+			define(m, im)
+			define(m.singleton_class, sm)
+		end
+		$LOADED_FEATURES.concat(kept[:features] - $LOADED_FEATURES)
+		System.puts("[Retrodex] #{feature}: given back from the previous game") if defined?(System)
+		true
+	end
+end
+
+if RetrodexLinked::STORE
+	module Kernel
+		alias_method :__retrodex_linked_require, :require
+		private :__retrodex_linked_require
+		def require(feature)
+			return __retrodex_linked_require(feature) unless RetrodexLinked.candidate?(feature)
+			begin
+				RetrodexLinked.record(feature) { __retrodex_linked_require(feature) }
+			rescue LoadError
+				raise unless RetrodexLinked.give_back(feature)
+				true
+			end
+		end
+		private :require
+	end
+end
+# <<< retrodex-linked
+
 # >>> retrodex-controls (drawn by modules/retrodex-engine/test/render_pages.rb)
 # Pages that Retrodex draws inside games to show the phone buttons, in the
 # app's language ($RETRODEX_LANG, set by the app before the preload; English
@@ -2328,7 +2741,7 @@ module RetrodexControls
 
 		top = line_y + 10
 		bottom = footer ? h - 44 : h - 18
-		step = [(bottom - top) / [rows.length, 1].max, 56].min
+		step = row_step(rows.length, top, bottom)
 		box = step - 4
 		size = [[box - 4, 40].min, 24].max
 		rows.each_with_index do |(label, desc), i|
@@ -2336,7 +2749,10 @@ module RetrodexControls
 			b.fill_rect(28, y, 456, box, DARK)
 			ky = y + (box - size) / 2
 			desc = desc.sub(PHONE_ONLY, '') if keyboard?
-			if phone
+			if label == :speed
+				pill(b, 34, ky, 92, size, label, "#{phone ? 'F: ' : ''}#{RetrodexSpeed.speed}x")
+				fit_text(b, 138, y, phone ? 266 : 338, box, desc, MINT, phone ? 19 : 22)
+			elsif phone
 				pill(b, 34, ky, 92, size, label, PC_LONG[lang][label] || label(label))
 				symbol(b, 412, ky, 64, size, label, label)
 				fit_text(b, 138, y, 266, box, desc, WHITE, 19)
@@ -2349,6 +2765,17 @@ module RetrodexControls
 			b.fill_rect(28, h - 38, 456, 2, INNER)
 			fit_text(b, 28, h - 34, 456, 24, note || texts[footer] || texts[:back], MINT, 18, 1)
 		end
+	end
+
+	def self.row_step(count, top, bottom)
+		[(bottom - top) / [count, 1].max, 56].min
+	end
+
+	# Where row i of a full page with a footer is: its top and its bottom.
+	def self.row_place(count, i)
+		top = 60 # title 12, line 38, space 10
+		step = row_step(count, top, 384 - 44)
+		[top + i * step, top + (i + 1) * step]
 	end
 
 	# The cross, a round button or a pill, in the middle of a w wide space.
@@ -2435,17 +2862,72 @@ module RetrodexControls
 		b.font.bold = false rescue nil
 	end
 
+	# The panel of the keys over a computer's game (RetrodexKeysPanel): frame,
+	# texts and buttons on an empty bitmap, whose glass is another picture. Rows
+	# as in draw_page; small: only which key is which button of the phone.
+	CAP = Color.new(143, 131, 201)
+	PANEL_TOP = { false => 32, true => 6 }
+
+	def self.panel_step(count, small)
+		[(384 - 16 - PANEL_TOP[small] - (small ? 24 : 6)) / [count, 1].max, 30].min
+	end
+
+	def self.panel_size(count, small)
+		[small ? 138 : 330, PANEL_TOP[small] + count * panel_step(count, small) + (small ? 24 : 6)]
+	end
+
+	def self.draw_panel(b, rows, small, hint)
+		w, h = panel_size(rows.length, small)
+		frame(b, 0, 0, w, h, 2, FRAME)
+		if small
+			fit_text(b, 6, h - 24, w - 12, 20, hint, WHITE, 14, 1)
+		else
+			b.font.bold = true rescue nil
+			fit_text(b, 12, 6, 190, 24, texts[:title], MINT, 20)
+			b.font.bold = false rescue nil
+			fit_text(b, w - 122, 6, 112, 24, hint, WHITE, 14, 2)
+		end
+		step = panel_step(rows.length, small)
+		size = step - 5
+		rows.each_with_index do |(label, desc), i|
+			y = PANEL_TOP[small] + i * step + 2
+			name = label == :speed ? "#{RetrodexSpeed.speed}x" : label
+			if keyboard?
+				cap = label == :speed ? 'F' : PC_LONG[lang][label] || label(label)
+				pill(b, 10, y, 74, size, label, cap, WHITE, DARK, CAP)
+				symbol(b, 88, y, 40, size, label, name)
+			else
+				symbol(b, 10, y, 64, size, label, name)
+			end
+			next if small
+			x = keyboard? ? 134 : 80
+			two_lines(b, x, y - 2, w - x - 8, step, keyboard? ? desc.sub(PHONE_ONLY, '') : desc)
+		end
+	end
+
+	# In one line or, when it is too long, in two smaller ones.
+	def self.two_lines(b, x, y, w, h, str)
+		b.font.size = 16
+		return fit_text(b, x, y, w, h, str, WHITE, 16) if (b.text_size(str).width rescue 0) <= w
+		b.font.size = 14
+		words = str.split(' ')
+		first = [words.shift]
+		first << words.shift while words.any? && (b.text_size((first + words[0, 1]).join(' ')).width rescue 0) <= w
+		fit_text(b, x, y, w, h / 2 + 1, first.join(' '), WHITE, 14)
+		fit_text(b, x, y + h / 2 - 1, w, h / 2 + 1, words.join(' '), WHITE, 14)
+	end
+
 	# A rounded label for L, R, SELECT, START.
-	def self.pill(b, x, y, w, h, label, name = nil)
+	def self.pill(b, x, y, w, h, label, name = nil, fill = PILL, ink = WHITE, edge = SHADOW)
 		label = name || self.label(label)
 		r = 6
 		h.times do |row|
 			d = [row, h - 1 - row].min
 			cut = d < r ? (r - Math.sqrt(r * r - (r - d - 0.5) ** 2)).round : 0
-			b.fill_rect(x + cut, y + row, w - cut * 2, 1, row >= h - 3 ? SHADOW : PILL)
+			b.fill_rect(x + cut, y + row, w - cut * 2, 1, row >= h - 3 ? edge : fill)
 		end
 		b.font.bold = true rescue nil
-		b.font.color = WHITE
+		b.font.color = ink
 		size = (h * 0.6).round
 		b.font.size = size
 		while size > 10 && (b.text_size(label).width rescue 0) > w - 8
@@ -2559,7 +3041,7 @@ module RetrodexSnapshot
 	OLD_DEF = /^([ \t]*)def self\.snap_to_bitmap[ \t]*\r?$/
 
 	def self.capture(width, height)
-		full = ENGINE.call
+		full = RetrodexKeysPanel.hidden { ENGINE.call }
 		f = $ResizeFactor.is_a?(Numeric) ? $ResizeFactor : 1
 		x = ($ResizeOffsetX.to_f * f).round
 		y = ($ResizeOffsetY.to_f * f).round
@@ -2644,6 +3126,48 @@ module RetrodexDelta
 	end
 end
 # <<< retrodex-delta
+
+# >>> retrodex-tall-copies (tested by modules/retrodex-engine/test/retrodex_tall_copies_test.rb)
+# Some phones' graphics chips (Mali) take pictures up to 16383 pixels, not
+# 16384. The engine rounds the picture it copies through up to a power of two,
+# so for a copy taller than 8192 it asks for 16384: refused, and nothing is
+# copied. Fire Ash cuts its outdoor tileset (20032 high) in columns of 15360:
+# roads and buildings were black, characters and small tilesets were fine.
+# There, copies of that size are made in parts.
+module RetrodexTallCopies
+	# The largest power of two within the chip's limit.
+	def self.part(max)
+		part = 1
+		part *= 2 while part * 2 <= max
+		part
+	end
+
+	# Alias and new method, not prepend: see RetrodexControls.wrap_pictures.
+	def self.install(klass = Bitmap)
+		max = klass.max_size
+		return if part(max) == max || klass.method_defined?(:retrodex_blt)
+		klass.const_set(:RETRODEX_PART, part(max))
+		klass.class_eval do
+			alias_method :retrodex_blt, :blt
+			def blt(x, y, source, rect, *opacity)
+				w, h = rect.width, rect.height
+				part = self.class::RETRODEX_PART
+				return retrodex_blt(x, y, source, rect, *opacity) if (h <= part && w <= part) || equal?(source)
+				0.step(h - 1, part) do |down|
+					0.step(w - 1, part) do |right|
+						piece = Rect.new(rect.x + right, rect.y + down, [w - right, part].min, [h - down, part].min)
+						retrodex_blt(x + right, y + down, source, piece, *opacity)
+					end
+				end
+				self
+			end
+		end
+		System.puts("[Retrodex] copies over #{part(max)} pixels made in parts (limit #{max})")
+	rescue StandardError => e
+		System.puts("[Retrodex] tall copies left as they are: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-tall-copies
 
 # Opalo (old Essentials, its own keyboard Input): phone buttons like the other
 # games. X/START (keyboard Z, unused by Opalo) open the menu on the map, B goes
@@ -2746,6 +3270,8 @@ module RetrodexOpalo
 			s[3] = s[3].sub(RUN_ON_C) { "#{$1}Input.press?(Input::B)" }
 			System.puts('[Retrodex] Opalo: hold B to run') rescue nil
 		end
+		tilemap = $RGSS_SCRIPTS.find { |e| e.is_a?(Array) && e[3].is_a?(String) && e[3] =~ /^class CustomTilemap\r?$/ }
+		RetrodexSource.patch_script(tilemap[1].to_s, 'Opalo: map ground drawn a row at a time', RetrodexMapLayer::CHANGES) if tilemap
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
 			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS))
 		end
@@ -2997,6 +3523,488 @@ def load_data(file, *rest)
 	data
 end
 # <<< retrodex-source
+
+# >>> retrodex-map-layer (tested by modules/retrodex-engine/test/retrodex_map_layer_test.rb)
+# Games made with Essentials 16 to 19 draw the ground tile by tile in one large
+# picture, the screen and 320 pixels more. A walk of a few tiles reaches its
+# edge, and it was all drawn again within one frame, thousands of copies; the
+# water and flowers of the whole picture too, every 15 frames. On a phone's
+# graphics chip each copy costs much more than on a PC's: frames came late
+# while walking, on Android and iPhone alike. On maps over 100 tiles wide or
+# high all of the ground was drawn over itself every 15 frames.
+# Now the picture moves along a tile at a time: one copy of what stays, and
+# only the new row or column is drawn. What moves on the ground is drawn first
+# where it is seen, the rest over the next frames. The result is the same.
+module RetrodexMapLayer
+	TILE = 32
+	# Tiles out of sight drawn in one frame.
+	A_FRAME = 40
+
+	CHANGES = [
+		["class CustomTilemap\n", "class CustomTilemap\n  include RetrodexMapLayer\n"],
+		["    if @layer0\n      @layer0.bitmap.dispose if !@layer0.disposed?\n",
+		 "    retrodex_drop_spare\n    if @layer0\n      @layer0.bitmap.dispose if !@layer0.disposed?\n"],
+		# Pictures of ground that does not move stay as they are.
+		["      next if !@autotileInfo[i]\n      frame=autotileFrame(i)\n",
+		 "      next if !@autotileInfo[i] || autotileNumFrames(i)==1\n      frame=autotileFrame(i)\n"],
+		["  def refreshLayer0(autotiles=false)\n    if autotiles\n      return true if !shown?\n    end\n",
+		 "  def refreshLayer0(autotiles=false)\n    if autotiles\n      return true if !shown?\n      return true if retrodex_moving_ground\n    else\n      retrodex_follow\n    end\n"],
+		["    @nowshown=false\n    @autotiles.changed=false\n",
+		 "    retrodex_ground_out_of_sight\n    @nowshown=false\n    @autotiles.changed=false\n"],
+	]
+	# Some games draw their tallest tilesets, cut in columns, with a second copy
+	# of that method (VWrap). Xenoverse does so on its large outdoor maps.
+	WRAPPED = [
+		["      return old_rlayer0(autotiles) if @tileset.width <= VWrap::TILESET_WIDTH\n      if autotiles\n        return true if !shown?\n      end\n",
+		 "      return old_rlayer0(autotiles) if @tileset.width <= VWrap::TILESET_WIDTH\n      if autotiles\n        return true if !shown?\n        return true if is_a?(RetrodexMapLayer) && retrodex_moving_ground\n      elsif is_a?(RetrodexMapLayer)\n        retrodex_follow\n      end\n"],
+	]
+
+	def retrodex_layer_ready?
+		!@retrodex_as_before && !@firsttime && !@usedsprites && !@diffsizes && !@tilesetChanged && !@autotiles.changed &&
+			@layer0 && @layer0.bitmap && @tileWidth == TILE && @tileHeight == TILE
+	end
+
+	# How far to move the picture on one axis: at its edge, by a tile.
+	def retrodex_step(at, seen, size)
+		return nil if at < 0 || at + seen > size # it has jumped: all of it is drawn again
+		return -1 if at < TILE
+		at + seen > size - TILE ? 1 : 0
+	end
+
+	# What of the old picture stays, from one edge of a tile to another.
+	def retrodex_kept(origin, step, size)
+		first = -origin % TILE
+		return [0, size] if step == 0
+		return [0, first + (size - TILE - first) / TILE * TILE] if step > 0
+		[first == 0 ? TILE : first + TILE, size]
+	end
+
+	def retrodex_follow
+		return unless retrodex_layer_ready?
+		old = @layer0.bitmap
+		w, h = old.width, old.height
+		dx = retrodex_step(@ox - @oxLayer0, @viewport.rect.width, w)
+		dy = retrodex_step(@oy - @oyLayer0, @viewport.rect.height, h)
+		return if dx.nil? || dy.nil? || (dx == 0 && dy == 0)
+		left, top = @oxLayer0 + dx * TILE, @oyLayer0 + dy * TILE
+		x1, x2 = retrodex_kept(left, dx, w)
+		y1, y2 = retrodex_kept(top, dy, h)
+		fresh = @retrodex_spare || Bitmap.new(w, h)
+		@retrodex_spare = nil
+		fresh.clear
+		fresh.blt(x1, y1, old, Rect.new(x1 + dx * TILE, y1 + dy * TILE, x2 - x1, y2 - y1))
+		@oxLayer0, @oyLayer0 = left, top
+		@layer0.bitmap = fresh
+		@retrodex_spare = old
+		retrodex_cells(w, h) do |x, y|
+			px, py = x * TILE - left, y * TILE - top
+			retrodex_draw(fresh, x, y, px, py) unless px + TILE > x1 && px < x2 && py + TILE > y1 && py < y2
+		end
+	rescue StandardError => e
+		retrodex_as_before(e)
+	end
+
+	# The game's own way from now on, starting with all of the picture.
+	def retrodex_as_before(error)
+		@retrodex_as_before = @firsttime = true
+		@retrodex_waiting = nil
+		System.puts("[Retrodex] map ground drawn as before: #{error.class}: #{error.message}") rescue nil
+		false
+	end
+
+	def retrodex_cells(w, h)
+		x1, y1 = [@oxLayer0 / TILE, 0].max, [@oyLayer0 / TILE, 0].max
+		x2, y2 = [(@oxLayer0 + w - 1) / TILE, @map_data.xsize - 1].min, [(@oyLayer0 + h - 1) / TILE, @map_data.ysize - 1].min
+		y1.upto(y2) { |y| x1.upto(x2) { |x| yield x, y } }
+	end
+
+	def retrodex_draw(bitmap, x, y, px, py)
+		rect = (@retrodex_rect ||= Rect.new(0, 0, TILE, TILE))
+		# Insurgence keeps a picture of each stack of tiles.
+		if respond_to?(:layer0Composite, true)
+			stack = layer0Stack(x, y, 48)
+			rect.set(0, 0, TILE, TILE)
+			bitmap.blt(px, py, layer0Composite(stack), rect) if stack
+			return
+		end
+		@map_data.zsize.times do |z|
+			id = @map_data[x, y, z]
+			next if !id || id < 48 || @priorities[id] != 0 || retrodex_under?(x, y, id)
+			if id >= 384
+				next if @kleinTilesInfo && retrodex_klein(bitmap, px, py, id)
+				tileset = @tileset
+				# Opalo cuts its tallest tilesets in parts.
+				if respond_to?(:MKXP_Kyu)
+					tileset = self.MKXP_Kyu(rect, id)
+				else
+					rect.set(((id - 384) & 7) * TILE, ((id - 384) >> 3) * TILE, TILE, TILE)
+				end
+				if defined?(TileWrap) && TileWrap.respond_to?(:blitWrappedPixels)
+					TileWrap.blitWrappedPixels(px, py, bitmap, tileset, rect)
+				elsif defined?(VWrap) && tileset.width > VWrap::TILESET_WIDTH
+					VWrap.blitVWrappedPixels(px, py, bitmap, tileset, rect) # changes the rect
+				else
+					tileset = retrodex_small(tileset, rect) if tileset.respond_to?(:mega?) && tileset.mega?
+					bitmap.blt(px, py, tileset, rect)
+				end
+			else
+				@visibleAutotileIds[id] = true if @visibleAutotileIds # Fire Ash repaints only these
+				tile = @autotileInfo[id]
+				if !tile
+					frame = autotileFrame(id)
+					next if frame < 0
+					frame = 0 if (@framecount[id / 48 - 1] || 0) < 2 # animations off (Unbreakable Ties)
+					tile = Bitmap.new(TILE, TILE)
+					bltAutotile(tile, 0, 0, id, frame)
+					@autotileInfo[id] = tile
+				end
+				rect.set(0, 0, TILE, TILE)
+				bitmap.blt(px, py, tile, rect)
+			end
+		end
+	end
+
+	# A tileset taller than the graphics chip takes (Sevii: 17888) stays in
+	# memory, and each copy from it sends the tile to the chip: 0.85 ms on a PC,
+	# where one from a picture takes 0.02. Each tile is sent once, to a picture
+	# of 256 tiles, and copied from there. Changes the rect.
+	SHEET = 16
+
+	def retrodex_small(tileset, rect)
+		unless @retrodex_sheets && @retrodex_sheets_of.equal?(tileset)
+			retrodex_drop_sheets
+			@retrodex_sheets, @retrodex_sheets_of, @retrodex_places = [], tileset, {}
+		end
+		at = [rect.x, rect.y]
+		n = @retrodex_places[at]
+		unless n
+			n = @retrodex_places.size
+			@retrodex_sheets << Bitmap.new(SHEET * TILE, SHEET * TILE) if n >= @retrodex_sheets.size * SHEET * SHEET
+			@retrodex_sheets[-1].blt(n % SHEET * TILE, n / SHEET % SHEET * TILE, tileset, rect)
+			@retrodex_places[at] = n
+		end
+		rect.set(n % SHEET * TILE, n / SHEET % SHEET * TILE, TILE, TILE)
+		@retrodex_sheets[n / (SHEET * SHEET)]
+	end
+
+	# The same when the game draws all of the picture, on entering a map.
+	module FromSheets
+		attr_accessor :retrodex_ground
+
+		def blt(x, y, from, rect, *more)
+			return super unless @retrodex_ground && from.equal?(@retrodex_ground.retrodex_tall) && rect.width == TILE && rect.height == TILE
+			at = (@retrodex_rect ||= Rect.new(0, 0, TILE, TILE))
+			at.set(rect.x, rect.y, TILE, TILE)
+			super(x, y, @retrodex_ground.retrodex_small(from, at), at, *more)
+		end
+	end
+
+	def retrodex_tall
+		@tileset if @tileset.respond_to?(:mega?) && !@tileset.disposed? && @tileset.mega?
+	end
+
+	def retrodex_from_sheets
+		picture = @layer0 && @layer0.bitmap
+		return yield unless picture && retrodex_tall
+		picture.extend(FromSheets) unless picture.is_a?(FromSheets)
+		picture.retrodex_ground = self
+		begin
+			yield
+		ensure
+			picture.retrodex_ground = nil
+		end
+	end
+
+	def retrodex_drop_sheets
+		@retrodex_sheets.each(&:dispose) if @retrodex_sheets
+		@retrodex_sheets = @retrodex_sheets_of = nil
+	end
+
+	# Water that mirrors is not on the ground: it goes under the reflections.
+	# Solar Light draws it on the ground too where nothing moves.
+	def retrodex_under?(x, y, id)
+		return false unless @terrain_tags
+		unless @retrodex_tags.equal?(@terrain_tags)
+			@retrodex_tags = @terrain_tags
+			@retrodex_mirrors = {}
+		end
+		mirrors = @retrodex_mirrors.fetch(id) { @retrodex_mirrors[id] = retrodex_mirrors?(@terrain_tags[id]) }
+		mirrors && (!@kleinTilesInfo || retrodex_moves?(x, y))
+	end
+
+	def retrodex_mirrors?(tag)
+		if defined?(GameData::TerrainTag)
+			GameData::TerrainTag.try_get(tag).shows_reflections
+		elsif defined?(PBTerrain) && PBTerrain.respond_to?(:hasReflections?)
+			PBTerrain.hasReflections?(tag)
+		end ? true : false
+	end
+
+	# Solar Light: ground of the tileset that moves, from a tileset of its own.
+	def retrodex_klein(bitmap, px, py, id)
+		_, frames = @kleinTilesInfo.reverse_each.find { |tile, _| tile + 384 == id }
+		return false unless frames
+		bitmap.blt(px, py, @animateTilesetBitmap, kleinTileRects(kleinTileFrame(frames) + 384))
+		true
+	end
+
+	def retrodex_moves?(x, y)
+		@map_data.zsize.times.any? do |z|
+			id = @map_data[x, y, z]
+			next if !id || id < 48 || @priorities[id] != 0
+			id < 384 ? (@framecount[id / 48 - 1] || 0) >= 2 : @kleinTilesInfo && isKleinTile?(id)
+		end
+	end
+
+	# Water, flowers: what is seen (and a tile around it) at once.
+	def retrodex_moving_ground
+		return false unless retrodex_layer_ready?
+		@retrodex_waiting = nil
+		return true if @fullyrefreshedautos && @prioautotiles.empty?
+		b = @layer0.bitmap
+		cells = []
+		if @fullyrefreshedautos
+			x1, y1 = @oxLayer0 / TILE, @oyLayer0 / TILE
+			x2, y2 = (@oxLayer0 + b.width - 1) / TILE, (@oyLayer0 + b.height - 1) / TILE
+			at = [@prioautotiles.size, x1, y1]
+			unless @retrodex_moving_at == at
+				@retrodex_moving_at = at
+				places = @prioautotiles.is_a?(Hash) ? @prioautotiles.keys : @prioautotiles
+				@retrodex_moving = places.select { |x, y| x >= x1 && x <= x2 && y >= y1 && y <= y2 }
+			end
+			cells = @retrodex_moving
+		else
+			retrodex_cells(b.width, b.height) { |x, y| cells << [x, y] if retrodex_moves?(x, y) }
+		end
+		seen, @retrodex_waiting = retrodex_by_sight(cells)
+		retrodex_draw_again(b, seen)
+		@retrodex_painted = Graphics.frame_count
+		true
+	rescue StandardError => e
+		retrodex_as_before(e)
+	end
+
+	# What is on the screen or about to be, and the rest.
+	def retrodex_by_sight(cells)
+		right, bottom = @ox + @viewport.rect.width + TILE, @oy + @viewport.rect.height + TILE
+		cells.partition do |x, y|
+			x * TILE > @ox - 2 * TILE && x * TILE < right && y * TILE > @oy - 2 * TILE && y * TILE < bottom
+		end
+	end
+
+	# All cleared first: the engine draws faster in places it knows are empty,
+	# and one cleared just before its own picture does not count as such.
+	def retrodex_draw_again(bitmap, cells)
+		none = Color.new(0, 0, 0, 0)
+		cells = cells.map { |x, y| [x, y, x * TILE - @oxLayer0, y * TILE - @oyLayer0] }
+		cells.reject! { |_, _, px, py| px <= -TILE || py <= -TILE || px >= bitmap.width || py >= bitmap.height }
+		cells.each { |_, _, px, py| bitmap.fill_rect(px, py, TILE, TILE, none) }
+		cells.each { |x, y, px, py| retrodex_draw(bitmap, x, y, px, py) }
+	end
+
+	# The step of each moving tile at this frame.
+	def retrodex_steps
+		(1..7).map { |i| autotileFrame(i * 48) }
+	end
+
+	# The game moves its moving tiles on only at a frame that divides by 15 or so.
+	# When it jumps over that frame they stay behind, and the ground that comes
+	# in can be a step ahead of the rest: all of it moves on now. Not where they
+	# had stopped before the jump: some games can keep them still.
+	def retrodex_catch_up
+		before, @retrodex_at = @retrodex_at, Graphics.frame_count
+		return unless before && @retrodex_at - before > 1 && @retrodex_moved_at && before - @retrodex_moved_at < A_FRAME
+		return unless shown? && retrodex_layer_ready? && @retrodex_moved_to != retrodex_steps
+		repaintAutotiles
+		refresh(true)
+	end
+
+	def retrodex_ground_out_of_sight
+		return if !@retrodex_waiting || @retrodex_waiting.empty? || @retrodex_painted == Graphics.frame_count
+		return @retrodex_waiting = nil unless retrodex_layer_ready?
+		seen, @retrodex_waiting = retrodex_by_sight(@retrodex_waiting)
+		retrodex_draw_again(@layer0.bitmap, seen + @retrodex_waiting.shift([A_FRAME - seen.size, 0].max))
+	rescue StandardError => e
+		retrodex_as_before(e)
+	end
+
+	def retrodex_drop_spare
+		@retrodex_spare.dispose if @retrodex_spare
+		@retrodex_spare = nil
+		retrodex_drop_sheets
+	end
+
+	# The other games. The methods go in front of the game's when its first map
+	# is made: by then every script that changes the class again has been read.
+	NEEDED = %i[refreshLayer0 refresh update dispose shown? autotileFrame autotileNumFrames bltAutotile repaintAutotiles]
+
+	module Moves
+		def refreshLayer0(autotiles = false, *)
+			if autotiles
+				@retrodex_moved_at, @retrodex_moved_to = Graphics.frame_count, retrodex_steps if shown?
+				return true if shown? && retrodex_moving_ground
+			else
+				retrodex_follow
+			end
+			retrodex_from_sheets { super }
+		end
+
+		def update(*)
+			super
+			retrodex_catch_up
+			retrodex_ground_out_of_sight
+		end
+
+		# Pictures of ground that does not move stay as they are.
+		def repaintAutotiles
+			return super unless @autotileInfo.is_a?(Array)
+			still = {}
+			@autotileInfo.each_with_index do |tile, id|
+				next if !tile || autotileNumFrames(id) != 1
+				still[id] = tile
+				@autotileInfo[id] = nil
+			end
+			super
+		ensure
+			still.each { |id, tile| @autotileInfo[id] = tile } if still
+		end
+
+		def dispose(*)
+			retrodex_drop_spare
+			super
+		end
+	end
+
+	module Start
+		def new(*args)
+			RetrodexMapLayer.start(self) unless include?(RetrodexMapLayer)
+			super
+		end
+	end
+
+	def self.start(map)
+		missing = NEEDED.reject { |m| map.method_defined?(m) || map.private_method_defined?(m) }
+		return map.include(self) && System.puts("[Retrodex] map ground left as it is: no #{missing.join(', ')}") unless missing.empty?
+		map.include(self)
+		map.prepend(Moves)
+		System.puts('[Retrodex] map ground drawn a row at a time')
+	rescue StandardError => e
+		System.puts("[Retrodex] map ground left as it is: #{e.class}: #{e.message}") rescue nil
+	end
+
+	CLASS = /^[ \t]*class CustomTilemap\b[^\r\n#;]*/
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexMapLayer') || !src.include?('def refreshLayer0')
+		src =~ CLASS ? src.sub(CLASS) { "#{$&}; extend RetrodexMapLayer::Start" } : nil
+	end
+end
+# <<< retrodex-map-layer
+
+# >>> retrodex-darkness (tested by modules/retrodex-engine/test/retrodex_darkness_test.rb)
+# The dark of the caves (DarknessSprite): GS Vitro paints it again at every
+# frame of a walk, a column at a time, 172 of them for the smallest light. Its
+# strokes are now noted first: the same ones as last time are not painted
+# again, and neighbours of the same height go in one.
+module RetrodexDarkness
+	class Strokes
+		attr_reader :list
+
+		def initialize(bitmap)
+			@bitmap = bitmap
+			@list = []
+			@noted = true
+		end
+
+		def clear
+			@list << [:clear] if @noted
+			@bitmap.clear unless @noted
+			self
+		end
+
+		def fill_rect(*args)
+			return @bitmap.fill_rect(*args) unless @noted
+			color = args.last
+			rect = args[0]
+			x, y, w, h = args.size == 2 ? [rect.x, rect.y, rect.width, rect.height] : args
+			rgba = [color.red, color.green, color.blue, color.alpha]
+			last = @list.last
+			if last && last[2] == y && last[4] == h && last[5] == rgba && x.is_a?(Integer) && w.is_a?(Integer) &&
+			   w > 0 && last[3].is_a?(Integer) && last[3] > 0 && last[1].is_a?(Integer) && last[1] + last[3] == x
+				last[3] += w
+			else
+				@list << [:fill_rect, x, y, w, h, rgba]
+			end
+			self
+		end
+
+		# Anything else (a picture, a text) is not noted: what came before goes
+		# on the bitmap, and so does the rest, as the game does it.
+		def method_missing(name, *args, &block)
+			paint if @noted
+			@bitmap.__send__(name, *args, &block)
+		end
+
+		def respond_to_missing?(name, all = false)
+			@bitmap.respond_to?(name, all)
+		end
+
+		def noted?
+			@noted
+		end
+
+		def paint
+			@noted = false
+			@list.each do |what, x, y, w, h, rgba|
+				what == :clear ? @bitmap.clear : @bitmap.fill_rect(x, y, w, h, Color.new(*rgba))
+			end
+		end
+	end
+
+	module Paint
+		def refresh(*args)
+			real = @darkness
+			return super if !real || real.is_a?(Strokes) || real.disposed?
+			strokes = Strokes.new(real)
+			begin
+				@darkness = strokes
+				super
+			ensure
+				@darkness = real if @darkness.equal?(strokes)
+				if strokes.noted?
+					same = @retrodex_painted && @retrodex_painted[0].equal?(real) && @retrodex_painted[1] == strokes.list
+					unless same || strokes.list.empty? || real.disposed?
+						@retrodex_painted = nil
+						strokes.paint
+						@retrodex_painted = [real, strokes.list]
+					end
+				else
+					@retrodex_painted = nil
+				end
+			end
+		end
+	end
+
+	# In front of the game's method once all its scripts are read: some change
+	# the class again further on.
+	module Start
+		def new(*args, &block)
+			unless include?(Paint)
+				prepend(Paint)
+				System.puts('[Retrodex] dark of the caves painted only when it changes') rescue nil
+			end
+			super
+		end
+	end
+
+	CLASS = /^[ \t]*class DarknessSprite\b[^\r\n#;]*/
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexDarkness') || !src.include?('@darkness.fill_rect')
+		src =~ CLASS ? src.sub(CLASS) { "#{$&}; extend RetrodexDarkness::Start" } : nil
+	end
+end
+# <<< retrodex-darkness
 
 # >>> retrodex-reborn
 # Pokemon Reborn (and its framework): it loads its scripts from Scripts/*.rb.
@@ -3452,10 +4460,6 @@ module RetrodexFireAsh
 		 "      elsif Input.trigger?(Input::JUMPDOWN) || Input.trigger?(Input::L)\n        if @raidlist.length>1 && pkmn!=@raidlist.last\n"],
 	]
 
-	# The details open with USE (phone A); this one line skips _INTL, so
-	# RetrodexKeyTexts does not see it.
-	ENEMY_BUFFS = [['desc = "Press Enter for more details."', 'desc = RetrodexControls.keys("Press {A} for more details.")']]
-
 	def self.swap(key)
 		return Input::R if key == Input::Z
 		return Input::Z if key == Input::R
@@ -3474,7 +4478,6 @@ module RetrodexFireAsh
 			end
 		end
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
-		RetrodexSource.patch_script('UI_EnemyBuffs', 'Fire Ash: enemy buffs details on A', ENEMY_BUFFS)
 		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
 			RetrodexSource.patch_plugins(data, [['Fire Ash: L next species in the Raid Database', RAID_DB]])
 		end
@@ -3732,6 +4735,11 @@ module RetrodexXeno
 	]
 	RUN = [["    return Input.press?(Input::A) &&\n", "    return Input.press?(Input::B) &&\n"]]
 
+	# The depth of the bush a character stands in was never noted down: the
+	# game loaded the picture of each such character again on every frame.
+	BUSH = [["      @character_hue = @character.character_hue\n      if @tile_id >= 384\n        @charbitmap.dispose",
+		"      @character_hue = @character.character_hue\n      @oldbushdepth = @character.bush_depth\n      if @tile_id >= 384\n        @charbitmap.dispose"]]
+
 	# Names and passwords are typed on a PC keyboard only (no letter grid in
 	# this game): the phone keyboard types, gamepad A confirms and B cancels
 	# (Enter and Esc as before), and the help line says so.
@@ -3773,6 +4781,7 @@ module RetrodexXeno
 		[/with the F5-key/, 'with the {L} button'],
 		[/premere il tasto Z(\s+)per correre/, 'tenere premuto il tasto {B}\1per correre'],
 		[/hold Z-key to run/, 'hold the {B} button to run'],
+		[/Se premi il tasto X(\s+)puoi/, 'Se premi il tasto {X}\1puoi'],
 		[/basta premere Z!/, 'basta premere {X}!'],
 		[/moved by pressing Z!/, 'moved by pressing {X}!'],
 		[/il processo premendo X\./, 'il processo premendo {B}.'],
@@ -3953,6 +4962,61 @@ module RetrodexXeno
 		end
 	end
 
+	# Pictures of the game's pages with keys of a PC keyboard drawn in them:
+	# picture => its size, then for each key the box to clear (x, y, w, h), the
+	# column whose colours fill it (nil: nothing behind the key) and the phone
+	# button that does the same job there.
+	KEY_PICTURES = {
+		'OptionsNew/lowerbar' => [512, 32, [104, 0, 32, 32, 103, 'SELECT'], [282, 0, 32, 32, 281, 'Y'], [475, 0, 32, 32, 474, 'B']],
+		'BagNew/LowerBar' => [512, 32, [104, 0, 32, 32, 103, 'X'], [255, 0, 44, 32, 254, 'SELECT'], [467, 0, 32, 32, 466, 'B']],
+		'StorageNew/lowerbar' => [512, 32, [104, 0, 32, 32, 103, 'SELECT'], [282, 0, 32, 32, 281, 'Y'], [476, 0, 32, 32, 475, 'B']],
+		'StorageNew/ActionsBar' => [512, 36, [476, 4, 36, 28, 470, 'B']],
+		'StorageNew/Topbar' => [276, 32, [34, 0, 22, 32, 33, 'L'], [220, 0, 22, 32, 219, 'R']],
+		'SummaryNew/LowerBar' => [512, 31, [467, 0, 32, 31, 466, 'B']],
+		'PartyNew/LowerBanner' => [512, 32, [336, 0, 29, 32, 335, 'A'], [468, 0, 29, 32, 467, 'B']],
+		'PartyNew/ConfirmButton' => [32, 32, [0, 0, 32, 32, nil, 'X']],
+		'DexNew/PokeDex_overlay' => [512, 384, [282, 344, 32, 32, 281, 'Y'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/RetroDex_overlay' => [512, 384, [282, 344, 32, 32, 281, 'Y'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/XenoDex_overlay' => [512, 384, [282, 344, 32, 32, 281, 'Y'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/Info_lowerBar' => [512, 384, [104, 344, 32, 32, 103, 'X'], [476, 344, 32, 32, 475, 'B']],
+		'DexNew/Xenodex_button' => [31, 31, [0, 0, 31, 31, nil, 'X']],
+		'DexNew/Info_Shiny' => [31, 31, [0, 0, 31, 31, nil, 'Y']],
+		'Movelearner/ui' => [512, 384, [479, 349, 32, 33, 478, 'B']],
+		'MN/interface' => [512, 384, [480, 348, 23, 23, 479, 'B']],
+		'NewMenu/MysteryGift' => [99, 43, [57, 7, 26, 30, 56, 'Y']],
+		'EBS/Xenoverse/MEGA_NOTSELECTED' => [53, 29, [7, 5, 14, 19, 6, 'X']],
+		'EBS/Xenoverse/MEGA_SELECTED' => [53, 29, [7, 5, 14, 19, 6, 'X']],
+		'trcardbar' => [512, 28, [480, 3, 23, 23, 479, 'X']],
+		'trcardbarx' => [512, 28, [480, 3, 23, 23, 479, 'B']],
+	}
+
+	def self.key_picture(name)
+		%r{(\A|[/\\])#{name.split('/').map { |part| Regexp.escape(part) }.join('[/\\\\]')}(\.png)?\z}i
+	end
+
+	# A copy of the game with other pictures keeps them: the size must match.
+	def self.draw_keys(b, width, height, keys)
+		return if RetrodexControls.keyboard? || b.width != width || b.height != height
+		font = b.font
+		kept = [font.name, font.size, font.bold, font.color]
+		keys.each do |x, y, w, h, from, button|
+			b.clear unless from
+			# Never filled with nothing (alpha 0): the engine then takes the picture
+			# for empty and writes the labels without the bar behind them.
+			(from ? h : 0).times do |row|
+				c = b.get_pixel(from, y + row)
+				b.fill_rect(x, y + row, w, 1, Color.new(c.red, c.green, c.blue, [c.alpha, 1].max))
+			end
+			mx, my = x + w / 2, y + h / 2
+			case button
+			when 'SELECT' then RetrodexControls.pill(b, x + 3, my - 11, 48, 22, button)
+			when 'L', 'R' then RetrodexControls.pill(b, mx - 11, my - 11, 22, 22, button)
+			else RetrodexControls.button(b, mx - 12, my - 12, button, 24)
+			end
+		end
+		font.name, font.size, font.bold, font.color = kept
+	end
+
 	# Copies of the game as released (not the source repository) load their
 	# scripts from Data/Scripts.xvd: Main's load_scripts reads it with
 	# Marshal.load ([[id, title, zlib of the code in base64], ...]) and
@@ -3963,9 +5027,21 @@ module RetrodexXeno
 	# super would call the wrapper for ever (stack level too deep): called from
 	# inside a load, go straight to the engine's Marshal.load.
 	ENGINE_LOAD = Marshal.singleton_class.instance_method(:load)
+	# On iPhone and iPad the next game starts in the same Ruby, and there the
+	# engine reads the game's scripts with Marshal.load before this file runs
+	# (so before retrodex-reload). This module is still in front of
+	# Marshal.load, and the engine keeps Ruby's own load under a second name by
+	# taking the first "load" it finds: this one. The two called each other for
+	# ever and the app closed one second after the game was opened again
+	# (Nello's iPad, 26/12). After its game, go to Ruby's own load.
+	RUBY_LOAD = %i[_mkxp_load_alias load].find { |n| Marshal.singleton_class.method_defined?(n) }
+	                                     .then { |n| Marshal.singleton_class.instance_method(n) }
 
 	module XvdLoad
 		def load(src, *args, **kw)
+			if Thread.current[:retrodex_marshal_load] && !(defined?(::RetrodexXeno::XvdLoad) && ::RetrodexXeno::XvdLoad.equal?(XvdLoad))
+				return RUBY_LOAD.bind_call(self, src, *args, **kw)
+			end
 			return ENGINE_LOAD.bind_call(self, src, *args, **kw) if Thread.current[:retrodex_marshal_load]
 			begin
 				Thread.current[:retrodex_marshal_load] = true
@@ -3973,7 +5049,7 @@ module RetrodexXeno
 			ensure
 				Thread.current[:retrodex_marshal_load] = nil
 			end
-			if src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
+			if defined?(::RetrodexXeno) && src.respond_to?(:path) && src.path.to_s =~ /(\A|[\/\\])Scripts\.xvd\z/i
 				RetrodexXeno.fix_xvd(data)
 			end
 			data
@@ -4110,6 +5186,8 @@ module RetrodexXeno
 		RetrodexSource.patch_file('145_PSystem_System.rb', 'Xenoverse: screen captures by the engine', NO_SNAP)
 		RetrodexSource.patch_file('048_Scene_Map.rb', 'Xenoverse: X/START menu, L registered item', SCENE_MAP)
 		RetrodexSource.patch_file('021_Walk_Run.rb', 'Xenoverse: hold B to run', RUN)
+		RetrodexSource.patch_file('027_Tilemap_XP.rb', 'Xenoverse: map ground drawn a row at a time', RetrodexMapLayer::CHANGES)
+		RetrodexSource.patch_file('022_Sprite_Character.rb', 'Xenoverse: pictures in bushes loaded once', BUSH)
 		RetrodexSource.patch_file('046_TextEntry.rb', 'Xenoverse: A confirms typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('225_NewNameEntry.rb', 'Xenoverse: typing help', TEXT_HELP)
 		RetrodexSource.patch_file('226_NewBag.rb', 'Xenoverse: PC item storage Withdraw/Toss', NEW_BAG)
@@ -4121,11 +5199,15 @@ module RetrodexXeno
 			RetrodexSource.patch_file(file, "Xenoverse: #{what}", [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]])
 		end
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
+		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: ground of the large maps drawn a row at a time', RetrodexMapLayer::WRAPPED)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
 		RetrodexSource.patch_file('191_Advanced_Fullbox.rb', 'Xenoverse: phone keys in dialogues', FULLBOX)
 		RetrodexSource.patch_file('229_NewCommandScreen.rb', 'Xenoverse: phone controls screen', CMD_SCREEN)
 		CMD_PAGES.each_with_index do |re, page|
 			RetrodexControls.modify_picture(re) { |b| draw_cmd(b, page) }
+		end
+		KEY_PICTURES.each do |name, (width, height, *keys)|
+			RetrodexControls.modify_picture(key_picture(name)) { |b| draw_keys(b, width, height, keys) }
 		end
 		# The file name has an accent: register it in both encodings, as the
 		# loader may hand the path over as UTF-8 or as raw bytes.
@@ -7462,7 +8544,10 @@ module RetrodexCopper
 	PARTY = [['_INTL("[Special]: To Boxes")', '_INTL("[Special]: To Boxes").sub("Special") { RetrodexControls.label("Y") }']]
 	PLUGINS = [['Copper: phone button in the Bag', [['[["[D] Search / Sort", 6,', '[["[#{RetrodexControls.label("Y")}] Search / Sort", 6,']]],
 	           # The slot's box hid the line of the Pokedex: both fit 16 lower.
-	           ['Copper: Pokedex in the save window', [['@sprites["slotinfo"].y = 160', '@sprites["slotinfo"].y = (@sprites["locwindow"].height > 160) ? 176 : 160']]]]
+	           ['Copper: Pokedex in the save window', [['@sprites["slotinfo"].y = 160', '@sprites["slotinfo"].y = (@sprites["locwindow"].height > 160) ? 176 : 160']]],
+	           # The plane takes off with a sound of 8 seconds: true ones at 2x and 3x too.
+	           ['Copper: scenes that follow a sound', [['timer_start = System.unscaled_uptime', 'timer_start = RetrodexSpeed.now'],
+	                                                   ['until System.unscaled_uptime - timer_start >= seconds', 'until RetrodexSpeed.now - timer_start >= seconds']]]]
 	# The author's PC zip differs from the Android one in this switch only: the
 	# game's own page to set the keys, which reads the keyboard and not the phone's
 	# buttons (R would do nothing). Off on the phone, as in the Android zip.
@@ -7540,6 +8625,183 @@ module RetrodexCopper
 	end
 end
 # <<< retrodex-copper
+
+# >>> retrodex-void (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Void Redux 1.0.0 (Game.ini title "Pokemon Void 0.1.5", scripts title
+# "Pokemon Void", Essentials 21.1, English only). Its keys are Essentials' own,
+# except S: the battle's Scan reads it raw, and it is the page down of lists,
+# Boxes and summaries. No phone button sends it: R does it. Texts and pictures
+# name the phone's buttons.
+module RetrodexVoid
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', "Indietro. Tienilo premuto: cambi velocit\u00e0"],
+			['X', 'Menu. Attacchi: Sync. Mappa: vola'],
+			['Y', 'Menu rapido. In lotta: info. Squadra: Box'],
+			['R', "In lotta: Scan. Elenchi: pagina gi\u00f9"],
+			['SELECT', 'Attacchi: cambia Sync. Elenchi: pagina su'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to change speed'],
+			['X', 'Menu. Fight menu: Sync. Map: fly'],
+			['Y', 'Ready menu. In battle: info. Party: Boxes'],
+			['R', 'In battle: Scan. Lists: page down'],
+			['SELECT', 'Fight menu: switch Sync. Lists: page up'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo para cambiar de velocidad"],
+			['X', "Men\u00fa. Ataques: Sync. Mapa: volar"],
+			['Y', "Men\u00fa r\u00e1pido. Combate: info. Equipo: Cajas"],
+			['R', "En combate: Scan. Listas: p\u00e1gina abajo"],
+			['SELECT', "Ataques: cambiar Sync. Listas: p\u00e1gina arriba"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour changer de vitesse'],
+			['X', 'Menu. Attaques : Sync. Carte : voler'],
+			['Y', "Menu rapide. Combat : infos. \u00c9quipe : Bo\u00eetes"],
+			['R', 'En combat : Scan. Listes : page suivante'],
+			['SELECT', "Attaques : changer Sync. Listes : page pr\u00e9c\u00e9dente"],
+		],
+	}
+
+	MOVEMENT = [['Hold Back while moving to move at the other speed.")', 'Hold Back while moving to move at the other speed.").sub("Back") { RetrodexControls.label("B") }']]
+
+	# Plugin name in the log => its changes. The names in the texts are read
+	# when the game starts.
+	def self.key(name)
+		"\#{RetrodexControls.label('#{name}')}"
+	end
+
+	PLUGINS = [
+		['Void: help pages', [
+			['press <a>USE</a> to see its quests', "press <a>#{key('A')}</a> to see its quests"],
+			['Press <a>USE</a> when a fish', "Press <a>#{key('A')}</a> when a fish"],
+			['MASH USE to pull the marker up', "MASH #{key('A')} to pull the marker up"],
+			['press <a>Z</a> to arm Sync-Tune <g>(A switches', "press <a>#{key('X')}</a> to arm Sync-Tune <g>(#{key('SELECT')} switches"],
+			['press <a>Z</a> in the Fight menu', "press <a>#{key('X')}</a> in the Fight menu"],
+		]],
+		['Void: fishing', [
+			['press USE to hook it', "press #{key('A')} to hook it"],
+			['MASH USE to reel it in', "MASH #{key('A')} to reel it in"],
+			['Mash USE to reel it in', "Mash #{key('A')} to reel it in"],
+			['"BACK: let it go"', "\"#{key('B')}: let it go\""],
+		]],
+		['Void: the whisk', [['Mash the Use button to whisk', "Mash #{key('A')} to whisk"], ['WHISK! Mash Use!', "WHISK! Mash #{key('A')}!"]]],
+		['Void: Pokedex forms', [
+			['[["Z", _INTL("Forms")]]', "[[\"#{key('X')}\", _INTL(\"Forms\")]]"],
+			['[["Z", _INTL("Shiny / Anomaly")]]', "[[\"#{key('X')}\", _INTL(\"Shiny / Anomaly\")]]"],
+			['["USE", _INTL("Browse")]', "[\"#{key('A')}\", _INTL(\"Browse\")]"],
+		]],
+		['Void: the wheel', [["Press Use when the needle's on a number", "Press #{key('A')} when the needle's on a number"]]],
+		['Void: credits', [['Hold Action to speed up', "Hold #{key('X')} to speed up"], ['Back to skip")', "#{key('B')} to skip\")"]]],
+		['Void: character choice', [['BACK_HINT_TEXT = "X to go back"', "BACK_HINT_TEXT = \"#{key('B')} to go back\""]]],
+		['Void: character editor', [['"X for Done / Cancel" : "X for Done / Back"', "\"#{key('B')} for Done / Cancel\" : \"#{key('B')} for Done / Back\""]]],
+		['Void: registered items', [['mid, KEY_LABEL)', 'mid, RetrodexControls.label("Y"))']]],
+		['Void: tutorial', [["def pbVoidSpotlight(targets, text, opts = {})\n", "def pbVoidSpotlight(targets, text, opts = {})\n  text = text.gsub(/(?<=press )USE\\b/i) { RetrodexControls.label('A') } if text.is_a?(String)\n"]]],
+	]
+
+	# The keys' letters in the game's pictures are a few pixels high: no font
+	# draws them well.
+	GLYPHS = {
+		'R4' => %w[###. #..# #..# ###. #.#. #..#],
+		'X4' => %w[#..# #..# .##. .##. #..# #..#],
+		'b' => %w[#... ###. #..# #..# ###.],
+		'B5' => %w[####. #...# #...# ####. #...# #...# #...# ####.],
+		'SELECT' => ['.##.###.#...###..##.###', '#...#...#...#...#....#.', '.#..##..#...##..#....#.', '..#.#...#...#...#....#.', '..#.#...#...#...#....#.', '##..###.###.###..##..#.'],
+	}
+	CLEAR = Color.new(0, 0, 0, 0)
+
+	def self.glyph(b, x, y, name, color, shadow = nil)
+		[[shadow, 1], [color, 0]].each do |c, down|
+			next unless c
+			GLYPHS[name].each_with_index do |row, j|
+				row.each_char.with_index { |ch, i| b.fill_rect(x + i, y + j + down, 1, 1, c) if ch == '#' }
+			end
+		end
+	end
+
+	# "[ Z ] - Activate" and "[ A ] - Cycle" beside the Sync button.
+	def self.gimmick(b)
+		white, shadow = b.get_pixel(2, 271), b.get_pixel(2, 276)
+		b.fill_rect(9, 269, 5, 7, CLEAR)
+		glyph(b, 9, 269, 'X4', white, shadow)
+		b.fill_rect(0, 278, 23, 8, CLEAR)
+		glyph(b, 0, 278, 'SELECT', white, shadow)
+	end
+
+	# The X over BACK at the top right of a page.
+	def self.back(b, y)
+		white = b.get_pixel(486, y)
+		b.fill_rect(486, y, 5, 8, b.get_pixel(484, y))
+		glyph(b, 486, y, 'B5', white)
+	end
+
+	PICTURES = {
+		'UI/Scanning/fixed pos/s to scan' => lambda do |b|
+			white = b.get_pixel(17, 5)
+			RetrodexAnil.cover(b, 20, 2, 4, 6, 19)
+			glyph(b, 20, 2, 'R4', white)
+		end,
+		'UI/Scanning/fixed pos/close prompt' => lambda do |b|
+			white = b.get_pixel(458, 12)
+			b.fill_rect(458, 11, 4, 5, CLEAR)
+			glyph(b, 458, 11, 'b', white)
+		end,
+		'UI/Help/help_page' => ->(b) { back(b, 19) },
+		'UI/Trainer Card/Card BG' => ->(b) { back(b, 15) },
+	}
+	['mega evo', 'sync break', 'sync tune'].product(%w[active inactive]) { |n, s| PICTURES["UI/Gimmick Cycle/#{n}_#{s}"] = ->(b) { gimmick(b) } }
+	['Titles/start', 'UI/Naming/overlay_controls', 'UI/Battle/cursor_mega', 'UI/Battle/cursor_shift', 'UI/Voltorb Flip/Voltorb Flip bg'].each { |n| PICTURES[n] = RetrodexCopper::PICTURES[n] }
+
+	# R is also the key S, for the battle's Scan.
+	def self.add_buttons(input)
+		RetrodexCopper.add_buttons(input)
+		input.singleton_class.class_eval do
+			%i[triggerex? pressex? repeatex?].each do |m|
+				old = :"retrodex_void_#{m}"
+				next if method_defined?(old) || private_method_defined?(old)
+				alias_method old, m
+				define_method(m) { |k, *rest| send(old, k, *rest) || (k == :S ? send(old, :W, *rest) : false) }
+			end
+		end
+	end
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Void( \d[\d.]*)?\z/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		add_buttons(Input)
+		patch = RetrodexSource.method(:patch_script)
+		patch.call('UI_Options', 'Void: no PC options', RetrodexCopper::OPTIONS)
+		patch.call('UI_Options', 'Void: other speed with B', MOVEMENT)
+		patch.call('UI_TextEntry', 'Void: names with the letters on screen', RetrodexCopper::TEXT_ENTRY)
+		patch.call('UI_ReadyMenu', 'Void: Ready menu on Y', RetrodexCopper::READY)
+		patch.call('UI_Party', 'Void: Boxes with Y', RetrodexCopper::PARTY)
+		patch.call('UI_RegionMap', 'Void: fly with X', RetrodexCopper::REGION_MAP)
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		if patch.call('UI_Controls', 'Void: phone controls page', replace: RetrodexCopper::CONTROLS)
+			RetrodexControls.replace_picture(RetrodexCopper::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		end
+		PICTURES.each do |name, draw|
+			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
+			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+		end
+		RetrodexSource.log('Void: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Void controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-void
 
 # >>> retrodex-sevii (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Pokemon HGSS: Sevii Islands Final 1.2.0 (Essentials 16.2, English only). Its
@@ -8209,7 +9471,714 @@ module RetrodexSlotKeys
 end
 # <<< retrodex-slot-keys
 
+# >>> retrodex-autotile-strips (tested by modules/retrodex-engine/test/retrodex_autotile_strips_test.rb)
+# Essentials 20 and 21 draw the 48 shapes of an animated tile a quarter at a
+# time, for each frame of the animation: 192 copies a frame, up to 3840 for one
+# tile, while the map changes. Here the frames are first put side by side, half
+# rows that lie one below the other together (29 copies a frame), and then each
+# shape is copied for all the frames at once (78 copies in all).
+module RetrodexAutotileStrips
+	TILE = 32
+	HALF = 16
+	FULL = [1, 2, 4, 8].freeze # shapes with a tile of their own in sheets 6 tiles high
+
+	class << self
+		def fix(src)
+			return nil unless src.is_a?(String) && src.include?('  module AutotileExpander') && !src.include?('RetrodexAutotileStrips')
+			nl = src.include?("\r\n") ? "\r\n" : "\n" # Rank Up's scripts have the first, Re:Union's the second
+			return nil unless src.include?("        pattern = TileDrawingHelper::AUTOTILE_PATTERNS[id >> 3][id % TILESET_TILES_PER_ROW]#{nl}") &&
+				src.include?("      expanded_format = (bitmap.height == SOURCE_TILE_HEIGHT * 6)#{nl}") &&
+				src.include?("            new_bitmap.blt(dest_x, dest_y, bitmap, rect)#{nl}")
+			first = "      return bitmap if bitmap.height == SOURCE_TILE_HEIGHT#{nl}"
+			return nil unless src.scan(first).size == 1
+			src.sub(first) { first + "      retrodex_drawn = RetrodexAutotileStrips.expand(bitmap) and return retrodex_drawn#{nl}" }
+		end
+
+		# The same picture the game would make, or nil: the game makes it.
+		def expand(sheet)
+			frames = [sheet.width / (3 * TILE), 1].max
+			return nil if TilemapRenderer::SOURCE_TILE_WIDTH != TILE || TilemapRenderer::SOURCE_TILE_HEIGHT != TILE ||
+				Bitmap.max_size < 4096 || frames * TILE > 4096 || sheet.width > Bitmap.max_size
+			return nil if (sheet.respond_to?(:animated?) && sheet.animated?) || (sheet.respond_to?(:hires) && sheet.hires)
+			pieces = shapes(sheet.height == 6 * TILE)
+			rows = strips(pieces)
+			strip = out = nil
+			strip = Bitmap.new(frames * TILE, rows.values.sum { |r| r[:high] })
+			rows.each do |(left, right, down), r|
+				sides = right == left + 1 && down == 0 ? [[left, 0, r[:first], TILE]] : [[left, 0, r[:first], HALF], [right, HALF, r[:first] + down, HALF]]
+				sides.each do |column, x, row, wide|
+					rect = Rect.new(0, row * HALF, wide, r[:high])
+					frames.times do |f|
+						rect.x = f * 3 * TILE + column * HALF
+						strip.blt(f * TILE + x, r[:at], sheet, rect)
+					end
+				end
+			end
+			out = Bitmap.new(frames * TILE, 48 * TILE)
+			pieces.each { |y, key, row, high| out.blt(0, y, strip, Rect.new(0, rows[key][:at] + (row - rows[key][:first]) * HALF, frames * TILE, high)) }
+			out
+		rescue StandardError => e
+			out.dispose if out
+			out = nil
+			System.puts("[Retrodex] animated tiles drawn as before: #{e.class}: #{e.message}") rescue nil
+			nil
+		ensure
+			strip.dispose if strip
+		end
+
+		# [y in the result, [left column, right column, how much lower the right one is], row of the left, height]
+		def shapes(tall)
+			TileDrawingHelper::AUTOTILE_PATTERNS.flatten(1).each_with_index.flat_map do |quarters, id|
+				if tall && FULL.include?(id)
+					next [[id * TILE, id == 1 || id == 8 ? [0, 1, 0] : [2, 3, 0], id < 4 ? 8 : 10, TILE]]
+				end
+				a, b = quarters.map { |q| q - 1 }.each_slice(2).map { |l, r| [[l % 6, r % 6, r / 6 - l / 6], l / 6] }
+				next [[id * TILE, a[0], a[1], TILE]] if a[0] == b[0] && b[1] == a[1] + 1
+				[[id * TILE, a[0], a[1], HALF], [id * TILE + HALF, b[0], b[1], HALF]]
+			end
+		end
+
+		# For each kind of half row, the rows of the sheet it needs and its place in the strip.
+		def strips(pieces)
+			at = 0
+			pieces.group_by { |p| p[1] }.transform_values do |list|
+				first = list.map { |p| p[2] }.min
+				high = list.map { |p| p[2] * HALF + p[3] }.max - first * HALF
+				r = { first: first, high: high, at: at }
+				at += high
+				r
+			end
+		end
+	end
+end
+# <<< retrodex-autotile-strips
+
+# >>> retrodex-bush (tested by modules/retrodex-engine/test/retrodex_bush_test.rb)
+# Essentials draws a character in tall grass from a copy of its whole
+# sheet, made with 12 copies of which 8 are see-through, and throws it away
+# each time the character steps in or out or starts running. On a phone's
+# graphics chip those are the most expensive copies there are. The copies of
+# the last sheets are kept here and used again.
+# A sheet is known by the object itself, which is held here: no other picture
+# can be taken for it. Whatever draws on a sheet or on a kept copy ends its use.
+module RetrodexBush
+	MOST = 24
+	Kept = Struct.new(:sheet, :depth, :copy, :users, :left_at, :over)
+	@kept = []
+
+	# Added to the sheets and copies held here only, not to the class Bitmap.
+	module Watched
+		%i[blt stretch_blt fill_rect gradient_fill_rect clear clear_rect set_pixel hue_change
+		   draw_text blur radial_blur raw_data= replace_raw mask play goto_and_play goto_and_stop
+		   add_frame remove_frame next_frame previous_frame hires=].each do |m|
+			next unless Bitmap.method_defined?(m)
+			define_method(m) do |*a, **k, &b|
+				RetrodexBush.changed(self)
+				k.empty? ? super(*a, &b) : super(*a, **k, &b)
+			end
+		end
+	end
+
+	class << self
+		attr_reader :kept
+
+		# The same class, worded in three ways: Essentials 16 to 18, 19, and 20 to 21.
+		def fix(src)
+			return nil if !src.is_a?(String) || !src.include?('class BushBitmap') || src.include?('RetrodexBush')
+			body = src[/^class BushBitmap\b.*?^end\b/m] or return nil
+			return nil unless body =~ /^\s*def bitmap\s*$/ && body =~ /@bitmaps\.each|for b in @bitmaps/ &&
+				body =~ /current\s*=\s*\(?@isBitmap\)?\s*\?\s*0\s*:\s*@bitmap\.currentIndex/ &&
+				body =~ /@bitmaps\[current\]\s*=\s*(?:Sprite_Character\.)?pbBushDepthBitmap\(thisBitmap\s*,\s*(?:@depth|\d+)\)/
+			src.sub(/^class BushBitmap\b/, 'class BushBitmap; prepend RetrodexBush;')
+		end
+
+		# The kept copy for this sheet, or the one the block makes. A copy that
+		# is not kept belongs to the game, as before.
+		def copy(sheet, depth)
+			drop_dead
+			i = @kept.index { |k| !k.over && k.depth == depth && k.sheet.equal?(sheet) }
+			if i
+				@kept.push(k = @kept.delete_at(i))
+			else
+				made = yield
+				return made unless room?
+				[sheet, made].each { |b| b.extend(Watched) unless b.singleton_class.include?(Watched) }
+				@kept.push(k = Kept.new(sheet, depth, made, 0, 0, false))
+			end
+			k.users += 1
+			k.copy
+		end
+
+		# True if the copy is one of these: it is not the game's to free.
+		def let_go(copy)
+			k = @kept.find { |x| x.copy.equal?(copy) } or return false
+			k.users -= 1 if k.users > 0
+			k.left_at = Graphics.frame_count
+			true
+		end
+
+		def changed(bitmap)
+			@kept.each { |k| k.over = true if k.sheet.equal?(bitmap) || k.copy.equal?(bitmap) }
+		end
+
+		# Copies nobody shows that cannot be used again.
+		def drop_dead
+			@kept.each { |k| k.over = true if k.sheet.disposed? || k.copy.disposed? }
+			@kept.reject! { |k| k.over && free(k) }
+		end
+
+		def room?
+			return true if @kept.size < MOST
+			i = @kept.index { |k| free(k) } or return false
+			@kept.delete_at(i)
+			true
+		end
+
+		# A shadow or a reflection may show it for one more frame.
+		def free(k)
+			return false if k.users > 0 || (Graphics.frame_count - k.left_at).between?(0, 1)
+			k.copy.dispose unless k.copy.disposed?
+			true
+		end
+	end
+
+	def bitmap
+		return super if @isTile || @isBitmap || !@bitmap.respond_to?(:length) || @bitmap.length != 1 || @bitmaps[0]
+		sheet = @bitmap.bitmap
+		return super if !sheet || sheet.disposed? || (sheet.respond_to?(:animated?) && sheet.animated?) ||
+			(sheet.respond_to?(:hires) && sheet.hires)
+		@bitmaps[0] = RetrodexBush.copy(sheet, @depth) { super }
+	end
+
+	def dispose
+		@bitmaps.map! { |b| b && RetrodexBush.let_go(b) ? nil : b }
+		super
+	end
+end
+# <<< retrodex-bush
+
+# >>> retrodex-empty-tiles (tested by modules/retrodex-engine/test/retrodex_bush_test.rb)
+# Essentials 21 empties every tile of the screen that is past the edge of the
+# map, 3 a cell, at every frame, also when it is empty already: six calls to
+# the engine for each. In a small room that is up to 47% of the scripts' time.
+module RetrodexEmptyTiles
+	def self.fix(src)
+		return nil if !src.is_a?(String) || !src.include?('class TilemapRenderer') || src.include?('RetrodexEmptyTiles')
+		nl = src.include?("\r\n") ? "\r\n" : "\n" # Rank Up's scripts have the first, Re:Union's the second
+		return nil unless src.include?("class TilemapRenderer#{nl}") && src.include?("  class TileSprite < Sprite#{nl}") &&
+			src.include?("          tile.set_bitmap(\"\", 0, false, false, 0, nil)#{nl}") &&
+			src.include?("      @need_refresh     = true#{nl}")
+		src.sub('  class TileSprite < Sprite') { "  class TileSprite < Sprite; prepend RetrodexEmptyTiles" }
+	end
+
+	# What this leaves alone is a tile emptied by this same call and not touched since.
+	def set_bitmap(filename, tile_id, autotile, animated, priority, bitmap)
+		empty = bitmap.nil? && filename == '' && tile_id == 0 && !autotile && !animated && priority == 0
+		return if empty && @retrodex_empty && @need_refresh && @filename == '' && @tile_id == 0 &&
+			!@is_autotile && !@animated && @priority == 0 && !@shows_reflection && !@bridge && !visible && self.bitmap.nil?
+		super
+		@retrodex_empty = empty
+	end
+end
+# <<< retrodex-empty-tiles
+
+# >>> retrodex-battle-pictures (tested by modules/retrodex-engine/test/retrodex_battle_pictures_test.rb)
+# The Pokemon of the Elite Battle scripts (Re:Union, Sevii, Xenoverse and
+# others): on every frame the game drew the current step of the animation on a
+# bitmap again and made two new copies of it, one for the Pokemon and one for
+# its shadow, also when the step was the same. Four new textures a frame, left
+# to Ruby to free. Now a step already on the bitmap is not drawn again, and
+# each sprite keeps its copy of every step.
+# What draws on a source, on that bitmap or on a copy is counted there: a
+# picture changed by a move's animation is never taken for the game's.
+module RetrodexBattlePictures
+	# Points kept by one sprite (6 MB); past them only the last step is kept.
+	ROOM = 1_500_000
+	Made = Struct.new(:from, :from_count, :how, :count)
+	Kept = Struct.new(:from, :from_count, :how, :copy, :count)
+	Set = Struct.new(:buffer, :list, :full)
+
+	# Added to the bitmaps used here only, not to the class Bitmap.
+	module Counted
+		attr_accessor :retrodex_made
+
+		def retrodex_count
+			@retrodex_count ||= 0
+		end
+
+		%i[blt stretch_blt fill_rect gradient_fill_rect clear clear_rect set_pixel hue_change
+		   draw_text blur radial_blur raw_data= replace_raw mask play goto_and_play goto_and_stop
+		   add_frame remove_frame next_frame previous_frame hires=].each do |m|
+			next unless Bitmap.method_defined?(m)
+			define_method(m) do |*a, **k, &b|
+				@retrodex_count = retrodex_count + 1
+				k.empty? ? super(*a, &b) : super(*a, **k, &b)
+			end
+		end
+	end
+
+	REDRAW = /^([ \t]*)(@tempBmp|@actualBitmap)\.clear[ \t]*(\r?\n)((?:[ \t]*(?:#[^\n]*|x, y, w, h = self\.box[ \t]*\r?)\n)*)([ \t]*)\2\.(blt|stretch_blt)\(([^\n]*)\)[ \t]*(?=\r?$)/
+	COPY = /(?<![\w@])(@sprite|@shadow|self)\.bitmap[ \t]*=[ \t]*(@bitmap|@substitute|@animatedBitmap)\.bitmap\.clone\b/
+
+	class << self
+		def fix(src)
+			return nil if !src.is_a?(String) || src.include?('RetrodexBattlePictures')
+			out = src.gsub(REDRAW) { "#{$3}#{$4}#{$5}RetrodexBattlePictures.redraw(#{$2}, :#{$6}, #{$7})" }
+			out = out.gsub(COPY) { "#{$1}.bitmap = RetrodexBattlePictures.copy(#{$2}.bitmap, #{$1})" }
+			out == src ? nil : out
+		end
+
+		# The bitmap emptied and drawn, unless that is what it already shows.
+		def redraw(buffer, how, *args)
+			from = args.find { |a| a.is_a?(Bitmap) }
+			known = plain?(buffer) && plain?(from) && !from.equal?(buffer)
+			if known
+				count(buffer)
+				count(from)
+				note = [how] + args.map { |a| a.equal?(from) ? nil : a.is_a?(Rect) ? [a.x, a.y, a.width, a.height] : a }
+				made = made(buffer)
+				return if made && made.from.equal?(from) && made.how == note
+			end
+			buffer.clear
+			buffer.__send__(how, *args)
+			buffer.retrodex_made = Made.new(from, from.retrodex_count, note, buffer.retrodex_count) if known
+		end
+
+		# The sprite's own copy of what the bitmap shows now.
+		def copy(buffer, sprite)
+			return buffer.clone unless plain?(buffer) && sprite
+			count(buffer)
+			made = made(buffer) || Made.new(buffer, buffer.retrodex_count, nil, 0)
+			set = sprite.instance_variable_get(:@retrodex_pictures)
+			set = sprite.instance_variable_set(:@retrodex_pictures, Set.new(buffer, [], false)) unless set && set.buffer.equal?(buffer)
+			set.list.reject! { |k| !good?(k) }
+			kept = set.list.find { |k| k.from.equal?(made.from) && k.how == made.how }
+			unless kept
+				copy = buffer.clone
+				count(copy)
+				kept = Kept.new(made.from, made.from_count, made.how, copy, copy.retrodex_count)
+				# The copies dropped are left to Ruby, as the game does: something else may show them.
+				set.list.pop if set.full
+				set.full = (set.list.size + 1) * buffer.width * buffer.height > ROOM
+				set.list.push(kept)
+			end
+			# The engine does nothing when given the bitmap it has; a new one shows all of itself.
+			sprite.src_rect.set(0, 0, kept.copy.width, kept.copy.height) if sprite.bitmap.equal?(kept.copy)
+			kept.copy
+		end
+
+		private
+
+		def plain?(bitmap)
+			bitmap.is_a?(Bitmap) && !bitmap.disposed? && !(bitmap.respond_to?(:animated?) && bitmap.animated?) &&
+				!(bitmap.respond_to?(:hires) && bitmap.hires)
+		end
+
+		def count(bitmap)
+			bitmap.extend(Counted) unless bitmap.is_a?(Counted)
+		end
+
+		# How the bitmap was drawn, if nothing touched it or its source since.
+		def made(buffer)
+			made = buffer.retrodex_made
+			made if made && made.count == buffer.retrodex_count && !made.from.disposed? && made.from_count == made.from.retrodex_count
+		end
+
+		def good?(kept)
+			!kept.copy.disposed? && kept.count == kept.copy.retrodex_count &&
+				!kept.from.disposed? && kept.from_count == kept.from.retrodex_count
+		end
+	end
+end
+# <<< retrodex-battle-pictures
+
+# >>> retrodex-outline (tested by modules/retrodex-engine/test/retrodex_outline_test.rb)
+# Pokemon Xenoverse draws a white outline around the Pokemon chosen in the party
+# and in the boxes: five copies, then every point of the picture asked to the
+# engine, 8100 of them for 90x90, once for each step of its animation. Here the
+# points are read together, changed and given back together: the same picture.
+module RetrodexOutline
+	SCAN = /^([ \t]*)for y in 0\.\.\.bmp\.height[ \t]*\r?\n[ \t]*for x in 0\.\.\.bmp\.width[ \t]*\r?\n[ \t]*pixel[ \t]*=[ \t]*self\.bitmap\.get_pixel\(x,[ \t]*y\)[ \t]*\r?\n[ \t]*if pixel\.alpha[ \t]*>[ \t]*0 && pixel\.alpha[ \t]*<[ \t]*255[ \t]*\r?\n[ \t]*self\.bitmap\.set_pixel\(x,[ \t]*y,[ \t]*c1\)[ \t]*\r?\n[ \t]*end[ \t]*\r?\n[ \t]*end[ \t]*\r?\n[ \t]*end[ \t]*(?=\r?$)/
+
+	class << self
+		def fix(src)
+			return nil if !src.is_a?(String) || src.include?('RetrodexOutline')
+			out = src.gsub(SCAN) { "#{$1}RetrodexOutline.solid(self.bitmap, c1)" }
+			out == src ? nil : out
+		end
+
+		# Every point neither empty nor full takes the color.
+		def solid(bitmap, color)
+			return one_by_one(bitmap, color) unless whole?(bitmap)
+			point = [color.red, color.green, color.blue, color.alpha].map { |v| v.to_i.clamp(0, 255) }.pack('C4').unpack1('V')
+			changed = false
+			points = bitmap.raw_data.unpack('V*')
+			points.map! do |v|
+				alpha = v >> 24
+				next v if alpha == 0 || alpha == 255
+				changed = true
+				point
+			end
+			bitmap.raw_data = points.pack('V*') if changed
+		end
+
+		private
+
+		def whole?(bitmap)
+			bitmap.respond_to?(:raw_data) && bitmap.respond_to?(:raw_data=) &&
+				!(bitmap.respond_to?(:animated?) && bitmap.animated?) && !(bitmap.respond_to?(:hires) && bitmap.hires)
+		end
+
+		def one_by_one(bitmap, color)
+			bitmap.height.times do |y|
+				bitmap.width.times do |x|
+					alpha = bitmap.get_pixel(x, y).alpha
+					bitmap.set_pixel(x, y, color) if alpha > 0 && alpha < 255
+				end
+			end
+		end
+	end
+end
+# <<< retrodex-outline
+
+# >>> retrodex-badge (tested by modules/retrodex-engine/test/retrodex_badge_test.rb)
+# "Fancy Badges" by Luka S.J. (Xenoverse, Opalo, Pokemon Z, Gadir and others)
+# turns a badge around when the player gets it. For each frame it asks the
+# engine for some 670 copies one point wide: a frame every half a second on an
+# iPhone. Here the two pictures of a frame are put together in memory, with the
+# engine's own rules for stretching, cutting and mixing, and given to it whole.
+module RetrodexBadge
+	FRAME = /^[ \t]*badge_f\.bitmap\.clear[ \t]*\r?\n.*?(?=^[ \t]*zoom_x -= 0\.050\*k\*speed)/m
+	CLEARS = /\A(?:[ \t]*(?:badge_f\.bitmap|badge_s\.bitmap|temp|side_temp)\.clear[ \t]*\r?\n){4}/
+	SETUP = /\A[ \t]*points = [^\n]*\n[ \t]*ratio1 = [^\n]*\n[ \t]*ratio2 = [^\n]*\n/
+	# The lines of a frame without spaces and remarks: only this very code.
+	KNOWN = 0xa990f579
+
+	class << self
+		def fix(src)
+			return nil if !src.is_a?(String) || !src.include?('badge_s.bitmap.stretch_blt') || src.include?('RetrodexBadge')
+			require 'zlib' unless defined?(Zlib)
+			out = src.gsub(FRAME) do |code|
+				next code unless Zlib.crc32(code.b.gsub(/#[^\n]*/n, '').gsub(/\s+/n, '')) == KNOWN
+				clears = code[CLEARS]
+				rest = code[clears.size..-1]
+				setup = rest[SETUP]
+				"#{setup}    unless RetrodexBadge.draw([front, back, side], width_side, badge_f.bitmap, badge_s.bitmap, points, ratio1, ratio2, zoom_x, isBack, reverse, offset)\n" \
+					"#{clears}#{rest[setup.size..-1]}    end\n"
+			end
+			out == src ? nil : out
+		end
+
+		# The front (or back) and the edge of the badge, at this point of its turn.
+		# false: not drawn, the game does it. An error never stops the scene: from
+		# then on the game draws all of it.
+		def draw(panels, side, face, edge, points, tall, tall2, zoom, is_back, reverse, offset)
+			return false if @failed
+			return false unless [*panels, face, edge].all? { |b| whole?(b) }
+			read(panels) unless @panels && @panels.zip(panels).all? { |a, b| a.equal?(b) }
+			full = face.height
+			@side = side
+			return false unless face.width == @w && edge.width == @w && edge.height == full && offset >= 0 && @h + offset.to_i <= full
+			face.raw_data = face_points(@rows[is_back ? 1 : 0], full, tall, zoom, reverse, offset.to_i)
+			edge.raw_data = edge_points(full, points, tall, tall2, zoom, reverse, offset)
+			true
+		rescue StandardError => e
+			@failed = true
+			System.puts("[Retrodex] badge left to the game: #{e.class}: #{e.message}") rescue nil
+			false
+		end
+
+		private
+
+		def whole?(bitmap)
+			bitmap.respond_to?(:raw_data) && bitmap.respond_to?(:raw_data=) && !(bitmap.respond_to?(:mega?) && bitmap.mega?) &&
+				!(bitmap.respond_to?(:animated?) && bitmap.animated?) && !(bitmap.respond_to?(:hires) && bitmap.hires)
+		end
+
+		def read(panels)
+			@w, @h = panels[0].width, panels[0].height
+			@rows = panels.map { |b| b.raw_data.unpack('V*').each_slice(b.width).to_a }
+			@blank = ("\0" * (@w * 4)).b
+			@strips = {}
+			@spans = {}
+			@panels = panels
+		end
+
+		def single(value)
+			[value].pack('e').unpack1('e')
+		end
+
+		# Where a stretched copy lands once the engine has cut what falls outside:
+		# [first point, the source's point for each of them]. nil: nowhere.
+		# A negative length is a copy seen in a mirror (the badge edge-on).
+		def span(from, to, size, room)
+			if to < 0
+				start, map = span(from + to, -to, size, room)
+				return map && [start, map.map { |i| size - 1 - i }]
+			end
+			key = [from, to, size, room]
+			return @spans[key] if @spans.key?(key)
+			@spans[key] = begin
+				first, count, start, length = 0, size, from, to
+				gone = to == 0
+				if !gone && !(from >= 0 && from + to < room)
+					if from >= room || from + to < 0
+						gone = true
+					else
+						s, s_len, d, d_len = from, to, 0.0, size.to_f
+						over = from + to - room
+						if over > 0
+							cut = single(single(over / s_len.to_f) * d_len)
+							s_len -= over
+							d_len = single(d_len - cut)
+						end
+						if s < 0
+							cut = single(single(s / s_len.to_f) * d_len)
+							s_len += s
+							s = 0
+							d = single(d - cut)
+							d_len = single(d_len + cut)
+						end
+						start, length, first, count = s, s_len, d.round, d_len.round
+						gone = length == 0 || count == 0
+					end
+				end
+				gone ? nil : [start, Array.new(length) { |i| first + (2 * i + 1) * count / (2 * length) }]
+			end
+		end
+
+		# Columns next to each other that are stretched alike, stretched together.
+		def columns(rows, full, first, last)
+			runs = []
+			(first...last).each do |x|
+				at = yield(x)
+				runs.last && runs.last[2] == at ? runs.last[1] += 1 : runs << [x, 1, at]
+			end
+			lines = Array.new(full) { @blank[0, first * 4] }
+			runs.each do |x, n, (y, height)|
+				start, map = span(y, height, rows.size, full)
+				none = @blank[0, n * 4]
+				lines.each_with_index do |line, i|
+					source = map && i >= start && map[i - start]
+					row = source && rows[source]
+					line << (row ? row.byteslice(x * 4, n * 4) : none)
+				end
+			end
+			tail = @blank[0, (@w - last) * 4]
+			lines.each { |line| line << tail }
+			lines.join
+		end
+
+		def face_points(panel, full, tall, zoom, reverse, offset)
+			w = @w * zoom
+			x = (@w - w) * 0.5 - (reverse ? @side * (1.0 - zoom) : 0).floor
+			start, map = span((reverse ? x.ceil : x.floor).to_i, w.to_i, @w, @w)
+			return @blank * full unless map
+			left = @blank[0, start * 4]
+			right = @blank[0, (@w - start - map.size) * 4]
+			rows = Array.new(full)
+			panel.each_with_index { |row, y| rows[y + offset] = left + row.values_at(*map).pack('V*') + right }
+			columns(rows, full, start, start + map.size) do |c|
+				h = full * tall[c]
+				[((full - h) * 0.5).floor, h.to_i]
+			end
+		end
+
+		def edge_points(full, points, tall, tall2, zoom, reverse, offset)
+			rows = Array.new(@h)
+			x = ((@w - @w * zoom) * 0.5).floor
+			width = (@side * (1.0 - zoom)).ceil
+			first, last = @w, 0
+			y2 = -1
+			@h.times do |y|
+				next unless (ends = points[y])
+				y2 += 1
+				done = []
+				ends.each do |at|
+					o = reverse ? (at * zoom).floor : (at * zoom).ceil
+					start, map = span(x + o - width + (reverse ? 0 : 2), width, @side, @w)
+					next unless map
+					finish = start + map.size
+					strip = (@strips[[map, y2]] ||= @rows[2][y2].values_at(*map).pack('V*'))
+					row = (rows[y] ||= @blank.dup)
+					strip = mixed(strip, row.byteslice(start * 4, strip.bytesize)) if done.any? { |a, b| a < finish && start < b }
+					row[start * 4, strip.bytesize] = strip
+					done << [start, finish]
+					first = start if start < first
+					last = finish if finish > last
+				end
+			end
+			return @blank * full if first >= last
+			columns(rows, full, first, last) do |c|
+				at = (((reverse ? @w - 1 - c : c) / @w.to_f) * @side).floor
+				h = (@h * tall[c] * tall2[at]).ceil
+				[(((@h - h) * 0.5).floor + offset).to_i, h]
+			end
+		end
+
+		# A copy over points already drawn, as the engine's shader mixes them.
+		def mixed(over, under)
+			over.unpack('V*').zip(under.unpack('V*')).map do |s, d|
+				a, b = s >> 24, d >> 24
+				next s if a == 255 || b == 0
+				next d if a == 0
+				rest = b * (255 - a) / 255.0
+				sum = a + rest
+				[0, 8, 16].inject(sum.round << 24) { |v, k| v | ((((s >> k & 255) * a + (d >> k & 255) * rest) / sum).round << k) }
+			end.pack('V*')
+		end
+	end
+end
+# <<< retrodex-badge
+
 # >>> retrodex-essentials-fixes (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# >>> retrodex-steady-waiter (tested by modules/retrodex-engine/test/retrodex_steady_waiter_test.rb)
+# Elite Battle: DX (Re:Union and others) paces its battle animations by the
+# clock, and draws only when it is ahead of it. A phone that needs more than
+# 25 ms for a step never gets ahead: the animation went on, with the picture
+# standing still for seconds. Now lost time is not run after, and a late step
+# shows its picture too.
+module RetrodexSteadyWaiter
+	LATE = 0.1 # seconds behind the clock that are still caught up
+	OLD = 0.05 # a picture older than this is drawn again, late or not
+
+	def self.fix(src)
+		return nil unless src.is_a?(String) && src.include?('class EbdxWaiter') && src.include?('@timer_end')
+		return nil if src.include?('RetrodexSteadyWaiter')
+		out = src.sub(/^([ \t]*class EbdxWaiter)([ \t]*(?:#[^\n]*)?\r?\n)/) { "#{$1}; prepend RetrodexSteadyWaiter#{$2}" }
+		out == src ? nil : out
+	end
+
+	def wait(frames = 1, accept_input = true, intro_anim = true)
+		retrodex_steady(frames) do
+			Graphics.update
+			Input.update if accept_input
+			pbUpdateSceneMap if intro_anim
+		end
+		super
+		retrodex_drawn?
+	end
+
+	def graphics_update(frames = 1)
+		retrodex_steady(frames) { Graphics.update }
+		super
+		retrodex_drawn?
+	end
+
+	# Before the game's own wait, which adds the step's time to @timer_end and
+	# draws until then.
+	def retrodex_steady(frames)
+		return unless @timer_end.is_a?(Numeric) && @each_duration.is_a?(Numeric)
+		retrodex_drawn?
+		step = frames * @each_duration
+		late = System.uptime - (@timer_end + step)
+		return if late < 0
+		@timer_end += late if late > LATE
+		yield if System.uptime - @retrodex_drawn_at > OLD
+	end
+
+	# Remembers when the last picture was drawn, by whoever asked for it.
+	def retrodex_drawn?
+		return if @retrodex_count == Graphics.frame_count
+		@retrodex_count = Graphics.frame_count
+		@retrodex_drawn_at = System.uptime
+	end
+end
+# <<< retrodex-steady-waiter
+
+# The leaning shadows of the battles made with the Elite Battle scripts
+# (Xenoverse, Opalo and others): on every picture the game copied both Pokemon
+# twice and drew each shadow again one row of pixels at a time, hundreds of
+# copies even when nothing had changed. An iPhone's graphics pay for each one:
+# Xenoverse's battles showed 5 or 6 pictures a second there. The shadow is the
+# same, but made only when the Pokemon's picture or the angle changes, and the
+# rows that move by the same number of pixels are copied together.
+module RetrodexLeanShadow
+	SKEW_ROWS = /for i in 0\.\.\.rect\.height\s+y\s*=\s*rect\.height-i\s+x\s*=\s*(\(angle\s*==\s*90\)\s*\?\s*0\s*:\s*)?i\/Math\.tan\(angle\)\s+self\.bitmap\.blt\(x\+rect\.x,\s*y\+rect\.y,\s*bitmap,\s*Rect\.new\(0,\s*y,\s*rect\.width,\s*1\)\)\s+end\b/
+	UPDATE = /^[ \t]*def update\(angle\s*=\s*\d+\)/
+	COPIES = /@sprite\.bitmap\s*=\s*(@bitmap|@substitute)\.bitmap\.clone\s+@shadow\.bitmap\s*=\s*\1\.bitmap\.clone\b/
+	SKEW = /@shadow\.skew\(angle\)/
+	# Elite Battle: DX (Re:Union): the grass and trees of a battle's background
+	# sway in the wind, each made again a row at a time on every picture while
+	# the wind turns. An iPad stood still for most of a second at each.
+	SWAY = /self\.bitmap\s*=\s*Bitmap\.new\(width,\s*bmp\.height\)\s+for i in 0\.\.\.bmp\.height\s+y\s*=\s*bmp\.height\s*-\s*i\s+x\s*=\s*\(angle\s*==\s*90\)\s*\?\s*0\s*:\s*i\/Math\.tan\(piangle\)\s+self\.bitmap\.blt\(x,\s*y,\s*bmp,\s*Rect\.new\(0,\s*y,\s*bmp\.width,\s*1\)\)\s+end\b/
+	# Pictures of one sprite kept, one for each angle the wind gave it.
+	SWAYS = 24
+	# Made again at least this often, whatever a move's animation did to it.
+	KEEP = 12
+
+	class << self
+		# For the speed test: as the game did it.
+		attr_accessor :off
+
+		def fix(src)
+			return nil if !src.is_a?(String) || src.include?('RetrodexLeanShadow')
+			# Sevii Islands and Africanvs: "x = (angle == 90) ? 0 : ...".
+			out = src.sub(SKEW_ROWS) do
+				($1 ? 'RetrodexLeanShadow.rows(self.bitmap,bitmap,(angle == 90) ? nil : Math.tan(angle))' : 'RetrodexLeanShadow.draw(self.bitmap,bitmap,angle)') + "\n" * $&.count("\n")
+			end
+			out = out.sub(SWAY) do
+				'self.bitmap = RetrodexLeanShadow.swayed(self, bmp, angle) { retrodex_b = Bitmap.new(width, bmp.height); ' \
+				'RetrodexLeanShadow.rows(retrodex_b, bmp, (angle == 90) ? nil : Math.tan(piangle)); retrodex_b }' + "\n" * $&.count("\n")
+			end
+			if (i = out =~ UPDATE)
+				j = out.index(/^[ \t]*def[ \t]/, i + $&.length) || out.length
+				body = out[i...j]
+				if body.scan(SKEW).length == 1 && body =~ COPIES
+					body = body.gsub(COPIES) { "if (retrodex_new=RetrodexLeanShadow.new?(self,#{$1},angle)); #{$&}; end" }
+					body = body.sub(SKEW) { "(#{$&} if retrodex_new)" }
+					out = out[0...i] + body + out[j..-1]
+				end
+			end
+			out == src ? nil : out
+		end
+
+		# Whether the pictures of this sprite have to be made again.
+		def new?(sprite, source, angle)
+			index = source.respond_to?(:currentIndex) ? source.currentIndex : nil
+			now = [source.object_id, source.bitmap.object_id, index, angle.round]
+			last, count = sprite.instance_variable_get(:@retrodex_shadow)
+			fresh = off || index.nil? || now != last || count >= KEEP
+			sprite.instance_variable_set(:@retrodex_shadow, [now, fresh ? 1 : count + 1])
+			fresh
+		end
+
+		# Each row moves right by its height above the lowest one / tan(angle),
+		# in whole pixels; as in the game, the top row is left out.
+		def draw(to, from, angle)
+			rows(to, from, Math.tan(angle))
+		end
+
+		# tan nil: straight up, no row moves.
+		def rows(to, from, tan)
+			w, h = from.width, from.height
+			i = 1
+			while i < h
+				x = tan ? (i / tan).to_i : 0
+				j = i
+				j += 1 while !off && j + 1 < h && (tan ? ((j + 1) / tan).to_i : 0) == x
+				to.blt(x, h - j, from, Rect.new(0, h - j, w, j - i + 1))
+				i = j + 1
+			end
+		end
+
+		# The picture this sprite had at this angle, while it is made from the
+		# same stored one; or the one the block makes.
+		def swayed(sprite, from, angle)
+			stored = sprite.respond_to?(:storedBitmap) ? sprite.storedBitmap : nil
+			return yield if off || !stored || !stored.equal?(from)
+			kept = sprite.instance_variable_get(:@retrodex_sway)
+			kept = sprite.instance_variable_set(:@retrodex_sway, [from, {}]) unless kept && kept[0].equal?(from)
+			found = kept[1][angle]
+			return found if found && !found.disposed?
+			# Not disposed here: one of them is on the screen, and the game
+			# leaves them to Ruby too.
+			kept[1].clear if kept[1].size >= SWAYS
+			kept[1][angle] = yield
+		end
+	end
+end
+
 # Bugs of Pokemon Essentials itself, in every game built on it, fixed in the
 # game's scripts as loaded (files untouched).
 # - Kernel.pbShowCommandsWithHelp(nil, ...) makes its own window with
@@ -8303,7 +10272,49 @@ module RetrodexEssentialsFixes
 		src.gsub(ZERO_DEFENSE) { "#{$1}[defense, 1].max" }
 	end
 
+	def self.fix_battle_shadow(src)
+		RetrodexLeanShadow.fix(src)
+	end
+
+	def self.fix_autotile_strips(src); RetrodexAutotileStrips.fix(src); end
+	def self.fix_bush(src); RetrodexBush.fix(src); end
+	def self.fix_empty_tiles(src); RetrodexEmptyTiles.fix(src); end
+
+	def self.fix_battle_pictures(src)
+		RetrodexBattlePictures.fix(src)
+	end
+
+	def self.fix_outline(src)
+		RetrodexOutline.fix(src)
+	end
+
+	def self.fix_battle_waiter(src)
+		RetrodexSteadyWaiter.fix(src)
+	end
+
+	def self.fix_badge(src)
+		RetrodexBadge.fix(src)
+	end
+
+	def self.fix_map_ground(src)
+		RetrodexMapLayer.fix(src)
+	end
+
+	def self.fix_darkness(src)
+		RetrodexDarkness.fix(src)
+	end
+
 	FIXES = [
+		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
+		[:fix_autotile_strips, 'animated tiles drawn a strip at a time'],
+		[:fix_bush, 'characters in tall grass drawn once'],
+		[:fix_empty_tiles, 'empty tiles past the edge of the map left alone'],
+		[:fix_battle_shadow, 'battle shadows drawn only when they change'],
+		[:fix_map_ground, 'map ground ready to be drawn a row at a time'],
+		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
+		[:fix_battle_pictures, 'battle pictures copied once for each step'],
+		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
+		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
@@ -8522,6 +10533,21 @@ module RetrodexKeyTexts
 			[/Press the left 'Alt' key\./, 'Press L.'],
 			[/Appuie sur la touche 'Alt' gauche\./, 'Appuie sur L.'],
 			[/Pulsa la tecla 'Alt' izquierda\./, 'Pulsa L.'],
+			# The Italian translation is a separate file made by fans, italian.dat.
+			[/Premi Invio per altri dettagli\./, 'Premi A per altri dettagli.'],
+			[/Premi il tasto 'F' o 'F7'\./, 'Premi Y.'],
+			[/Premi il tasto 'Alt' sinistro\./, 'Premi L.'],
+			# Any other translation: the key names stay between quotes.
+			[/'F'\s+\S+\s+'F7'/, 'Y'],
+			[/'Alt'/, 'L'],
+			# The passive's page opens with USE, phone A.
+			[%r{Press Use/Interact\.}, 'Press A.'],
+			[%r{Pulsa Usar/Interactuar\.}, 'Pulsa A.'],
+			[%r{Premi Usa/Interagisci\.}, 'Premi A.'],
+			# F12 restarts the game on a PC.
+			[/if you don't hit F12 because/, "if you don't close the game because"],
+			[/siempre que no pulses F12 porque/, 'siempre que no cierres el juego porque'],
+			[/che tu non prema F12/, 'che tu non chiuda il gioco'],
 		],
 		# Turbo on Y, fishing with A.
 		'RetrodexOpalo' => [
@@ -8596,6 +10622,9 @@ module RetrodexKeyTexts
 			[/(?<=[Pp]ress |[Cc]lick )SHIFT(?=(?:,|\s+to)\s)/, 'X'],
 			[/press D to access your(\s+)PC/, 'press Y to access your\1PC'],
 			[/(?<=hold )ESC\b|\bESC(?=\s+to close)/, 'B'],
+		],
+		'RetrodexVoid' => [
+			[/hitting the enter button/, 'pressing A'],
 		],
 		# The mining game and the tile puzzles.
 		'RetrodexSevii' => [
@@ -8803,13 +10832,364 @@ module RetrodexUsing
 end
 # <<< retrodex-using
 
+# >>> retrodex-speed (tested by modules/retrodex-engine/test/retrodex_speed_test.rb)
+# RPG Maker games at 1x, 2x or 3x, like the GBA and DS ones. The game runs its
+# frames, and only one every 2 or 3 is drawn and waited for: the engine works as
+# much as at 1x, which a slow phone can still do. The clocks that new Essentials
+# read (System.uptime, Graphics.delta) run as fast as the frames. The music keeps
+# its own speed, and so do the lists while an arrow is held. Always 1x at the
+# start. A game with a speed of its own keeps it, on its own key: while ours is
+# at 2x or 3x that one stays at normal, or they would multiply.
+module RetrodexSpeed
+	MAX = 3
+	# A game that Retrodex does not know, with a speed of its own that is not the
+	# usual $GameSpeed: ours would not know how to hold it at normal.
+	OWN_CODE = /\$CanToggle\b|\bSPEEDUP_STAGES\b/
+	USUAL = /\$GameSpeed\b/
+	# Drawn at least this often (seconds), on a phone that cannot keep up.
+	SLOWEST = 0.05
+	# The first frame after a drawn one often waits for the graphics chip to end
+	# that drawing: with the limit above, every frame of a slow phone was drawn
+	# and 2x changed nothing (Re:Union, Pokemon Z).
+	SLOWEST_FIRST = 0.25
+	REPEAT_START = 0.4
+	REPEAT_EVERY = 0.1
+	# The phone's button for the speed sends a key that no game uses, and shows
+	# what this variable says: "1x", "2x", "3x", or no button without it.
+	KEY = :SCROLLLOCK
+	SHOWN = 'RETRODEX_SPEED'
+
+	# The games that go faster in a way of their own: back to normal.
+	CALM = {
+		'RetrodexOpalo' => -> { rate(40) if Graphics.frame_rate == 100 },
+		'RetrodexDesolation' => lambda do
+			$speed_up = false
+			rate(40)
+		end,
+		# On or off, apart in battle and outside, and the left trigger of a controller.
+		'RetrodexReborn' => lambda do
+			%i[@@battleTurbo @@overworldTurbo].each { |v| Graphics.class_variable_set(v, false) if Graphics.class_variable_defined?(v) }
+			$speed_up = false
+			rate(40)
+		end,
+		# It starts at 40, but its own key goes back to 60: as it was before instead.
+		'RetrodexAfricanvs' => -> { rate(@before || 40) if Graphics.frame_rate == 120 },
+		# Kept in the save, and set again at every frame.
+		'RetrodexInsurgence' => lambda do
+			next unless $PokemonSystem && $PokemonSystem.turbospeed.to_i > 0
+			$PokemonSystem.turbospeed = 0
+			rate(40)
+			$game_screen.pictures[21].erase if $game_screen && $game_screen.pictures
+		end,
+		'RetrodexSevii' => -> { rate(40) if Graphics.frame_rate == 200 },
+	}
+	# Where the game's own speed is forbidden, and a scene or a minigame counts on
+	# it: ours waits there too, and comes back afterwards.
+	WAITS = {
+		'RetrodexOpalo' => -> { $game_switches && $game_switches[226] },
+		'RetrodexUT' => -> { $game_switches && $game_switches[996] },
+		'RetrodexSevii' => -> { $game_switches && $game_switches[117] },
+		'RetrodexInsurgence' => -> { $game_switches && $game_switches[393] },
+		'RetrodexReunion' => -> { $CanToggle == false },
+		'RetrodexAfricanvs' => -> { RetrodexAfricanvs.wrestling? },
+	}
+
+	@speed = 1
+	@pace = 1 # the speed, or 1 where it waits
+	@skipped = 0
+	@ahead = 0.0
+	@spare = 0.0 # what the clock may still gain
+	@ticks = 0
+	@held = {}
+
+	class << self
+		attr_reader :speed
+
+		def now
+			Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		end
+
+		# Asked at the first use, when the game has loaded its scripts.
+		def available?
+			return @available unless @available.nil?
+			@available = @ready && !own? ? true : false
+		end
+
+		# The name of the section of a game that Retrodex knows, or false.
+		def game
+			return @game unless @game.nil?
+			found = RetrodexKeysPage.games.find { |m| m.game? }
+			@game = found ? found.name : false
+		end
+
+		# A speed that ours cannot hold at normal.
+		def own?
+			return false if game
+			return true if own_plugin?
+			codes = $RGSS_SCRIPTS.is_a?(Array) ? $RGSS_SCRIPTS.map { |s| s.is_a?(Array) && s[3].is_a?(String) ? s[3].b : '' } : []
+			codes.any? { |c| c =~ OWN_CODE } && codes.none? { |c| c =~ USUAL }
+		end
+
+		# The same script as a plugin of Essentials 20 and 21, which is not among
+		# the game's scripts: known only once the plugins are loaded.
+		def own_plugin?
+			$GameSpeed.nil? && (Object.const_defined?(:SPEEDUP_STAGES) || !$CanToggle.nil?)
+		end
+
+		def rate(n)
+			Graphics.frame_rate = n if Graphics.frame_rate != n
+		end
+
+		# The game's own speed at normal, while ours is on.
+		def calm
+			usual_calm if $GameSpeed.is_a?(Numeric)
+			own = CALM[game]
+			instance_exec(&own) if own
+		rescue StandardError => e
+			System.puts("[Retrodex] speed of the game: #{e.class}: #{e.message}") unless @told rescue nil
+			@told = true
+		end
+
+		# $GameSpeed is a place in SPEEDUP_STAGES or, without them, the speed itself.
+		def usual_calm
+			stages = Object.const_defined?(:SPEEDUP_STAGES) ? SPEEDUP_STAGES : nil
+			normal = stages ? stages.index(1) || stages.index(stages.min) : 1
+			return if $GameSpeed == normal
+			# Some of these multiply the clock, which must not go back.
+			before = System.uptime
+			$GameSpeed = normal
+			back = before - System.uptime
+			@ahead += back if back > 0
+			# Fire Ash starts again at the speed written here.
+			save_speed_setting(normal) if Object.private_method_defined?(:save_speed_setting)
+		end
+
+		def waits?
+			w = WAITS[game]
+			w && instance_exec(&w) ? true : false
+		rescue StandardError
+			false
+		end
+
+		def pace=(n)
+			return if n == @pace && ENV[SHOWN] == "#{n}x"
+			@pace = n
+			@spare = 0.0
+			@skipped = 0
+			@held = {}
+			ENV[SHOWN] = "#{n}x"
+		end
+
+		def speed=(n)
+			return unless available?
+			# The first frame came before the game's plugins: it has its own after all.
+			if n > 1 && !game && own_plugin?
+				@available = false
+				@speed = @pace = 1
+				ENV.delete(SHOWN)
+				return
+			end
+			@speed = n
+			self.pace = n > 1 && waits? ? 1 : n
+			System.puts("[Retrodex] speed #{n}x") rescue nil
+		end
+
+		def step(by = 1)
+			self.speed = (@speed - 1 + by) % MAX + 1
+		end
+
+		# A name typed on a computer's keyboard. New Essentials turn text_input on;
+		# the older ones read the keys themselves, in a window of this class
+		# (This Gym of Mine: an F in the name changed the speed).
+		def typing?
+			return true if (Input.text_input rescue false)
+			return false unless Object.const_defined?(:Window_TextEntry_Keyboard)
+			ObjectSpace.each_object(Window_TextEntry_Keyboard).any? { |w| !(w.disposed? rescue true) }
+		rescue StandardError
+			false
+		end
+
+		# F on a keyboard, as in the GBA and DS games, unless the player is typing.
+		def asked?
+			f = $RETRODEX_DESKTOP && RetrodexKeysPage::KEY.call(:F) ? true : false
+			# Asked once for each press of F, not on every frame.
+			@typed = f && typing? if f != @f
+			@f = f
+			down = RetrodexKeysPage::KEY.call(KEY) || (f && !@typed) ? true : false
+			pressed = down && !@asked
+			@asked = down
+			pressed
+		end
+
+		# A short touch lasts one Input.update. A game at its own 2x or 3x skips
+		# Graphics.update, and the touch was lost: it is kept for the next one.
+		def hear
+			@heard = true if asked?
+		end
+
+		def heard?
+			hear
+			heard, @heard = @heard, false
+			heard
+		end
+
+		# On a computer F is the key of the speed: many games also use a registered
+		# item with it, which stays on F5. A name still gets its letter.
+		def takes?(key)
+			$RETRODEX_DESKTOP && (key == 0x46 || key == :F) && @ready && available? && !typing? ? true : false
+		end
+
+		# One frame of the game. true: the engine must not draw it.
+		def frame
+			ENV[SHOWN] = '1x' if @ticks == 0 && available?
+			@before = Graphics.frame_rate if Graphics.frame_rate != 120
+			if @speed > 1
+				calm
+				self.pace = waits? ? 1 : @speed
+			end
+			@ticks += 1
+			start = now
+			if @pace > 1 && @tick_at
+				# The clocks: a frame of the game never lasts less than it says.
+				lasted = start - @tick_at
+				least = 1.0 / [RATE.call, 1].max
+				# Nor do they run more than so many times the real one: on a frozen
+				# screen the engine gives back thousands of frames a second (Anil).
+				@spare = [@spare + (@pace - 1) * lasted, 2 * @pace * least].min
+				if lasted < least
+					more = [least - lasted, @spare].min
+					@spare -= more
+					@ahead += more
+				end
+			end
+			@tick_at = start
+			if @pace > 1 && @skipped < @pace - 1 && start - @drawn_at.to_f < (@skipped == 0 ? SLOWEST_FIRST : SLOWEST)
+				@skipped += 1
+				return true
+			end
+			@skipped = 0
+			false
+		end
+
+		def drawn
+			@drawn_at = now
+		end
+
+		def ahead
+			@ahead
+		end
+
+		# Graphics.delta: the engine counts from the last frame it drew.
+		def delta(engine)
+			return engine if @pace == 1 || @tick_at.nil?
+			[now - @tick_at, 1.0 / [RATE.call, 1].max].max
+		end
+
+		# Input.repeat? in real time: a tap on an arrow is one step at 3x too.
+		def repeat?(button, args)
+			return REPEAT.call(button, *args) if @pace == 1
+			return false unless RETRODEX_NATIVE_PRESS.call(button)
+			t = now
+			h = @held[button]
+			if h.nil? || TRIGGER.call(button) || @ticks - h[:seen] > 2 * MAX
+				h = @held[button] = { at: t, steps: 0, pulse: TRIGGER.call(button) ? @ticks : nil }
+			end
+			h[:seen] = @ticks
+			steps = ((t - h[:at] - REPEAT_START) / REPEAT_EVERY).floor + 1
+			if steps > h[:steps]
+				h[:steps] = steps
+				h[:pulse] = @ticks
+			end
+			h[:pulse] == @ticks
+		end
+
+		def shorter(frames)
+			frames.is_a?(Integer) && frames > 0 ? [frames / @pace, 1].max : frames
+		end
+
+		# The method of the engine's module itself. Many games have a module of
+		# Retrodex prepended to Input, for their buttons: it passes on to the method
+		# defined here, which must not call that module again (without end).
+		def beneath(object, name)
+			m = object.method(name)
+			m = m.super_method while m.owner != object.singleton_class
+			m
+		end
+
+		def run
+			ENV.delete(SHOWN) # the game before, on iPhone
+			const_set(:RATE, Graphics.method(:frame_rate))
+			const_set(:COUNT, Graphics.method(:frame_count))
+			const_set(:SET_COUNT, Graphics.method(:frame_count=))
+			const_set(:REPEAT, beneath(Input, :repeat?))
+			const_set(:TRIGGER, beneath(Input, :trigger?))
+			Graphics.singleton_class.class_eval do
+				alias_method(:retrodex_update_before_speed, :update)
+				def update
+					RetrodexSpeed.step if RetrodexSpeed.heard?
+					skip = RetrodexSpeed.frame
+					if skip
+						RetrodexSpeed::SET_COUNT.call(RetrodexSpeed::COUNT.call + 1)
+						$win32KeyStates = nil
+						$retrodex_frames_without_input += 1
+					else
+						retrodex_update_before_speed
+						RetrodexSpeed.drawn
+					end
+				end
+
+				alias_method(:retrodex_delta_before_speed, :delta)
+				def delta
+					RetrodexSpeed.delta(retrodex_delta_before_speed)
+				end
+
+				# These draw their frames inside the engine.
+				alias_method(:retrodex_transition_before_speed, :transition)
+				def transition(duration = 8, *rest)
+					retrodex_transition_before_speed(RetrodexSpeed.shorter(duration), *rest)
+				end
+
+				%i[wait fadein fadeout].each do |name|
+					next unless method_defined?(name)
+					engine = instance_method(name)
+					define_method(name) { |frames| engine.bind(self).call(RetrodexSpeed.shorter(frames)) }
+				end
+			end
+			System.singleton_class.class_eval do
+				%i[uptime delta].each do |name|
+					engine = instance_method(name)
+					define_method(name) { engine.bind(self).call + RetrodexSpeed.ahead }
+				end
+			end
+			Input.singleton_class.class_eval do
+				define_method(:repeat?) { |button, *args| RetrodexSpeed.repeat?(button, args) }
+				alias_method(:retrodex_update_before_speed, :update)
+				def update
+					retrodex_update_before_speed
+					RetrodexSpeed.hear
+				end
+				%i[pressex? triggerex? repeatex?].each do |name|
+					next unless method_defined?(name)
+					engine = instance_method(name)
+					define_method(name) { |key, *args| engine.bind(self).call(key, *args) && !RetrodexSpeed.takes?(key) }
+				end
+			end
+			@ready = true
+		rescue Exception => e
+			System.puts("[Retrodex] speed not ready: #{e.class}: #{e.message}") rescue nil
+		end
+	end
+end
+# <<< retrodex-speed
+
 # >>> retrodex-keys-page (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # "Which key does what?": who goes on with a game started on another device has
 # never seen its controls, which games explain only at the beginning. The page
 # opens by itself the first time a game starts on a device ($RETRODEX_FIRST_TIME,
-# from the app) and then whenever the player wants: F1 on a keyboard, the right
-# stick pressed on a computer's controller, "Controls" in the phone's side menu
-# (which sends F1). On a keyboard it also shows the phone's button of each key.
+# from the app) and then whenever the player wants: "Controls" in the phone's
+# side menu (which sends F1) or in the game's own. On a computer F1, or the right
+# stick of a controller, shows instead a panel over the game, which goes on
+# (RetrodexKeysPanel). On a keyboard both show the phone's button of each key.
 # It works in every game: it uses only the engine's own methods, kept here before
 # the game changes them, and the game does not see the keys pressed meanwhile.
 module RetrodexKeysPage
@@ -8868,20 +11248,55 @@ module RetrodexKeysPage
 	}
 	TITLE = { 'it' => '{F1}: comandi', 'en' => '{F1}: controls', 'es' => '{F1}: controles', 'fr' => '{F1} : commandes' }
 	CLOSE = %i[C X RETURN ESCAPE SPACE F1]
+	# The last row: the speed of Retrodex, also where the game has its own.
+	SPEED = {
+		'it' => { touch: "Velocit\u00e0: tocca qui, o frecce", pc: "Velocit\u00e0 1x, 2x, 3x (qui: frecce)" },
+		'en' => { touch: 'Speed: tap here, or arrows', pc: 'Speed 1x, 2x, 3x (here: arrows)' },
+		'es' => { touch: "Velocidad: toca aqu\u00ed, o flechas", pc: "Velocidad 1x, 2x, 3x (aqu\u00ed: flechas)" },
+		'fr' => { touch: "Vitesse : touche ici, ou fl\u00e8ches", pc: "Vitesse 1x, 2x, 3x (ici : fl\u00e8ches)" },
+	}
 	# Some games write their own Sprite and Viewport on top of these.
-	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= dispose], Viewport => %i[initialize z= dispose] }
+	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= visible= opacity= disposed? dispose], Viewport => %i[initialize z= visible= disposed? dispose] }
 		.map { |k, names| [k, names.map { |n| [n, k.instance_method(n)] }.to_h] }.to_h
 	KEY = Input.method(:pressex?)
+	MOUSE_Y = Input.method(:mouse_y)
+	ASPECT = %i[fixed_aspect_ratio fixed_aspect_ratio=].map { |n| Graphics.method(n) }
 	APPLE = RUBY_PLATFORM =~ /darwin/ ? true : false
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexSevii, RetrodexOneShot]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexOneShot]
 	end
 
 	def self.rows
 		game = games.find { |m| m.game? }
-		RetrodexControls.pick(game ? game::ROWS : GENERIC)
+		list = RetrodexControls.pick(game ? game::ROWS : GENERIC)
+		return list unless RetrodexSpeed.available?
+		list + [[:speed, SPEED[RetrodexControls.lang][RetrodexControls.keyboard? ? :pc : :touch]]]
+	end
+
+	# Left or right, or a finger on the row of the speed: 1, -1 or nil.
+	def self.speed_step(page_y, zoom)
+		return nil unless RetrodexSpeed.available?
+		return -1 if RETRODEX_NATIVE_PRESS.call(Input::LEFT)
+		return 1 if RETRODEX_NATIVE_PRESS.call(Input::RIGHT)
+		on_speed_row?(page_y, zoom) ? 1 : nil
+	end
+
+	def self.on_speed_row?(page_y, zoom)
+		return false unless RetrodexSpeed.available? && RETRODEX_NATIVE_PRESS.call(Input::MOUSELEFT)
+		top, bottom = RetrodexControls.row_place(rows.length, rows.length - 1)
+		(top...bottom).cover?((MOUSE_Y.call - page_y) / zoom)
+	end
+
+	# A phone's window never changes size, so after a game's resize_screen (from
+	# 640x480 to 512x384 in Xenoverse) the engine went on measuring the finger on
+	# the old size: the row of the speed answered two rows higher. Setting the
+	# aspect ratio, to what it is, makes it measure again.
+	def self.measure_touch
+		return if $RETRODEX_DESKTOP || !RetrodexSpeed.available?
+		get, set = ASPECT
+		set.call(get.call)
 	end
 
 	# On a Mac F1 changes the brightness, unless Fn is held.
@@ -8917,8 +11332,9 @@ module RetrodexKeysPage
 		asked = KEY.call(:F1) || stick?
 		new = asked && !@asked
 		@asked = asked
-		return unless new || $RETRODEX_FIRST_TIME
 		first = $RETRODEX_FIRST_TIME
+		return RetrodexKeysPanel.frame(new) if $RETRODEX_DESKTOP && !first && !RetrodexKeysPanel.off?
+		return unless new || first
 		$RETRODEX_FIRST_TIME = false
 		show(first)
 	rescue Exception => e
@@ -8940,6 +11356,8 @@ module RetrodexKeysPage
 	def self.show(first = false)
 		return if @open
 		@open = true
+		RetrodexKeysPanel.close
+		measure_touch
 		frames = Graphics.frame_count
 		light = Graphics.brightness
 		w = RetrodexScreen::WIDTH.call
@@ -8954,21 +11372,24 @@ module RetrodexKeysPage
 		set(page, :zoom_x=, zoom)
 		set(page, :zoom_y=, zoom)
 		set(page, :x=, ((w - 512 * zoom) / 2).to_i)
-		set(page, :y=, ((h - 384 * zoom) / 2).to_i)
+		set(page, :y=, page_y = ((h - 384 * zoom) / 2).to_i)
 		set(page, :z=, 1)
 		set(page, :bitmap=, picture = Bitmap.new(512, 384))
 		Graphics.brightness = 255
 		drawn = nil
-		ready = false
+		ready = stepped = false
 		loop do
 			# A controller connected or taken away while the page is open.
-			if drawn != (now = RetrodexControls.keyboard? ? 1 : 0)
+			if drawn != (now = [RetrodexControls.keyboard?, RetrodexSpeed.speed])
 				drawn = now
 				picture.clear
 				RetrodexControls.draw_page(picture, rows, :back, note: note(first), phone: true)
 			end
 			tick
-			pressed = down?(CLOSE)
+			step = speed_step(page_y, zoom)
+			RetrodexSpeed.step(step) if step && !stepped && ready
+			stepped = !step.nil?
+			pressed = !on_speed_row?(page_y, zoom) && down?(CLOSE)
 			break if ready && pressed
 			ready ||= !pressed
 		end
@@ -9012,6 +11433,15 @@ module RetrodexKeysPage
 				retrodex_transition_before_keys(*args)
 				RetrodexKeysPage.frozen = false
 			end
+
+			# What a game does with a picture of the screen (battle intros, menus)
+			# must not carry the panel with it.
+			if $RETRODEX_DESKTOP
+				alias_method(:retrodex_snap_before_keys, :snap_to_bitmap)
+				def snap_to_bitmap(*args)
+					RetrodexKeysPanel.hidden { retrodex_snap_before_keys(*args) }
+				end
+			end
 		end
 		class << System
 			# The engine's own window of the keys: in English, and none on a phone.
@@ -9035,11 +11465,614 @@ module RetrodexKeysPage
 		System.puts("[Retrodex] keys page not ready: #{e.class}: #{e.message}") rescue nil
 	end
 end
+
+# The keys over a computer's game, which goes on and gets every key but F1: who
+# comes from the phone reads them while playing. F1, or the right stick, goes
+# from the full panel (what each key does) to the small one (which button of the
+# phone it is) to none; with a controller, whose buttons have the phone's names,
+# there is no small one. The row of a key lights up while it is held. Without
+# the panel, a reminder of F1 stays for a while at the start and when the mouse
+# moves. A click on either is an F1.
+module RetrodexKeysPanel
+	GLASS = Color.new(27, 19, 64, 166)
+	LIT = Color.new(124, 255, 196, 120)
+	MARGIN = 8
+	AT_START = 6.0
+	AFTER_MOUSE = 3.0
+	FADE = 0.3
+	NEXT = {
+		'it' => { small: '{F1}: piccolo', close: '{F1}: chiudi', stick: 'Levetta destra' },
+		'en' => { small: '{F1}: smaller', close: '{F1}: close', stick: 'Right stick' },
+		'es' => { small: "{F1}: peque\u00f1o", close: '{F1}: cerrar', stick: 'Stick derecho' },
+		'fr' => { small: '{F1} : petit', close: '{F1} : fermer', stick: 'Stick droit' },
+	}
+	# The engine's button of each of the phone's, kept before a game changes them.
+	BUTTONS = { 'A' => :C, 'B' => :B, 'X' => :A, 'Y' => :Z, 'L' => :L, 'R' => :R, 'SELECT' => :X, 'START' => :A }
+		.map { |phone, name| [phone, Input.const_defined?(name) ? Input.const_get(name) : nil] }.to_h
+	ARROWS = %i[UP DOWN LEFT RIGHT].map { |name| Input.const_defined?(name) ? Input.const_get(name) : nil }.compact
+	MOUSE = [Input.method(:mouse_x), Input.method(:mouse_y)]
+
+	class << self
+		attr_reader :mode
+
+		def off?
+			@off ? true : false
+		end
+
+		# After every frame of the game. new: F1 was pressed.
+		def frame(new)
+			look_at_mouse
+			new ||= clicked?
+			cycle if new
+			look = [shown, RetrodexScreen::WIDTH.call, RetrodexScreen::HEIGHT.call, RetrodexControls.keyboard?, RetrodexSpeed.speed]
+			if look != @look || gone?
+				close
+				build(*look[0, 3]) if look[0]
+				@look = look
+			end
+			look[0] == :reminder ? fade : light
+		rescue Exception => e
+			raise if e.is_a?(SystemExit) || e.is_a?(Interrupt) || e.class.name =~ /Reset|Hangup/
+			@off = true
+			close rescue nil
+			System.puts("[Retrodex] keys panel: #{e.class}: #{e.message}") rescue nil
+		end
+
+		def cycle
+			@mode = { nil => :full, :full => RetrodexControls.keyboard? ? :small : nil, :small => nil }[@mode]
+			@until = @mode ? 0 : now + AFTER_MOUSE
+		end
+
+		def shown
+			@mode = :full if @mode == :small && !RetrodexControls.keyboard?
+			@until ||= now + AT_START
+			@mode || (now < @until ? :reminder : nil)
+		end
+
+		# Runs the block without the panel on the screen.
+		def hidden
+			view = @view unless gone?
+			set(view, :visible=, false) if view
+			yield
+		ensure
+			set(view, :visible=, true) if view && !set(view, :disposed?)
+		end
+
+		def close
+			things, @things = @things, nil
+			@view = @rows = @look = nil
+			(things || []).each { |o| o.is_a?(Bitmap) ? o.dispose : set(o, :dispose) unless o.is_a?(Bitmap) ? o.disposed? : set(o, :disposed?) }
+		end
+
+		private
+
+		def now
+			Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		end
+
+		def set(object, name, *args)
+			RetrodexKeysPage.set(object, name, *args)
+		end
+
+		# A game that starts again throws away every picture, ours too.
+		def gone?
+			@things ? @things.any? { |o| o.is_a?(Bitmap) ? o.disposed? : set(o, :disposed?) } : false
+		end
+
+		def rows
+			list = RetrodexKeysPage.rows
+			return list.reject { |label, _| label == :speed } unless RetrodexControls.keyboard?
+			# "(here: arrows)" is true only on the page.
+			list.map { |label, text| [label, label == :speed ? text.sub(/ \(.*\)/, '') : text] }
+		end
+
+		def words(kind)
+			RetrodexKeysPage.words(NEXT[RetrodexControls.lang][kind])
+		end
+
+		def build(kind, w, h)
+			@zoom = [w / 512.0, h / 384.0].min
+			@things = []
+			@view = keep(RetrodexKeysPage.make(Viewport, 0, 0, w, h))
+			set(@view, :z=, 999_999)
+			return build_reminder(w) if kind == :reminder
+			small = kind == :small
+			list = rows
+			wide, high = RetrodexControls.panel_size(list.length, small)
+			place(w, wide, high)
+			glass = picture(wide, high, 0)
+			glass.fill_rect(0, 0, wide, high, GLASS)
+			step = RetrodexControls.panel_step(list.length, small)
+			lamp = keep(Bitmap.new(wide - 8, step - 1))
+			lamp.fill_rect(0, 0, wide - 8, step - 1, LIT)
+			@rows = list.each_with_index.map do |(label, _), i|
+				sprite = add(lamp, 4, RetrodexControls::PANEL_TOP[small] + i * step, 1)
+				set(sprite, :visible=, false)
+				[label, sprite, false]
+			end
+			RetrodexControls.draw_panel(picture(wide, high, 2), list, small, words(small || !RetrodexControls.keyboard? ? :close : :small))
+		end
+
+		def build_reminder(w)
+			key = RetrodexControls.keyboard? ? RetrodexKeysPage.words('{F1}') : words(:stick)
+			name = RetrodexControls.texts[:title]
+			place(w, 164, 30)
+			b = picture(164, 30, 0)
+			b.fill_rect(0, 0, 164, 30, GLASS)
+			RetrodexControls.frame(b, 0, 0, 164, 30, 2, RetrodexControls::MINT)
+			cap = RetrodexControls.keyboard? && !RetrodexKeysPage::APPLE ? 34 : 70
+			RetrodexControls.pill(b, 6, 5, cap, 20, key, key, RetrodexControls::WHITE, RetrodexControls::DARK, RetrodexControls::CAP)
+			RetrodexControls.fit_text(b, cap + 12, 3, 164 - cap - 18, 24, name, RetrodexControls::WHITE, 16)
+		end
+
+		# The top right corner: the dialogues are at the bottom.
+		def place(w, wide, high)
+			@left = w - ((wide + MARGIN) * @zoom).to_i
+			@top = (MARGIN * @zoom).to_i
+			@size = [wide * @zoom, high * @zoom]
+		end
+
+		def picture(w, h, z)
+			keep(Bitmap.new(w, h)).tap { |b| @last = add(b, 0, 0, z) }
+		end
+
+		def add(bitmap, x, y, z)
+			sprite = keep(RetrodexKeysPage.make(Sprite, @view))
+			set(sprite, :bitmap=, bitmap)
+			set(sprite, :zoom_x=, @zoom)
+			set(sprite, :zoom_y=, @zoom)
+			set(sprite, :x=, @left + (x * @zoom).to_i)
+			set(sprite, :y=, @top + (y * @zoom).to_i)
+			set(sprite, :z=, z)
+			sprite
+		end
+
+		def keep(thing)
+			@things.unshift(thing) # sprites go away before what they show
+			thing
+		end
+
+		def light
+			(@rows || []).each do |row|
+				down = held?(row[0])
+				next if down == row[2]
+				set(row[1], :visible=, row[2] = down)
+			end
+		end
+
+		def held?(label)
+			return RetrodexKeysPage::KEY.call(:F) ? true : false if label == :speed
+			buttons = label == :dpad ? ARROWS : [BUTTONS[label]].compact
+			buttons.any? { |b| RETRODEX_NATIVE_PRESS.call(b) }
+		end
+
+		def fade
+			set(@last, :opacity=, [((@until - now) / FADE * 255).to_i, 255].min.clamp(0, 255))
+		end
+
+		def look_at_mouse
+			at = MOUSE.map(&:call)
+			@until = now + AFTER_MOUSE if @mouse && at != @mouse && !@mode && now + AFTER_MOUSE > @until.to_f
+			@mouse = at
+		end
+
+		def clicked?
+			down = RETRODEX_NATIVE_PRESS.call(Input::MOUSELEFT) ? true : false
+			new = down && !@down
+			@down = down
+			return false unless new && @things
+			x, y = @mouse
+			x.between?(@left, @left + @size[0]) && y.between?(@top, @top + @size[1])
+		end
+	end
+end
 # <<< retrodex-keys-page
+
+# >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
+# How fast the game really runs, in the log that "Report a problem" sends: a
+# test computer cannot tell for a player's phone. At most a line a minute, and
+# only while the game is slower than it should be, or when single frames come
+# late (seen as a jerk), with how many of them had Ruby freeing memory.
+
+# The same for the whole session, on phones and tablets: how many frames in how
+# much time, and how many came late. Once a minute it goes in a small file among
+# the reports, which the app sends without anything that tells whose it is
+# (src/lib/speed-report.ts). Without $RETRODEX_SPEED_REPORT, which the app
+# leaves out when the player turned this off, nothing is written.
+module RetrodexSpeedReport
+	EVERY = 60.0
+	# Loading the game is not playing it.
+	WARM = 10.0
+	# A picture that stands still this long is a stall; for longer than AWAY the
+	# app was in the background.
+	STALL = 0.25
+	AWAY = 10.0
+	# Files of earlier sessions kept for a phone without network.
+	KEPT = 4
+	NONE = { frames: 0, seconds: 0.0, walk_frames: 0, walk_seconds: 0.0, battle_frames: 0, battle_seconds: 0.0, late: 0, stalls: 0 }.freeze
+	@on = !$RETRODEX_SPEED_REPORT.to_s.empty?
+	@all = NONE.dup
+	@warm = @since = 0.0
+
+	def self.frame(time, doing)
+		return if !@on || time > AWAY
+		return @warm += [time, STALL].min if @warm < WARM
+		all = @all
+		if time >= STALL
+			all[:stalls] += 1
+		elsif time > 2.5 / Graphics.frame_rate
+			all[:late] += 1
+		end
+		all[:frames] += 1
+		all[:seconds] += time
+		if doing == :battle
+			all[:battle_frames] += 1
+			all[:battle_seconds] += time
+		elsif doing == :walking
+			all[:walk_frames] += 1
+			all[:walk_seconds] += time
+		end
+		@since += time
+		save if @since >= EVERY
+	end
+
+	def self.save
+		@since = 0.0
+		@file ||= start
+		# Sent by the app while the game goes on: from there on it is another one.
+		@saved.each { |k, n| @all[k] -= n } if @saved && !File.exist?(@file)
+		values = @all.map { |k, n| "\"#{k}\":#{n.round(1)}" }.join(',')
+		part = "#{@file}.part"
+		File.open(part, 'wb') { |f| f.write("{\"kind\":\"speed\",\"game\":\"#{$RETRODEX_SPEED_REPORT}\",\"target\":#{Graphics.frame_rate},#{values}}") }
+		File.rename(part, @file)
+		@saved = @all.dup
+	rescue StandardError => e
+		@on = false
+		System.puts("[Retrodex] speed not saved: #{e.class}: #{e.message}") rescue nil
+	end
+
+	def self.start
+		dir = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), 'reports')
+		Dir.mkdir(dir) unless File.directory?(dir)
+		old = Dir.entries(dir).grep(/\Aspeed-.*\.json\z/).sort
+		old[0...-KEPT].each { |name| File.delete(File.join(dir, name)) } if old.size > KEPT
+		File.join(dir, "speed-#{(Time.now.to_f * 1000).to_i}.json")
+	end
+end
+
+module RetrodexSpeedLog
+	EVERY = 60.0
+	# Longer than this between two frames: the app was away, or a loading.
+	PAUSE = 0.5
+	@frames = 0
+	@time = @scripts = 0.0
+	@late = @late_gc = 0
+	@longest = @longest_gc = 0.0
+	# Walking and battles are noted sooner, also when all is well: that is where
+	# jerks are seen, and a report about them is sent after a few steps or turns.
+	NOTED = { walking: 300, battle: 600 }
+	TIMES = 3
+	@times = Hash.new(0)
+	@parts = {}
+
+	module Battle
+		def pbStartBattle(*args)
+			RetrodexSpeedLog.battle = true
+			super
+		ensure
+			RetrodexSpeedLog.battle = false
+		end
+	end
+
+	class << self
+		attr_writer :battle
+
+		# The engine drew other frames by itself (a fade, a film): the time since
+		# the last one that the game asked for says nothing.
+		def restart
+			@last = nil
+		end
+	end
+
+	def self.doing
+		return :battle if @battle
+		return unless defined?(Scene_Map) && $scene.is_a?(Scene_Map)
+		unless @watching
+			# On the map all scripts that change the class are in.
+			@watching = true
+			klass = %w[PokeBattle_Battle Battle].find { |n| Object.const_defined?(n) && Object.const_get(n).method_defined?(:pbStartBattle) }
+			Object.const_get(klass).prepend(Battle) if klass
+		end
+		:walking if $game_player && $game_player.moving?
+	rescue StandardError
+		nil
+	end
+
+	def self.note(what, whole, scripts)
+		return if what.nil? || @times[what] >= TIMES
+		w = (@parts[what] ||= { frames: 0, time: 0.0, scripts: 0.0, late: 0, by_scripts: 0, most_scripts: 0.0, most_engine: 0.0 })
+		w[:frames] += 1
+		w[:time] += whole
+		w[:scripts] += scripts
+		w[:most_scripts] = [w[:most_scripts], scripts].max
+		w[:most_engine] = [w[:most_engine], whole - scripts].max
+		if whole > 1.5 / Graphics.frame_rate
+			w[:late] += 1
+			w[:by_scripts] += 1 if scripts > 1.0 / Graphics.frame_rate
+		end
+		return if w[:frames] < NOTED[what]
+		@times[what] += 1
+		@parts.delete(what)
+		System.puts(format('[Retrodex] %s: %.0f of %d frames per second, scripts %.1f ms a frame (most %.0f, engine %.0f); %d of %d late, %d by the scripts',
+			what, w[:frames] / w[:time], Graphics.frame_rate, w[:scripts] / w[:frames] * 1000, w[:most_scripts] * 1000, w[:most_engine] * 1000, w[:late], w[:frames], w[:by_scripts]))
+	end
+
+	# Seconds Ruby has spent freeing memory (Ruby 3.1 and later).
+	def self.gc_time
+		GC.stat(:time) / 1000.0
+	rescue ArgumentError
+		0.0
+	end
+
+	def self.now
+		Process.clock_gettime(Process::CLOCK_MONOTONIC)
+	end
+
+	# from, to: when the engine started and finished this frame.
+	def self.frame(from, to)
+		last, @last = @last, to
+		gc_last, @gc_last = @gc_last, gc_time
+		return if last.nil?
+		return if RetrodexSpeed.speed > 1 # more frames than it draws
+		what = doing
+		RetrodexSpeedReport.frame(to - last, what)
+		return if to - last > PAUSE
+		@frames += 1
+		@time += to - last
+		@scripts += from - last
+		note(what, to - last, from - last)
+		if to - last > 2.5 / Graphics.frame_rate
+			gc = @gc_last - gc_last.to_f
+			@late += 1
+			@late_gc += 1 if gc > 0.01
+			@longest = [@longest, to - last].max
+			@longest_gc = [@longest_gc, gc].max
+		end
+		return if @time < EVERY
+		fps = @frames / @time
+		want = Graphics.frame_rate
+		if fps < want * 0.9
+			System.puts(format('[Retrodex] slow: %.0f of %d frames per second, scripts %.1f ms a frame', fps, want, @scripts / @frames * 1000))
+		end
+		if @late >= 3
+			System.puts(format('[Retrodex] late frames: %d in a minute, the longest %.0f ms; %d while Ruby freed memory, to %.0f ms', @late, @longest * 1000, @late_gc, @longest_gc * 1000))
+		end
+		@frames = @late = @late_gc = 0
+		@time = @scripts = @longest = @longest_gc = 0.0
+	end
+
+	# An alias, not a prepended module: games wrap Graphics.update the same way,
+	# and over a prepended one theirs would call itself for ever.
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_speed_log, :update
+			def update(*args)
+				from = RetrodexSpeedLog.now
+				done = retrodex_update_before_speed_log(*args)
+				RetrodexSpeedLog.frame(from, RetrodexSpeedLog.now)
+				done
+			end
+
+			%i[transition wait fadeout fadein play_movie].each do |name|
+				next unless method_defined?(name)
+				old = :"retrodex_#{name}_before_speed_log"
+				alias_method old, name
+				define_method(name) do |*args|
+					done = send(old, *args)
+					RetrodexSpeedLog.restart
+					done
+				end
+			end
+		end
+	rescue Exception => e
+		System.puts("[Retrodex] speed not measured: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-speed-log
+
+# >>> retrodex-far-sprites (tested by modules/retrodex-engine/test/retrodex_far_sprites_test.rb)
+# Pokemon Essentials updates the picture of every character of the map on every
+# frame, also of the ones nobody can see: on the big maps of Xenoverse and
+# Re:Union that was half the time of the scripts, and on an iPad single frames
+# came late while walking (measured with "walk" in engine/ios/test/compat/ingame).
+# A character far off the screen keeps its picture as it is until it comes near.
+module RetrodexFarSprites
+	# Pixels around the screen, besides the size of the picture: shadows,
+	# reflections and what else a game puts next to a character.
+	MARGIN = 128
+
+	module Picture
+		def update
+			# Once more after it has left, so that it waits where nobody sees it.
+			far = RetrodexFarSprites.far?(self)
+			return if far && @retrodex_far
+			@retrodex_far = far
+			super
+		end
+	end
+
+	def self.far?(sprite)
+		return false if @off
+		char = sprite.character
+		return false unless char.is_a?(Game_Event)
+		# An animation has its sounds, and an end that the event may wait for.
+		return false if char.animation_id != 0 || sprite.effect?
+		# Another picture may be larger than this one.
+		name = char.character_name
+		if name != sprite.instance_variable_get(:@retrodex_far_name)
+			sprite.instance_variable_set(:@retrodex_far_name, name)
+			return false
+		end
+		view = sprite.viewport
+		rect = sprite.src_rect
+		x = char.screen_x - (view ? view.ox : 0)
+		w = rect.width * sprite.zoom_x + MARGIN
+		return true if x < -w || x > Graphics.width + w
+		y = char.screen_y - (view ? view.oy : 0)
+		y < -MARGIN || y > Graphics.height + rect.height * sprite.zoom_y + MARGIN
+	rescue StandardError => e
+		# A game made differently: as it was, from now on.
+		@off = true
+		System.puts("[Retrodex] far characters updated too: #{e.class}: #{e.message}") rescue nil
+		false
+	end
+
+	# In front of the game's own class, on the map: every script that changes it
+	# is in by then. An alias made over this module would call itself for ever.
+	def self.install
+		@installed = true
+		klass = Object.const_get(:Sprite_Character)
+		return unless defined?(Game_Event) && klass.method_defined?(:update) && klass.method_defined?(:character) && klass.method_defined?(:effect?)
+		klass.prepend(Picture)
+	end
+
+	def self.frame
+		return if @installed || !defined?(Scene_Map) || !defined?(Sprite_Character)
+		install if $scene.is_a?(Scene_Map)
+	rescue StandardError
+		@installed = true
+	end
+
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_far_sprites, :update
+			def update(*args)
+				RetrodexFarSprites.frame
+				retrodex_update_before_far_sprites(*args)
+			end
+		end
+	end
+end
+# <<< retrodex-far-sprites
+
+# >>> retrodex-offline (tested by modules/retrodex-engine/test/retrodex_offline_test.rb)
+# Without a network the engine's HTTPLite raises MKXPError, which is not a
+# StandardError: the plain "rescue" that the games have around their requests
+# does not catch it, and GS Vitro closed itself before the title. The same
+# failure is now an error that "rescue" catches, and "rescue MKXPError" too.
+module RetrodexOffline
+	class NoAnswer < StandardError; end
+
+	module Requests
+		%i[get post post_body].each do |name|
+			define_method(name) do |*args|
+				super(*args)
+			rescue MKXPError => e
+				raise if e.is_a?(NoAnswer)
+				System.puts('[Retrodex] online request without an answer')
+				raise NoAnswer, e.message
+			end
+		end
+	end
+
+	module Known
+		def ===(error)
+			super || (equal?(::MKXPError) && error.is_a?(NoAnswer))
+		end
+	end
+
+	def self.run
+		return unless defined?(::HTTPLite) && defined?(::MKXPError)
+		::MKXPError.singleton_class.prepend(Known)
+		::HTTPLite.singleton_class.prepend(Requests)
+	end
+end
+# <<< retrodex-offline
+
+# >>> retrodex-stalls (tested by modules/retrodex-engine/test/retrodex_stalls_test.rb)
+# The picture standing still for a moment, say as a battle begins: which of the
+# game's methods were running goes in the log that "Report a problem" sends. On
+# a computer the same moment can be too short to notice.
+module RetrodexStalls
+	AFTER = 0.25 # seconds without a new picture
+	EVERY = 0.03
+	LINES = 12 # in the log, for one run of the game
+	@seen = nil
+	@lines = 0
+
+	def self.now
+		Process.clock_gettime(Process::CLOCK_MONOTONIC)
+	end
+
+	# Who asks for a picture: the game's main thread.
+	def self.frame
+		return if @lines >= LINES
+		last, @last = @last, now
+		seen, @seen = @seen, nil
+		tell(@last - last, seen) if last && seen && !seen.empty?
+		watch(Thread.current) unless @watcher && @watcher.alive?
+	rescue StandardError
+		@lines = LINES
+	end
+
+	def self.watch(main)
+		@watcher = Thread.new do
+			Thread.current.report_on_exception = false
+			loop do
+				still = now - @last
+				# The game was closed, or waits in the background.
+				break if still > 20 || @lines >= LINES
+				if still < AFTER
+					sleep AFTER - still + 0.01
+				else
+					at = main.backtrace(0, 16)
+					break unless at
+					seen = (@seen ||= Hash.new(0))
+					seen[where(at)] += 1
+					sleep EVERY
+				end
+			end
+		end
+	end
+
+	# The innermost method, and the two of the game's own that led to it.
+	# [0, 3] and not first(3): GS Vitro and This Gym of Mine write Array#first
+	# again without a number.
+	def self.where(at)
+		at = at.reject { |l| l.include?('RetrodexStalls') }
+		names = at.map { |l| l =~ /([^\/]*):(\d+):in [`'](.*)'/ ? [$1, $2, $3] : [l, '', ''] }
+		inner = names.first or return '?'
+		# A built-in method stands at the line that calls it.
+		own = names.reject { |n| n[0].start_with?('<internal') }.chunk_while { |a, b| a[0, 2] == b[0, 2] }.map(&:last)
+		own = own.uniq { |file, _, method| [file, method.sub(/\Ablock .*in /, '')] }[0, 3].map { |file, line, method| "#{file}:#{line} #{method}" }
+		own.unshift(inner[2]) unless own.first.to_s.end_with?(" #{inner[2]}")
+		own.join(' < ')
+	end
+
+	def self.tell(seconds, seen)
+		return if seconds < AFTER
+		@lines += 1
+		all = seen.values.sum
+		most = seen.sort_by { |_, n| -n }[0, 4].map { |at, n| format('%d%% %s', 100 * n / all, at) }
+		System.puts(format('[Retrodex] picture still for %.1f s: %s', seconds, most.join('; ')))
+	end
+
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_stalls, :update
+			def update(*args)
+				RetrodexStalls.frame
+				retrodex_update_before_stalls(*args)
+			end
+		end
+	end
+end
+# <<< retrodex-stalls
 
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
+RetrodexTallCopies.install
 RetrodexOldApi.watch
 RetrodexKeyTexts.watch
 RetrodexStoreGuard.watch
@@ -9063,8 +12096,14 @@ RetrodexSolar.run
 RetrodexAfricanvs.run
 RetrodexGadir.run
 RetrodexCopper.run
+RetrodexVoid.run
 RetrodexSevii.run
 RetrodexOneShot.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
+RetrodexSpeed.run
 RetrodexKeysPage.run
+RetrodexFarSprites.run
+RetrodexSpeedLog.run
+RetrodexStalls.run
+RetrodexOffline.run

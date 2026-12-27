@@ -7,6 +7,8 @@
 #
 # Needs DEVICE, GAMES_REPO, GAMES_TOKEN, KEY, KEY2 and Retrodex.app in the
 # current folder. The app is installed fresh, so every game starts clean.
+#
+# KEEP=true leaves the app and its games installed, for ios_switch.sh.
 set -uo pipefail
 GAME=$1
 APP=io.github.nelloascioneweb.retrodex
@@ -19,6 +21,7 @@ DATA=
 cleanup() {
   # Never keep the game files.
   rm -rf "$ROOT/games" "$ROOT/enc" "$ROOT"/key*.txt
+  if [ "${KEEP:-}" = true ]; then [ -n "$DATA" ] && rm -rf "$DATA/tmp"/*; return 0; fi
   [ -n "$DATA" ] && rm -rf "$DATA/tmp" "$DATA/Library/Application Support/retrodex/games"
   xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
 }
@@ -55,8 +58,10 @@ for z in games/*; do shasum -a 256 "$z"; done
 endstep
 
 step "import and play"
-xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
-xcrun simctl install "$DEVICE" Retrodex.app
+if [ "${KEEP:-}" != true ] || ! xcrun simctl get_app_container "$DEVICE" $APP >/dev/null 2>&1; then
+  xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1 || true
+  xcrun simctl install "$DEVICE" Retrodex.app
+fi
 xcrun simctl launch "$DEVICE" $APP; sleep 8
 xcrun simctl terminate "$DEVICE" $APP || true
 DATA=$(xcrun simctl get_app_container "$DEVICE" $APP data)
@@ -68,18 +73,22 @@ ITEM="$DATA/tmp/$GAME.zip"
 SHOTS=$OUT/shots
 xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/app.log" 2>&1 &
 LOGPID=$!
-# GBA/DS games (the RPG engine ignores these): START/A pressed for 40 s,
-# save state 3 at 70 s and load it back, back to the Library at 100 s, then
-# the game starts a second time.
+# GBA/DS games (the RPG engine ignores these): START/A pressed for 40 s, 3x
+# from 45 s, save state 3 at 70 s and load it back, back to the Library at
+# 100 s, then the game starts a second time. handheld.py judges it.
 SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$ITEM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
-SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 \
+SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=45 \
 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
   xcrun simctl launch --stdout="$SHOTS/stdout.txt" --stderr="$SHOTS/stderr.txt" "$DEVICE" $APP
 # Wait for the import (big games take minutes), then watch the game.
 for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 5; done
-grep "import\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
+grep "import\|archive\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
 if grep -q "import ok" "$SHOTS/stdout.txt"; then
-  for i in $(seq -w 1 30); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
+  for i in $(seq -w 1 ${QA_SHOTS:-30}); do
+    sleep 4
+    echo "$i $(grep -c '^\[retrodex-emu\] ready:' "$SHOTS/stdout.txt") $(grep -c '^\[retrodex-emu\] game closed' "$SHOTS/stdout.txt")" >> "$SHOTS/plays.txt"
+    xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true
+  done
   # Two minutes later the app must still be open: closed, the pictures only show
   # the Home screen and the parts below, each with its own launch, can pass.
   pgrep -f "Retrodex.app/Retrodex" >/dev/null || CLOSED=yes
@@ -99,16 +108,49 @@ echo "--- stderr"; tail -100 "$SHOTS/stderr.txt" || true
 echo "--- app log (Retrodex lines)"; grep -i "retrodex\|ruby\|error" "$OUT/app.log" | tail -150 || true
 rm -rf "$DATA/tmp"/*.zip "$DATA/tmp"/*.rar
 GAME_PATH=$(sed -n 's/^\[retrodex\] import ok: //p' "$SHOTS/stdout.txt" | tail -1)
+echo "$GAME_PATH" > "$OUT/path.txt"
 endstep
 grep -q "import ok" "$SHOTS/stdout.txt" || { echo "$GAME: import failed"; RESULT=1; }
 
 RESULT=${RESULT:-0}
-if [ $RESULT = 0 ]; then
+# The player leaves the game from its menu and opens it again from the Library:
+# on iPhone the same Ruby runs every start. A is pressed, so the game gets past
+# its title. Nello's iPad closed the app here (26/12): no test had done it.
+if [ $RESULT = 0 ] && { [ -z "${QA_ONLY:-}" ] || [[ " $QA_ONLY " == *" reopen "* ]]; } && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
+  TIMES=${REOPEN_TIMES:-6}
+  step "leave and open again, $TIMES times"
+  xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
+  SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME_PATH" SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=$TIMES \
+  SIMCTL_CHILD_RETRODEX_TEST_RPG_EXIT=${REOPEN_SECONDS:-35} SIMCTL_CHILD_RETRODEX_TEST_PRESS_A=9999 \
+  SIMCTL_CHILD_MallocScribble=1 SIMCTL_CHILD_MallocPreScribble=1 \
+    xcrun simctl launch --stdout="$SHOTS/reopen.txt" --stderr="$SHOTS/reopen-err.txt" "$DEVICE" $APP
+  ENDS=0
+  for i in $(seq 1 $((TIMES * 20))); do
+    sleep 5
+    ENDS=$(cat "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt" 2>/dev/null | grep -c "\[Retrodex\] game ended")
+    [ "$ENDS" -ge "$TIMES" ] && break
+    pgrep -f "Retrodex.app/Retrodex" >/dev/null || break
+  done
+  echo "$GAME: opened and left $ENDS of $TIMES times"
+  # A game that stops with an error can still be left: it is a failure too.
+  if "$(dirname "$0")/game_errors.sh" "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt"; then
+    echo "$GAME: stopped with an error"; RESULT=1
+  fi
+  if [ "$ENDS" -lt "$TIMES" ]; then
+    RESULT=1
+    pgrep -f "Retrodex.app/Retrodex" >/dev/null && echo "$GAME: stuck while opening it again" || echo "$GAME: the app closed while opening it again"
+    tail -60 "$SHOTS/reopen.txt" "$SHOTS/reopen-err.txt"
+    sleep 20 # the crash report is written a little later
+  fi
+  xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
+  endstep
+fi
+if [ $RESULT = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
   step "compatibility check (maps, battles, menus, sounds, images)"
   mkdir -p "$OUT/qa"
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.
   if grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
-    echo "GBA/DS game: checked in the step above"
+    python3 "$(dirname "$0")/handheld.py" "$GAME" "$SHOTS" || RESULT=1
     if [ -f "$DATA/tmp/$GAME-test.tar" ]; then bash engine/ios/test/emu_play.sh "$GAME" "$GAME_PATH" "$DATA" "$OUT/play" || RESULT=1; fi
   else
     xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/qa-app.log" 2>&1 &
@@ -119,10 +161,10 @@ if [ $RESULT = 0 ]; then
     rm -f "$OUT/qa-app.log"
     echo "--- problems"; cat "$OUT/qa/problems.txt" 2>/dev/null || echo none
     # What the artifact holds, also in the job log: errors, the flight speed.
-    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt; do
-      [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -60 "$f"; }
+    for f in "$OUT"/qa/*/errors.txt "$OUT"/qa/*/flight.txt "$OUT"/qa/*/gsave.txt "$OUT"/qa/*/speed.txt "$OUT"/qa/*/walk.txt "$OUT"/qa/*/battle.txt "$OUT"/qa/battle/play.txt "$OUT"/qa/battle/fatal.txt "$OUT"/qa/speed/fatal.txt; do
+      [ -f "$f" ] && { echo "--- $(basename "$(dirname "$f")")/$(basename "$f")"; head -${QA_LINES:-60} "$f"; }
     done
-    find "$OUT/qa" -name 'flight_*.png' | while read -r png; do
+    find "$OUT/qa" \( -name 'flight_*.png' -o -name 'speed_*.png' \) | while read -r png; do
       sips -s format jpeg -s formatOptions 50 -Z 480 "$png" --out /tmp/qa-shot.jpg >/dev/null 2>&1 && \
         echo "picture $(basename "$png" .png): $(base64 < /tmp/qa-shot.jpg | tr -d '\n')"
     done

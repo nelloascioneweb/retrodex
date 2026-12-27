@@ -12,6 +12,8 @@ public class RetrodexEngineModule: Module {
 
     OnCreate {
       RetrodexPaths.prepare()
+      RetrodexEngineLog.keepLastRun()
+      RetrodexCrashes.shared.start()
       RetrodexEngineModule.current = self
       RetrodexInGameMenu.observe()
       // Automatic tests on the simulator: start a game without touching the
@@ -36,6 +38,10 @@ public class RetrodexEngineModule: Module {
             testLog("[retrodex] game zip: inner=\(String(describing: gp["inner"] ?? nil)) kind=\(gi["kind"] ?? "") files=\(gi["files"] ?? "")")
             let path = try RetrodexEngineModule.importAny(uri: gameUri, name: gameName) { _, _, _ in }
             RetrodexImport.release(gameUri)
+            let began = Date()
+            if try RetrodexEngineModule.openArchive(path, progress: { _, _ in }) {
+              testLog("[retrodex] archive ok: opened in \(Int(Date().timeIntervalSince(began))) s")
+            }
             testLog("[retrodex] import ok: \(path)")
             imported = path
             if parts.count > 1 {
@@ -52,17 +58,42 @@ public class RetrodexEngineModule: Module {
             testLog("[retrodex] import failed: \(item): \(error)")
           }
         }
+        // RETRODEX_TEST_UPRIGHT: as with "Upright" chosen in the Settings.
+        if env["RETRODEX_TEST_UPRIGHT"] != nil { RetrodexGameLauncher.upright = true }
+        // RETRODEX_TEST_PAD_FORGET: every button back where the app puts it.
+        // In a start of its own: a place forgotten and saved again the same
+        // within one start was not kept (pad.sh, the page of the Settings).
+        if env["RETRODEX_TEST_PAD_FORGET"] != nil {
+          let kept = UserDefaults.standard
+          for key in kept.dictionaryRepresentation().keys where key.hasPrefix("retrodex.pad.") { kept.removeObject(forKey: key) }
+          testLog("[retrodex] pad places forgotten")
+        }
+        // RETRODEX_TEST_PAD_SETUP = "rpg", "gba" or "ds": "Button and screen
+        // layout" as the Settings open it, once the app is up.
+        if let kind = env["RETRODEX_TEST_PAD_SETUP"], !kind.isEmpty {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            let opened = RetrodexEmulator.openPadSetup(kind, upright: RetrodexGameLauncher.upright, completion: nil)
+            testLog("[retrodex] pad setup \(kind): \(opened ? "opened" : "refused")")
+          }
+        }
         if let auto = env["RETRODEX_AUTOPLAY"], !auto.isEmpty {
-          // "@imported" = the game just imported above.
-          let game = auto == "@imported" ? (imported ?? "") : RetrodexPaths.resolveGame(auto)
+          // "@imported" = the game just imported above. Several games, one per
+          // line, are started in turn.
+          let games = auto == "@imported" ? [imported ?? ""]
+            : auto.split(separator: "\n").map { RetrodexPaths.resolveGame(String($0)) }
           DispatchQueue.main.async {
-            RetrodexEngineModule.autoplay(game, times: Int(env["RETRODEX_AUTOPLAY_TIMES"] ?? "") ?? 1)
+            RetrodexEngineModule.autoplay(games, times: Int(env["RETRODEX_AUTOPLAY_TIMES"] ?? "") ?? 1)
           }
         }
       }
     }
 
     Function("getGamesDirectory") { RetrodexPaths.games.path }
+
+    // Where the engine keeps the saves and the settings of a game (src/lib/spare-sound).
+    Function("saveFolder") { (gamePath: String) -> String in
+      try RetrodexPaths.saveDir(for: URL(fileURLWithPath: gamePath)).path
+    }
 
     Function("isEngineInstalled") { true }
 
@@ -72,11 +103,7 @@ public class RetrodexEngineModule: Module {
 
     Function("listGames") { () -> [[String: String]] in
       let fm = FileManager.default
-      let dirs = (try? fm.contentsOfDirectory(at: RetrodexPaths.games, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-      return dirs
-        .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-        .sorted { $0.lastPathComponent.lowercased() < $1.lastPathComponent.lowercased() }
-        .compactMap { RetrodexImport.findGameFolder($0) }
+      return RetrodexImport.installedGames()
         .compactMap { dir -> [String: String]? in
           let ini = dir.appendingPathComponent("Game.ini")
           let meta = RetrodexImport.readMeta(dir)
@@ -147,6 +174,20 @@ public class RetrodexEngineModule: Module {
       RetrodexReports.save(json)
     }
 
+    // The choice in the Settings, told before each start.
+    Function("setUpright") { (on: Bool) in
+      RetrodexGameLauncher.upright = on
+    }
+
+    // "Button and screen layout" from the Settings: the page a game's menu
+    // opens, for the games of a kind ("rpg", "gba", "ds"), with no game running.
+    // `language`: the app's, which the page reads as a game's menu does
+    // (RETRODEX_LANG). A game sets it when it starts, and none may have yet.
+    Function("openPadSetup") { (kind: String, upright: Bool, language: String) in
+      RetrodexGameLauncher.setEngineEnv("RETRODEX_LANG", value: language)
+      DispatchQueue.main.async { _ = RetrodexEmulator.openPadSetup(kind, upright: upright, completion: nil) }
+    }
+
     Function("launchGame") { (path: String) in
       try RetrodexEngineModule.startGame(path: path)
     }
@@ -180,6 +221,14 @@ public class RetrodexEngineModule: Module {
     AsyncFunction("applyPatch") { (uri: String, name: String, size: Double, gamePath: String) -> Int in
       try RetrodexEngineModule.applyAny(uri: uri, name: name, gamePath: gamePath) { done, total, files in
         self.sendEvent("onExtractProgress", ["path": uri, "done": Double(done), "total": Double(total), "files": files])
+      }
+    }
+
+    // Takes the files out of an archive only the game's own program reads
+    // (RetrodexVoidArchive). False when the game has none.
+    AsyncFunction("openArchive") { (gamePath: String) -> Bool in
+      try RetrodexEngineModule.openArchive(gamePath) { done, total in
+        self.sendEvent("onExtractProgress", ["path": gamePath, "done": Double(done), "total": Double(total), "files": 0])
       }
     }
 
@@ -339,8 +388,8 @@ public class RetrodexEngineModule: Module {
     let meta = RetrodexImport.readMeta(game)
     return RetrodexCloudSaves(
       game: game,
-      saves: RetrodexPaths.saveDir(for: game),
-      backups: RetrodexPaths.saveBackups(for: game),
+      saves: try RetrodexPaths.saveDir(for: game),
+      backups: try RetrodexPaths.saveBackups(for: game),
       handheld: RetrodexHandheld.isHandheldGame(game),
       installedAt: max((meta["importedAt"] as? Double) ?? 0, (meta["patchedAt"] as? Double) ?? 0))
   }
@@ -385,11 +434,11 @@ public class RetrodexEngineModule: Module {
     return info
   }
 
-  static func autoplay(_ path: String, times: Int) {
-    guard times > 0 else { return }
+  static func autoplay(_ games: [String], times: Int) {
+    guard times > 0, let path = games.first else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
       NSLog("[Retrodex] autoplay %@ (%d left)", path, times)
-      try? startGame(path: path) { autoplay(path, times: times - 1) }
+      try? startGame(path: path) { autoplay(Array(games.dropFirst()) + [path], times: times - 1) }
     }
   }
 
@@ -402,6 +451,8 @@ public class RetrodexEngineModule: Module {
   }
 
   static func importAny(uri: String, name: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> String {
+    // Those of before keep their saves, whatever the new one is called.
+    try RetrodexPaths.saveFolders.settle()
     if let rom = try RetrodexHandheld.importRom(uri: uri, pickedName: name, progress: progress) { return rom }
     let folder = RetrodexImport.folder(uri: uri, pickedName: name)
     let old = RetrodexImport.findGameFolder(folder)
@@ -411,9 +462,30 @@ public class RetrodexEngineModule: Module {
     if old == nil {
       let saves = try cloudSaves(path)
       saves.installed([])
-      if !RetrodexImport.othersWithSaves(of: URL(fileURLWithPath: path), top: folder) { try saves.shelve() }
+      let game = URL(fileURLWithPath: path)
+      if RetrodexPaths.saveFolders.isOwn(game) { try saves.shelve() }
+      // Without them the game is installed all the same, and the other one keeps its saves.
+      do { try offerSavesOfOtherVersion(game) } catch { NSLog("[Retrodex] saves of the other version not offered: %@", "\(error)") }
     }
     return path
+  }
+
+  /// [game] is another version of one that stays installed (same folder name
+  /// inside, and same title if that is just "Game"): its saves are offered as
+  /// a safety copy.
+  private static func offerSavesOfOtherVersion(_ game: URL) throws {
+    func title(_ g: URL) -> String? { RetrodexPaths.readTitle(g.appendingPathComponent("Game.ini")) }
+    let any = game.lastPathComponent.lowercased() != "game", name = title(game)
+    let own = game.standardizedFileURL.path
+    let others = try RetrodexImport.installedGames()
+      .filter {
+        $0.standardizedFileURL.path != own && $0.lastPathComponent == game.lastPathComponent
+          && !RetrodexHandheld.isHandheldGame($0) && (any || title($0) == name)
+      }
+      .map { try cloudSaves($0.path).list() }
+      .filter { !$0.isEmpty }
+    func last(_ saves: [RetrodexCloudSaves.Item]) -> Double { saves.map(\.mtime).max() ?? 0 }
+    if let newest = others.max(by: { last($0) < last($1) }) { try cloudSaves(game.path).offer(newest) }
   }
 
   static func applyAny(uri: String, name: String, gamePath: String, progress: @escaping (Int64, Int64, Int) -> Void) throws -> Int {
@@ -423,6 +495,19 @@ public class RetrodexEngineModule: Module {
         return try RetrodexHandheld.applyRomPatch(uri: uri, pickedName: name, game: game, progress: progress)
       }
       return try RetrodexImport.applyPatch(uri: uri, pickedName: name, gamePath: gamePath, progress: progress)
+    }
+  }
+
+  static func openArchive(_ gamePath: String, progress: (Int64, Int64) -> Void) throws -> Bool {
+    let game = URL(fileURLWithPath: gamePath)
+    guard RetrodexHandheld.isGameDir(game) else {
+      throw Exception(name: "ERR_NO_GAME", description: "Not a game: \(gamePath)", code: "ERR_NO_GAME")
+    }
+    if RetrodexHandheld.isHandheldGame(game) || !RetrodexVoidArchive.isThere(game) { return false }
+    do {
+      return try keepingSaves(game) { try RetrodexVoidArchive.unpack(game, progress: progress) }
+    } catch let e as RetrodexVoidArchive.Stop {
+      throw Exception(name: e.code, description: e.message, code: e.code)
     }
   }
 
@@ -464,8 +549,9 @@ public class RetrodexEngineModule: Module {
       RetrodexImport.writeMeta(dir) { $0["namesComposed"] = true }
     }
     RetrodexPaths.installEngineFiles()
-    let saves = RetrodexPaths.saveDir(for: dir)
+    let saves = try RetrodexPaths.saveDir(for: dir)
     RetrodexInGameMenu.gamePath = dir.path
+    RetrodexEngineLog.begin(game: RetrodexInGameMenu.gamePath ?? "")
     RetrodexGameLauncher.setEngineEnv("RETRODEX_SAVE_DIR", value: saves.path)
     RetrodexAppDelegateSubscriber.gameRunning = true
     let started = RetrodexGameLauncher.launchGame(atPath: dir.path) { _ in
@@ -504,17 +590,21 @@ enum RetrodexPaths {
     return (RetrodexImport.findGameFolder(dir) ?? dir).path
   }
 
-  static func saveDir(for game: URL) -> URL {
+  static var saveFolders: RetrodexSaveFolders {
+    RetrodexSaveFolders(root: support, gameRoot: games) { RetrodexImport.installedGames() }
+  }
+
+  static func saveDir(for game: URL) throws -> URL {
     let dir = support.appendingPathComponent("saves", isDirectory: true)
-      .appendingPathComponent(game.lastPathComponent, isDirectory: true)
+      .appendingPathComponent(try saveFolders.of(game), isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
   }
 
   /// Copies of the saves replaced by a cloud save.
-  static func saveBackups(for game: URL) -> URL {
+  static func saveBackups(for game: URL) throws -> URL {
     support.appendingPathComponent("save-backups", isDirectory: true)
-      .appendingPathComponent(game.lastPathComponent, isDirectory: true)
+      .appendingPathComponent(try saveFolders.of(game), isDirectory: true)
   }
 
   /// Copies the preload script and rbconfig.rb from the app bundle and tells
@@ -618,7 +708,9 @@ enum RetrodexInGameMenu {
           "game_path": path,
           "extra": note.userInfo?["extra"] as? [String: Any] ?? [:],
         ]
-        if let log = note.userInfo?["log"] as? String, !log.isEmpty { report["log_tail"] = String(log.suffix(8000)) }
+        // GBA/DS bring their own log, an RPG game has the engine's.
+        let log = note.userInfo?["log"] as? String ?? RetrodexEngineLog.tail()
+        if !log.isEmpty { report["log_tail"] = String(log.suffix(8000)) }
         if let data = try? JSONSerialization.data(withJSONObject: report), let json = String(data: data, encoding: .utf8) {
           RetrodexReports.save(json)
         }
@@ -652,6 +744,9 @@ enum RetrodexReports {
     let machine = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     var extra = report["extra"] as? [String: Any] ?? [:]
     extra["ios_model"] = machine
+    // Both slow the processor down: a slow game may be only that.
+    extra["low_power"] = ProcessInfo.processInfo.isLowPowerModeEnabled
+    extra["thermal"] = ProcessInfo.processInfo.thermalState.rawValue
     report["extra"] = extra
     guard let data = try? JSONSerialization.data(withJSONObject: report) else { return }
     let fm = FileManager.default
@@ -678,6 +773,55 @@ enum RetrodexReports {
   }
 }
 
+/// The engine's last log lines (engine/ios/patches/0110), for the reports.
+enum RetrodexEngineLog {
+  private static let lock = NSLock()
+  private static var lines: [String] = []
+
+  static func add(_ line: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    lines.append(String(line.prefix(1000)))
+    try? disk?.write(contentsOf: Data((line.prefix(1000) + "\n").utf8))
+    if lines.count > 400 { lines.removeFirst(200) }
+  }
+
+  static func tail() -> String {
+    lock.lock()
+    defer { lock.unlock() }
+    return lines.joined(separator: "\n")
+  }
+
+  // The same lines on disk, for a crash: the next start finds them.
+  private static var file: URL { RetrodexPaths.support.appendingPathComponent("engine-log.txt") }
+  private static var disk: FileHandle?
+  private(set) static var lastRun: (game: String, log: String)?
+
+  /// A new game: its path is the file's first line.
+  static func begin(game: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    lines = []
+    try? disk?.close()
+    try? Data((game + "\n").utf8).write(to: file)
+    disk = try? FileHandle(forWritingTo: file)
+    _ = try? disk?.seekToEnd()
+  }
+
+  /// At the start of the app, before a game writes a new log.
+  static func keepLastRun() {
+    guard let text = try? String(decoding: Data(contentsOf: file), as: UTF8.self),
+          let end = text.firstIndex(of: "\n") else { return }
+    lastRun = (String(text[..<end]), String(text[text.index(after: end)...].suffix(20000)))
+  }
+}
+
+/// Called by the engine, from any of its threads, for each line of its log.
+@_cdecl("RetrodexOnLog")
+func retrodexOnLog(_ line: UnsafePointer<CChar>?) {
+  if let line { RetrodexEngineLog.add(String(cString: line)) }
+}
+
 /// Called by the engine (engine/ios/patches/0108) when it shows an error
 /// dialog, e.g. a Ruby exception that stops the game: saved as a report like
 /// the Android engine's dialogs (ErrorReports.saveEngineMessage).
@@ -690,6 +834,8 @@ func retrodexOnMessageBox(_ flags: Int32, _ message: UnsafePointer<CChar>?) {
     "message": text,
   ]
   if let path = RetrodexInGameMenu.gamePath { report["game_path"] = path }
+  let log = RetrodexEngineLog.tail()
+  if !log.isEmpty { report["log_tail"] = String(log.suffix(8000)) }
   guard let data = try? JSONSerialization.data(withJSONObject: report),
         let json = String(data: data, encoding: .utf8) else { return }
   RetrodexReports.save(json)

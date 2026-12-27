@@ -2,7 +2,7 @@
 # Tries the finished player with free test programs: play, save, save states,
 # going on from where the player left, touch screen, patches.
 #   try.sh PLAYER ROMS WORK
-# ROMS holds slow-save.gba (slow-save.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
+# ROMS holds slow-save.gba (slow-save.s), flash-bank.gba (flash-bank.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
 # (engine/ios/test/handheld/ds) with a.xdelta, which adds "hello world" to it. The pictures stay in WORK.
 set -euo pipefail
 player=$1 roms=$2 work=$3
@@ -64,6 +64,17 @@ grep -q "normal start" "$work/gba-old-2.log" || fail "a point of before hid a la
 play gba-slow gba slow-save.gba "wait 150;quit"
 [ "$(tr -dc Z <"$work/sàve ñ gba-slow-save/game.sav" | wc -c)" -eq 300 ] || fail "half a save"
 
+# 128 KB flash (FireRed and the games made from it): a state saved and loaded while
+# the game writes its save in the second half keeps writing there, never in the first.
+play gba-flash gba flash-bank.gba "wait 120;key Escape;wait 5;key Down;key Return;wait 5;key Right;key Return;wait 20;wait 100;key Escape;key Down;key Down;key Return;wait 5;key Return;wait 400;quit"
+python3 - "$work/sàve ñ gba-flash-bank/game.sav" <<'PY' || fail "a save state sent the flash save to the wrong half"
+import sys
+b = open(sys.argv[1], "rb").read()
+first = sum(x != 0xFF for x in b[:0x10000]); second = b[0x10000:0x10000 + 300].count(0x5A)
+print("flash: %d bytes of %d, first half %d changed, second half %d of 300" % (len(b), 0x20000, first, second))
+sys.exit(len(b) != 0x20000 or first or second != 300)
+PY
+
 play gba-4 gba hello.gba "wait 60;key Escape;wait 5;shot $work/menu.png;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;shot $work/load.png;key Return;wait 10;shot $work/loaded.png;quit"
 s="$work/sàve ñ gba-hello"
 [ -s "$s/state-2.state" ] && [ -s "$s/state-2.png" ] || fail "no save state"
@@ -96,11 +107,16 @@ fast() { # name system rom least-fps
 fast gba-fast gba hello.gba 150
 fast nds-fast nds RetrodexDS.nds 61
 
-# The first time the page of the controls is over the game: its button starts it, F1 shows it again.
-play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 20;shot $work/first-game.png;key F1;wait 5;shot $work/first-again.png;key F1;wait 20;shot $work/first-back.png;quit" --keys first
-cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the controls"
-! cmp -s "$work/first-keys.png" "$work/first-game.png" || fail "the controls do not go away"
-cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the controls"
+# The first time the page of the controls is over the game: its button starts it. Then F1 is the
+# panel, the small panel, nothing: over the game, which goes on and gets the keys.
+play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 1300;shot $work/first-game.png;key F1;wait 5;shot $work/panel.png;down W;wait 5;shot $work/panel-lit.png;up W;key F1;wait 5;shot $work/panel-small.png;key F1;wait 5;shot $work/reminder.png;wait 1000;shot $work/first-back.png;quit" --keys first
+different() { for a in "${@:2}"; do ! cmp -s "$work/$1.png" "$work/$a.png" || fail "$1 and $a are the same picture"; done; }
+different first-game first-keys panel panel-small reminder
+different panel first-keys panel-lit panel-small
+cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the panel"
+play panel-ds nds RetrodexDS.nds "size 1100 620;wait 60;key F1;wait 5;shot $work/panel-ds.png;down C;wait 60;shot $work/panel-ds-lit.png;up C;key F1;wait 5;shot $work/panel-ds-small.png;size 400 600;wait 60;shot $work/panel-ds-narrow.png;quit"
+play panel-pad gba hello.gba "wait 60;pad on;wait 20;key F1;wait 5;shot $work/panel-pad.png;key F1;wait 5;key F1;wait 5;shot $work/panel-pad-again.png;quit"
+different panel-pad panel panel-small
 play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
 
 # "Report a problem" in the menu: one line for the app, with the console and the ROM's name.

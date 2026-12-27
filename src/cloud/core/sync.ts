@@ -418,6 +418,7 @@ export class Sync {
   }
 
   // ---------- what the screens call ----------
+  // [skipped]: once it says true (the player gave up waiting) nothing more is written here.
 
   /** Resolves when no save of this game is being written: only then the game may start. */
   async written(path: string): Promise<void> {
@@ -429,6 +430,17 @@ export class Sync {
     await this.ready();
     const l = await this.look(game);
     return l.files.length ? null : (this.entry(l.slot) ?? null);
+  }
+
+  /** Like [away], or else the save of another version of the game that the player would be asked about (no network). */
+  async elsewhere(game: SyncGame): Promise<{ cloud: CloudSave; version?: string } | null> {
+    await this.ready();
+    const l = await this.look(game);
+    if (l.files.length) return null;
+    const own = this.entry(l.slot);
+    if (own) return { cloud: own };
+    const other = this.other(l);
+    return other ? { cloud: other, version: versionLabel(l.info) } : null;
   }
 
   /** The later save that the cloud has for a game, from what is already known (no network). */
@@ -514,30 +526,30 @@ export class Sync {
   }
 
   /** The player takes the cloud's save; the one of this device becomes a previous version. */
-  takeCloud(game: SyncGame): Promise<void> {
+  takeCloud(game: SyncGame, skipped?: () => boolean): Promise<void> {
     return this.alone(game.path, async () => {
       await this.refresh();
       const l = await this.look(game);
       const e = this.entry(l.slot);
-      if (!e) return;
+      if (!e) throw new CloudError(404, 'gone');
       if (l.files.length && setHash(e.files) !== l.hash) await this.archive(game, l);
-      await this.take(game, l, e);
+      await this.take(game, l, e, skipped);
     });
   }
 
   /** The player goes on with another playthrough here; the one of this device stays in the cloud, in its own place. */
-  takeMatch(game: SyncGame, slot: string): Promise<void> {
+  takeMatch(game: SyncGame, slot: string, skipped?: () => boolean): Promise<void> {
     return this.alone(game.path, async () => {
       await this.refresh();
       const e = this.entry(slot);
-      if (!e) return;
+      if (!e) throw new CloudError(404, 'gone');
       const l = await this.look(game);
       if (l.files.length && l.slot !== slot) {
         const state = this.stateOf(l);
         if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick')) await this.archive(game, l);
       } else if (l.files.length && setHash(e.files) !== l.hash) await this.archive(game, l);
       const ignore = [...new Set([...l.memory.ignore, l.slot])].filter((s) => s !== slot);
-      await this.take(game, { ...l, memory: { ...l.memory, ignore } }, e);
+      await this.take(game, { ...l, memory: { ...l.memory, ignore } }, e, skipped);
     });
   }
 
@@ -551,18 +563,18 @@ export class Sync {
   }
 
   /** The player opens the save of another version with this one. The original stays as it is. */
-  takeVersion(game: SyncGame, slot: string): Promise<void> {
+  takeVersion(game: SyncGame, slot: string, skipped?: () => boolean): Promise<void> {
     return this.alone(game.path, async () => {
       await this.refresh();
       const from = this.entry(slot);
-      if (!from) return;
+      if (!from) throw new CloudError(404, 'gone');
       let l = await this.look(game);
       if (l.files.length) {
         const state = this.stateOf(l);
         if (state === 'pick' || (state === 'wait' && (await this.upload(game, l)) === 'pick')) await this.archive(game, l);
       }
       l = await this.look(game);
-      await this.download(game.path, from.files);
+      await this.download(game.path, from.files, skipped);
       l = { ...(await this.look(game)), memory: { ...l.memory, playMs: from.playMs } };
       await this.upload(game, l, this.entry(l.slot)?.rev ?? 0);
     });

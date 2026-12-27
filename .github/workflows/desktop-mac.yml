@@ -36,8 +36,34 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # GitHub has few Macs, and most pushes only correct a game (the preload and
+  # its tests) or the phones' own code: on a branch those do not take a Mac.
+  # The preload has its own tests (preload-test.yml), and main builds always.
+  needed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.look.outputs.mac }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: look
+        run: |
+          MAC=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ] && git fetch -q origin main; then
+            # All that the branch changes, not only this push: an earlier push may have been cancelled.
+            CHANGED=$(git diff --name-only origin/main...HEAD -- desktop src modules .github/workflows/desktop-mac.yml .github/scripts/last-build.sh |
+              grep -vE '^modules/retrodex-engine/(test/[^/]+\.rb$|ios/|android/src/main/(java|res)/|android/src/main/assets/retrodex/win32_wrap\.rb$|android/build\.gradle$)' || true)
+            [ -n "$CHANGED" ] || MAC=false
+            echo "For the Mac app this branch changes: ${CHANGED:-nothing}"
+          fi
+          echo "mac=$MAC" >> "$GITHUB_OUTPUT"
+
   # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
   mac:
+    needs: needed
+    if: needs.needed.outputs.mac == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 90
     defaults:

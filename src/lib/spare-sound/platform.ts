@@ -2,7 +2,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import { getGamesDirectory } from '../../../modules/retrodex-engine';
+import { getGamesDirectory, saveFolder } from '../../../modules/retrodex-engine';
 import { type Disk, needsSpare, SPARE_SOUND, setSpare } from './core';
 
 const uri = (path: string) => 'file://' + path.split('/').map(encodeURIComponent).join('/');
@@ -60,7 +60,7 @@ export async function get(): Promise<void> {
 
 /** Right before a game starts. */
 export function prepare(game: string): void {
-  const saves = base() + '/saves/' + game.split('/').filter(Boolean).pop();
+  const saves = saveFolder(game) ?? base() + '/saves/' + game.split('/').filter(Boolean).pop();
   // Old Android versions kept all saves together: the first start of a game
   // takes them, as long as its own folder is not there yet (installSaveDir).
   if (

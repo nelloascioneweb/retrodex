@@ -78,6 +78,13 @@ jobs:
           for p in engine/patches/*.patch engine/ios/patches/*.patch; do
             echo "Applying $p"; git -C mkxp-z apply --verbose "$GITHUB_WORKSPACE/$p"
           done
+      - name: Smooth movement on a map of sprites
+        run: |
+          # All that belongs to the map moves together in the pictures in between
+          # (engine/ios/test/motion). The old way has to fail, or the test sees nothing.
+          c++ -std=c++14 -Wall -I mkxp-z/src/display engine/ios/test/motion/tiles.cpp -o motion-tiles
+          ./motion-tiles
+          if ./motion-tiles own; then echo "the test no longer sees the fault"; exit 1; fi
       - name: Restore dependency cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

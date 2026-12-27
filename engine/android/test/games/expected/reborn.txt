@@ -1,0 +1,60 @@
+= fix: Reborn: phone buttons ready, Y = turbo
+= fix: RPG_Sprite.rb: characters in tall grass drawn once
+= fix: Reborn: hold B to run: changed
+= fix: Messages.rb: command window closes its message state
+= fix: Reborn: A confirms typed text: changed
+= fix: Reborn: typing help names A and B: changed
+= fix: Reborn: B cancels typed text: changed
+= fix: Reborn: A and B in free text: changed
+= fix: Scene_Intro.rb: delete save data with Down + B + L
+= fix: Reborn: X/START menu, L quick save, R items: changed
+= fix: Battle_Move.rb: damage with a defense of 0
+= fix: Battle_AI.rb: damage with a defense of 0
+= fix: Reborn: Field Notes on X/START, PULSE Dex on SELECT (battle menu): changed
+= fix: Reborn: Field Notes on X/START (moves): changed
+= fix: Reborn: Field Notes on X/START, PULSE Dex on SELECT (inspect): script differs ("if Input.trigger?(Input::Y) && canCheckFieldApp?(f" not found), left as it is
+= fix: Field.rb: dark of the caves ready to be painted only when it changes
+= fix: Reborn: Move entry in the Bag: changed
+= fix: MinigameVoltorbFlip.rb: Voltorb Flip notes on X/START
+= fix: Reborn: phone controls page: changed
+= fix: Reborn: update check only with openssl: changed
+= fix: Discord is not available on Android: rich presence off
+= step: start: the page of the controls opens and closes
+= fix: Reborn: opening choice is now Phone controls
+= step: start: from the title to the first map
+= fix: dark of the caves painted only when it changes
+= step: maps: 40 of 40 seen
+= step: maps: few or no pictures all black
+= step: save: done
+= fix: TilemapXP.rb: map ground ready to be drawn a row at a time
+= text: then press the C key\.: used
+= text: pressing Q or(\s+)W in battle: used
+= text: Controls can be reconfigured from the menu or by(\s+)pressin: used
+= text: in battle by pressing S\.: used
+= text: press D in battle to access: used
+= text: you can press Control in battle to toggle: used
+= text: \(Press C / Enter / Space\): finds nothing
+= step: texts: 11 in the maps still name a key of a PC
+= step: texts: 35 in the files still name a key of a PC
+= step: texts: 1 in the scripts still name a key of a PC
+= step: reopen: the save goes on from where it was
+= step: play wild_RATTATA: done
+= step: play wild_GYARADOS: done
+~ step: play trainer_0: not finished in its time
+~ step: play trainer_1: not finished in its time
+= step: play menu_0: done
+= step: play menu_1: done
+= step: play menu_2: done
+= step: play menu_3: done
+= step: play menu_4: done
+= step: play menu_5: done
+= step: play menu_6: done
+= step: play menu_7: done
+= step: play menu_8: done
+= step: play mart: done
+= step: play map: done
+= step: play pc: done
+~ step: play name: not finished in its time
+~ step: play egg: not finished in its time
+= step: play evo: done
+= step: play: few or no pictures all black

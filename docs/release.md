@@ -1,5 +1,6 @@
-0.2.21
+0.2.23
 
-- Giochi DS sul telefono: sposta, ingrandisci e inverti i due schermi. Apri il menu e tocca "Posizione tasti e schermo".
-- In verticale gli schermi DS partono più in basso, sotto la fotocamera.
-- Giochi GBA e DS: gioca a velocità 2x o 3x.
+- Giochi RPG Maker: il tasto "1x" per giocare a 2x o 3x ora c'è anche nei giochi che hanno già una loro velocità.
+- Sposta tasti e schermo dalle Impostazioni, senza avviare un gioco.
+- Corretti i giochi che si chiudevano senza internet, come GS Vitro.
+- L'app conta in forma anonima quanto sono fluidi i giochi, per correggere quelli lenti. Si spegne nelle Impostazioni.

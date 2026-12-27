@@ -7,11 +7,20 @@ system=$1
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 set -a; . "$repo/emulators/versions.env"; . "$repo/engine/handheld/versions.env"; set +a
 
+# The same corrections as on the phones: emulators/patches/<name>/*.patch
+fix() {
+  local p
+  for p in "$repo/emulators/patches/$1"/*.patch; do
+    [ -e "$p" ] || continue
+    echo "Applying $p"; git -C "src/$1" apply "$p" || exit 1
+  done
+}
+
 get() { # name repo ref
   [ -d "src/$1" ] && return
   for i in 1 2 3; do
     git init -q "src/$1" && git -C "src/$1" fetch -q --depth 1 "$2" "$3" && git -C "src/$1" checkout -q FETCH_HEAD &&
-      git -C "src/$1" submodule update --init --recursive --depth 1 -q && return
+      git -C "src/$1" submodule update --init --recursive --depth 1 -q && { fix "$1"; return; }
     rm -rf "src/$1"; sleep 15
   done
   return 1

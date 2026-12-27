@@ -1,0 +1,31 @@
+Retrodex (iOS): the engine's log lines also go to the app, for the reports.
+
+diff --git a/src/util/debugwriter.h b/src/util/debugwriter.h
+index da12825..e83040e 100644
+--- a/src/util/debugwriter.h
++++ b/src/util/debugwriter.h
+@@ -31,6 +31,13 @@
+ #endif
+ 
+ 
++#ifdef MKXPZ_BUILD_IOS
++/* Retrodex: the app keeps the last lines for the player's own reports ("Report
++ * a problem"), as logcat does on Android. Defined in the Expo module
++ * (RetrodexEngineModule.swift); weak so the engine links without it. */
++extern "C" void RetrodexOnLog(const char *line) __attribute__((weak));
++#endif
++
+ /* A cheap replacement for qDebug() */
+ 
+ class Debug
+@@ -65,6 +72,10 @@ public:
+ 		__android_log_write(ANDROID_LOG_DEBUG, "mkxp", buf.str().c_str());
+ #else
+ 		std::cerr << buf.str() << std::endl;
++#ifdef MKXPZ_BUILD_IOS
++		if (RetrodexOnLog)
++			RetrodexOnLog(buf.str().c_str());
++#endif
+ #endif
+ 	}
+ 

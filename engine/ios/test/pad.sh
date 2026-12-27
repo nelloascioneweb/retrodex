@@ -1,7 +1,11 @@
 #!/bin/bash
 # "Button layout" on a simulator: moves the on-screen buttons of an RPG Maker,
 # a GBA and a DS game (upright and on its side), and the two DS screens, with the pages' own test
-# script (RETRODEX_TEST_PAD), saves, and starts the game again.
+# script (RETRODEX_TEST_PAD), saves, and starts the game again. Then the RPG
+# Maker and the GBA game with the phone upright, the choice of the Settings
+# (RETRODEX_TEST_UPRIGHT): the picture above the buttons, moved too, and the
+# places of the phone on its side left as they were. Last, the same page opened
+# from the Settings, where no game runs.
 #   engine/ios/test/pad.sh <device> <name for the pictures>
 # Needs TestGame.zip and hb/ (see .github/workflows/ios-check.yml).
 APP=io.github.nelloascioneweb.retrodex
@@ -28,6 +32,16 @@ trial() {
   grep -q "pad test: $kind START back ok" "$log" && grep -q "pad test: $kind clashes 0" "$log" &&
     grep -Eq "pad test: $kind saved (.*;)?A:" "$log" && ! grep -q WRONG "$log" &&
     { [[ $kind != ds-* ]] || grep -Eq "pad test: $kind screens saved upper:.*;touch:" "$log"; } || { echo "::error::$NAME $kind: the buttons were not moved"; FAILED=1; }
+  [[ $kind != *-portrait || $kind == ds-* ]] && return
+  grep "upright test" "$log"
+  grep -q "upright test: start ok" "$log" && grep -q "pad test: $kind picture moved ok" "$log" &&
+    grep -Eq "pad test: $kind screens saved upper:" "$log" || { echo "::error::$NAME $kind: the game is not upright with its picture above the buttons"; FAILED=1; }
+}
+# What is kept on this simulator for a kind of layout.
+kept() {
+  xcrun simctl terminate "$DEVICE" $APP 2>/dev/null; sleep 2
+  python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb")).get(sys.argv[2], ""))' \
+    "$DATA/Library/Preferences/$APP.plist" "retrodex.pad.$1" 2>/dev/null
 }
 
 # The test game closes itself after 10 seconds: here it must stay.
@@ -37,6 +51,17 @@ xcrun simctl terminate "$DEVICE" $APP 2>/dev/null
 SIMCTL_CHILD_RETRODEX_TEST_FRAMES=6000 SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_MENU=9 xcrun simctl launch "$DEVICE" $APP
 for i in 1 2 3 4 5; do sleep 3; shot "rpg-again-$i"; done
 trial gba hb/arm.gba
+# Upright: other places, and those of the phone on its side stay.
+RPG=$(kept rpg); GBA=$(kept gba)
+trial rpg-portrait TestGame.zip SIMCTL_CHILD_RETRODEX_TEST_FRAMES=6000 SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1
+grep -q "upright test: turned ok" "$PWD/shots/pad-$NAME-rpg-portrait.txt" || { echo "::error::$NAME: an upright game turned with the phone"; FAILED=1; }
+# Another start: picture and buttons where they were left.
+xcrun simctl terminate "$DEVICE" $APP 2>/dev/null
+SIMCTL_CHILD_RETRODEX_TEST_FRAMES=6000 SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1 SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_MENU=9 xcrun simctl launch "$DEVICE" $APP
+for i in 1 2 3 4 5; do sleep 3; shot "rpg-portrait-again-$i"; done
+trial gba-portrait hb/arm.gba SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1
+[ -n "$RPG" ] && [ "$(kept rpg)" = "$RPG" ] && [ "$(kept gba)" = "$GBA" ] ||
+  { echo "::error::$NAME: playing upright changed the places of the phone on its side ($RPG / $(kept rpg), $GBA / $(kept gba))"; FAILED=1; }
 if [ -f hb/RetrodexDS.nds ]; then
   trial ds-portrait hb/RetrodexDS.nds
   trial ds-landscape hb/RetrodexDS.nds SIMCTL_CHILD_RETRODEX_TEST_TURN=1
@@ -53,5 +78,35 @@ if [ -f hb/RetrodexDS.nds ]; then
   grep "turn test" "$log"
   grep -q "turn test: done" "$log" && ! grep -q "turn test:.*WRONG" "$log" || { echo "::error::$NAME: the screens after a turn"; FAILED=1; }
 fi
+# "Button and screen layout" opened from the Settings, with no game running
+# (RETRODEX_TEST_PAD_SETUP): the same page over a sample picture, which saves
+# and gives the app back.
+#   setup <kind of games> <kind of layout it must save> [VAR=value...]
+setup() {
+  local games=$1 kind=$2; shift 2
+  local log="$PWD/shots/pad-$NAME-setup-$games.txt"
+  xcrun simctl terminate "$DEVICE" $APP 2>/dev/null; sleep 2
+  # The app forgets the places first, in a start of its own: what is kept at
+  # the end was saved by the page.
+  SIMCTL_CHILD_RETRODEX_TEST_PAD_FORGET=1 xcrun simctl launch "$DEVICE" $APP; sleep 8
+  [ -z "$(kept "${kind%%|*}")" ] || { echo "::error::$NAME: the places were not forgotten before the page of the Settings"; FAILED=1; }
+  env "$@" SIMCTL_CHILD_RETRODEX_TEST_PAD_SETUP="$games" xcrun simctl launch --stdout="$log" "$DEVICE" $APP
+  for i in $(seq -w 1 30); do
+    sleep 2; shot "setup-$games-$i"
+    grep -q "pad setup test: $games closed" "$log" 2>/dev/null && break
+  done
+  sleep 2; shot "setup-$games-closed"
+  grep -E "pad (setup )?test" "$log"
+  grep -q "pad setup test: $games open ok" "$log" && grep -q "pad setup test: $games closed ok" "$log" &&
+    grep -Eq "pad test: ($kind) saved (.*;)?A:" "$log" && ! grep -q WRONG "$log" ||
+    { echo "::error::$NAME: button and screen layout from the Settings, $games games"; FAILED=1; return; }
+  local saved; saved=$(sed -En "s/^pad test: ($kind) saved .*/\\1/p" "$log" | head -1)
+  [ -n "$(kept "$saved")" ] || { echo "::error::$NAME: nothing kept for $saved after the page of the Settings"; FAILED=1; }
+}
+setup rpg rpg
+setup gba gba-portrait SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1
+grep -q "pad test: gba-portrait picture moved ok" "$PWD/shots/pad-$NAME-setup-gba.txt" || { echo "::error::$NAME: the sample picture did not move"; FAILED=1; }
+# A DS game turns with the phone, whatever the Settings say: either way here.
+setup ds "ds-portrait|ds-landscape" SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1
 xcrun simctl terminate "$DEVICE" $APP 2>/dev/null
 [ -z "$FAILED" ]

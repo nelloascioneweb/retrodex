@@ -135,4 +135,17 @@
         app:bgDrawable="@drawable/gamepad_button_square"
         tools:ignore="ImageContrastCheck"
     />
+    <!-- The speed of the game, only where the preload has one (Gamepad.java). -->
+    <com.mkxpz.gamepad.GamepadButton
+        android:id="@+id/button_SPEED"
+        android:layout_width="@dimen/_52sdp"
+        android:layout_height="@dimen/_22sdp"
+        android:layout_below="@id/button_START"
+        android:layout_alignParentEnd="true"
+        android:layout_marginEnd="@dimen/_18sdp"
+        android:layout_marginTop="@dimen/_10sdp"
+        android:visibility="invisible"
+        app:bgDrawable="@drawable/gamepad_button_square"
+        tools:ignore="ImageContrastCheck"
+    />
 </RelativeLayout>

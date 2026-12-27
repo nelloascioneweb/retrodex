@@ -1,7 +1,10 @@
 #import "RetrodexGamepad.h"
+#import "RetrodexGameLauncher.h"
 #import "RetrodexPadEditor.h"
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#include <atomic>
 #include <math.h>
 #include <stdlib.h>
 
@@ -33,7 +36,7 @@ extern "C" int SDL_SendQuit(void);
 
 enum {
   kScanA = 4, kScanC = 6, kScanD = 7, kScanQ = 20, kScanW = 26, kScanX = 27, kScanZ = 29,
-  kScanF1 = 58, kScanRight = 79, kScanLeft = 80, kScanDown = 81, kScanUp = 82,
+  kScanF1 = 58, kScanScrollLock = 71, kScanRight = 79, kScanLeft = 80, kScanDown = 81, kScanUp = 82,
 };
 
 static const CGFloat kOpacity = 0.45;
@@ -97,6 +100,7 @@ static CGFloat RetrodexGameScale(CGSize size)
 @property (nonatomic, copy) NSString *label;
 @property (nonatomic) BOOL round;
 @property (nonatomic) BOOL pressed;
+@property (nonatomic) BOOL lit; // the speed button while the game goes faster
 @end
 
 @implementation RetrodexPadButton
@@ -124,22 +128,31 @@ static CGFloat RetrodexGameScale(CGSize size)
   [self setNeedsDisplay];
 }
 
+- (void)setLit:(BOOL)lit
+{
+  _lit = lit;
+  self.alpha = lit ? 0.9 : kOpacity;
+  [self setNeedsDisplay];
+}
+
 - (void)drawRect:(CGRect)rect
 {
+  UIColor *violet = [UIColor colorWithRed:91 / 255.0 green:63 / 255.0 blue:217 / 255.0 alpha:0.9];
+  UIColor *mint = [UIColor colorWithRed:124 / 255.0 green:1 blue:196 / 255.0 alpha:1];
   CGRect r = CGRectInset(self.bounds, 1.5, 1.5);
   UIBezierPath *shape = _round
     ? [UIBezierPath bezierPathWithOvalInRect:r]
     : [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:r.size.height / 2];
-  [[UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
+  [_lit && !_pressed ? violet : [UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
   [shape fill];
-  [[UIColor colorWithWhite:1 alpha:0.9] setStroke];
+  [_lit ? mint : [UIColor colorWithWhite:1 alpha:0.9] setStroke];
   shape.lineWidth = 2;
   [shape stroke];
 
   CGFloat size = _round ? r.size.height * 0.42 : r.size.height * 0.5;
   NSDictionary *attrs = @{
     NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold],
-    NSForegroundColorAttributeName: UIColor.whiteColor,
+    NSForegroundColorAttributeName: _lit ? mint : UIColor.whiteColor,
   };
   CGSize text = [_label sizeWithAttributes:attrs];
   [_label drawAtPoint:CGPointMake(CGRectGetMidX(r) - text.width / 2, CGRectGetMidY(r) - text.height / 2)
@@ -249,26 +262,61 @@ static CGFloat RetrodexGameScale(CGSize size)
 
 #pragma mark - Overlay
 
+@interface RetrodexGamepad ()
+// The picture of a game played upright moved: shows it there.
++ (void)placePicture;
+@end
+
 @interface RetrodexGamepadView : UIView
+// Upright: where the game's picture goes in this view; empty with the phone on its side.
+@property (nonatomic, readonly) CGRect picture;
+// From the Settings, where no game runs: see setupViewUpright:onClose:.
+- (instancetype)initForSetupUpright:(BOOL)upright onClose:(void (^)(void))onClose;
 @end
 
 @implementation RetrodexGamepadView {
   RetrodexPadDPad *_dpad;
-  RetrodexPadButton *_a, *_b, *_x, *_y, *_l, *_r, *_start, *_select;
+  RetrodexPadButton *_a, *_b, *_x, *_y, *_l, *_r, *_start, *_select, *_speed;
   UIButton *_menuButton;
   UIView *_scrim;
   UIView *_panel;
   retrodex::PadLayout _home; // the buttons where the app puts them
   CGRect _area;              // where _home is in this view
   RetrodexPadEditor *_editor; // open while the player moves the buttons
+  BOOL _hasSpeed;             // the preload has a speed for this game
+  BOOL _upright;              // the player holds the phone upright (the Settings)
+  double _shape;              // upright: how high the game's picture is, for one of width
+  retrodex::DsScreens _pictureHome; // upright: the picture where the app puts it, in _area
+  retrodex::DsScreens _placed;      // and where it is
+  UIImageView *_sample;             // from the Settings: a picture in place of the game
+  void (^_onSetupClose)(void);      // and what closes the page there
+  BOOL _setupWaited;                // the turn did not come: see layoutSubviews
 }
 
-- (instancetype)init
+- (instancetype)init { return [self initUpright:RetrodexGameLauncher.upright]; }
+
+// From the Settings (RetrodexGamepad setupViewUpright:onClose:): no game runs,
+// the page opens at once and closing it closes all.
+- (instancetype)initForSetupUpright:(BOOL)upright onClose:(void (^)(void))onClose
+{
+  if ((self = [self initUpright:upright])) {
+    _onSetupClose = [onClose copy];
+    _hasSpeed = YES; // most games have the speed button: it has its place too
+    _sample = [[UIImageView alloc] initWithImage:RetrodexSampleGame(640, 480, 0)];
+    _sample.layer.magnificationFilter = kCAFilterNearest;
+    [self insertSubview:_sample atIndex:0];
+  }
+  return self;
+}
+
+- (instancetype)initUpright:(BOOL)upright
 {
   if ((self = [super initWithFrame:CGRectZero])) {
     self.backgroundColor = UIColor.clearColor;
     self.multipleTouchEnabled = YES;
     self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _upright = upright;
+    _shape = 0.75;
     _dpad = [RetrodexPadDPad new];
     _a = [[RetrodexPadButton alloc] initWithLabel:@"A" scancode:kScanC round:YES];
     _b = [[RetrodexPadButton alloc] initWithLabel:@"B" scancode:kScanX round:YES];
@@ -278,7 +326,9 @@ static CGFloat RetrodexGameScale(CGSize size)
     _r = [[RetrodexPadButton alloc] initWithLabel:@"R" scancode:kScanW round:NO];
     _start = [[RetrodexPadButton alloc] initWithLabel:@"START" scancode:kScanZ round:NO];
     _select = [[RetrodexPadButton alloc] initWithLabel:@"SELECT" scancode:kScanA round:NO];
-    for (UIView *v in @[_dpad, _a, _b, _x, _y, _l, _r, _start, _select]) {
+    _speed = [[RetrodexPadButton alloc] initWithLabel:@"1x" scancode:kScanScrollLock round:NO];
+    _speed.hidden = YES;
+    for (UIView *v in @[_dpad, _a, _b, _x, _y, _l, _r, _start, _select, _speed]) {
       v.alpha = kOpacity;
       [self addSubview:v];
     }
@@ -336,15 +386,15 @@ static CGFloat RetrodexGameScale(CGSize size)
     title,
     [self menuItem:MenuText(@"library") action:@selector(backToLibrary)],
     [self menuItem:MenuText(@"controls") action:@selector(showControls)],
-    [self menuItem:RetrodexPadText(@"title") action:@selector(moveButtons)],
-    [self menuItem:RetrodexPadText(@"restore_menu") action:@selector(restoreButtons)],
+    [self menuItem:RetrodexPadText(_upright ? @"screens_title" : @"title") action:@selector(moveButtons)],
+    [self menuItem:RetrodexPadText(_upright ? @"screens_restore_menu" : @"restore_menu") action:@selector(restoreButtons)],
     [self menuItem:MenuText(@"import") action:@selector(importSaves)],
     [self menuItem:MenuText(@"export") action:@selector(exportSaves)],
     [self menuItem:MenuText(@"report") action:@selector(reportProblem)],
     [self menuItem:MenuText(@"close") action:@selector(closeMenu)],
   ]];
-  // Only when some button was moved.
-  stack.arrangedSubviews[4].hidden = RetrodexPadSaved(RetrodexPadRPG).empty();
+  // Only when some button, or the picture, was moved.
+  stack.arrangedSubviews[4].hidden = RetrodexPadSaved(self.kind).empty() && (!_upright || RetrodexPadSaved(RetrodexPadScreens(self.kind)).empty());
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -435,7 +485,57 @@ static CGFloat RetrodexGameScale(CGSize size)
   });
 }
 
-- (NSArray<UIView *> *)keys { return @[_dpad, _a, _b, _x, _y, _l, _r, _select, _start]; }
+- (NSArray<UIView *> *)keys
+{
+  NSArray<UIView *> *keys = @[_dpad, _a, _b, _x, _y, _l, _r, _select, _start];
+  return _hasSpeed ? [keys arrayByAddingObject:_speed] : keys;
+}
+
+// The places of the buttons are kept apart for the phone upright.
+- (NSString *)kind { return _upright ? RetrodexPadRPGPortrait : RetrodexPadRPG; }
+
+- (CGRect)picture
+{
+  if (!_upright || CGRectIsEmpty(_area))
+    return CGRectZero;
+  const retrodex::DsRect &r = _placed.get(retrodex::DsScreens::kUpper);
+  return CGRectMake(_area.origin.x + r.x, _area.origin.y + r.y, r.w, r.h());
+}
+
+// What the preload says in RETRODEX_SIZE: the size of the game's picture
+// ("512x384"), also when the game changes it.
+- (void)readShape
+{
+  int w = 0, h = 0;
+  const char *said = getenv("RETRODEX_SIZE");
+  // Not while the player places the picture: the page has its shape.
+  if (!_upright || _editor || !said || sscanf(said, "%dx%d", &w, &h) != 2)
+    return;
+  // Not what no game is: a broken answer would hide the picture.
+  double shape = w > 0 ? (double)h / w : 0;
+  if (w < 160 || h < 120 || shape < 0.3 || shape > 2 || fabs(shape - _shape) < 0.001)
+    return;
+  _shape = shape;
+  [self setNeedsLayout];
+}
+
+// What the preload says in RETRODEX_SPEED: "1x", "2x", "3x", or nothing in a
+// game with a speed of its own.
+- (void)readSpeed
+{
+  const char *said = getenv("RETRODEX_SPEED");
+  BOOL has = said && *said;
+  if (has && ![_speed.label isEqualToString:@(said)]) {
+    _speed.label = @(said);
+    _speed.lit = ![_speed.label isEqualToString:@"1x"];
+  }
+  if (has == _hasSpeed)
+    return;
+  _hasSpeed = has;
+  if (!has)
+    _speed.hidden = YES;
+  [self setNeedsLayout];
+}
 
 - (void)moveButtons
 {
@@ -450,19 +550,53 @@ static CGFloat RetrodexGameScale(CGSize size)
     RetrodexGamepadView *me = weak;
     if (!me) return;
     me->_editor = nil;
+    if (me->_onSetupClose) {
+      void (^close)(void) = me->_onSetupClose;
+      me->_onSetupClose = nil;
+      close();
+      return;
+    }
     me->_menuButton.enabled = YES;
     for (UIView *v in me.keys) v.hidden = NO;
     [me setNeedsLayout];
   }];
+  _editor.onScreens = ^(const retrodex::DsScreens &screens) {
+    RetrodexGamepadView *me = weak;
+    if (!me) return;
+    me->_placed = screens;
+    [me placeSample];
+    [RetrodexGamepad placePicture];
+  };
   [self addSubview:_editor];
-  [_editor showKind:RetrodexPadRPG layout:_home area:_area screens:nullptr];
+  [self showEditor];
+}
+
+- (void)showEditor
+{
+  [_editor showKind:self.kind layout:_home area:_area screens:_upright ? &_pictureHome : nullptr];
+}
+
+// From the Settings: the sample picture where a game's would be, upright in
+// its place and sideways in the middle, as big as a game is.
+- (void)placeSample
+{
+  if (!_sample)
+    return;
+  CGRect r = self.picture;
+  if (!_upright) {
+    CGSize all = self.bounds.size;
+    // Smaller on an iPad, as the game is there.
+    CGFloat w = MIN(all.width, all.height / _shape) * RetrodexGameScale(all);
+    r = CGRectMake((all.width - w) / 2, (all.height - w * _shape) / 2, w, w * _shape);
+  }
+  _sample.frame = r;
 }
 
 - (void)restoreButtons
 {
   [self closeMenu];
   __weak RetrodexGamepadView *weak = self;
-  UIAlertController *ask = RetrodexPadRestoreAlert(RetrodexPadRPG, ^{ [weak setNeedsLayout]; }, nil);
+  UIAlertController *ask = RetrodexPadRestoreAlert(self.kind, ^{ [weak setNeedsLayout]; }, nil);
   [self.window.rootViewController presentViewController:ask animated:YES completion:nil];
 }
 
@@ -515,6 +649,25 @@ static CGFloat RetrodexGameScale(CGSize size)
   UIEdgeInsets safe = self.safeAreaInsets;
   CGFloat left = safe.left, right = size.width - safe.right, top = safe.top, bottom = size.height - safe.bottom;
 
+  if (_upright) {
+    // As a DS game held upright (RetrodexEmulator.mm): drawn for a 380 pt wide
+    // screen, the buttons at its bottom.
+    u = (right - left) / 380;
+    auto y = ^CGFloat(CGFloat from) { return bottom - (780 - from) * u; };
+    auto x = ^CGFloat(CGFloat from, CGFloat width) { return right - (from + width) * u; };
+    _l.frame = CGRectMake(left + 14 * u, y(584), 84 * u, 30 * u);
+    _r.frame = CGRectMake(x(14, 84), y(584), 84 * u, 30 * u);
+    _dpad.frame = CGRectMake(left + 24 * u, y(626), 120 * u, 120 * u);
+    _x.frame = CGRectMake(x(62, 44), y(620), 44 * u, 44 * u);
+    _y.frame = CGRectMake(x(110, 44), y(664), 44 * u, 44 * u);
+    _a.frame = CGRectMake(x(14, 44), y(664), 44 * u, 44 * u);
+    _b.frame = CGRectMake(x(62, 44), y(708), 44 * u, 44 * u);
+    _select.frame = CGRectMake(left + 132 * u, y(722), 54 * u, 24 * u);
+    _start.frame = CGRectMake(left + 194 * u, y(722), 54 * u, 24 * u);
+    _speed.frame = CGRectMake(left + 162 * u, y(640), 56 * u, 26 * u);
+    CGFloat c = 30 * u;
+    _menuButton.frame = CGRectMake((left + right - c) / 2, y(584), c, c);
+  } else {
   CGFloat pad = 120 * u;
   _dpad.frame = CGRectMake(left + 14 * u, bottom - 14 * u - pad, pad, pad);
 
@@ -531,15 +684,23 @@ static CGFloat RetrodexGameScale(CGSize size)
   _select.frame = (CGRect){ { left + 18 * u, CGRectGetMaxY(_l.frame) + 10 * u }, small };
   _start.frame = (CGRect){ { right - 18 * u - small.width, CGRectGetMaxY(_r.frame) + 10 * u }, small };
 
+  _speed.frame = (CGRect){ { _start.frame.origin.x, CGRectGetMaxY(_start.frame) + 10 * u }, small };
+
   CGFloat c = 30 * u;
   _menuButton.frame = CGRectMake(size.width / 2 - c / 2, top + 6 * u, c, c);
+  }
 
   // Then where the player moved them.
   if (right <= left || bottom <= top)
     return;
   _area = CGRectMake(left, top, right - left, bottom - top);
+  if (_upright) {
+    _pictureHome = retrodex::DsScreens::upright(_area.size.width, _area.size.height, 0, _shape);
+    _placed = _pictureHome;
+    _placed.load(RetrodexPadSaved(RetrodexPadScreens(self.kind)));
+  }
   _home = retrodex::PadLayout(_area.size.width, _area.size.height, u);
-  const char *ids[] = { "+", "A", "B", "X", "Y", "L", "R", "SELECT", "START" };
+  const char *ids[] = { "+", "A", "B", "X", "Y", "L", "R", "SELECT", "START", "SPEED" };
   NSArray<UIView *> *keys = self.keys;
   for (NSUInteger i = 0; i < keys.count; i++) {
     CGRect r = CGRectOffset(keys[i].frame, -left, -top);
@@ -547,7 +708,8 @@ static CGFloat RetrodexGameScale(CGSize size)
   }
   CGRect m = CGRectOffset(_menuButton.frame, -left, -top);
   _home.setMenu(m.origin.x, m.origin.y, m.size.width, m.size.height);
-  std::string saved = RetrodexPadSaved(RetrodexPadRPG);
+  _speed.hidden = !_hasSpeed || _editor;
+  std::string saved = RetrodexPadSaved(self.kind);
   if (!saved.empty()) {
     retrodex::PadLayout now = _home;
     now.load(saved);
@@ -555,8 +717,34 @@ static CGFloat RetrodexGameScale(CGSize size)
       const retrodex::PadKey &k = now.keys[i];
       keys[i].frame = CGRectMake(left + k.x - k.w / 2, top + k.y - k.h / 2, k.w, k.h);
     }
+    // Where the player had moved another button before there was this one: the
+    // page of the controls has the speed too, and "Button layout" shows both
+    // to part them.
+    for (const std::string &pair : now.clashes())
+      if (("|" + pair + "|").find("|SPEED|") != std::string::npos) _speed.hidden = YES;
   }
-  [_editor showKind:RetrodexPadRPG layout:_home area:_area screens:nullptr];
+  // The page goes on with what is not saved yet, and shows the picture there.
+  // From the Settings it opens by itself, once the buttons have their places.
+  // Not on the screen as it was a moment before the turn (the Settings stand):
+  // places read at that size would not be the saved ones, and the page would
+  // ask to save them. A screen that does not turn gets the page all the same.
+  if (_onSetupClose && !_editor) {
+    if ((size.height > size.width) == _upright || _setupWaited) {
+      [self moveButtons];
+    } else {
+      __weak RetrodexGamepadView *weak = self;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        RetrodexGamepadView *me = weak;
+        if (!me) return;
+        me->_setupWaited = YES;
+        [me setNeedsLayout];
+      });
+    }
+  } else {
+    [self showEditor];
+  }
+  [self placeSample];
+  [RetrodexGamepad placePicture];
 }
 
 @end
@@ -564,6 +752,11 @@ static CGFloat RetrodexGameScale(CGSize size)
 #pragma mark - Attaching to the game window
 
 @implementation RetrodexGamepad
+
++ (UIView *)setupViewUpright:(BOOL)upright onClose:(void (^)(void))onClose
+{
+  return [[RetrodexGamepadView alloc] initForSetupUpright:upright onClose:onClose];
+}
 
 static NSTimer *sTimer;
 static __weak RetrodexGamepadView *sView;
@@ -582,6 +775,134 @@ static __weak UIWindow *sAppWindow;
   return nil;
 }
 
+// A game played upright has a place for its picture (RetrodexDsScreens.h).
+// SDL's view covers the window, and the game draws itself in the middle of it,
+// as big as fits: the view is made smaller and moved, so that the picture
+// comes where it belongs, and up while the keyboard would cover it.
+static void RetrodexPlacePicture(UIView *root, CGRect picture)
+{
+  UIWindow *window = root.window;
+  if (!window || CGRectIsEmpty(picture))
+    return;
+  CGSize all = window.bounds.size;
+  // Setting the frame of a scaled view sets a wrong size: back to the window's first.
+  if (!CGSizeEqualToSize(root.bounds.size, all)) {
+    root.transform = CGAffineTransformIdentity;
+    root.frame = window.bounds;
+  }
+  CGFloat scale = picture.size.width / MIN(all.width, all.height * picture.size.width / picture.size.height);
+  CGAffineTransform want = CGAffineTransformMakeScale(scale, scale);
+  if (!CGAffineTransformEqualToTransform(root.transform, want))
+    root.transform = want;
+  // SDL keeps the height in the coordinates of the scaled view.
+  UIViewController *sdl = window.rootViewController;
+  CGFloat keyboard = [sdl isKindOfClass:NSClassFromString(@"SDL_uikitviewcontroller")] ? [[sdl valueForKey:@"keyboardHeight"] doubleValue] * scale : 0;
+  CGFloat up = MAX(0, MIN(picture.origin.y, CGRectGetMaxY(picture) - (all.height - keyboard)));
+  CGPoint centre = CGPointMake(CGRectGetMidX(picture), CGRectGetMidY(picture) - up);
+  if (!CGPointEqualToPoint(root.center, centre))
+    root.center = centre;
+}
+
+#if TARGET_OS_SIMULATOR
+// RETRODEX_TEST_UPRIGHT: some seconds after the start says whether the phone
+// stands and the picture is where it belongs, above L and R; then asks the
+// system to lay the game on its side, which must change nothing.
+static void RetrodexTestUpright(UIView *root, CGRect picture)
+{
+  static CFTimeInterval start;
+  static int step;
+  if (!getenv("RETRODEX_TEST_UPRIGHT") || step == 2)
+    return;
+  CFTimeInterval now = CACurrentMediaTime();
+  if (!start) start = now;
+  UIWindow *window = root.window;
+  CGSize all = window.bounds.size;
+  BOOL tall = all.height > all.width && UIInterfaceOrientationIsPortrait(window.windowScene.interfaceOrientation);
+  if (step == 0 && now - start > 5) {
+    step = 1;
+    // The game draws itself in the middle of its view, as big as fits.
+    CGRect f = root.frame;
+    CGFloat width = MIN(f.size.width, f.size.height * picture.size.width / picture.size.height);
+    CGFloat buttons = all.height - window.safeAreaInsets.bottom - retrodex::DsScreens::kButtons * (all.width - window.safeAreaInsets.left - window.safeAreaInsets.right) / 380;
+    BOOL placed = !CGRectIsEmpty(picture) && fabs(width - picture.size.width) < 1 && fabs(CGRectGetMidX(f) - CGRectGetMidX(picture)) < 1 &&
+                  fabs(CGRectGetMidY(f) - CGRectGetMidY(picture)) < 1 && CGRectContainsRect(CGRectInset(window.bounds, -1, -1), picture) &&
+                  picture.size.width > all.width * 0.8 && CGRectGetMaxY(picture) <= buttons + 1;
+    printf("upright test: start %s tall %d placed %d window %.0fx%.0f picture %.0f,%.0f %.0fx%.0f game %s\n", tall && placed ? "ok" : "WRONG", tall, placed,
+           all.width, all.height, picture.origin.x, picture.origin.y, picture.size.width, picture.size.height, getenv("RETRODEX_SIZE") ?: "unknown");
+    if (@available(iOS 16.0, *))
+      [window.windowScene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight]
+                                                  errorHandler:^(NSError *e) { printf("upright test: the turn was refused\n"); fflush(stdout); }];
+  } else if (step == 1 && now - start > 8) {
+    step = 2;
+    printf("upright test: turned %s window %.0fx%.0f\n", tall ? "ok" : "WRONG", all.width, all.height);
+  }
+  fflush(stdout);
+}
+#endif
+
++ (void)placePicture
+{
+  UIView *root = [self gameRootView];
+  if (root && sView.superview == root.window)
+    RetrodexPlacePicture(root, sView.picture);
+}
+
+// SDL moves the game's view when the keyboard opens or closes by setting its
+// frame. With the view scaled (iPad, see RetrodexGameScale) that changes its
+// size too: the picture grew under the buttons, and its surface was replaced
+// while the game was drawing on it. Scaled, the view is only moved: up into the
+// free space above it, as far as the keyboard covers it.
+static void (*sUpdateKeyboard)(id, SEL);
+static void RetrodexUpdateKeyboard(UIViewController *self, SEL _cmd)
+{
+  UIView *view = self.view;
+  if (view.window && RetrodexGameLauncher.upright) {
+    [RetrodexGamepad placePicture];
+    return;
+  }
+  if (!view.window || CGAffineTransformIsIdentity(view.transform)) {
+    sUpdateKeyboard(self, _cmd);
+    return;
+  }
+  CGRect window = view.window.bounds;
+  // SDL keeps the height in the coordinates of the scaled view.
+  CGFloat keyboard = [[self valueForKey:@"keyboardHeight"] doubleValue] * view.transform.d;
+  CGFloat margin = (window.size.height - view.frame.size.height) / 2;
+  CGFloat up = MAX(0, MIN(margin, keyboard - margin));
+  view.center = CGPointMake(CGRectGetMidX(window), CGRectGetMidY(window) - up);
+}
+
++ (void)keepSizeWithKeyboard
+{
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Method method = class_getInstanceMethod(NSClassFromString(@"SDL_uikitviewcontroller"), NSSelectorFromString(@"updateKeyboard"));
+    if (method)
+      sUpdateKeyboard = (void (*)(id, SEL))method_setImplementation(method, (IMP)RetrodexUpdateKeyboard);
+  });
+}
+
+// When the screen was last refreshed and how often it is: the engine draws the
+// movement of a 40 frames game at the screen's own 60 (engine/ios/patches/0112).
+static CADisplayLink *sScreenLink;
+static std::atomic<double> sLastRefresh, sRefreshPeriod;
+
+extern "C" bool RetrodexVsync(double *last, double *period)
+{
+#if TARGET_OS_SIMULATOR
+  if (getenv("RETRODEX_TEST_NO_SMOOTH"))
+    return false;
+#endif
+  *last = sLastRefresh;
+  *period = sRefreshPeriod;
+  // A link that stopped (the app is in the background) says nothing.
+  return *period > 0 && CACurrentMediaTime() - *last < 0.5;
+}
+
+#if TARGET_OS_SIMULATOR
+static CFTimeInterval sGameStart;
+#endif
+
 // SDL creates its window once the game starts, and may replace its view: keep
 // the gamepad on top of whatever SDL shows.
 + (void)tick
@@ -599,18 +920,21 @@ static __weak UIWindow *sAppWindow;
   if (app && !app.hidden && gameWindow.isKeyWindow && !getenv("RETRODEX_TEST_NO_HIDE"))
     app.hidden = YES;
   // An iPad does not turn the screen by itself when the window on top only
-  // allows landscape (an iPhone does): ask for it.
+  // allows landscape (an iPhone does): ask for it. The same for a game played
+  // upright on an iPad that lies on its side.
+  BOOL upright = RetrodexGameLauncher.upright;
   if (@available(iOS 16.0, *)) {
     UIWindowScene *scene = gameWindow.windowScene;
     static CFTimeInterval lastAsk;
     CFTimeInterval now = CACurrentMediaTime();
-    if (scene && UIInterfaceOrientationIsPortrait(scene.interfaceOrientation) && gameWindow.isKeyWindow && now - lastAsk > 1.5) {
+    BOOL turned = scene && (upright ? UIInterfaceOrientationIsLandscape(scene.interfaceOrientation) : UIInterfaceOrientationIsPortrait(scene.interfaceOrientation));
+    if (turned && gameWindow.isKeyWindow && now - lastAsk > 1.5) {
       lastAsk = now;
       [gameWindow.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
-      UIWindowSceneGeometryPreferencesIOS *prefs =
-        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+      UIWindowSceneGeometryPreferencesIOS *prefs = [[UIWindowSceneGeometryPreferencesIOS alloc]
+        initWithInterfaceOrientations:upright ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape];
       [scene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *error) {
-        NSLog(@"[Retrodex] landscape request failed: %@", error);
+        NSLog(@"[Retrodex] %s request failed: %@", upright ? "portrait" : "landscape", error);
       }];
     }
   }
@@ -630,6 +954,13 @@ static __weak UIWindow *sAppWindow;
       else if (ticks % 8 == 1) SDL_SendKeyboardKey(0, kScanC);
     }
   }
+  // RETRODEX_TEST_RPG_EXIT = seconds after each start: "Back to library", as
+  // from the menu (with RETRODEX_AUTOPLAY_TIMES the game is then opened again).
+  const char *leave = getenv("RETRODEX_TEST_RPG_EXIT");
+  if (leave && sView && sGameStart && CACurrentMediaTime() - sGameStart > atof(leave)) {
+    sGameStart = 0;
+    [sView backToLibrary];
+  }
   // RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
   // RETRODEX_TEST_MENU = seconds after the start: opens the menu.
   static CFTimeInterval padStart;
@@ -646,28 +977,38 @@ static __weak UIWindow *sAppWindow;
   }
 #endif
 
-  // With a controller connected the on-screen pad goes away, and the game
-  // gets the whole screen back.
-  BOOL controller = RetrodexControllerConnected();
-  CGFloat scale = (controller || getenv("RETRODEX_TEST_NO_SCALE")) ? 1 : RetrodexGameScale(gameWindow.bounds.size);
-  CGAffineTransform want = CGAffineTransformMakeScale(scale, scale);
-  if (!CGAffineTransformEqualToTransform(root.transform, want))
-    root.transform = want;
-
   // The pad lives in the game window, above SDL's view (which may be scaled).
+  // With a controller connected it goes away.
+  BOOL controller = RetrodexControllerConnected();
   RetrodexGamepadView *view = sView;
   if (view && view.superview == gameWindow) {
     if (gameWindow.subviews.lastObject != view)
       [gameWindow bringSubviewToFront:view];
-    view.hidden = controller;
+    [view readSpeed];
+    [view readShape];
+  } else {
+    [view removeFromSuperview];
+    view = [RetrodexGamepadView new];
+    view.frame = gameWindow.bounds;
+    [gameWindow addSubview:view];
+    sView = view;
+  }
+  view.hidden = controller;
+
+  if (upright) {
+    // The picture where the pad says, from the first moment.
+    [view layoutIfNeeded];
+    RetrodexPlacePicture(root, view.picture);
+#if TARGET_OS_SIMULATOR
+    RetrodexTestUpright(root, view.picture);
+#endif
     return;
   }
-  [view removeFromSuperview];
-  view = [RetrodexGamepadView new];
-  view.frame = gameWindow.bounds;
-  view.hidden = controller;
-  [gameWindow addSubview:view];
-  sView = view;
+  // With a controller the game gets the whole screen back.
+  CGFloat scale = (controller || getenv("RETRODEX_TEST_NO_SCALE")) ? 1 : RetrodexGameScale(gameWindow.bounds.size);
+  CGAffineTransform want = CGAffineTransformMakeScale(scale, scale);
+  if (!CGAffineTransformEqualToTransform(root.transform, want))
+    root.transform = want;
 }
 
 + (void)startHidingAppWindow:(UIWindow *)appWindow
@@ -676,9 +1017,41 @@ static __weak UIWindow *sAppWindow;
   sAppWindow = appWindow;
 }
 
+#if TARGET_OS_SIMULATOR
+// What the keyboard itself sends, to tell a letter lost on the way to the game
+// from one that was never typed (engine/ios/test/add).
++ (void)logTyping
+{
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    for (NSNotificationName name in @[UITextFieldTextDidChangeNotification, UIKeyboardWillShowNotification, UIKeyboardWillHideNotification])
+      [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) {
+        NSString *text = [n.object isKindOfClass:UITextField.class] ? [[n.object text] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] : @"";
+        NSLog(@"[Retrodex] typing %.3f %@ '%@'", CACurrentMediaTime(), name, text.length > 24 ? [text substringFromIndex:text.length - 24] : text);
+      }];
+  });
+}
+#endif
+
++ (void)screenRefreshed:(CADisplayLink *)link
+{
+  sRefreshPeriod = link.duration;
+  sLastRefresh = link.timestamp;
+}
+
 + (void)start
 {
   [self stop];
+  sScreenLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(screenRefreshed:)];
+  [sScreenLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+#if TARGET_OS_SIMULATOR
+  sGameStart = CACurrentMediaTime();
+#endif
+#if TARGET_OS_SIMULATOR
+  if (getenv("RETRODEX_TEST_TYPING"))
+    [self logTyping];
+#endif
+  [self keepSizeWithKeyboard];
   sTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { [RetrodexGamepad tick]; }];
   [NSRunLoop.mainRunLoop addTimer:sTimer forMode:NSRunLoopCommonModes];
 }
@@ -687,6 +1060,9 @@ static __weak UIWindow *sAppWindow;
 {
   [sTimer invalidate];
   sTimer = nil;
+  [sScreenLink invalidate];
+  sScreenLink = nil;
+  sRefreshPeriod = 0;
   [sView removeFromSuperview];
   sView = nil;
   sAppWindow.hidden = NO;
