@@ -9815,8 +9815,10 @@ module RetrodexBadge
 		end
 
 		# The front (or back) and the edge of the badge, at this point of its turn.
-		# false: not drawn, the game does it.
+		# false: not drawn, the game does it. An error never stops the scene: from
+		# then on the game draws all of it.
 		def draw(panels, side, face, edge, points, tall, tall2, zoom, is_back, reverse, offset)
+			return false if @failed
 			return false unless [*panels, face, edge].all? { |b| whole?(b) }
 			read(panels) unless @panels && @panels.zip(panels).all? { |a, b| a.equal?(b) }
 			full = face.height
@@ -9825,6 +9827,10 @@ module RetrodexBadge
 			face.raw_data = face_points(@rows[is_back ? 1 : 0], full, tall, zoom, reverse, offset.to_i)
 			edge.raw_data = edge_points(full, points, tall, tall2, zoom, reverse, offset)
 			true
+		rescue StandardError => e
+			@failed = true
+			System.puts("[Retrodex] badge left to the game: #{e.class}: #{e.message}") rescue nil
+			false
 		end
 
 		private
@@ -9837,7 +9843,7 @@ module RetrodexBadge
 		def read(panels)
 			@w, @h = panels[0].width, panels[0].height
 			@rows = panels.map { |b| b.raw_data.unpack('V*').each_slice(b.width).to_a }
-				@blank = ("\0" * (@w * 4)).b
+			@blank = ("\0" * (@w * 4)).b
 			@strips = {}
 			@spans = {}
 			@panels = panels
