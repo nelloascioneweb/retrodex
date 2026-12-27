@@ -210,7 +210,7 @@ export function site({ lang, release, link, asset }) {
         <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['assistenza', 'supTitle'], ['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>
       </div>
       <nav class="langs" aria-label="${t('language')}">${LANGS.map((l, n) => `<a href="${link(known(page), l)}" hreflang="${l}" lang="${l}" ${l === lang ? 'aria-current="true"' : ''}>${LANG_NAMES[n]}</a>`).join('')}</nav>
-      <p class="legal">${t('footLegal')}</p><p class="legal">${t('footBrands')}</p><p class="legal">${t('footMade')}</p>
+      <p class="legal">${t('footLegal')}</p><p class="legal">${t('footMade')}</p>
     </div></div>`;
 
   return { header, footer, page: (id) => PAGES[id](), questions, text, t };

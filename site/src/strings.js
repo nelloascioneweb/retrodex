@@ -229,7 +229,6 @@ export const STRINGS = {
   footStores: ['Scarica Retrodex dagli store', 'Get Retrodex from the stores', 'Descarga Retrodex de las tiendas', 'Télécharger Retrodex depuis les stores'],
   badgeIos: ['Scarica su App Store', 'Download on the App Store', 'Consíguelo en el App Store', 'Télécharger dans l’App Store'],
   badgePlay: ['Disponibile su Google Play', 'Get it on Google Play', 'Disponible en Google Play', 'Disponible sur Google Play'],
-  footBrands: ['Apple, il logo Apple, App Store, iPhone, iPad, Mac e macOS sono marchi di Apple Inc., registrati negli Stati Uniti e in altri Paesi. Google Play e il logo di Google Play sono marchi di Google LLC.', 'Apple, the Apple logo, App Store, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. Google Play and the Google Play logo are trademarks of Google LLC.', 'Apple, el logotipo de Apple, App Store, iPhone, iPad, Mac y macOS son marcas comerciales de Apple Inc., registradas en EE. UU. y otros países. Google Play y el logotipo de Google Play son marcas de Google LLC.', 'Apple, le logo Apple, App Store, iPhone, iPad, Mac et macOS sont des marques d’Apple Inc., déposées aux États-Unis et dans d’autres pays. Google Play et le logo Google Play sont des marques de Google LLC.'],
   footMade: ['Sviluppato da niohammer con passione, pixel e pazienza', 'Developed by niohammer with passion, pixels and patience', 'Desarrollado por niohammer con pasión, píxeles y paciencia', 'Développé par niohammer avec passion, pixels et patience'],
 };
 
