@@ -1,6 +1,7 @@
 # Plays Three Lanterns by itself: as RETRODEX_TEST_PRELOAD on a simulator, or
 # with test.rb's stand-ins for the engine. It answers the game's questions to
-# Input and prints "lanterns test: ..." at each point.
+# Input and prints "lanterns test: ..." at each point, "finished" at the end
+# (not from at_exit: on iOS the app goes on after a game, without its handlers).
 module LanternsPlayer
   MOVES = { 2 => [0, 1], 4 => [-1, 0], 6 => [1, 0], 8 => [0, -1] }
   @frame = 0
@@ -11,6 +12,10 @@ module LanternsPlayer
       @dir = 0
       @press = false
       game = $lanterns or return
+      if game.done && !@told
+        @told = true
+        note('finished')
+      end
       if game.lines.any?
         @press = (@frame % 45).zero?
         return
@@ -79,4 +84,3 @@ module Input
     end
   end
 end
-at_exit { LanternsPlayer.note($lanterns && $lanterns.done ? 'finished' : 'NOT finished') }
