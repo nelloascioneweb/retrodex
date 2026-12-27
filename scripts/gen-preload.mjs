@@ -2,7 +2,7 @@
 // that fixes to it reach phones through EAS Update without a new APK.
 // The copy is not in the repository: metro.config.js runs this before every
 // bundle, and `npm run typecheck` before tsc. By hand: node scripts/gen-preload.mjs
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const src = 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb';
@@ -16,5 +16,11 @@ const text =
   `export const PRELOAD_SHA = ${JSON.stringify(sha)};\n` +
   `export const PRELOAD_SOURCE = ${JSON.stringify(ruby)};\n`;
 // Left alone when it is already right: several bundlers may start together.
-if (!existsSync(out) || readFileSync(out, 'utf8') !== text) writeFileSync(out, text);
+let now = null;
+try {
+  now = readFileSync(out, 'utf8');
+} catch {
+  // Not made yet.
+}
+if (now !== text) writeFileSync(out, text);
 if (!process.argv.includes('--quiet')) console.log(`${out}: ${ruby.length} chars, sha ${sha}`);
