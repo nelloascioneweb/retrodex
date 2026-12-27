@@ -147,7 +147,8 @@ module QA
 			end
 			files = Dir.glob('{*,*/*}.rxdata').reject { |f| f =~ /\AData/i }.select { |f| Time.now - File.mtime(f) < 120 }
 			QARound.note('step', "save: #{ok ? 'done' : 'NOT done'}")
-			QARound.note('info', "save: #{files.length} files next to the game")
+			names = files.map { |f| "#{File.basename(f, '.rxdata').gsub(/[a-z]+/i) { |w| w =~ /\A(?:game|save|file|auto|slot|autosave|backup|bak)\z/i ? w : '*' }} of #{File.size(f)}" }
+			QARound.note('info', "save: #{files.length} files next to the game: #{names.join(', ')}")
 			File.write(File.join(DIR, 'saved.txt'), "#{$game_map.map_id}\t#{who.money}")
 		rescue Exception => e
 			QARound.error('save', e)
@@ -176,7 +177,7 @@ module QA
 			return SaveData::MANUAL_SLOTS[0] if defined?(SaveData::MANUAL_SLOTS)
 			names = []
 			SaveData.each_slot { |name, *| names << name } if SaveData.respond_to?(:each_slot)
-			names.find { |name| name.is_a?(String) && name !~ /auto/i } || 'File A'
+			names.find { |name| name.is_a?(String) && name !~ /auto/i } || names[0] || 'File A'
 		end
 
 		# Corrections of the texts (RetrodexKeyTexts): which find their sentence,

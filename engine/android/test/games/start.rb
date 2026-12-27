@@ -61,9 +61,11 @@ module QARound
 				@scene = scene
 				note('at', scene)
 			end
-			if !@menu && defined?(PokemonLoad_Scene)
+			# Its name has no _ before Essentials 17.
+			menu = %i[PokemonLoad_Scene PokemonLoadScene].find { |c| Object.const_defined?(c) } unless @menu
+			if menu
 				@menu = true
-				PokemonLoad_Scene.prepend(TitleMenu)
+				Object.const_get(menu).prepend(TitleMenu)
 			end
 			return unless on_map?
 			@map_frames = @map_frames.to_i + 1
@@ -93,6 +95,8 @@ module QARound
 				want = File.read(File.join(QA_DIR, 'saved.txt')).split("\t") rescue []
 				trainer = (defined?($player) && $player) || $Trainer
 				same = [$game_map.map_id.to_s, trainer.money.to_s] == want
+				saves = Dir.glob('{*,*/*}.rxdata').reject { |f| f =~ /\AData/i }.map { |f| File.size(f) }
+				note('info', "reopen: files next to the game of #{saves.join(', ')} bytes")
 				note('info', "reopen: map #{$game_map.map_id}, money #{trainer.money}, saved #{want.join(', ')}")
 				note('step', "reopen: the save goes on #{same ? 'from where it was' : 'from ANOTHER place'}")
 			end
