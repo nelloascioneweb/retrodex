@@ -10839,6 +10839,7 @@ module RetrodexSpeed
 	@pace = 1 # the speed, or 1 where it waits
 	@skipped = 0
 	@ahead = 0.0
+	@spare = 0.0 # what the clock may still gain
 	@ticks = 0
 	@held = {}
 
@@ -10914,6 +10915,7 @@ module RetrodexSpeed
 		def pace=(n)
 			return if n == @pace && ENV[SHOWN] == "#{n}x"
 			@pace = n
+			@spare = 0.0
 			@skipped = 0
 			@held = {}
 			ENV[SHOWN] = "#{n}x"
@@ -10992,7 +10994,14 @@ module RetrodexSpeed
 				# The clocks: a frame of the game never lasts less than it says.
 				lasted = start - @tick_at
 				least = 1.0 / [RATE.call, 1].max
-				@ahead += least - lasted if lasted < least
+				# Nor do they run more than so many times the real one: on a frozen
+				# screen the engine gives back thousands of frames a second (Anil).
+				@spare = [@spare + (@pace - 1) * lasted, 2 * @pace * least].min
+				if lasted < least
+					more = [least - lasted, @spare].min
+					@spare -= more
+					@ahead += more
+				end
 			end
 			@tick_at = start
 			if @pace > 1 && @skipped < @pace - 1 && start - @drawn_at.to_f < SLOWEST

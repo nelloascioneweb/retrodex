@@ -10,9 +10,10 @@ $retrodex_frames_without_input = 0
 
 module Graphics
   class << self
-    attr_accessor :frame_rate, :frame_count, :drawn, :waited, :next_frame
+    attr_accessor :frame_rate, :frame_count, :drawn, :waited, :next_frame, :frozen
 
     def update
+      return if frozen
       @started = $clock
       $clock += $drawing
       $clock = next_frame if next_frame > $clock
@@ -310,6 +311,16 @@ class SpeedTest < Minitest::Test
     frames, = play(3)
     assert_in_delta 3, frames, 0.1
     assert_equal '3x', ENV['RETRODEX_SPEED']
+  end
+
+  # Anil: the engine does not wait there, thousands of frames a second.
+  def test_the_clock_on_a_frozen_screen
+    RetrodexSpeed.speed = 3
+    Graphics.frozen = true
+    _, clock, = play(3, work: 0.0001)
+    assert_operator clock, :<=, 3.05
+  ensure
+    Graphics.frozen = nil
   end
 
   def test_an_unknown_game
