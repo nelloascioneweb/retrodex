@@ -336,6 +336,78 @@ final class AddGameTests: XCTestCase {
     choose(upright: false)
   }
 
+  /// "Posizione tasti e schermo" from the Settings, where no game runs: the
+  /// button under the choice of the games' screen, the three kinds of games,
+  /// the page over a sample picture and the way back to the Settings.
+  func test9PadSetup() throws {
+    XCUIDevice.shared.orientation = .portrait
+    sleep(2)
+    open()
+    let phone = UIDevice.current.userInterfaceIdiom == .phone
+    let save = app.buttons["Salva"].firstMatch
+    func page(_ games: String) {
+      tab("Impostazioni").tap()
+      let button = app.buttons.matching(NSPredicate(format: "label == 'Posizione tasti e schermo'")).firstMatch
+      reach(button, "button and screen layout, in the Settings", scroll: true).tap()
+      reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", games)).firstMatch, games, scroll: true).tap()
+      XCTAssertTrue(save.waitForExistence(timeout: 30), "The page did not open for \(games)\n\(app.debugDescription)")
+      sleep(2)
+    }
+    func leave(_ games: String) {
+      XCTAssertTrue(save.waitForNonExistence(timeout: 20), "The page stays open for \(games)")
+      for _ in 0..<20 where !tab("Impostazioni").isHittable { sleep(1) }
+      XCTAssertTrue(tab("Impostazioni").isHittable, "Not back in the Settings after \(games)\n\(app.debugDescription)")
+    }
+
+    // On its side, as the games are played unless the player chose otherwise: only the buttons.
+    page("Giochi RPG")
+    try picture("setup-rpg")
+    print("add test: setup rpg window \(app.frame)")
+    if phone { XCTAssertGreaterThan(app.frame.width, app.frame.height, "The page of the RPG games is not on its side") }
+    XCTAssertFalse(app.buttons["Schermo"].firstMatch.exists, "A page for the picture with the phone on its side")
+    reach(app.buttons["Esci"].firstMatch, "exit").tap()
+    leave("Giochi RPG")
+
+    // Upright: the picture has its page, it moves and is saved.
+    choose(upright: true)
+    page("Giochi GBA")
+    print("add test: setup gba window \(app.frame)")
+    XCTAssertGreaterThan(app.frame.height, app.frame.width, "The page of the GBA games is not upright")
+    reach(app.buttons["Schermo"].firstMatch, "the page of the picture")
+    reach(app.buttons["Tasti"].firstMatch, "the page of the buttons")
+    try picture("setup-gba")
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    let top = app.frame.height * 0.3
+    origin.withOffset(CGVector(dx: app.frame.midX, dy: top)).press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: app.frame.midX, dy: top + 70)))
+    sleep(1)
+    try picture("setup-gba-moved")
+    reach(save, "save").tap()
+    leave("Giochi GBA")
+    page("Giochi RPG")
+    XCTAssertGreaterThan(app.frame.height, app.frame.width, "The page of the RPG games is not upright")
+    reach(app.buttons["Schermo"].firstMatch, "the page of the picture, RPG")
+    try picture("setup-rpg-upright")
+    reach(app.buttons["Esci"].firstMatch, "exit").tap()
+    leave("Giochi RPG")
+
+    // A DS game turns with the phone whatever was chosen: so does its page, and it stays open.
+    page("Giochi DS")
+    reach(app.buttons["Schermi"].firstMatch, "the page of the screens")
+    try picture("setup-ds")
+    XCUIDevice.shared.orientation = .landscapeLeft
+    sleep(4)
+    try picture("setup-ds-turned")
+    print("add test: setup ds turned window \(app.frame)")
+    if phone { XCTAssertGreaterThan(app.frame.width, app.frame.height, "The page of the DS games did not turn with the phone") }
+    reach(app.buttons["Schermi"].firstMatch, "the page of the screens, turned")
+    XCUIDevice.shared.orientation = .portrait
+    sleep(4)
+    XCTAssertGreaterThan(app.frame.height, app.frame.width, "The page of the DS games did not turn back")
+    reach(app.buttons["Esci"].firstMatch, "exit").tap()
+    leave("Giochi DS")
+    choose(upright: false)
+  }
+
   /// Typing a name with the phone upright: the keyboard opens under the
   /// picture, its letters reach the game (typed.txt) and it closes, three times.
   func test9UprightKeyboard() throws {
