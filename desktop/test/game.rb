@@ -32,13 +32,25 @@ begin
   end
   4.times { Graphics.update }
   look['reminder']
-  %w[full small none].each do |name|
+  # As with the keyboard, then with a controller, whatever this computer has; with
+  # the longest texts of a real game.
+  RetrodexControls.singleton_class.send(:alias_method, :real_keyboard?, :keyboard?)
+  RetrodexXeno.singleton_class.send(:alias_method, :real_game?, :game?)
+  RetrodexXeno.define_singleton_method(:game?) { true }
+  lang = $RETRODEX_LANG
+  $RETRODEX_LANG = 'it'
+  want = { 'full' => :full, 'small' => :small, 'none' => nil, 'pad' => :full, 'none again' => nil }
+  want.each do |name, mode|
+    RetrodexControls.define_singleton_method(:keyboard?) { !%w[pad none\ again].include?(name) }
     RetrodexKeysPanel.cycle
     Graphics.update
     corner = Graphics.snap_to_bitmap.get_pixel(480, 100)
-    log << "keys panel #{RetrodexKeysPanel.mode.inspect}#{' ERROR in the picture of the game' unless corner.red.to_i == 91}#{' ERROR off' if RetrodexKeysPanel.off?}"
-    look[name] unless name == 'none'
+    log << "keys panel #{RetrodexKeysPanel.mode.inspect}#{' ERROR not this one' unless RetrodexKeysPanel.mode == mode}#{' ERROR in the picture of the game' unless corner.red.to_i == 91}#{' ERROR off' if RetrodexKeysPanel.off?}"
+    look[name] if mode
   end
+  $RETRODEX_LANG = lang
+  RetrodexXeno.singleton_class.send(:alias_method, :game?, :real_game?)
+  RetrodexControls.singleton_class.send(:alias_method, :keyboard?, :real_keyboard?)
   60.times do
     Graphics.update
     Input.update
