@@ -97,6 +97,9 @@ try {
 
   // ------------------------------------------------ RPG Maker, sideways
   console.log('--- rpg sideways');
+  // upright.mjs wrote the sideways places by hand, not as the page writes them: with those
+  // the page rightly asks to save on the way out. Set aside while Back is tried.
+  sh(`cd ${FILES}/pad && mv rpg.txt rpg.kept && mv gba.txt gba.kept`);
   await open(false, 'rpg');
   shot('setup-rpg-sideways');
   check(top().includes('PadSetupActivity') && !isUpright(), 'sideways when the Settings say so');
@@ -132,6 +135,7 @@ try {
   await back();
   await wait(2500);
   await closed('Back goes to the Settings');
+  sh(`cd ${FILES}/pad && mv rpg.kept rpg.txt && mv gba.kept gba.txt`);
 
   // ------------------------------------------------------------------ DS
   console.log('--- ds');
