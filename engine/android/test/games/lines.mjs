@@ -75,5 +75,6 @@ export function compare(lines, expected) {
 
 /** A first list from a round: what is in it becomes what is expected, but not
  * its errors nor what the tool left halfway. */
+const halfway = (l) => l.startsWith('error: ') || /: (?:not finished in its time|ERROR)$/.test(l);
 export const propose = (lines) =>
-  lines.filter((l) => !l.startsWith('info: ')).map((l) => `${/^error: |: (?:not finished in its time|ERROR)$/.test(l) ? '~' : '='} ${l}`).join('\n');
+  lines.filter((l) => !l.startsWith('info: ')).map((l) => `${halfway(l) ? '~' : '='} ${l}`).join('\n');

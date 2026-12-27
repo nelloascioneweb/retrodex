@@ -224,7 +224,7 @@ async function run(part, folder, minutes) {
     else if (Date.now() - moved > (part === 'start' || part === 'reopen' ? 600_000 : 300_000)) end = 'the game hangs';
     else if (Date.now() - started > minutes * 60_000) end = 'the time ended';
   }
-  const at = raw.split('\n').filter((l) => /^(at|cur|page)\t/.test(l)).at(-1)?.replace('\t', ' ') ?? 'nothing yet';
+  const at = raw.split('\n').filter((l) => /^(at|cur|page)\t/.test(l)).at(-1)?.replaceAll('\t', ' ') ?? 'nothing yet';
   const growing = sh(`cd ${QA}/${game.name} 2>/dev/null && wc -c *.txt || true`).trim().split('\n').map((l) => l.trim().replace(/^(\d+) (.*)\.txt$/, '$2 $1')).join(', ');
   if (end !== 'done') console.log(`written by the tools: ${growing}`);
   console.log(`${part}: ${end} after ${Math.round((Date.now() - started) / 1000)} s, last ${at}`);
