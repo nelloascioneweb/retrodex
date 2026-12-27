@@ -145,6 +145,8 @@ jobs:
           echo "--- import lines"; grep -h "import ok\|import failed" shots/engine-stdout.txt app.log 2>/dev/null | head || true; cat "$GAMES/TestGame/TestGame/retrodex.json" 2>/dev/null || true; echo
           echo "--- result"; cat "$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt" || echo "no result file"
           cp "$DATA/Library/Application Support/retrodex/saves/TestGame/"* shots/ 2>/dev/null || true
+          # Both starts must have sockets: Ruby sets the extension up only once.
+          if [ "$(grep -c '^socket ok' "$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt")" != 2 ]; then echo "::error::no sockets in both runs of the test game"; FAILED=1; fi
           echo "--- engine stdout"; tail -100 shots/engine-stdout.txt || true
           # The test game starts twice in the same Ruby: neither start may end
           # in an engine error dialog (saved as an error report).
