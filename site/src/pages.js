@@ -146,12 +146,10 @@ export function site({ lang, release, link, asset }) {
     assistenza: () => `
       <section class="band pale first"><div class="wrap narrow">${crumbs(t('supTitle'))}
         <h1>${t('supTitle')}</h1><p class="lead">${t('supText')}</p>
-        <div class="facts"><div><h2>${t('supMail')}</h2><p><a class="more" href="mailto:${MAIL}?subject=Retrodex">${MAIL}</a></p><p>${t('supMailt')}</p></div>
+        <div class="facts"><div><h2>${t('supDisc')}</h2><p>${t('supDisct')}</p><p class="row go">${discord('btn')}</p></div>
+          <div><h2>${t('supMail')}</h2><p><a class="more" href="mailto:${MAIL}?subject=Retrodex">${MAIL}</a></p><p>${t('supMailt')}</p></div>
           ${[1, 2, 3].map((n) => `<div><h2>${t('sup' + n)}</h2><p>${t(`sup${n}t`)}</p></div>`).join('')}</div>
         <a class="more" href="${to('aiuto')}">${t('supFaq')}</a>
-      </div></section>
-      <section class="band violet"><div class="wrap narrow">
-        <h2>${t('discordTitle')}</h2><p class="lead">${t('discordText')}</p>${discord('btn')}
       </div></section>`,
 
     privacy: () => `
