@@ -10793,6 +10793,10 @@ module RetrodexSpeed
 	USUAL = /\$GameSpeed\b/
 	# Drawn at least this often (seconds), on a phone that cannot keep up.
 	SLOWEST = 0.05
+	# The first frame after a drawn one often waits for the graphics chip to end
+	# that drawing: with the limit above, every frame of a slow phone was drawn
+	# and 2x changed nothing (Re:Union, Pokemon Z).
+	SLOWEST_FIRST = 0.25
 	REPEAT_START = 0.4
 	REPEAT_EVERY = 0.1
 	# The phone's button for the speed sends a key that no game uses, and shows
@@ -11004,7 +11008,7 @@ module RetrodexSpeed
 				end
 			end
 			@tick_at = start
-			if @pace > 1 && @skipped < @pace - 1 && start - @drawn_at.to_f < SLOWEST
+			if @pace > 1 && @skipped < @pace - 1 && start - @drawn_at.to_f < (@skipped == 0 ? SLOWEST_FIRST : SLOWEST)
 				@skipped += 1
 				return true
 			end
