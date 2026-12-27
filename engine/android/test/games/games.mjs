@@ -15,7 +15,10 @@ const GAMES = {
   gadir: { own: ['gadir.rb'] },
   copper: { own: ['copper.rb'] },
   sevii: { own: ['sevii.rb'] },
+  oneshot: { parts: [['maps', 15], ['play', 25], ['gsave', 10], ['gsave2', 10]] },
   // The sixth entry of Void's menu closes the game.
   'pokemon-void': { name: 'void', bmap: 2, more: 'wild: %i[TERRADUA CORELET], mn: 5,', own: ['void.rb'] },
 };
-export const gameOf = (slug) => ({ name: slug, more: '', early: [], late: [], own: [], ...GAMES[slug] });
+/** The parts of a round, with the minutes each may take. */
+const PARTS = [['start', 6], ['maps', 25], ['reopen', 6], ['play', 45]];
+export const gameOf = (slug) => ({ parts: PARTS, name: slug, more: '', early: [], late: [], own: [], ...GAMES[slug] });

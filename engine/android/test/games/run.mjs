@@ -151,7 +151,8 @@ function preload(part) {
   const mine = (f) => readFileSync(join(here, f), 'utf8');
   const all = [`$RETRODEX_LANG = 'it'\n$RETRODEX_FIRST_TIME = ${part === 'start'}\n$RETRODEX_KEYS = {}`, mine('before.rb'),
     readFileSync(join(source, 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb'), 'utf8')];
-  if (part === 'start' || part === 'reopen') all.push(mine('start.rb'));
+  if (slug === 'oneshot') all.push(read('qa_core.rb'), read('oneshot.rb'), mine('round_oneshot.rb'));
+  else if (part === 'start' || part === 'reopen') all.push(mine('start.rb'));
   else {
     all.push(...game.early.map(read), read('qa_core.rb'), read('x_maps.rb'), ...game.late.map(read));
     if (part === 'play') all.push(read('y_play.rb'));
@@ -223,7 +224,7 @@ try {
   await install(apk);
   const { folder, info } = await importGame();
   if (info.system) await handheld(folder, info);
-  else for (const [part, minutes] of [['start', 6], ['maps', 25], ['reopen', 6], ['play', 25]]) await run(part, folder, minutes);
+  else for (const [part, minutes] of game.parts) await run(part, folder, minutes);
 } catch (e) {
   problem(`the round stopped: ${String(e.message).split('. There is:')[0].split('\n')[0].slice(0, 1500)}`);
   why();

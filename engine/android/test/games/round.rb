@@ -154,23 +154,47 @@ module QA
 			end
 		end
 
-		# Battles, menus and the rest: what y_play.rb writes in play.txt.
+		# Battles, menus and the rest: each result is told as soon as y_play.rb
+		# writes it, so that a round cut short still says how far it got.
 		if method_defined?(:part_play)
+			WAIT = 300 # seconds for one battle or one menu
+
+			alias_method :round_log, :log
+			def log(tag, msg)
+				round_log(tag, msg)
+				if tag.to_s == 'cur' && @playing
+					@began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+					QARound.note('cur', msg)
+				elsif tag.to_s == 'play' && @playing
+					told(msg)
+				end
+			end
+
+			def told(msg)
+				tag, what, = msg.to_s.dup.force_encoding('UTF-8').scrub('?').chomp.split("\t", 3)
+				return unless tag =~ /\A(?:wild|trainer|menu|mart|map|pc|name|egg|evo)(?:_|\z)/ && what
+				case what
+				when /\Aok/ then QARound.note('step', "play #{tag}: done")
+				when /\ASTOP/ then QARound.note('step', "play #{tag}: not finished in its time")
+				when /\AERR ([\w:]+): (.*) @ (.*)\z/
+					QARound.note('step', "play #{tag}: ERROR")
+					QARound.note('error', "play #{tag}\t#{$1}\t#{$2}\t#{$3}")
+				end
+				QARound.note('info', format('play %s: %d frames in %d s', tag, @fcount.to_i, Process.clock_gettime(Process::CLOCK_MONOTONIC) - @began)) if @began
+			end
+
+			alias_method :round_tick, :tick
+			def tick
+				@limit = 0 if @auto && @began && Process.clock_gettime(Process::CLOCK_MONOTONIC) - @began > WAIT
+				round_tick
+			end
+
 			alias_method :round_play, :part_play
 			def part_play
 				srand(1)
+				@playing = true
 				round_play
-				File.readlines(File.join(OUT, 'play.txt')).each do |l|
-					tag, what, more = l.dup.force_encoding('UTF-8').scrub('?').chomp.split("\t", 3)
-					next unless tag =~ /\A(?:wild|trainer|menu|mart|map|pc|name|egg|evo)(?:_|\z)/ && what
-					case what
-					when /\Aok/ then QARound.note('step', "play #{tag}: done")
-					when /\ASTOP/ then QARound.note('step', "play #{tag}: not finished in its time")
-					when /\AERR ([\w:]+): (.*) @ (.*)\z/
-						QARound.note('step', "play #{tag}: ERROR")
-						QARound.note('error', "play #{tag}\t#{$1}\t#{$2}\t#{$3}")
-					end
-				end
+				@playing = false
 				fails('play')
 				seen('play')
 				QARound.note('done', 'play')

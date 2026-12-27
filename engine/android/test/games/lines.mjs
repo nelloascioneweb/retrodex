@@ -63,10 +63,11 @@ export function compare(lines, expected) {
   const got = new Set(lines);
   const missing = [...must].filter((l) => !got.has(l));
   const extra = lines.filter((l) => !must.has(l) && !may.has(l) && !l.startsWith('info: '));
-  const bad = (l) => l.startsWith('error: ') || (l.startsWith('fix: ') && LOST.test(l)) || l.startsWith('step: ');
+  const bad = (l) => l.startsWith('error: ') || (l.startsWith('fix: ') && LOST.test(l)) || (l.startsWith('step: ') && !/^step: play \w+: done$/.test(l));
   return { known: must.size > 0, missing, red: extra.filter(bad), news: extra.filter((l) => !bad(l)) };
 }
 
-/** A first list from a round: what is in it becomes what is expected. */
+/** A first list from a round: what is in it becomes what is expected, but not
+ * its errors nor what the tool left halfway. */
 export const propose = (lines) =>
-  lines.filter((l) => !l.startsWith('info: ')).map((l) => `${l.startsWith('error: ') ? '~' : '='} ${l}`).join('\n');
+  lines.filter((l) => !l.startsWith('info: ')).map((l) => `${/^error: |: not finished in its time$/.test(l) ? '~' : '='} ${l}`).join('\n');
