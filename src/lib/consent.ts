@@ -12,6 +12,7 @@ import { useSyncExternalStore } from 'react';
 
 import { flushErrorReports, ON_BY_DEFAULT, setReportingEnabled } from './error-report';
 import { setOnlineEnabled } from './online-players';
+import { checkFixedProblems } from './resolved-reports';
 import { setSpeedReportEnabled } from './speed-report';
 
 const KEY = 'retrodex.anonymousData.asked';
@@ -54,4 +55,7 @@ export async function answerConsent(yes: boolean): Promise<void> {
   }
   set('done');
   void flushErrorReports();
+  // The check at the start found the reports off: without this, news on a
+  // report sent before the question would wait for the next opening.
+  if (yes) void checkFixedProblems(true);
 }
