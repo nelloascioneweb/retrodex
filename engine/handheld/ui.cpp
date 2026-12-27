@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -116,6 +117,30 @@ void Ui::panel(SDL_Rect r, uint32_t color, uint32_t border) {
   fill({r.x + b, r.y, r.w - 2 * b, r.h}, border);
   fill({r.x, r.y + b, r.w, r.h - 2 * b}, border);
   fill({r.x + b, r.y + b, r.w - 2 * b, r.h - 2 * b}, color);
+}
+
+void Ui::tint(SDL_Rect r, uint32_t color, int alpha) {
+  SDL_SetRenderDrawColor(renderer, color >> 16 & 255, color >> 8 & 255, color & 255, (Uint8)alpha);
+  SDL_RenderFillRect(renderer, &r);
+}
+
+void Ui::glass(SDL_Rect r, uint32_t color, int alpha, uint32_t border) {
+  const int b = std::max(2, r.h / 100);
+  tint({r.x + b, r.y + b, r.w - 2 * b, r.h - 2 * b}, color, alpha);
+  fill({r.x + b, r.y, r.w - 2 * b, b}, border);
+  fill({r.x + b, r.y + r.h - b, r.w - 2 * b, b}, border);
+  fill({r.x, r.y + b, b, r.h - 2 * b}, border);
+  fill({r.x + r.w - b, r.y + b, b, r.h - 2 * b}, border);
+}
+
+void Ui::cap(SDL_Rect r, uint32_t color, uint32_t edge) {
+  const int round = std::max(1, r.h / 4), low = std::max(1, r.h / 10);
+  for (int i = 0; i < r.h; i++) {
+    const int d = std::min(i, r.h - 1 - i);
+    const double left = round - d - 0.5;
+    const int cut = d < round ? (int)(round - std::sqrt(round * round - left * left) + 0.5) : 0;
+    fill({r.x + cut, r.y + i, r.w - 2 * cut, 1}, i >= r.h - low ? edge : color);
+  }
 }
 
 SDL_Texture *Ui::picture(const std::vector<uint8_t> &png, int &w, int &h) {
