@@ -256,6 +256,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
+  { v: '0.2.23', d: '2026-12-27', items: [
+    ['Il tasto 1x, 2x, 3x ora c’è anche nei giochi RPG Maker che hanno già una loro velocità', 'Tasti e schermo si spostano dalle Impostazioni, senza avviare un gioco', 'Corretti i giochi che si chiudevano senza internet, come GS Vitro', 'Retrodex conta in forma anonima quanto sono fluidi i giochi, per correggere quelli lenti: si spegne nelle Impostazioni'],
+    ['The 1x, 2x, 3x button is now also in RPG Maker games with a speed option of their own', 'Move buttons and screen from Settings, without starting a game', 'Fixed games that closed when there was no internet, such as GS Vitro', 'Retrodex counts anonymously how smoothly games run, so slow ones can be fixed: you can turn it off in Settings'],
+    ['El botón 1x, 2x, 3x ahora está también en los juegos de RPG Maker que ya tienen su propia velocidad', 'Los botones y la pantalla se mueven desde Ajustes, sin abrir un juego', 'Corregidos los juegos que se cerraban sin internet, como GS Vitro', 'Retrodex cuenta de forma anónima la fluidez de los juegos, para corregir los lentos: se desactiva en Ajustes'],
+    ['Le bouton 1x, 2x, 3x est maintenant aussi dans les jeux RPG Maker qui ont déjà leur propre vitesse', 'Les boutons et l’écran se déplacent depuis Réglages, sans lancer de jeu', 'Correction des jeux qui se fermaient sans internet, comme GS Vitro', 'Retrodex compte de façon anonyme la fluidité des jeux, pour corriger les plus lents : désactivable dans Réglages']] },
   { v: '0.2.22', d: '2026-12-27', items: [
     ['Telefono in verticale anche nei giochi RPG e GBA, con una scelta nelle Impostazioni', 'Giochi RPG Maker senza una velocità propria: ora 2x e 3x, con un tasto sullo schermo o F sul computer', 'Ogni gioco tiene i suoi salvataggi separati, e quelli GBA non si rovinano più riprendendo la partita', 'Su Android, corretta la chiusura all’avvio di alcuni giochi con lettere accentate nel nome'],
     ['Phone held upright in RPG and GBA games too, with a choice in Settings', 'RPG Maker games without a speed option of their own: now 2x and 3x, with an on-screen button or F on a computer', 'Each game keeps its own separate saves, and GBA ones are no longer damaged when you resume', 'On Android, fixed some games with accented letters in their name closing at start'],
