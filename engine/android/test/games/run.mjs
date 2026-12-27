@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP, adb, go, has, install, screen, sh, tap, wait } from '../../../../cloud/phone-test/phone.mjs';
+import { APP, adb, find, go, has, install, screen, sh, tap, wait } from '../../../../cloud/phone-test/phone.mjs';
 import { gameOf } from './games.mjs';
 import { compare, gather, propose } from './lines.mjs';
 
@@ -30,14 +30,17 @@ mkdirSync(out, { recursive: true });
 // The app's own words: only these may be printed.
 const own = new Set();
 (function words(o) { for (const v of Object.values(o)) typeof v === 'string' ? own.add(v) : words(v); })(en);
-const visible = () => screen().map(([t]) => (own.has(t) ? t : '...')).filter((t, i, all) => t !== all[i - 1]).join(' | ');
+const visible = () => screen().map(([t]) => (own.has(t) ? t.slice(0, 80) : '...')).filter((t, i, all) => t !== all[i - 1]).join(' | ');
 const problem = (text) => { rows.push(`step\t${text}`); console.log('PROBLEM', text); };
 const rows = [];
 const engine = () => sh(`pidof ${APP}:engine || true`).trim();
 const size = () => /cur=(\d+)x(\d+)/.exec(sh('dumpsys window displays')).slice(1).map(Number);
 
-async function pick(name) {
-  await tap(en.add.choose);
+/** Chooses a file in the first box still empty: the game's, then the patch's. */
+async function pick(name, boxes) {
+  await find(en.add.choose);
+  const [, x, y] = screen().find(([t]) => has(t, en.add.choose));
+  sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
   await wait(4000);
   const row = ([t]) => t.startsWith(name);
   if (!screen().some(row)) {
@@ -48,12 +51,15 @@ async function pick(name) {
   const hit = screen().find(row);
   if (!hit) throw new Error(`the file window does not show ${name}`);
   sh(`input tap ${Math.round(hit[1])} ${Math.round(hit[2])}`);
-  // The app copies and reads the whole archive.
-  for (const end = Date.now() + 600_000; ; await wait(3000)) {
+  // The app copies and reads the whole archive: then its button says Import.
+  let ready = 0;
+  for (const end = Date.now() + 600_000; ready < 2; await wait(2000)) {
     const seen = screen().map(([t]) => t);
-    if (seen.some((t) => has(t, en.add.change)) && !seen.some((t) => t.startsWith(en.add.checking.slice(0, 8)))) return;
-    if (Date.now() > end) throw new Error('the app does not finish reading the file');
+    const full = seen.filter((t) => has(t, en.add.change)).length === boxes;
+    ready = full && seen.some((t) => has(t, en.add.import)) ? ready + 1 : 0;
+    if (Date.now() > end) throw new Error(`the app does not finish reading the file (screen: ${visible()})`);
   }
+  console.log(`file ${boxes} chosen`);
 }
 
 /** What the screen looks like, without keeping it: colours in a grid of points. */
@@ -116,8 +122,8 @@ async function importGame() {
   await wait(8000);
   if (screen().some(([t]) => has(t, en.guide.skip))) await tap(en.guide.skip);
   await go(en.tabs.add, en.add.choose);
-  await pick(main);
-  if (patch) await pick(patch);
+  await pick(main, 1);
+  if (patch) await pick(patch, 2);
   await tap(en.add.import);
   const start = Date.now();
   for (;; await wait(5000)) {
@@ -218,7 +224,7 @@ try {
   if (info.system) await handheld(folder, info);
   else for (const [part, minutes] of [['start', 6], ['maps', 25], ['reopen', 6], ['play', 25]]) await run(part, folder, minutes);
 } catch (e) {
-  problem(`the round stopped: ${String(e.message).split('. There is:')[0].split('\n')[0].slice(0, 300)}`);
+  problem(`the round stopped: ${String(e.message).split('. There is:')[0].split('\n')[0].slice(0, 1500)}`);
   why();
 }
 // Never keep the game.
