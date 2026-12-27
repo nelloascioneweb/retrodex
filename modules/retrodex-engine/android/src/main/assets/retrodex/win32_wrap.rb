@@ -10813,9 +10813,8 @@ module RetrodexSpeed
 			$speed_up = false
 			rate(40)
 		end,
-		'RetrodexAfricanvs' => lambda do
-			rate(Object.const_defined?(:FPS60) && FPS60 && $MKXP ? 60 : 40) if Graphics.frame_rate == 120
-		end,
+		# It starts at 40, but its own key goes back to 60: as it was before instead.
+		'RetrodexAfricanvs' => -> { rate(@before || 40) if Graphics.frame_rate == 120 },
 		# Kept in the save, and set again at every frame.
 		'RetrodexInsurgence' => lambda do
 			next unless $PokemonSystem && $PokemonSystem.turbospeed.to_i > 0
@@ -10982,6 +10981,7 @@ module RetrodexSpeed
 		# One frame of the game. true: the engine must not draw it.
 		def frame
 			ENV[SHOWN] = '1x' if @ticks == 0 && available?
+			@before = Graphics.frame_rate if Graphics.frame_rate != 120
 			if @speed > 1
 				calm
 				self.pace = waits? ? 1 : @speed

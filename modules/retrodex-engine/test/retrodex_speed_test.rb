@@ -88,7 +88,7 @@ class SpeedTest < Minitest::Test
     Graphics.frame_count = 0
     Graphics.drawn = 0
     Graphics.next_frame = $clock
-    %i[@available @asked @heard @f @typed @game].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
+    %i[@available @asked @heard @before @f @typed @game].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
     RetrodexSpeed.speed = 1
     RetrodexSpeed.instance_variable_set(:@available, nil)
     $GameSpeed = $CanToggle = $speed_up = $game_switches = nil
@@ -195,7 +195,7 @@ class SpeedTest < Minitest::Test
 
   def in_game(game)
     $game = game
-    %i[@available @game].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
+    %i[@available @game @before].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
   end
 
   # Fire Ash: $GameSpeed is the speed itself, and a file keeps it.
@@ -266,6 +266,22 @@ class SpeedTest < Minitest::Test
       Graphics.update
       assert_equal 40, Graphics.frame_rate, name
       refute $speed_up, name if name =~ /Reborn|Desolation/
+    end
+  end
+
+  # Africanvs plays at 40, or at 60 once its own key was used: neither is changed.
+  def test_africanvs_goes_back_to_the_rate_it_had
+    [40, 60].each do |usual|
+      in_game(nil)
+      RetrodexSpeed.speed = 1
+      RetrodexSpeed.instance_variable_set(:@game, 'RetrodexAfricanvs')
+      Graphics.frame_rate = usual
+      Graphics.update
+      Graphics.frame_rate = 120
+      Graphics.update
+      RetrodexSpeed.speed = 2
+      Graphics.update
+      assert_equal usual, Graphics.frame_rate
     end
   end
 
