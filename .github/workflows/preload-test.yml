@@ -36,6 +36,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_names_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_ruby18_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_discord_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_linked_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_games_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_using_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_no_trace_test.rb
