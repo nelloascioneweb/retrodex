@@ -98,7 +98,7 @@ function deviceModel(file: SpeedFile): string | null {
     return /^(iPhone|iPad|iPod)\d/.test(model) ? model : null;
   }
   const { Manufacturer = '', Model = '', Fingerprint = '' } = Platform.constants as { Manufacturer?: string; Model?: string; Fingerprint?: string };
-  if (/^sdk_|emulator|Android SDK/i.test(Model) || /generic|emulator/i.test(Fingerprint)) return null;
+  if (Model.startsWith('sdk_') || /emulator|Android SDK/i.test(Model) || /generic|emulator/i.test(Fingerprint)) return null;
   return [Manufacturer, Model].filter(Boolean).join(' ') || null;
 }
 
