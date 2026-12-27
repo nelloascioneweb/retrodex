@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 
 import { flushErrorReports, ON_BY_DEFAULT, setReportingEnabled } from './error-report';
+import { askAfterGame } from './notifications';
 import { setOnlineEnabled } from './online-players';
 import { checkFixedProblems } from './resolved-reports';
 import { setSpeedReportEnabled } from './speed-report';
@@ -55,7 +56,10 @@ export async function answerConsent(yes: boolean): Promise<void> {
   }
   set('done');
   void flushErrorReports();
-  // The check at the start found the reports off: without this, news on a
-  // report sent before the question would wait for the next opening.
-  if (yes) void checkFixedProblems(true);
+  // The checks at the start found the reports off: without this, news on a
+  // report sent before the question, and the offer of a notification about it,
+  // would wait for the next opening.
+  if (!yes) return;
+  void checkFixedProblems(true);
+  void askAfterGame(false);
 }
