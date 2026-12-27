@@ -25,3 +25,13 @@ node build.mjs --preview  # writes dist-preview/, one page with a bar to try eve
 4. Run `node build.mjs && node test.mjs`, then merge into `main`. The build stops if the news is missing.
 
 When a visitor clicks a download, the site also asks GitHub for the newest file. Windows, Mac and cloud saves read "coming soon" while `release.json` has no Windows file.
+
+## The demo game
+
+`static/demo/three-lanterns.zip` is Three Lanterns, our own small game that the App Store reviewer downloads from
+`https://retrodex.it/demo/three-lanterns.zip`. No page links to it. It is `engine/ios/test/demo`, packed: after a change there, make it again.
+
+```sh
+ruby engine/ios/test/demo/make.rb "/tmp/demo/Three Lanterns"
+(cd /tmp/demo && zip -qrX three-lanterns.zip "Three Lanterns") && cp /tmp/demo/three-lanterns.zip site/static/demo/
+```

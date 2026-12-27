@@ -4,6 +4,11 @@ name: Notifications on iPhone
 
 on:
   workflow_dispatch:
+    inputs:
+      app_run:
+        description: "Run of this workflow whose app to use, with the JavaScript of this commit inside (nothing native changed)"
+        required: false
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -13,21 +18,45 @@ on:
 
 permissions:
   contents: read
+  actions: read # the app of another run (input app_run)
+
+env:
+  EXPO_PUBLIC_REPORTS_URL: http://127.0.0.1:8797
+  EXPO_PUBLIC_PUSH_TOKEN: ExponentPushToken[a-test-on-a-simulator]
 
 concurrency:
   group: ios-notify-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  javascript:
+    if: ${{ inputs.app_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Bundle
+        run: |
+          mkdir js
+          npx expo export:embed --platform ios --dev false --minify false --bytecode true \
+            --entry-file node_modules/expo-router/entry.js --bundle-output js/main.jsbundle --assets-dest js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-notify-js
+          path: js
+
   build:
+    if: ${{ !inputs.app_run }}
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
     # Intel: a machine is free much sooner than with an Apple chip, which only
     # the simulator needs. The app is built for Apple chips all the same.
     runs-on: macos-26-intel
     timeout-minutes: 90
-    env:
-      EXPO_PUBLIC_REPORTS_URL: http://127.0.0.1:8797
-      EXPO_PUBLIC_PUSH_TOKEN: ExponentPushToken[a-test-on-a-simulator]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -68,7 +97,8 @@ jobs:
           path: Retrodex.app.tar.gz
 
   simulator:
-    needs: build
+    needs: [javascript, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.javascript.result == 'success') }}
     # Found free when macos-26 was not (GitHub drops a job after 15 minutes in the queue).
     runs-on: macos-15
     timeout-minutes: 40
@@ -77,9 +107,17 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ios-notify-app
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: ${{ inputs.app_run }}
+        with:
+          name: ios-notify-js
+          path: js
       - name: Start a simulator
         run: |
           tar -xzf Retrodex.app.tar.gz
+          if [ -d js ]; then cp -R js/ Retrodex.app/; fi
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"

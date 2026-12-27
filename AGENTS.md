@@ -54,6 +54,7 @@ Docs: https://docs.expo.dev/eas/index.md
 - Do not open a pull request on top of another pull request's branch. If one is stacked anyway, merge both with a merge commit, never a squash: a squash of the lower one puts the upper one in conflict.
 - New functions close one day before a version: after that only corrections enter it, in one merge.
 - "Mac app" builds on a branch only when the branch changes what the Mac app is made of. A branch that changes only `win32_wrap.rb`, its Ruby tests or phone-only code skips it; `main` always builds.
+- "All games on Android" plays every real game at each change of `win32_wrap.rb` (Linux machines, about an hour and a half) and compares what the corrections say with `engine/android/test/games/expected/<game>.txt`. A wanted change of a correction's log line goes in those lists too; to try a few games while working, write their names in `engine/android/test/games/GAMES` and empty it again before merging. Its logs are public: never print a game's words, files or pictures.
 - A page may run in an older computer app of the same version: check that a function of `DesktopBridge` exists before calling it.
 
 ### Before calling a feature done

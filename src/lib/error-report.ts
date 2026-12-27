@@ -39,6 +39,9 @@ export const SUPABASE_KEY = 'sb_publishable_EEne7_2f4HuOAM813AmDdA_LvNPrCsx';
 const INSTALL_ID_KEY = 'retrodex.installId';
 const ENABLED_KEY = 'retrodex.errorReports.enabled';
 
+/** On iPhone and iPad the anonymous data waits for a yes (consent.ts). */
+export const ON_BY_DEFAULT = Platform.OS !== 'ios';
+
 let flushing = false;
 
 /** Random id of this installation (not linked to the person or the phone). */
@@ -52,8 +55,13 @@ export async function installId(): Promise<string> {
   return id;
 }
 
+/** What a saved switch means: with nothing saved it is the platform's default. */
+export function isOn(saved: string | null): boolean {
+  return saved === null ? ON_BY_DEFAULT : saved !== 'false';
+}
+
 export async function isReportingEnabled(): Promise<boolean> {
-  return (await AsyncStorage.getItem(ENABLED_KEY)) !== 'false';
+  return isOn(await AsyncStorage.getItem(ENABLED_KEY));
 }
 
 export async function setReportingEnabled(enabled: boolean): Promise<void> {
@@ -179,9 +187,12 @@ export async function flushErrorReports(): Promise<void> {
     let pending = listErrorReports().filter((r) => !r.json.includes('"kind":"speed"'));
     if (pending.length === 0) return;
     if (!(await isReportingEnabled())) {
-      // Turned off: only what the player chose to send, the others are not kept forever.
+      // Turned off: only what the player chose to send, the others are not kept
+      // forever. Not asked yet (iPhone and iPad): the others wait for the answer.
       const chosen = pending.filter((r) => r.json.includes('"user_report"'));
-      pending.filter((r) => !chosen.includes(r)).forEach((r) => deleteErrorReport(r.id));
+      if ((await AsyncStorage.getItem(ENABLED_KEY)) !== null) {
+        pending.filter((r) => !chosen.includes(r)).forEach((r) => deleteErrorReport(r.id));
+      }
       pending = chosen;
     }
     const id = await installId();

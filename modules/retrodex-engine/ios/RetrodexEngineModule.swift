@@ -60,6 +60,22 @@ public class RetrodexEngineModule: Module {
         }
         // RETRODEX_TEST_UPRIGHT: as with "Upright" chosen in the Settings.
         if env["RETRODEX_TEST_UPRIGHT"] != nil { RetrodexGameLauncher.upright = true }
+        // RETRODEX_TEST_PAD_FORGET: every button back where the app puts it.
+        // In a start of its own: a place forgotten and saved again the same
+        // within one start was not kept (pad.sh, the page of the Settings).
+        if env["RETRODEX_TEST_PAD_FORGET"] != nil {
+          let kept = UserDefaults.standard
+          for key in kept.dictionaryRepresentation().keys where key.hasPrefix("retrodex.pad.") { kept.removeObject(forKey: key) }
+          testLog("[retrodex] pad places forgotten")
+        }
+        // RETRODEX_TEST_PAD_SETUP = "rpg", "gba" or "ds": "Button and screen
+        // layout" as the Settings open it, once the app is up.
+        if let kind = env["RETRODEX_TEST_PAD_SETUP"], !kind.isEmpty {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            let opened = RetrodexEmulator.openPadSetup(kind, upright: RetrodexGameLauncher.upright, completion: nil)
+            testLog("[retrodex] pad setup \(kind): \(opened ? "opened" : "refused")")
+          }
+        }
         if let auto = env["RETRODEX_AUTOPLAY"], !auto.isEmpty {
           // "@imported" = the game just imported above. Several games, one per
           // line, are started in turn.
@@ -161,6 +177,15 @@ public class RetrodexEngineModule: Module {
     // The choice in the Settings, told before each start.
     Function("setUpright") { (on: Bool) in
       RetrodexGameLauncher.upright = on
+    }
+
+    // "Button and screen layout" from the Settings: the page a game's menu
+    // opens, for the games of a kind ("rpg", "gba", "ds"), with no game running.
+    // `language`: the app's, which the page reads as a game's menu does
+    // (RETRODEX_LANG). A game sets it when it starts, and none may have yet.
+    Function("openPadSetup") { (kind: String, upright: Bool, language: String) in
+      RetrodexGameLauncher.setEngineEnv("RETRODEX_LANG", value: language)
+      DispatchQueue.main.async { _ = RetrodexEmulator.openPadSetup(kind, upright: upright, completion: nil) }
     }
 
     Function("launchGame") { (path: String) in

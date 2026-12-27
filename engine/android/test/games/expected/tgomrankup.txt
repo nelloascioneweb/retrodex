@@ -1,0 +1,46 @@
+= fix: 3 scripts read the frame time in seconds
+= fix: This Gym of Mine RankUp: no PC options: changed
+= fix: This Gym of Mine RankUp: names with the letter grid: changed
+= fix: This Gym of Mine RankUp: Ready menu on Y: changed
+= fix: This Gym of Mine RankUp: phone controls page: replaced
+= fix: This Gym of Mine RankUp: phone buttons ready
+= fix: Sprite_Character: characters in tall grass drawn once
+= fix: TilemapRenderer: empty tiles past the edge of the map left alone
+= fix: AutotileExpander: animated tiles drawn a strip at a time
+= fix: Messages: command window closes its message state
+= fix: Messages: A confirms and B cancels typed text
+= fix: Move_UsageCalculations: damage with a defense of 0
+= fix: AI_Move_Utilities: damage with a defense of 0
+= fix: Overworld_Overlays: dark of the caves ready to be painted only when it changes
+= fix: UI_TextEntry: A confirms and B cancels typed text
+= fix: UI_SplashesAndTitleScreen: delete save data with Down + B + L
+= step: start: the page of the controls opens and closes
+= step: start: from the title to the first map
+= step: maps: 40 of 40 seen
+= step: maps: few or no pictures all black
+= step: save: done
+= text: then press the C key\.: finds nothing
+= step: texts: 0 in the maps still name a key of a PC
+= step: texts: 12 in the files still name a key of a PC
+= step: texts: 0 in the scripts still name a key of a PC
+= step: reopen: the save goes on from where it was
+= step: play wild_RATTATA: done
+~ step: play wild_GYARADOS: not finished in its time
+~ step: play trainer_0: not finished in its time
+~ step: play trainer_1: not finished in its time
+= step: play menu_0: done
+= step: play menu_1: done
+= step: play menu_2: done
+= step: play menu_3: done
+= step: play menu_4: done
+= step: play menu_5: done
+= step: play menu_6: done
+= step: play menu_7: done
+= step: play menu_8: done
+= step: play mart: done
+= step: play map: done
+= step: play pc: done
+~ step: play name: not finished in its time
+= step: play egg: done
+= step: play evo: done
+= step: play: few or no pictures all black

@@ -1,0 +1,319 @@
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index 96accb9..eb2d230 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -675,6 +675,8 @@ private:
+ namespace Motion {
+     unsigned int frame = 1;
+     float back = 0;
++    bool active = false;
++    Crowd crowd;
+ }
+ 
+ struct FPSLimiter {
+@@ -1108,9 +1110,12 @@ struct GraphicsPrivate {
+             !Motion::Pacer::wanted(1 / period, frameRate) || rest) {
+             if (rest) --rest;
+             pacer.reset();
++            Motion::active = false;
+             return false;
+         }
+         
++        Motion::active = true;
++        
+         const unsigned drawnBefore = pacer.drawn, missedBefore = pacer.missed;
+         double at;
+         
+diff --git a/src/display/motion.h b/src/display/motion.h
+index fce6320..fdc5d79 100644
+--- a/src/display/motion.h
++++ b/src/display/motion.h
+@@ -15,6 +15,9 @@
+ #define MOTION_H
+ 
+ #include <math.h>
++#include <unordered_map>
++#include <utility>
++#include <vector>
+ 
+ namespace Motion
+ {
+@@ -23,6 +26,8 @@ namespace Motion
+ 	/* How much of the last movement is still to be made: 0 = the frame as the
+ 	 * game wants it, 0.5 = half way from the frame before */
+ 	extern float back;
++	/* The screen and the game are out of step: pictures in between are drawn */
++	extern bool active;
+ 
+ 	/* Further than this between two frames is a jump (a sprite used again for
+ 	 * something else, a map entered), not a movement */
+@@ -34,22 +39,36 @@ namespace Motion
+ 		float x = 0, y = 0, lastX = 0, lastY = 0;
+ 		unsigned int seen = 0;
+ 
+-		void set(float newX, float newY)
++		enum Was { Told, Known, Lost };
++
++		/* Told: already set in this frame. Lost: where it was in the frame
++		 * before is not known (new, hidden then, or moved too far). */
++		Was set(float newX, float newY)
+ 		{
++			Was was = Told;
+ 			if (seen != frame)
+ 			{
+ 				bool moving = seen && seen + 1 == frame;
++				was = moving ? Known : Lost;
+ 				lastX = moving ? x : newX;
+ 				lastY = moving ? y : newY;
+ 				if (fabsf(newX - lastX) > maxStep || fabsf(newY - lastY) > maxStep)
+ 				{
+ 					lastX = newX;
+ 					lastY = newY;
++					was = Lost;
+ 				}
+ 				seen = frame;
+ 			}
+ 			x = newX;
+ 			y = newY;
++			return was;
++		}
++
++		void from(float beforeX, float beforeY)
++		{
++			lastX = beforeX;
++			lastY = beforeY;
+ 		}
+ 
+ 		/* To be added to the position. Whole pixels, and the same for all that
+@@ -58,6 +77,197 @@ namespace Motion
+ 		int offY() const { return back ? (int) lroundf((lastY - y) * back) : 0; }
+ 	};
+ 
++	/* Sprites that changed hands. Games of Essentials 16 to 19 draw the trees
++	 * and roofs of a map with one sprite per tile, handed out again in the
++	 * order of a list at every step: when a row of tiles comes into view the
++	 * sprite that was the top of a tree becomes a trunk two tiles away. Its
++	 * own past says nothing then; the tiles around it that kept theirs were
++	 * drawn a few pixels back, it was not, and a line of ground showed
++	 * through the tree for one refresh of the screen.
++	 *
++	 * So what was drawn where is kept for one frame: a sprite with no past
++	 * of its own takes that of the same picture, drawn within a step of it.
++	 * One that finds none either (the ground itself, when its picture is
++	 * changed for another) moves as most of its viewport does. */
++	struct Crowd
++	{
++		struct What
++		{
++			const void *group, *picture;
++			int x, y, w, h;
++
++			bool operator==(const What &o) const
++			{
++				return group == o.group && picture == o.picture &&
++				       x == o.x && y == o.y && w == o.w && h == o.h;
++			}
++		};
++
++		struct Hash
++		{
++			size_t operator()(const What &k) const
++			{
++				size_t v = std::hash<const void *>()(k.picture);
++				v = v * 31 + std::hash<const void *>()(k.group);
++				v = v * 31 + (size_t) k.x;
++				v = v * 31 + (size_t) k.y;
++				v = v * 31 + (size_t) k.w;
++				return v * 31 + (size_t) k.h;
++			}
++		};
++
++		struct Vote
++		{
++			int x, y;
++			unsigned int count;
++		};
++
++		struct Group
++		{
++			std::vector<Vote> votes;
++			bool counted = false;
++			int x = 0, y = 0;
++		};
++
++		typedef std::unordered_multimap<What, std::pair<float, float>, Hash> Places;
++
++		Places before, now;
++		std::unordered_map<const void *, Group> groups;
++		unsigned int at = 0;
++
++		void turn()
++		{
++			if (at == frame)
++				return;
++			if (at + 1 == frame)
++				before.swap(now);
++			else
++				before.clear();
++			now.clear();
++			groups.clear();
++			at = frame;
++		}
++
++		void add(const What &what, float x, float y)
++		{
++			turn();
++			now.emplace(what, std::make_pair(x, y));
++		}
++
++		/* Where the nearest of the same was in the frame before */
++		bool find(const What &what, float x, float y, float &lastX, float &lastY)
++		{
++			turn();
++			float best = 2 * maxStep + 1;
++			auto range = before.equal_range(what);
++			for (auto i = range.first; i != range.second; ++i)
++			{
++				const float dx = fabsf(i->second.first - x), dy = fabsf(i->second.second - y);
++				if (dx > maxStep || dy > maxStep || dx + dy >= best)
++					continue;
++				best = dx + dy;
++				lastX = i->second.first;
++				lastY = i->second.second;
++			}
++			return best <= 2 * maxStep;
++		}
++
++		/* A sprite that knows where it was says how far it has come */
++		void vote(const void *group, float x, float y)
++		{
++			turn();
++			Group &g = groups[group];
++			const int vx = (int) lroundf(x), vy = (int) lroundf(y);
++			g.counted = false;
++			for (Vote &v : g.votes)
++				if (v.x == vx && v.y == vy)
++				{
++					++v.count;
++					return;
++				}
++			g.votes.push_back(Vote{ vx, vy, 1 });
++		}
++
++		/* How far most of the group has come. What stands still on a map that
++		 * scrolls (the player, his shadow) is not to outvote a few people. */
++		void common(const void *group, int &x, int &y)
++		{
++			x = y = 0;
++			if (at != frame)
++				return;
++			auto found = groups.find(group);
++			if (found == groups.end())
++				return;
++			Group &g = found->second;
++			if (!g.counted)
++			{
++				unsigned int still = 0, most = 0;
++				g.x = g.y = 0;
++				for (const Vote &v : g.votes)
++				{
++					if (!v.x && !v.y)
++						still = v.count;
++					else if (v.count > most)
++					{
++						most = v.count;
++						g.x = v.x;
++						g.y = v.y;
++					}
++				}
++				if (most * 2 < still)
++					g.x = g.y = 0;
++				g.counted = true;
++			}
++			x = g.x;
++			y = g.y;
++		}
++	};
++
++	extern Crowd crowd;
++
++	/* A sprite: its own past, or that of its picture, or its viewport's */
++	struct Body
++	{
++		Point point;
++		/* No past of its own nor of its picture: it moves with its group */
++		bool shared = false;
++
++		void set(float x, float y, const Crowd::What &what)
++		{
++			const Point::Was was = point.set(x, y);
++			if (was == Point::Told)
++				return;
++
++			shared = false;
++			if (!active)
++				return;
++
++			if (was == Point::Lost)
++			{
++				float beforeX, beforeY;
++				if (crowd.find(what, x, y, beforeX, beforeY))
++					point.from(beforeX, beforeY);
++				else
++					shared = true;
++			}
++
++			crowd.add(what, x, y);
++			if (!shared)
++				crowd.vote(what.group, point.lastX - x, point.lastY - y);
++		}
++
++		void offset(const void *group, int &x, int &y) const
++		{
++			x = point.offX();
++			y = point.offY();
++			if (!shared || !back)
++				return;
++			crowd.common(group, x, y);
++			x = (int) lroundf(x * back);
++			y = (int) lroundf(y * back);
++		}
++	};
++
+ 	/* Which refreshes of the screen a game frame covers. Times in seconds. */
+ 	struct Pacer
+ 	{
+diff --git a/src/display/sprite.cpp b/src/display/sprite.cpp
+index 4987448..fbdcf83 100644
+--- a/src/display/sprite.cpp
++++ b/src/display/sprite.cpp
+@@ -71,7 +71,7 @@ struct SpritePrivate
+     Transform trans;
+     
+     /* Retrodex: see motion.h */
+-    Motion::Point motion;
++    Motion::Body motion;
+     float shownMatrix[16];
+     
+     FloatRect srcRect;
+@@ -624,7 +624,8 @@ struct SpritePrivate
+     const float *getShownMatrix()
+     {
+         const float *mat = trans.getMatrix();
+-        const int x = motion.offX(), y = motion.offY();
++        int x, y;
++        motion.offset(viewport, x, y);
+         
+         if (!x && !y)
+             return mat;
+@@ -651,7 +652,9 @@ struct SpritePrivate
+         updateChild();
+         
+         const float *mat = trans.getMatrix();
+-        motion.set(mat[12], mat[13]);
++        const IntRect rect = realSrcRect->toIntRect();
++        const Motion::Crowd::What what = { viewport, realBitmap, rect.x, rect.y, rect.w, rect.h };
++        motion.set(mat[12], mat[13], what);
+         
+         updateVisibility();
+         

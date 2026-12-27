@@ -39,6 +39,7 @@ import com.mkxpz.R
 import com.mkxpz.gamepad.GamepadButton
 import com.mkxpz.gamepad.GamepadDPad
 import com.mkxpz.gamepad.PadEditor
+import com.mkxpz.gamepad.SampleGame
 import com.mkxpz.gamepad.DsScreens
 import com.mkxpz.gamepad.PadLayout
 import com.mkxpz.gamepad.PadStore
@@ -96,9 +97,13 @@ class HandheldActivity : Activity() {
   private var mode = Mode.GBA
   /** The player chose to hold the phone upright (Settings, "Games screen"); a DS game turns with the phone anyway. */
   private var upright = false
+  private var setupWaited = false // the turn did not come: see relayout
   /** Where the two DS screens are, or the picture of an upright game, for the size and orientation of now. */
   private var screens: DsScreens? = null
   private var started = false
+  /** "Button and screen layout" opened from the Settings: no game, a picture in its place, and only that page. */
+  private var setup = false
+  private var sample: SampleGame? = null
   private var menuOpen = false
   private val padStore by lazy { PadStore(this) }
   /** The buttons where the app puts them, for the size and orientation of now. */
@@ -205,12 +210,13 @@ class HandheldActivity : Activity() {
     val gamePath = intent.getStringExtra(EXTRA_GAME_PATH)
     val rom = intent.getStringExtra(EXTRA_ROM)
     system = intent.getStringExtra(EXTRA_SYSTEM) ?: "gba"
-    if (gamePath == null || rom == null || !File(rom).isFile) {
+    setup = intent.getBooleanExtra(EXTRA_SETUP, false)
+    if (!setup && (gamePath == null || rom == null || !File(rom).isFile)) {
       Log.e(TAG, "Missing game: $gamePath / $rom")
       finish()
       return
     }
-    saveDir = MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
+    saveDir = if (setup) cacheDir else MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
 
     upright = system != "nds" && intent.getBooleanExtra(EXTRA_UPRIGHT, false)
     requestedOrientation = when {
@@ -246,10 +252,20 @@ class HandheldActivity : Activity() {
       v.onApplyWindowInsets(insets)
     }
 
+    if (setup) {
+      // Nothing to run: the page opens at the first layout (relayout) and closing it ends this.
+      surface.visibility = View.GONE
+      sample = (if (system == "nds") SampleGame(this, 256, 192, 2) else SampleGame(this, 240, 160, 1)).also {
+        root.addView(it, 1, FrameLayout.LayoutParams(-1, -1))
+      }
+      registerBack()
+      return
+    }
+
     val core = if (system == "nds") "libmelondsds_libretro.so" else "libmgba_libretro.so"
     val config = SessionConfig(
       coreFilePath = File(applicationInfo.nativeLibraryDir, core).absolutePath,
-      game = SessionConfig.GameSource.Path(rom),
+      game = SessionConfig.GameSource.Path(checkNotNull(rom)), // checked above: only the Settings come without one
       systemDirectory = File(filesDir, "emu/system").apply { mkdirs() }.absolutePath,
       savesDirectory = saveDir.absolutePath,
       variables = coreVariables() + trialVariables(),
@@ -369,17 +385,27 @@ class HandheldActivity : Activity() {
     screens = screensHome(w, h)?.apply { load(padStore.load(PadStore.screens(padKind()))) }
     if (system == "nds") {
       showScreens(w, h)
-    } else if (mode == Mode.GBA_PORTRAIT) {
-      val r = screens!!.get(DsScreens.UPPER)
-      LibretroDroidSession.viewport = RectF((r.x / w).toFloat(), (r.y / h).toFloat(), (r.right() / w).toFloat(), (r.bottom() / h).toFloat())
     } else {
-      // GBA (3:2) centred, keeping room on both sides for the buttons.
-      val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
-      val fh = frame / (h * 3f / 2f)
-      LibretroDroidSession.viewport = RectF((1f - frame / w) / 2f, (1f - fh) / 2f, (1f + frame / w) / 2f, (1f + fh) / 2f)
+      val at = if (mode == Mode.GBA_PORTRAIT) {
+        val r = screens!!.get(DsScreens.UPPER)
+        RectF(r.x.toFloat(), r.y.toFloat(), r.right().toFloat(), r.bottom().toFloat())
+      } else {
+        // GBA (3:2) centred, keeping room on both sides for the buttons.
+        val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
+        RectF((w - frame) / 2f, (h - frame * 2f / 3f) / 2f, (w + frame) / 2f, (h + frame * 2f / 3f) / 2f)
+      }
+      sample?.put(at)
+      if (started) LibretroDroidSession.viewport = RectF(at.left / w, at.top / h, at.right / w, at.bottom / h)
     }
     if (!leaving) buildControls(w, h)
     padEditor?.let { showIn(it, w, h) }
+    // Not on the screen as it was a moment before the turn (the Settings stand): places
+    // read at that size would not be the saved ones, and the page would ask to save them.
+    // A screen that does not turn (a big tablet may refuse) gets the page all the same.
+    if (setup && padEditor == null && !isFinishing) {
+      if (system == "nds" || (h > w) == upright || setupWaited) openPadEditor()
+      else handler.postDelayed({ setupWaited = true; relayout() }, 1500)
+    }
   }
 
   /** The editor gets screens of its own: what the player moves there is not saved yet. */
@@ -401,8 +427,10 @@ class HandheldActivity : Activity() {
 
   private fun showScreens(w: Float, h: Float) {
     val at = screens ?: return
-    LibretroDroidSession.screens = listOf(DsScreens.UPPER, DsScreens.TOUCH).flatMap { id ->
-      val r = at.get(id)
+    val places = listOf(DsScreens.UPPER, DsScreens.TOUCH).map { at.get(it) }
+    sample?.put(*places.map { RectF(it.x.toFloat(), it.y.toFloat(), it.right().toFloat(), it.bottom().toFloat()) }.toTypedArray())
+    if (!started) return
+    LibretroDroidSession.screens = places.flatMap { r ->
       listOf((r.x / w).toFloat(), (r.y / h).toFloat(), (r.w / w).toFloat(), (r.h() / h).toFloat())
     }.toFloatArray()
   }
@@ -581,18 +609,25 @@ class HandheldActivity : Activity() {
     if (padHome == null) return
     val editor = PadEditor(this) {
       padEditor = null
-      menuOpen = false
-      relayout()
-      if (!isFinishing && !leaving) {
-        setRunning(true)
-        hideSystemBars()
+      if (setup) {
+        // Back to the Settings.
+        finish()
+      } else {
+        menuOpen = false
+        relayout()
+        if (!isFinishing && !leaving) {
+          setRunning(true)
+          hideSystemBars()
+        }
       }
     }
     padEditor = editor
     overlay.visibility = View.INVISIBLE
     root.addView(editor, FrameLayout.LayoutParams(-1, -1))
     showIn(editor, root.width.toFloat(), root.height.toFloat())
-    if (placesScreens) scope.launch {
+    if (setup) {
+      editor.setPicture(sample?.picture())
+    } else if (placesScreens) scope.launch {
       try {
         editor.setPicture(LibretroDroidSession.takeScreenshot(PICTURE_MAX, PICTURE_MAX))
       } catch (e: Throwable) {
@@ -714,7 +749,7 @@ class HandheldActivity : Activity() {
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     // A physical gamepad: its buttons go to the game.
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
-      if (!leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+      if (started && !leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
       return true
     }
     return super.onKeyDown(keyCode, event)
@@ -722,7 +757,7 @@ class HandheldActivity : Activity() {
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
-      LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, keyCode)
+      if (started) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, keyCode)
       return true
     }
     return super.onKeyUp(keyCode, event)
@@ -1191,11 +1226,11 @@ class HandheldActivity : Activity() {
   override fun onStart() {
     super.onStart()
     // Cloud saves: the app copies them while the game runs.
-    com.mkxpz.GameLink.start(this)
+    if (!setup) com.mkxpz.GameLink.start(this)
   }
 
   override fun onStop() {
-    com.mkxpz.GameLink.stop(this)
+    if (!setup) com.mkxpz.GameLink.stop(this)
     super.onStop()
   }
 
@@ -1266,6 +1301,8 @@ class HandheldActivity : Activity() {
     const val EXTRA_TITLE = "title"
     const val EXTRA_VARIABLES = "variables"
     const val EXTRA_UPRIGHT = "upright"
+    /** No game: only "Button and screen layout", for the system and the orientation of the other extras. */
+    const val EXTRA_SETUP = "setup"
     /** Cartridge save in files/saves/<game>/ (raw SRAM, the same as a .sav on PC). */
     const val SRAM_FILE = "game.sav"
     /** Where the player left, kept when leaving the game. */

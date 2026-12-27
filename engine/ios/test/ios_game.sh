@@ -111,7 +111,7 @@ RESULT=${RESULT:-0}
 # The player leaves the game from its menu and opens it again from the Library:
 # on iPhone the same Ruby runs every start. A is pressed, so the game gets past
 # its title. Nello's iPad closed the app here (26/12): no test had done it.
-if [ $RESULT = 0 ] && [ -z "${QA_ONLY:-}" ] && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
+if [ $RESULT = 0 ] && { [ -z "${QA_ONLY:-}" ] || [[ " $QA_ONLY " == *" reopen "* ]]; } && ! grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
   TIMES=${REOPEN_TIMES:-6}
   step "leave and open again, $TIMES times"
   xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true

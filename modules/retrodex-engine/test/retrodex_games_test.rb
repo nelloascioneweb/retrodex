@@ -2100,7 +2100,8 @@ class RetrodexGamesTest < Minitest::Test
 
   def test_void_page_and_pictures
     assert_equal %w[en es fr it], RetrodexVoid::ROWS.keys.sort
-    assert_equal [RetrodexCopper::ROWS['en'].map(&:first)], RetrodexVoid::ROWS.values.map { |r| r.map(&:first) }.uniq
+    # No L: the game has no speed of its own.
+    assert_equal [RetrodexCopper::ROWS['en'].map(&:first) - ['L']], RetrodexVoid::ROWS.values.map { |r| r.map(&:first) }.uniq
     assert_equal 15, RetrodexVoid::PICTURES.length
     assert RetrodexVoid::PICTURES.values.all? { |d| d.respond_to?(:call) }
     RetrodexVoid::GLYPHS.each { |n, g| assert_equal 1, g.map(&:length).uniq.length, n }
@@ -2134,6 +2135,8 @@ class RetrodexGamesTest < Minitest::Test
     obj.instance_variable_set(:@sprites, { "slotinfo" => slot, "locwindow" => loc })
     code = RetrodexSource.apply(box, RetrodexCopper::PLUGINS[1][1], "test")
     { 192 => 176, 160 => 160 }.each { |high, y| loc.height = high; obj.instance_eval(code); assert_equal y, slot.y }
+    wait = "    timer_start = System.unscaled_uptime\n    until System.unscaled_uptime - timer_start >= seconds\n"
+    refute_includes RetrodexSource.apply(wait, RetrodexCopper::PLUGINS[2][1], "test"), 'unscaled'
     assert_includes RetrodexCopper::CONTROLS, 'addImage(0, 0, "Graphics/UI/Controls help/bg")'
     assert "Graphics/UI/Controls help/bg".match?(RetrodexCopper::HELP_PICTURE)
     refute "Graphics/UI/Bag/bg".match?(RetrodexCopper::HELP_PICTURE)

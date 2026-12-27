@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { addGameEndedListener, desktopBridge, setOnlineSession } from '../../modules/retrodex-engine';
-import { SUPABASE_KEY, SUPABASE_URL } from './error-report';
+import { isOn, SUPABASE_KEY, SUPABASE_URL } from './error-report';
 import { isUuid, randomUuid } from './random-id';
 
 const ENABLED_KEY = 'retrodex.online.enabled';
@@ -45,7 +45,7 @@ let last: OnlineState = null;
 const listeners = new Set<(c: OnlineState) => void>();
 
 export async function isOnlineEnabled(): Promise<boolean> {
-  return (await AsyncStorage.getItem(ENABLED_KEY)) !== 'false';
+  return isOn(await AsyncStorage.getItem(ENABLED_KEY));
 }
 
 export async function setOnlineEnabled(enabled: boolean): Promise<void> {
