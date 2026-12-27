@@ -183,6 +183,8 @@
     "reports": "Rapporti di errore",
     "reportsSend": "Invia rapporti di errore",
     "reportsBody": "Se un gioco o l'app va in errore, Retrodex invia agli sviluppatori il messaggio d'errore, il registro, i nomi del gioco e della patch, le versioni, il modello del telefono e un codice casuale. Mai salvataggi, file dei giochi o dati personali.",
+    "speedSend": "Invia la fluidità dei giochi",
+    "speedBody": "Dopo una partita a un gioco RPG Maker, Retrodex dice agli sviluppatori quanto era fluido: titolo del gioco, modello del telefono, versione dell'app, immagini al secondo e scatti. Nessun codice, nome o orario: non sappiamo di chi è. Serve a sistemare i giochi lenti.",
     "gamesScreen": "Schermo dei giochi",
     "gamesSideways": "Orizzontale",
     "gamesUpright": "Verticale",

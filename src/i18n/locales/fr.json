@@ -186,6 +186,8 @@
     "reports": "Rapports d'erreur",
     "reportsSend": "Envoyer les rapports d'erreur",
     "reportsBody": "Quand un jeu ou l'app plante, Retrodex envoie aux développeurs le message d'erreur, le journal, les noms du jeu et du patch, les versions, le modèle du téléphone et un code aléatoire. Jamais de sauvegardes, de fichiers de jeu ni de données personnelles.",
+    "speedSend": "Envoyer la fluidité des jeux",
+    "speedBody": "Après une partie d'un jeu RPG Maker, Retrodex indique aux développeurs s'il était fluide : titre du jeu, modèle du téléphone, version de l'app, images par seconde et saccades. Aucun code, nom ni heure : nous ne savons pas à qui c'est. Cela aide à corriger les jeux lents.",
     "gamesScreen": "Écran des jeux",
     "gamesSideways": "Horizontal",
     "gamesUpright": "Vertical",

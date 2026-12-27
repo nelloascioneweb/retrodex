@@ -24,6 +24,7 @@ import { isGamesUpright, setGamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
 import { canNotify, chooseNotify, notifyAllowed, useNotifyChoices, type NotifyKind } from '@/lib/notifications';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
+import { canReportSpeed, isSpeedReportEnabled, setSpeedReportEnabled } from '@/lib/speed-report';
 
 const SOURCE_URL = 'https://github.com/nelloascioneweb/retrodex';
 
@@ -70,12 +71,14 @@ export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
   const { preference, setPreference } = useLanguage();
   const [reports, setReports] = useState<boolean | null>(null);
+  const [speed, setSpeed] = useState<boolean | null>(null);
   const [upright, setUpright] = useState<boolean | null>(null);
   const [expertOpen, setExpertOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
 
   useEffect(() => {
     isReportingEnabled().then(setReports);
+    if (canReportSpeed()) isSpeedReportEnabled().then(setSpeed);
     isGamesUpright().then(setUpright);
   }, []);
 
@@ -87,6 +90,11 @@ export default function SettingsScreen() {
   const toggleReports = (value: boolean) => {
     setReports(value);
     void setReportingEnabled(value);
+  };
+
+  const toggleSpeed = (value: boolean) => {
+    setSpeed(value);
+    void setSpeedReportEnabled(value);
   };
 
   const options: { value: LanguagePreference; name: string }[] = [
@@ -176,6 +184,20 @@ export default function SettingsScreen() {
               />
             </View>
             <Text style={styles.folderBody}>{t('settings.reportsBody')}</Text>
+            {speed !== null && (
+              <>
+                <View style={[styles.switchRow, styles.rowDivider, styles.onlineSwitch]}>
+                  <Text style={[styles.rowLabel, styles.onlineSwitchLabel]}>{t('settings.speedSend')}</Text>
+                  <Switch
+                    value={speed}
+                    onValueChange={toggleSpeed}
+                    trackColor={{ true: Colors.accent, false: Colors.border }}
+                    thumbColor={Colors.text}
+                  />
+                </View>
+                <Text style={styles.folderBody}>{t('settings.speedBody')}</Text>
+              </>
+            )}
           </Card>
         </>
       )}
