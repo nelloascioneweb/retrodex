@@ -199,10 +199,9 @@ export function site({ lang, release, link, asset }) {
   const footer = (page) => `${scene('camp', 400, 90)}
     <div class="ground"><div class="wrap">
       <div class="cols">
-        <div>${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>
-          <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button>
-          ${stores}</div>
-        <div><h2>${t('footSite')}</h2>${[['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
+        <div><h2>${t('footSite')}</h2>${[['home', 'navHome'], ['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
+        <div class="mid">${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>${stores}
+          <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button></div>
         <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['assistenza', 'supTitle'], ['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>
       </div>
       <nav class="langs" aria-label="${t('language')}">${LANGS.map((l, n) => `<a href="${link(known(page), l)}" hreflang="${l}" lang="${l}" ${l === lang ? 'aria-current="true"' : ''}>${LANG_NAMES[n]}</a>`).join('')}</nav>
