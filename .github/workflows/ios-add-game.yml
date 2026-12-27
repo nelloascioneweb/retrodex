@@ -73,6 +73,12 @@ jobs:
   simulator:
     needs: javascript
     runs-on: macos-15
+    # One Mac for each device: all of them one after another take longer than
+    # the limit, so that the check could never pass.
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(inputs.only && format('[{0}]', toJSON(inputs.only)) || '["iPhone SE", "iPhone 16", "iPad"]') }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -91,11 +97,11 @@ jobs:
       - name: Import, menus, Settings, buttons of a game
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
-          ADD_ONLY: ${{ inputs.only }}
+          ADD_ONLY: ${{ matrix.device }}
         run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ios-add-game-pictures
+          name: ios-add-game-pictures ${{ matrix.device }}
           path: pictures
           if-no-files-found: ignore
