@@ -358,7 +358,12 @@ final class AddGameTests: XCTestCase {
       let button = app.buttons.matching(NSPredicate(format: "label == 'Posizione tasti e schermo'")).firstMatch
       reach(button, "button and screen layout, in the Settings", scroll: true).tap()
       reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", games)).firstMatch, games, scroll: true).tap()
-      XCTAssertTrue(save.waitForExistence(timeout: 30), "The page did not open for \(games)\n\(app.debugDescription)")
+      if !save.waitForExistence(timeout: 30) {
+        // What is there in its place: the log keeps one line of a failure.
+        try? picture("setup-missing")
+        print("add test: no page for \(games), buttons: \(app.buttons.allElementsBoundByIndex.prefix(30).map { $0.label })")
+      }
+      XCTAssertTrue(save.exists, "The page did not open for \(games)")
       sleep(2)
     }
     func leave(_ games: String) {

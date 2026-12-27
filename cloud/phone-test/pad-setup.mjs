@@ -118,7 +118,8 @@ try {
   check(says(words.pad_tab_screen), 'with the tab of the picture');
   // The picture, lower.
   const [, h] = size();
-  drop = await drag([w / 2, h * 0.25], [w / 2, h * 0.25 + 120]);
+  // It is in the middle of the room above the buttons: its own middle is near 0.4 of the height.
+  drop = await drag([w / 2, h * 0.4], [w / 2, h * 0.4 + 120]);
   await drop('setup-gba-dragging');
   await tap(words.pad_save);
   await wait(2500);

@@ -177,7 +177,10 @@ public class RetrodexEngineModule: Module {
 
     // "Button and screen layout" from the Settings: the page a game's menu
     // opens, for the games of a kind ("rpg", "gba", "ds"), with no game running.
-    Function("openPadSetup") { (kind: String, upright: Bool) in
+    // `language`: the app's, which the page reads as a game's menu does
+    // (RETRODEX_LANG). A game sets it when it starts, and none may have yet.
+    Function("openPadSetup") { (kind: String, upright: Bool, language: String) in
+      RetrodexGameLauncher.setEngineEnv("RETRODEX_LANG", value: language)
       DispatchQueue.main.async { _ = RetrodexEmulator.openPadSetup(kind, upright: upright, completion: nil) }
     }
 

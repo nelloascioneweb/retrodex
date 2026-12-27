@@ -195,7 +195,7 @@ export default function SettingsScreen() {
                     accessibilityRole="button"
                     onPress={() => {
                       setPadKinds(false);
-                      openPadSetup(kind, upright);
+                      openPadSetup(kind, upright, i18n.language);
                     }}
                     style={[styles.row, styles.rowDivider]}>
                     <Text style={styles.rowLabel}>{t(`settings.padSetupKind.${kind}`)}</Text>
