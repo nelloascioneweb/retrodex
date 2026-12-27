@@ -3,8 +3,12 @@
 # and iPhone (EAS Update), Windows and Mac (desktop-update.yml, about ten
 # minutes later). From a clean checkout of the commit to publish:
 #   scripts/ota.sh "What it corrects"
+#   scripts/ota.sh --computers "What it changes"    Windows and Mac only: something
+#     that phones do not have. They get the same code with the next correction.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+phones=yes
+if [ "${1:-}" = --computers ]; then phones=no; shift; fi
 message=${1:?"scripts/ota.sh \"What it corrects\""}
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "There are changes without a commit"; exit 1; }
 version=$(node -p "require('./app.json').expo.version")
@@ -30,11 +34,12 @@ git push origin "HEAD:$claim" || {
   exit 1
 }
 # The phones first: if this stops, nobody has the correction yet.
-npx eas-cli update --channel preview --environment preview --platform all --message "$message" --non-interactive || {
+[ "$phones" = no ] || npx eas-cli update --channel preview --environment preview --platform all --message "$message" --non-interactive || {
   echo "NOT PUBLISHED on Windows and Mac, and EAS stopped on the phones: read the error above, then run this script again."
   exit 1
 }
 git push origin "$branch" || {
+  [ "$phones" = yes ] || { echo "NOTHING PUBLISHED. Repeat just this: git push origin $branch"; exit 1; }
   echo "PUBLISHED ON THE PHONES ONLY. For Windows and Mac repeat just this: git push origin $branch"
   exit 1
 }

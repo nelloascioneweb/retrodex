@@ -72,18 +72,22 @@ ITEM="$DATA/tmp/$GAME.zip"
 SHOTS=$OUT/shots
 xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/app.log" 2>&1 &
 LOGPID=$!
-# GBA/DS games (the RPG engine ignores these): START/A pressed for 40 s,
-# save state 3 at 70 s and load it back, back to the Library at 100 s, then
-# the game starts a second time.
+# GBA/DS games (the RPG engine ignores these): START/A pressed for 40 s, 3x
+# from 45 s, save state 3 at 70 s and load it back, back to the Library at
+# 100 s, then the game starts a second time. handheld.py judges it.
 SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$ITEM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
-SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 \
+SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=45 \
 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
   xcrun simctl launch --stdout="$SHOTS/stdout.txt" --stderr="$SHOTS/stderr.txt" "$DEVICE" $APP
 # Wait for the import (big games take minutes), then watch the game.
 for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 5; done
 grep "import\|archive\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
 if grep -q "import ok" "$SHOTS/stdout.txt"; then
-  for i in $(seq -w 1 ${QA_SHOTS:-30}); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
+  for i in $(seq -w 1 ${QA_SHOTS:-30}); do
+    sleep 4
+    echo "$i $(grep -c '^\[retrodex-emu\] ready:' "$SHOTS/stdout.txt") $(grep -c '^\[retrodex-emu\] game closed' "$SHOTS/stdout.txt")" >> "$SHOTS/plays.txt"
+    xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true
+  done
   # Two minutes later the app must still be open: closed, the pictures only show
   # the Home screen and the parts below, each with its own launch, can pass.
   pgrep -f "Retrodex.app/Retrodex" >/dev/null || CLOSED=yes
@@ -146,7 +150,7 @@ if [ $IMPORTED = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
   mkdir -p "$OUT/qa"
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.
   if grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
-    echo "GBA/DS game: checked in the step above"
+    python3 "$(dirname "$0")/handheld.py" "$GAME" "$SHOTS" || RESULT=1
   else
     xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/qa-app.log" 2>&1 &
     LOGPID=$!

@@ -15,7 +15,12 @@ const STATE_KEY = 'retrodex.coverArt.v2';
 const RETRY_MS = 3 * 24 * 3600 * 1000;
 
 type Image = { url: string; width: number; height: number; author?: { name?: string } };
-type ArtState = Record<string, { tried: number; index: number; id?: number }>;
+/**
+ * none: when SteamGridDB last answered that it has nothing for the game. (Up to
+ * 0.2.23 it was "tried", also set by a failed attempt of the user: not read any more.)
+ */
+type ArtEntry = { index?: number; none?: number; id?: number };
+type ArtState = Record<string, ArtEntry>;
 
 export function onlineArtAvailable(): boolean {
   return canManageArt();
@@ -107,8 +112,10 @@ async function loadState(): Promise<ArtState> {
   }
 }
 
-async function saveState(state: ArtState) {
-  await AsyncStorage.setItem(STATE_KEY, JSON.stringify(state));
+/** Read again each time: another search may have ended in the meantime. */
+async function remember(path: string, news: ArtEntry) {
+  const state = await loadState();
+  await AsyncStorage.setItem(STATE_KEY, JSON.stringify({ ...state, [path]: { ...state[path], ...news } }));
 }
 
 const credit = (i?: Image) => (i?.author?.name ? `${i.author.name} · SteamGridDB` : 'SteamGridDB');
@@ -139,30 +146,29 @@ export async function fetchMissingArt(games: InstalledGame[]): Promise<boolean> 
   for (const game of games) {
     if (game.heroArt || game.gridArt) continue;
     const entry = state[game.path];
-    if (entry?.tried && Date.now() - entry.tried < RETRY_MS) continue;
+    if (entry?.none && Date.now() - entry.none < RETRY_MS) continue;
     const index = entry?.index ?? 0;
     try {
       const saved = await fetchArt(game, index, entry?.id);
       changed = saved || changed;
       // Wait before searching again only when SteamGridDB has nothing for
       // this game; after an error (no network…) try again next time.
-      state[game.path] = { ...entry, tried: saved ? 0 : Date.now(), index };
+      await remember(game.path, { none: saved ? undefined : Date.now() });
     } catch (e) {
       console.warn('[Retrodex] cover art', game.title, e);
     }
   }
-  await saveState(state);
   return changed;
 }
 
 /** Replaces a game's downloaded art with the next choice on SteamGridDB. */
 export async function nextArt(game: InstalledGame): Promise<boolean> {
-  const state = await loadState();
-  const entry = state[game.path];
+  const entry = (await loadState())[game.path];
   const index = (entry?.index ?? 0) + 1;
-  state[game.path] = { ...entry, tried: Date.now(), index };
-  await saveState(state);
-  return fetchArt(game, index, entry?.id);
+  // After an error nothing is remembered: the automatic search must try again.
+  const saved = await fetchArt(game, index, entry?.id);
+  await remember(game.path, { index, none: saved ? undefined : Date.now() });
+  return saved;
 }
 
 /**
@@ -190,10 +196,11 @@ export async function searchArt(game: InstalledGame, query: string): Promise<str
     }
   }
   if (id == null) return null;
-  const state = await loadState();
-  state[game.path] = { tried: Date.now(), index: 0, id };
-  await saveState(state);
-  return (await fetchArt(game, 0, id)) ? name : null;
+  // The choice stays even if the download fails: the automatic search ends it.
+  await remember(game.path, { index: 0, id, none: undefined });
+  const saved = await fetchArt(game, 0, id);
+  if (!saved) await remember(game.path, { none: Date.now() });
+  return saved ? name : null;
 }
 
 /** Cover for the featured game: picked by the user, then downloaded, then the game's title screen. */
