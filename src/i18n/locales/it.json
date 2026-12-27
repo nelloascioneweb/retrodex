@@ -537,7 +537,7 @@
     "keysItem": "Strumento registrato",
     "keysHelp": "Vedi i comandi durante il gioco",
     "keysHelpPad": "Levetta destra premuta",
-    "keysHandheld": "I tasti speciali cambiano da gioco a gioco: la prima volta che apri un gioco vedi i suoi. Nei giochi GBA e DS premi Esc per il menu con i salvataggi di stato.",
+    "keysHandheld": "I tasti speciali cambiano da gioco a gioco: la prima volta che apri un gioco vedi i suoi. Nei giochi GBA e DS premi Esc per il menu con i salvataggi di stato. F5 salva uno stato rapido e F8 lo ricarica.",
     "languageWindows": "Come Windows",
     "matchText": "Sono due partite diverse dello stesso gioco. Quale vuoi continuare su questo dispositivo?",
     "matchSafe": "L’altra resta nel cloud, al suo posto: puoi riprenderla da «I miei salvataggi nel cloud».",
