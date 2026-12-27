@@ -128,7 +128,7 @@ async function quick(kind, b) {
   await touch(b.MENU);
   shot(`${kind}-menu`);
   const list = screen().map(([t]) => t);
-  check(list.includes(words.emu_restart) && list.includes(words.emu_undo_load), 'the menu button opens the menu, with the restart and the undo');
+  check(list.includes(words.emu_continue) && list.includes(words.emu_undo_load), 'the menu button opens the menu, with the undo');
   await tap(words.emu_load_state);
   await wait(1500);
   shot(`${kind}-quick-list`);
@@ -141,7 +141,8 @@ async function quick(kind, b) {
   shot(`${kind}-undone`);
   await touch(b.MENU);
   check(!screen().some(([t]) => t === words.emu_undo_load), 'the undo is used once');
-  await tap(words.emu_quick_keys_on);
+  await back();
+  await menu(words.emu_quick_keys_on);
   await wait(1500);
 }
 const kill = async () => {
