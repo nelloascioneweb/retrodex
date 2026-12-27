@@ -34,6 +34,7 @@ class PadSetupActivity : Activity() {
   private val gamepad = Gamepad()
   private var upright = false
   private var editor: PadEditor? = null
+  private var waited = false // the turn did not come: see show
   private var backCallback: Any? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,6 +82,13 @@ class PadSetupActivity : Activity() {
     val w = root.width.toFloat()
     val h = root.height.toFloat()
     if (w <= 0 || h <= 0 || isFinishing) return
+    // Not on the screen as it was a moment before the turn (the Settings stand): places
+    // read at that size would not be the saved ones, and the page would ask to save them.
+    // A screen that does not turn (a big tablet may refuse) gets the page all the same.
+    if (editor == null && (h > w) != upright && !waited) {
+      root.postDelayed({ waited = true; show() }, 1500)
+      return
+    }
     val at = pictureHome()
     if (at == null) {
       val frame = minOf(w, h * 4f / 3f)
