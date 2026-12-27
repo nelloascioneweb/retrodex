@@ -11,10 +11,11 @@ class BadgeBitmap
   end
   attr_reader :width, :height, :copies, :uploads
   attr_accessor :hires
+  class << self; attr_accessor :broken; end
   def initialize(w, h); @width, @height, @copies, @uploads = w.to_i, h.to_i, 0, 0; clear; end
   def clear; @p = Array.new(@width * @height, 0); @t = Array.new(@width * @height, false); end
   def raw_data; @p.pack("V*"); end
-  def raw_data=(raw); @uploads += 1; @p = raw.unpack("V*"); raise "size" if @p.size != @width * @height; end
+  def raw_data=(raw); raise 'no memory' if self.class.broken; @uploads += 1; @p = raw.unpack("V*"); raise "size" if @p.size != @width * @height; end
   def points; @p; end
   def at(x, y); @p[y * @width + x]; end
 
@@ -172,12 +173,15 @@ class RetrodexBadgeTest < Minitest::Test
     end
   end
 
-  def play(code, name, frames = 115, hires: nil)
+  def play(code, name, frames = 115, hires: nil, broken: false)
     Object.send(:remove_const, "Badge#{name}") if Object.const_defined?("Badge#{name}")
     eval(code % name, TOPLEVEL_BINDING)
     f, b, s = panel(1, SIZE, true), panel(2, SIZE, true), panel(3)
     f.hires = hires
+    BadgeBitmap.broken = broken
     Object.const_get("Badge#{name}").new.turn(f, b, s, [ends(f, false), ends(f, true)], [ends(b, false), ends(b, true)], SIDE, frames)
+  ensure
+    BadgeBitmap.broken = false
   end
 
   def seen(points); points.map { |v| v >> 24 == 0 ? 0 : v }; end
@@ -204,6 +208,22 @@ class RetrodexBadgeTest < Minitest::Test
     assert_equal play(GAME, "Old", 4)[0], new
     assert_equal [0, 0], work.map(&:last)
     assert work[0][0] > 0
+  end
+
+  def test_an_error_leaves_the_scene_to_the_game
+    lines = []
+    system = Module.new { define_singleton_method(:puts) { |line| lines << line } }
+    had = Object.const_defined?(:System) && Object.send(:remove_const, :System)
+    Object.const_set(:System, system)
+    new, work = play(RetrodexBadge.fix(GAME), "Broken", 6, broken: true)
+    assert_equal play(GAME, "Old", 6)[0], new
+    assert_equal [0, 0], work.map(&:last)
+    assert_equal 1, lines.size
+    assert_includes lines[0], "no memory"
+  ensure
+    Object.send(:remove_const, :System)
+    Object.const_set(:System, had) if had
+    RetrodexBadge.instance_variable_set(:@failed, nil)
   end
 
   def test_only_this_code_and_only_once
