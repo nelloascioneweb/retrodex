@@ -41,7 +41,8 @@ const loaded = (async () => {
   try {
     const saved = await AsyncStorage.getItem(ENABLED_KEY);
     // Who had already turned the error reports off does not want this either.
-    enabled = saved === null ? await isReportingEnabled() : saved === 'true';
+    // On iPhone and iPad it stays off until the player says yes.
+    enabled = saved === null ? Platform.OS !== 'ios' && (await isReportingEnabled()) : saved === 'true';
   } catch {
     // Not known: nothing is sent.
   }
