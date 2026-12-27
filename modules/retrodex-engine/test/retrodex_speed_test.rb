@@ -88,7 +88,7 @@ class SpeedTest < Minitest::Test
     Graphics.frame_count = 0
     Graphics.drawn = 0
     Graphics.next_frame = $clock
-    %i[@available @asked @f @typed @game].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
+    %i[@available @asked @heard @f @typed @game].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
     RetrodexSpeed.speed = 1
     RetrodexSpeed.instance_variable_set(:@available, nil)
     $GameSpeed = $CanToggle = $speed_up = $game_switches = nil
@@ -219,6 +219,18 @@ class SpeedTest < Minitest::Test
     assert_equal [1, 2], [RetrodexSpeed.speed, $GameSpeed]
   ensure
     Object.send(:remove_method, :save_speed_setting)
+  end
+
+  # Pokemon Z at its own 2x: the game skips Graphics.update when the touch comes.
+  def test_a_short_touch_while_the_game_skips_a_frame
+    Input.down = [:SCROLLLOCK]
+    Input.update
+    Input.down = []
+    Input.update
+    Graphics.update
+    assert_equal 2, RetrodexSpeed.speed
+    Graphics.update
+    assert_equal 2, RetrodexSpeed.speed
   end
 
   # Anil and others: a place among the stages, which multiplies the clock.

@@ -10961,6 +10961,18 @@ module RetrodexSpeed
 			pressed
 		end
 
+		# A short touch lasts one Input.update. A game at its own 2x or 3x skips
+		# Graphics.update, and the touch was lost: it is kept for the next one.
+		def hear
+			@heard = true if asked?
+		end
+
+		def heard?
+			hear
+			heard, @heard = @heard, false
+			heard
+		end
+
 		# On a computer F is the key of the speed: many games also use a registered
 		# item with it, which stays on F5. A name still gets its letter.
 		def takes?(key)
@@ -11046,7 +11058,7 @@ module RetrodexSpeed
 			Graphics.singleton_class.class_eval do
 				alias_method(:retrodex_update_before_speed, :update)
 				def update
-					RetrodexSpeed.step if RetrodexSpeed.asked?
+					RetrodexSpeed.step if RetrodexSpeed.heard?
 					skip = RetrodexSpeed.frame
 					if skip
 						RetrodexSpeed::SET_COUNT.call(RetrodexSpeed::COUNT.call + 1)
@@ -11083,6 +11095,11 @@ module RetrodexSpeed
 			end
 			Input.singleton_class.class_eval do
 				define_method(:repeat?) { |button, *args| RetrodexSpeed.repeat?(button, args) }
+				alias_method(:retrodex_update_before_speed, :update)
+				def update
+					retrodex_update_before_speed
+					RetrodexSpeed.hear
+				end
 				%i[pressex? triggerex? repeatex?].each do |name|
 					next unless method_defined?(name)
 					engine = instance_method(name)
