@@ -58,7 +58,7 @@ env:
   GAMES_REPO: nelloascioneweb/retrodex-test-files
 
 concurrency:
-  group: ios-games-${{ github.sha }}
+  group: ios-games-${{ github.sha }}-${{ inputs.games }}
 
 jobs:
   list:
