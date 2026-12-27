@@ -1972,7 +1972,9 @@ class RetrodexEngineModule : Module() {
 
     // Settings: "Button and screen layout" without a game, for "rpg", "gba" or "ds" games.
     // RPG and GBA as "Games screen" says; a DS turns with the phone there too.
-    Function("openPadSetup") { kind: String, upright: Boolean ->
+    // The language is for iPhone: here the page takes its words from the
+    // resources, as it does in a game.
+    Function("openPadSetup") { kind: String, upright: Boolean, _: String ->
       val intent = if (kind == "rpg") {
         Intent(context, PadSetupActivity::class.java)
       } else {
