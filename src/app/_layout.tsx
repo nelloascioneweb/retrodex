@@ -21,6 +21,7 @@ import { startErrorReporting } from '@/lib/error-report';
 import { startNotifications } from '@/lib/notifications';
 import { startOnlinePresence } from '@/lib/online-players';
 import { checkFixedProblems, startFixedProblemChecks } from '@/lib/resolved-reports';
+import { startSpeedReports } from '@/lib/speed-report';
 
 const theme = {
   ...DarkTheme,
@@ -41,6 +42,8 @@ export default function RootLayout() {
   // Error reports: send the ones saved on the phone (also crashes of the
   // engine) at start and whenever the app comes back to the foreground.
   useEffect(() => startErrorReporting(), []);
+  // How smooth the games were, without anything that tells whose phone it is.
+  useEffect(() => startSpeedReports(), []);
   // New APK on GitHub Releases or EAS Update ready: popup (and Settings).
   useEffect(() => startUpdateChecks(), []);
   // "Players online now" counter in Settings.

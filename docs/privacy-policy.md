@@ -1,6 +1,6 @@
 # Retrodex – Privacy Policy
 
-_Last updated: 25 December 2026 (notifications on the phone)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
+_Last updated: 27 December 2026 (how smooth the games are)_ · [Italiano più sotto](#informativa-sulla-privacy-italiano)
 
 Retrodex is a free, open-source app (GPL v3) for playing games made with
 RPG Maker XP that you already own. It is developed by niohammer as a hobby
@@ -8,11 +8,12 @@ project. This page explains which data the app sends over the internet and why.
 
 ## In short
 
-- No ads, no analytics, no tracking. No account is needed.
+- No ads, no tracking, nothing that follows what you do. No account is needed.
 - Your games and patches stay on your device. They are never uploaded.
 - Your saves stay on your device too, unless **you** choose to sign in to keep a
   copy in the cloud and continue on another device. You can delete it any time.
 - The app sends only anonymous technical error reports (you can turn them off),
+  how smoothly RPG Maker games run on your phone model (you can turn it off),
   an anonymous "I'm online" signal for the players counter (you can turn it off),
   game titles to find cover art, and update checks.
 - Notifications on the phone arrive only if **you** say yes. You can turn them off.
@@ -115,11 +116,30 @@ Codes of phones that have not opened Retrodex for 180 days are deleted too, and 
 list of notifications sent is deleted after 30 days.
 
 As for any internet connection, the servers above see your IP address; it is not
-stored together with error reports or with your account.
+stored together with error reports, with the smoothness of the games or with your account.
+
+### 7. How smooth the games are (optional, phones and tablets)
+
+A test computer cannot tell whether a game is slow on a real phone. After you play an
+RPG Maker game for at least a minute, Retrodex sends only:
+
+- the title that the game gives itself (never a name you gave it);
+- the phone model (for example "OPPO CPH2659" or "iPhone13,3") and the version of the app;
+- how many frames were drawn in how much playing time, in total, while walking and in
+  battles, and how many of them came late.
+
+It does **not** send the installation ID, any other code, your saves, where you are in the
+game or the time you played. Our database at Supabase does not even keep the single session:
+it adds the numbers to a total for that day, game, phone model and app version. We use the
+totals only to find and fix slow games, and never sell or share them. They are deleted
+after 90 days.
+
+You can turn it off at any time in **Settings → Error reports → Send how smooth games are**.
+If you had already turned error reports off, this starts turned off too.
 
 ## Permissions
 
-- **Internet**: error reports, players online counter, cover art, updates and, if you sign in, cloud saves.
+- **Internet**: error reports, how smooth the games are, players online counter, cover art, updates and, if you sign in, cloud saves.
 - **Notifications**: asked only if you want to know when a problem you had is fixed or a new version is out.
 - **Vibration**: feedback of the on-screen buttons.
 - Games, patches and covers are chosen by you with Android's file picker; the app
@@ -133,7 +153,8 @@ data from them.
 ## Deleting your data
 
 Retrodex (on Google Play: "Retrodex: Retro RPG Player") keeps on its side only the
-error reports described above, for at most 3 hours the anonymous code of the
+error reports described above, the daily totals of how smooth the games are (which cannot be
+traced back to anyone), for at most 3 hours the anonymous code of the
 players counter, if you said yes to notifications the code of your phone and, if you
 signed in, your account and your cloud saves.
 
@@ -143,7 +164,7 @@ signed in, your account and your cloud saves.
   deleted at once and for good. The saves on your devices stay where they are.
 
 - **Automatic deletion**: every error report is deleted automatically 90 days
-  after it is received.
+  after it is received, and so are the totals of how smooth the games are.
 - **Stop sending reports**: turn off **Settings → Error reports** in the app.
   Nothing more is sent from that moment.
 - **Stop notifications**: turn both off in **Settings → Notifications**. The code of
@@ -165,7 +186,7 @@ new date.
 
 # Informativa sulla privacy (italiano)
 
-_Ultimo aggiornamento: 25 dicembre 2026 (notifiche sul telefono)_
+_Ultimo aggiornamento: 27 dicembre 2026 (fluidità dei giochi)_
 
 Retrodex è un'app gratuita e open source (GPL v3) per giocare ai giochi creati con
 RPG Maker XP che possiedi già. È sviluppata da niohammer come progetto amatoriale.
@@ -173,12 +194,13 @@ Questa pagina spiega quali dati l'app invia su internet e perché.
 
 ## In breve
 
-- Nessuna pubblicità, nessuna analisi statistica, nessun tracciamento. L'account non è necessario.
+- Nessuna pubblicità, nessun tracciamento, niente che segua quello che fai. L'account non è necessario.
 - Giochi e patch restano sul tuo dispositivo e non vengono mai caricati.
 - Anche i salvataggi restano sul tuo dispositivo, a meno che **tu** non scelga di
   accedere per tenerne una copia nel cloud e continuare su un altro dispositivo.
   Puoi cancellarla quando vuoi.
-- L'app invia solo rapporti di errore tecnici anonimi (disattivabili), un segnale
+- L'app invia solo rapporti di errore tecnici anonimi (disattivabili), quanto sono
+  fluidi i giochi RPG Maker sul tuo modello di telefono (disattivabile), un segnale
   anonimo "sono online" per il contatore dei giocatori (disattivabile), i titoli
   dei giochi per cercare le copertine e i controlli degli aggiornamenti.
 - Le notifiche sul telefono arrivano solo se **tu** dici di sì. Puoi spegnerle.
@@ -284,11 +306,30 @@ cancellati anche i codici dei telefoni che non aprono Retrodex da 180 giorni, e 
 notifiche inviate viene cancellato dopo 30 giorni.
 
 Come per ogni connessione a internet, i server vedono il tuo indirizzo IP, che non
-viene salvato insieme ai rapporti di errore né all'account.
+viene salvato insieme ai rapporti di errore, alla fluidità dei giochi né all'account.
+
+### 7. Fluidità dei giochi (facoltativa, telefoni e tablet)
+
+Un computer di prova non sa dire se un gioco è lento su un telefono vero. Dopo che hai
+giocato per almeno un minuto a un gioco RPG Maker, Retrodex invia solo:
+
+- il titolo che il gioco si dà da solo (mai un nome dato da te);
+- il modello del telefono (per esempio "OPPO CPH2659" o "iPhone13,3") e la versione dell'app;
+- quante immagini sono state disegnate in quanto tempo di gioco, in tutto, camminando e in
+  lotta, e quante sono arrivate in ritardo.
+
+**Non** invia il codice di installazione né altri codici, i salvataggi, a che punto sei del
+gioco o l'orario in cui hai giocato. Il nostro database su Supabase non conserva nemmeno la
+singola partita: aggiunge i numeri al totale di quel giorno, gioco, modello di telefono e
+versione dell'app. I totali servono solo a trovare e sistemare i giochi lenti e non vengono
+mai venduti né condivisi. Vengono cancellati dopo 90 giorni.
+
+Puoi disattivarla in qualsiasi momento in **Impostazioni → Rapporti di errore → Invia la
+fluidità dei giochi**. Se avevi già spento i rapporti di errore, parte spenta anche questa.
 
 ## Permessi
 
-- **Internet**: rapporti di errore, contatore dei giocatori online, copertine, aggiornamenti e, se accedi, salvataggi nel cloud.
+- **Internet**: rapporti di errore, fluidità dei giochi, contatore dei giocatori online, copertine, aggiornamenti e, se accedi, salvataggi nel cloud.
 - **Notifiche**: chieste solo se vuoi sapere quando un problema che hai avuto è risolto o esce una nuova versione.
 - **Vibrazione**: risposta dei tasti sullo schermo.
 - Giochi, patch e copertine li scegli tu con il selettore file di Android; l'app
@@ -301,7 +342,8 @@ Retrodex non è rivolta ai minori di 13 anni e non raccoglie consapevolmente i l
 ## Cancellazione dei dati
 
 Retrodex (sul Google Play: "Retrodex: Retro RPG Player") conserva solo i rapporti di
-errore descritti sopra, per al massimo 3 ore il codice anonimo del contatore dei
+errore descritti sopra, i totali giornalieri della fluidità dei giochi (che non si possono
+ricondurre a nessuno), per al massimo 3 ore il codice anonimo del contatore dei
 giocatori, se hai detto sì alle notifiche il codice del tuo telefono e, se hai fatto
 l'accesso, il tuo account e i tuoi salvataggi nel cloud.
 
@@ -312,7 +354,7 @@ l'accesso, il tuo account e i tuoi salvataggi nel cloud.
   dispositivi restano dove sono.
 
 - **Cancellazione automatica**: ogni rapporto di errore viene cancellato in
-  automatico 90 giorni dopo essere stato ricevuto.
+  automatico 90 giorni dopo essere stato ricevuto, e così i totali della fluidità dei giochi.
 - **Smettere di inviare rapporti**: disattiva **Impostazioni → Rapporti di errore**
   nell'app. Da quel momento non viene più inviato nulla.
 - **Smettere di ricevere notifiche**: spegnile tutte e due in **Impostazioni →
