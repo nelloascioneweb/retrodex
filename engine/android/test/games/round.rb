@@ -122,6 +122,8 @@ module QA
 			frames(3)
 			who = trainer_now
 			who.money = 4321
+			# Uranium keeps there the number of the save, that only its title gives.
+			$game_variables[CFG[:slot_variable]] = 1 if CFG[:slot_variable]
 			# A game that hides why it could not save tells it here.
 			hidden = []
 			trace = TracePoint.new(:raise) do |t|
