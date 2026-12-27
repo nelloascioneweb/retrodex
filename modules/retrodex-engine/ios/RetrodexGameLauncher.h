@@ -8,6 +8,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// True while a game is running.
 @property (class, readonly) BOOL isRunning;
 
+/// The player chose, in the Settings, to play with the phone upright: RPG Maker
+/// and GBA games open that way (DS games turn with the phone as always). Set
+/// before each start; read by whatever shows a game.
+@property (class) BOOL upright;
+
 /// Sets an environment variable read by the engine (RETRODEX_*).
 + (void)setEngineEnv:(NSString *)name value:(nullable NSString *)value;
 

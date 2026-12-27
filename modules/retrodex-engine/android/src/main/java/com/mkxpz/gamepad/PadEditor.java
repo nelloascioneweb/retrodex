@@ -37,7 +37,8 @@ import java.util.Map;
  * <p>When a DS game turns, the owner calls {@link #show} with the layout of
  * the other orientation: what was not saved yet waits in {@link #drafts}.</p>
  *
- * <p>DS games have a second page, for the two screens ({@link DsScreens}).
+ * <p>DS games have a second page, for the two screens ({@link DsScreens});
+ * so has a game played with the phone upright, for its one picture.
  * There the page draws the game itself, from a picture taken when it opened:
  * the real one stands still, and would stay where it was.</p>
  */
@@ -60,7 +61,7 @@ public class PadEditor extends FrameLayout
 
     private String kind;
     private PadLayout pad;
-    /** The screens of a DS game; null for the others. */
+    /** The screens of a DS game, or the picture of an upright game; null for the others. */
     private DsScreens screens;
     /** The page of the screens is in front, not the one of the buttons. */
     private boolean onScreens;
@@ -140,6 +141,8 @@ public class PadEditor extends FrameLayout
     /** Upright what is not picked is both screens; sideways the big one, the only one worth resizing there. */
     private int unpicked()
     {
+        if (alone())
+            return DsScreens.UPPER;
         return screens != null && pad.width > pad.height ? screens.main() : DsScreens.BOTH;
     }
 
@@ -149,6 +152,9 @@ public class PadEditor extends FrameLayout
         this.picture = picture;
         invalidate();
     }
+
+    /** One picture to place, not the two screens of a DS. */
+    private boolean alone() { return screens != null && screens.count == 1; }
 
     private void keepDraft()
     {
@@ -275,7 +281,7 @@ public class PadEditor extends FrameLayout
 
         LinearLayout head = new LinearLayout(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(c.getString(screens != null ? R.string.pad_screens_head : R.string.pad_title), 16, 0xFFFFFFFF);
+        TextView title = text(c.getString(screens != null ? alone() ? R.string.pad_screen_head : R.string.pad_screens_head : R.string.pad_title), 16, 0xFFFFFFFF);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title, small ? new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
                                   : new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -292,7 +298,7 @@ public class PadEditor extends FrameLayout
         if (small)
             return;
         if (screens != null) {
-            Button one = tab(R.string.pad_tab_screens, true), two = tab(R.string.pad_tab_buttons, false);
+            Button one = tab(alone() ? R.string.pad_tab_screen : R.string.pad_tab_screens, true), two = tab(R.string.pad_tab_buttons, false);
             if (onScreens) {
                 fillScreens(one, two, wide);
                 return;
@@ -392,7 +398,9 @@ public class PadEditor extends FrameLayout
         } else {
             row(one, two);
         }
-        addName(size, c.getString(screen == DsScreens.BOTH ? R.string.pad_both : screen == DsScreens.UPPER ? R.string.pad_upper : R.string.pad_touch));
+        boolean alone = alone();
+        addName(size, c.getString(alone ? R.string.pad_picture
+            : screen == DsScreens.BOTH ? R.string.pad_both : screen == DsScreens.UPPER ? R.string.pad_upper : R.string.pad_touch));
         Button flip = plain(R.string.pad_flip, true, () -> {
             screens.flip();
             if (wide)
@@ -401,13 +409,14 @@ public class PadEditor extends FrameLayout
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(76), px(38));
         lp.rightMargin = px(6);
-        size.addView(flip, lp);
+        if (!alone)
+            size.addView(flip, lp);
         addSizes(size, screens.percent(screen) + "%", () -> resizeScreen(-5), () -> resizeScreen(5));
         add(size);
         Button lines = option(c.getString(R.string.pad_guides), pad.guides, () -> pad.guides = !pad.guides);
         Button snap = option(c.getString(R.string.pad_snap), pad.snap, () -> pad.snap = !pad.snap);
         // Sideways the two are not alike: one is big, the other small.
-        if (wide)
+        if (wide || alone)
             row(lines, snap);
         else
             row(lines, snap, option(c.getString(R.string.pad_mirror), screens.isMirror(), () -> screens.setMirror(!screens.isMirror())));
@@ -422,7 +431,7 @@ public class PadEditor extends FrameLayout
                 if (wide)
                     screen = unpicked();
                 changed();
-                say(c.getString(R.string.pad_screens_restored));
+                say(c.getString(alone ? R.string.pad_picture_restored : R.string.pad_screens_restored));
             }),
             plain(R.string.pad_quit, true, this::back),
             button(c.getString(R.string.pad_save), ACCENT, DARK, ACCENT, this::save));
@@ -634,7 +643,7 @@ public class PadEditor extends FrameLayout
 
     private boolean overTouch()
     {
-        if (screens == null)
+        if (screens == null || alone())
             return false;
         // A button over the touch screen is allowed, with a note.
         RectF touch = rect(screens.get(DsScreens.TOUCH));
@@ -708,11 +717,12 @@ public class PadEditor extends FrameLayout
     private void drawScreens(Canvas c)
     {
         c.drawColor(0xFF000000);
-        for (int id = 0; id < 2; id++) {
+        for (int id = 0; id < screens.count; id++) {
             RectF r = rect(screens.get(id));
             if (picture != null) {
-                int half = picture.getHeight() / 2;
-                c.drawBitmap(picture, new Rect(0, id * half, picture.getWidth(), (id + 1) * half), r, null);
+                // The two screens of a DS come one above the other.
+                int part = picture.getHeight() / screens.count;
+                c.drawBitmap(picture, new Rect(0, id * part, picture.getWidth(), (id + 1) * part), r, null);
             } else {
                 paint.setPathEffect(null);
                 paint.setStyle(Paint.Style.FILL);
@@ -726,7 +736,7 @@ public class PadEditor extends FrameLayout
     private void drawFrames(Canvas c)
     {
         int last = screen == DsScreens.BOTH ? DsScreens.TOUCH : screen;
-        for (int id : new int[] { 1 - last, last }) {
+        for (int id : alone() ? new int[] { DsScreens.UPPER } : new int[] { 1 - last, last }) {
             RectF r = rect(screens.get(id));
             boolean bad = screens.isBad(id), picked = screen == id;
             if (bad) {
@@ -753,7 +763,7 @@ public class PadEditor extends FrameLayout
             c.drawLine(r.right - b, r.bottom - a, r.right - a, r.bottom - a, paint);
             c.drawLine(r.right - a, r.bottom - b, r.right - a, r.bottom - a, paint);
 
-            String name = getContext().getString(id == DsScreens.UPPER ? R.string.pad_upper : R.string.pad_touch);
+            String name = getContext().getString(alone() ? R.string.pad_picture : id == DsScreens.UPPER ? R.string.pad_upper : R.string.pad_touch);
             paint.setTypeface(Typeface.DEFAULT_BOLD);
             paint.setTextAlign(Paint.Align.LEFT);
             paint.setTextSize(13 * dp);

@@ -431,7 +431,7 @@ enum RetrodexHandheld {
   }
 
   static func cartridgeSave(_ game: URL) -> URL? {
-    let sram = RetrodexPaths.saveDir(for: game).appendingPathComponent(sramFile)
+    guard let sram = try? RetrodexPaths.saveDir(for: game).appendingPathComponent(sramFile) else { return nil }
     let size = (try? sram.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
     return size > 0 ? sram : nil
   }
@@ -485,8 +485,9 @@ enum RetrodexHandheld {
     // "Report a problem" in the game menu saves the report for this game.
     RetrodexInGameMenu.gamePath = dir.path
     var error: NSString?
+    let saves = try RetrodexPaths.saveDir(for: dir)
     let started = RetrodexEmulator.launchRom(rom.path, system: system, title: meta["title"] as? String ?? dir.lastPathComponent,
-                                             saveDir: RetrodexPaths.saveDir(for: dir).path, completion: ended, error: &error)
+                                             saveDir: saves.path, completion: ended, error: &error)
     if !started {
       throw Exception(name: "ERR_EMU_START", description: (error as String?) ?? "The emulator could not start", code: "ERR_EMU_START")
     }

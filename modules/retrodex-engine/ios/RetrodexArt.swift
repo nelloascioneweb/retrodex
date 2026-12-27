@@ -5,13 +5,14 @@ import UIKit
 import UniformTypeIdentifiers
 
 // Cover art for the Library on iPhone: the same files as the Android module
-// (art/<game folder>/<kind>-<time>.<ext> + art.json with the credits).
+// (art/<folder, see RetrodexSaveFolders>/<kind>-<time>.<ext> + art.json with the credits).
 enum RetrodexArt {
   static let kinds = ["custom", "hero", "grid"]
 
   static func dir(_ game: URL) -> URL {
     RetrodexPaths.support.appendingPathComponent("art", isDirectory: true)
-      .appendingPathComponent(game.lastPathComponent, isDirectory: true)
+      // Only pictures: without a folder of its own the Library must open anyway.
+      .appendingPathComponent((try? RetrodexPaths.saveFolders.of(game)) ?? game.lastPathComponent, isDirectory: true)
   }
 
   /// Newest art file of a kind.

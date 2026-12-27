@@ -1,0 +1,32 @@
+diff --git a/modules/retrodex-engine/ios/RetrodexEngineModule.swift b/modules/retrodex-engine/ios/RetrodexEngineModule.swift
+index 31224aa..e7eb811 100644
+--- a/modules/retrodex-engine/ios/RetrodexEngineModule.swift
++++ b/modules/retrodex-engine/ios/RetrodexEngineModule.swift
+@@ -27,7 +27,15 @@ public class RetrodexEngineModule: Module {
+       DispatchQueue.global(qos: .userInitiated).async {
+         // Several zips are separated by "|"; "game.zip+patch.zip" also applies a patch.
+         var imported: String?
++        // On a real iPhone a test can't put files into the app: "data:" and a
++        // small zip in base64 (real-iphone.yml).
+         for item in (env["RETRODEX_IMPORT_ZIP"] ?? "").split(separator: "|").map(String.init) where !item.isEmpty {
++          var item = item
++          if item.hasPrefix("data:"), let zip = Data(base64Encoded: String(item.dropFirst(5))) {
++            let file = FileManager.default.temporaryDirectory.appendingPathComponent("TestGame.zip")
++            try? zip.write(to: file)
++            item = file.path
++          }
+           let parts = item.split(separator: "+").map(String.init)
+           do {
+             // The same steps as the Add screen: prepareZip, inspectZip, then import.
+@@ -760,6 +768,11 @@ enum RetrodexEngineLog {
+ @_cdecl("RetrodexOnLog")
+ func retrodexOnLog(_ line: UnsafePointer<CChar>?) {
+   if let line { RetrodexEngineLog.add(String(cString: line)) }
++  // A real iPhone gives back its system log only: the speeds go there.
++  if let line, case let text = String(cString: line),
++     text.contains("[stress]") || text.contains("picture copies") {
++    NSLog("%@", text)
++  }
+ }
+ 
+ /// Called by the engine (engine/ios/patches/0108) when it shows an error

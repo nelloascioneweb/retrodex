@@ -25,6 +25,8 @@ public class Gamepad
 {
     private GamepadConfig mGamepadConfig = null;
     private boolean mInvisible = false;
+    // Retrodex: the phone upright (Settings, "Games screen"), with a layout and saved places of its own.
+    private boolean mUpright = false;
 
     private OnKeyDownListener mOnKeyDownListener = key -> {};
     private OnKeyUpListener mOnKeyUpListener = key -> {};
@@ -76,11 +78,15 @@ public class Gamepad
     // "1x", "2x" or "3x", from the preload; null in a game with a speed of its own.
     private String mSpeed = null;
 
-    public void init(GamepadConfig gpadConfig, boolean invisible)
+    public void init(GamepadConfig gpadConfig, boolean invisible, boolean upright)
     {
         mGamepadConfig = gpadConfig;
         mInvisible = invisible;
+        mUpright = upright;
     }
+
+    /** The name under which the places of these buttons are saved. */
+    public String kind() { return mUpright ? PadStore.RPG_PORTRAIT : PadStore.RPG; }
 
     @SuppressLint("ClickableViewAccessibility")
     public void attachTo(Context context, ViewGroup viewGroup)
@@ -96,7 +102,7 @@ public class Gamepad
     {
         // Setup layout of in-screen gamepad
         LayoutInflater inflater = (LayoutInflater) mContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
-        ViewGroup layout = (ViewGroup) inflater.inflate(R.layout.gamepad_layout, mParent, false);
+        ViewGroup layout = (ViewGroup) inflater.inflate(mUpright ? R.layout.gamepad_layout_upright : R.layout.gamepad_layout, mParent, false);
         mParent.addView(layout, index);
         mGamepadLayout = layout.findViewById(R.id.gamepad_layout);
         mMoved = false;
@@ -218,7 +224,7 @@ public class Gamepad
         boolean hidden = mSpeed == null;
         PadLayout p = homeLayout();
         if (p != null && mMoved) {
-            p.load(mStore.load(PadStore.RPG));
+            p.load(mStore.load(kind()));
             for (String pair : p.clashes())
                 hidden |= Arrays.asList(pair.split("\\|")).contains(PadLayout.SPEED);
         }
@@ -232,7 +238,7 @@ public class Gamepad
     /** Puts the buttons as saved. */
     public void update()
     {
-        String saved = mStore.load(PadStore.RPG);
+        String saved = mStore.load(kind());
         PadLayout p = homeLayout();
         if (p == null)
             return;

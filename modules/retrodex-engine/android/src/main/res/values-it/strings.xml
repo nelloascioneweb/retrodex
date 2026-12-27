@@ -90,4 +90,11 @@
     <string name="pad_screens_restore_menu">Ripristina tasti e schermo</string>
     <string name="pad_screens_restore_ask">Rimettere tasti e schermi come in origine?</string>
     <string name="pad_screens_all_restored">Tasti e schermi sono tornati come in origine</string>
+    <!-- A game with one picture, played with the phone upright. -->
+    <string name="pad_screen_head">Tasti e schermo</string>
+    <string name="pad_tab_screen">Schermo</string>
+    <string name="pad_picture">Immagine del gioco</string>
+    <string name="pad_picture_restored">L\'immagine è tornata come in origine</string>
+    <string name="pad_screen_restore_ask">Rimettere tasti e schermo come in origine?</string>
+    <string name="pad_screen_all_restored">Tasti e schermo sono tornati come in origine</string>
 </resources>

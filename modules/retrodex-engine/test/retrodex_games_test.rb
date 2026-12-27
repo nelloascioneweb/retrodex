@@ -17,8 +17,8 @@ module System
   def self.puts(s) LOG << s.to_s end
 end
 class Color
-  attr_reader :red, :green, :blue
-  def initialize(r, g, b, a = 255) @red, @green, @blue = r, g, b end
+  attr_reader :red, :green, :blue, :alpha
+  def initialize(r, g, b, a = 255) @red, @green, @blue, @alpha = r, g, b, a end
 end
 module Input
   A = 11; B = 12; C = 13; X = 14; Y = 15; Z = 16; L = 17; R = 18; ALT = 23; D = 31; E = 32; CTRL = 33
@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -410,6 +410,202 @@ class RetrodexGamesTest < Minitest::Test
   end
 
   # The bush's depth is noted, so a character in it is not made again on every frame.
+  Object.const_set(:Rect, Struct.new(:x, :y, :width, :height)) unless defined?(Rect)
+  # A picture as rows of letters, enough for blt.
+  class RowsBitmap
+    attr_reader :rows, :width, :height, :copies
+    def initialize(width, height) @width, @height, @copies = width.to_i, height, 0; @rows = Array.new(height) { ' ' * width } end
+    def fill; @rows.each_with_index { |r, y| r.replace((0...@width).map { |x| (33 + (x * 7 + y * 13) % 90).chr }.join) }; self end
+    def bitmap; self end
+    def clone; b = RowsBitmap.new(@width, @height); b.rows.each_with_index { |r, y| r.replace(@rows[y]) }; b end
+    def blt(x, y, from, rect)
+      @copies += 1
+      x = x.to_i
+      rect.height.times do |i|
+        next unless (0...@height).cover?(y + i) && (0...from.height).cover?(rect.y + i)
+        rect.width.times { |k| @rows[y + i][x + k] = from.rows[rect.y + i][rect.x + k] if (0...@width).cover?(x + k) }
+      end
+    end
+    def disposed?; @gone end
+    def dispose; @gone = true end
+  end
+
+  SHADOW_GAME = <<~'RUBY'
+    class LeanSprite
+      attr_accessor :bitmap
+      def skew(angle=90)
+        return false if !self.bitmap
+        angle=angle*(Math::PI/180)
+        bitmap=self.bitmap
+        rect=Rect.new(0,0,bitmap.width,bitmap.height)
+        width=rect.width+((rect.height-1)/Math.tan(angle))
+        self.bitmap=RetrodexGamesTest::RowsBitmap.new(width.to_i,rect.height)
+        for i in 0...rect.height
+          y=rect.height-i
+          x=i/Math.tan(angle)
+          self.bitmap.blt(x+rect.x,y+rect.y,bitmap,Rect.new(0,y,rect.width,1))
+        end
+      end
+    end
+    class LeanPokemon
+      attr_accessor :shadow, :isSub, :made
+      def initialize(bitmap, substitute)
+        @bitmap, @substitute, @sprite, @shadow = bitmap, substitute, LeanSprite.new, LeanSprite.new
+      end
+      def update(angle=74)
+        if @isSub
+          @substitute.update
+          @sprite.bitmap=@substitute.bitmap.clone
+          @shadow.bitmap=@substitute.bitmap.clone
+        else
+          @bitmap.update do |bitmap,index,scale|
+          end
+          @sprite.bitmap=@bitmap.bitmap.clone
+          @shadow.bitmap=@bitmap.bitmap.clone
+        end
+        @shadow.skew(angle)
+      end
+      def other; end
+    end
+  RUBY
+
+  class LeanFrames
+    attr_accessor :currentIndex, :bitmap
+    def initialize; @currentIndex = 0; @bitmap = RowsBitmap.new(20, 60).fill end
+    def update; end
+  end
+
+  def test_battle_shadow_same_picture_fewer_copies
+    fixed = RetrodexEssentialsFixes.fix_script(SHADOW_GAME, "EliteBattle_Sprites")
+    assert_equal SHADOW_GAME.count("\n"), fixed.count("\n")
+    old, new = Module.new, Module.new
+    old.module_eval(SHADOW_GAME)
+    new.module_eval(fixed)
+    [45, 60, 74, 80, 89].each do |angle|
+      a, b = [old, new].map { |m| s = m::LeanSprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s.skew(angle); s.bitmap }
+      assert_equal a.rows, b.rows, "angle #{angle}"
+      assert_operator b.copies, :<=, a.copies
+      assert_operator b.copies, :<, a.copies / 3 if angle == 74
+    end
+    assert_nil RetrodexEssentialsFixes.fix_script(fixed, "again")
+    assert_equal RetrodexLeanShadow.fix(SHADOW_GAME), RetrodexLeanShadow.fix(SHADOW_GAME.gsub("\n", "\r\n")).delete("\r")
+    # As Sevii Islands and Africanvs write the same loop.
+    other = SHADOW_GAME.sub("x=i/Math.tan(angle)", "x = (angle == 90) ? 0 : i/Math.tan(angle)")
+    refute_equal SHADOW_GAME, other
+    theirs, ours = Module.new, Module.new
+    theirs.module_eval(other)
+    ours.module_eval(RetrodexEssentialsFixes.fix_script(other, "Sprites"))
+    [45, 74, 89, 90].each do |angle|
+      a, b = [theirs, ours].map { |m| s = m::LeanSprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s.skew(angle); s.bitmap }
+      assert_equal a.rows, b.rows, "angle #{angle}"
+      assert_operator b.copies, :<, a.copies / 3 if angle >= 74
+    end
+  end
+
+  # Written for this test, as Elite Battle: DX's utilities sway a sprite.
+  SWAY_GAME = <<~'RUBY'
+    class SwaySprite
+      attr_accessor :bitmap, :storedBitmap, :skew_d
+      def memorize_bitmap; @storedBitmap = self.bitmap.clone end
+      def skew(angle = 90)
+        return false if !self.bitmap
+        return false if angle == self.skew_d
+        piangle = angle*(Math::PI/180)
+        bmp = self.storedBitmap ? self.storedBitmap : self.bitmap
+        width = bmp.width
+        width += ((bmp.height - 1)/Math.tan(piangle)).abs if angle != 90
+        self.bitmap = Bitmap.new(width, bmp.height)
+        for i in 0...bmp.height
+          y = bmp.height - i
+          x = (angle == 90) ? 0 : i/Math.tan(piangle)
+          self.bitmap.blt(x, y, bmp, Rect.new(0, y, bmp.width, 1))
+        end
+        @calMidX = (angle <= 90) ? bmp.width/2 : (self.bitmap.width - bitmap.width/2)
+        self.skew_d = angle
+      end
+      def x_mid; @calMidX end
+    end
+  RUBY
+
+  def sway_games
+    fixed = RetrodexEssentialsFixes.fix_script(SWAY_GAME, "Utilities")
+    assert_equal SWAY_GAME.count("\n"), fixed.count("\n")
+    assert_nil RetrodexEssentialsFixes.fix_script(fixed, "again")
+    [SWAY_GAME, fixed].map { |code| m = Module.new; m.const_set(:Bitmap, RowsBitmap); m.module_eval(code); m }
+  end
+
+  def test_battle_grass_sways_with_the_same_pictures
+    old, new = sway_games
+    a, b = [old, new].map { |m| s = m::SwaySprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s.memorize_bitmap; s }
+    angles = [89.5, 89, 88, 86, 84, 82, 80, 81, 85, 90, 91, 92.5, 96, 100, 98, 90, 88, 80]
+    copies = [0, 0]
+    angles.each do |angle|
+      [a, b].each_with_index { |s, i| s.skew(angle); copies[i] += s.bitmap.copies }
+      assert_equal a.bitmap.rows, b.bitmap.rows, "angle #{angle}"
+      assert_equal a.x_mid, b.x_mid
+    end
+    assert_operator copies[1], :<, copies[0] / 5
+    # Not memorized: made from the picture it shows, never kept.
+    c, d = [old, new].map { |m| s = m::SwaySprite.new; s.bitmap = RowsBitmap.new(20, 60).fill; s }
+    [80, 100, 80].each { |angle| [c, d].each { |s| s.skew(angle) }; assert_equal c.bitmap.rows, d.bitmap.rows }
+  end
+
+  def test_battle_grass_kept_only_while_it_is_the_same
+    _, new = sway_games
+    s = new::SwaySprite.new
+    s.bitmap = RowsBitmap.new(20, 60).fill
+    s.memorize_bitmap
+    s.skew(80); first = s.bitmap
+    s.skew(84)
+    s.skew(80)
+    assert_same first, s.bitmap
+    first.dispose
+    s.skew(84); s.skew(80)
+    refute_same first, s.bitmap
+    refute s.bitmap.disposed?
+    again = s.bitmap
+    s.bitmap = RowsBitmap.new(20, 60); s.memorize_bitmap
+    s.skew(84); s.skew(80)
+    refute_same again, s.bitmap
+    assert_equal [' ' * 20], s.bitmap.rows.map { |r| r[0, 20] }.uniq
+    (1..60).each { |i| s.skew(100 + i) }
+    assert_operator s.instance_variable_get(:@retrodex_sway)[1].size, :<=, RetrodexLeanShadow::SWAYS
+    RetrodexLeanShadow.off = true
+    s.skew(80); one = s.bitmap; s.skew(84); s.skew(80)
+    refute_same one, s.bitmap
+  ensure
+    RetrodexLeanShadow.off = nil
+  end
+
+  # Uranium has lighter shadows of its own: the shared fix leaves them alone.
+  def test_battle_shadow_of_uranium_left_alone
+    RetrodexUranium::SHADOWS.each { |_, new| assert_nil RetrodexLeanShadow.fix("def update(angle=74)\n#{new}end\n") }
+  end
+
+  def test_battle_shadow_made_only_when_it_changes
+    game = Module.new
+    game.module_eval(RetrodexEssentialsFixes.fix_script(SHADOW_GAME, "EliteBattle_Sprites"))
+    frames, doll = LeanFrames.new, LeanFrames.new
+    pokemon = game::LeanPokemon.new(frames, doll)
+    step = ->(angle = 74) { was = pokemon.shadow.bitmap; pokemon.update(angle); !was.equal?(pokemon.shadow.bitmap) }
+    assert step.call
+    refute step.call
+    frames.currentIndex = 1
+    assert step.call
+    refute step.call
+    assert step.call(76)
+    pokemon.isSub = true
+    assert step.call(76)
+    refute step.call(76)
+    pokemon.isSub = false
+    assert step.call(76)
+    assert_equal 1, (1..RetrodexLeanShadow::KEEP).count { step.call(76) }
+    RetrodexLeanShadow.off = true
+    assert step.call(76)
+  ensure
+    RetrodexLeanShadow.off = nil
+  end
+
   def test_xeno_bush_picture_once
     src = "      @character_name = @character.character_name\n      @character_hue = @character.character_hue\n" \
           "      if @tile_id >= 384\n        @charbitmap.dispose if @charbitmap\n"
@@ -437,6 +633,65 @@ class RetrodexGamesTest < Minitest::Test
     assert_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page1"
     assert_match RetrodexXeno::CMD_PAGES[1], "Graphics\\Pictures\\NewCmd\\page2.png"
     refute_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page2"
+  end
+
+  # A picture that only remembers what is drawn on it.
+  class KeyPicture
+    Font = Struct.new(:name, :size, :bold, :color)
+    attr_reader :width, :height, :rows, :drawn, :font
+    def initialize(width, height) @width, @height, @rows, @drawn, @font = width, height, [], [], Font.new("Barlow", 22, true, :white) end
+    def clear() @rows.clear end
+    def fill_rect(x, y, w, h, color) @rows << [x, y, w, h, color] end
+    def get_pixel(_x, y) Color.new(10, 20, 30, y.zero? ? 0 : 128) end
+  end
+
+  def with_drawn_buttons
+    saved = %i[button pill].to_h { |m| [m, RetrodexControls.method(m)] }
+    RetrodexControls.define_singleton_method(:button) { |b, x, y, label, size = 40, name = nil| b.drawn << [label, x, y, size, size] }
+    RetrodexControls.define_singleton_method(:pill) { |b, x, y, w, h, label, name = nil| b.drawn << [label, x, y, w, h] }
+    yield
+  ensure
+    saved.each { |m, body| RetrodexControls.define_singleton_method(m, body) }
+  end
+
+  def test_xenoverse_pictures_with_keys
+    names = RetrodexXeno::KEY_PICTURES
+    assert_match RetrodexXeno.key_picture("OptionsNew/lowerbar"), "Graphics/Pictures/OptionsNew/lowerbar"
+    assert_match RetrodexXeno.key_picture("DexNew/Info_Shiny"), "Graphics\\Pictures\\DexNew\\info_shiny.png"
+    refute_match RetrodexXeno.key_picture("trcardbar"), "Graphics/Pictures/trcardbarx"
+    refute_match RetrodexXeno.key_picture("OptionsNew/lowerbar"), "Graphics/Pictures/StorageNew/lowerbar"
+    with_drawn_buttons do
+      names.each do |name, (width, height, *keys)|
+        b = KeyPicture.new(width, height)
+        RetrodexXeno.draw_keys(b, width, height, keys)
+        assert_equal keys.map(&:last), b.drawn.map(&:first), name
+        b.drawn.each do |label, x, y, w, h|
+          assert x >= 0 && y >= 0 && x + w <= width && y + h <= height, "#{name}: #{label} out of the picture"
+        end
+        b.rows.each { |x, y, w, h, _| assert x >= 0 && y >= 0 && x + w <= width && y + h <= height, name }
+        # A row of nothing would make the engine take the bar for empty.
+        b.rows.each { |*, color| assert_operator color.alpha, :>=, 1, name }
+        keys.each { |x, _, w, _, from, _| refute (x...x + w).cover?(from), "#{name}: background taken from the key" if from }
+      end
+      # Default, save, back in the options: SELECT, Y, B on the phone.
+      b = KeyPicture.new(512, 32)
+      _, _, *keys = names["OptionsNew/lowerbar"]
+      RetrodexXeno.draw_keys(b, 512, 32, keys)
+      assert_equal %w[SELECT Y B], b.drawn.map(&:first)
+      # Another picture under that name stays as the game drew it.
+      other = KeyPicture.new(640, 40)
+      RetrodexXeno.draw_keys(other, 512, 32, keys)
+      assert_empty other.rows + other.drawn
+      # So do the keys of a PC with a keyboard, which are the right ones.
+      begin
+        $RETRODEX_DESKTOP = true
+        b = KeyPicture.new(512, 32)
+        RetrodexXeno.draw_keys(b, 512, 32, keys)
+        assert_empty b.rows + b.drawn
+      ensure
+        $RETRODEX_DESKTOP = nil
+      end
+    end
   end
 
   def test_xenoverse_text_entry
@@ -1049,6 +1304,13 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexKeyTexts.instance_variable_set(:@table, RetrodexKeyTexts::COMMON + RetrodexKeyTexts::GAMES.values.flatten(1))
     assert_equal "Presionar\nB para cancelar o A para confirmar. teclado", f.("Presionar\nESC para cancelar o INTRO para confirmar. teclado")
     assert_equal "\bFeeling slow? Press Y.", f.("\bFeeling slow? Press the 'F' or 'F7' key.")
+    assert_equal "\\bTi senti lento? Premi Y.", f.("\\bTi senti lento? Premi il tasto 'F' o 'F7'.")
+    assert_equal "\\bVuoi salvare pi\u00f9 in fretta? Premi L.", f.("\\bVuoi salvare pi\u00f9 in fretta? Premi il tasto 'Alt' sinistro.")
+    assert_equal "Premi A per altri dettagli.", f.("Premi Invio per altri dettagli.")
+    assert_equal "Vedi Passiva - Premi A.\n", f.("Vedi Passiva - Premi Usa/Interagisci.\n")
+    assert_equal "Sempre che tu non chiuda il gioco perch\u00e9", f.("Sempre che tu non prema F12 perch\u00e9")
+    assert_equal "Dr\u00fccke Y.", f.("Dr\u00fccke 'F' oder 'F7'."), "a translation we do not know"
+    assert_equal "Se premi il tasto X puoi aprire il men\u00f9", RetrodexXeno.phone_keys("Se premi il tasto X puoi aprire il men\u00f9")
     assert_equal "Try pressing L or \nR in battle to inspect", f.("Try pressing Q or \nW in battle to inspect")
     assert_equal "Es f\u00e1cil, aprietas el \nbot\u00f3n A.", f.("Es f\u00e1cil, aprietas la \ntecla C.")
     mt = Module.new do

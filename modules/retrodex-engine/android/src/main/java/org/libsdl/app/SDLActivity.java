@@ -1009,6 +1009,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     /**
      * This can be overridden
      */
+    /** Retrodex: true where the surface is not the whole window, so its shape says nothing of a turn (SDLSurface). */
+    protected boolean surfaceHasOwnShape() { return false; }
+
     public void setOrientationBis(int w, int h, boolean resizable, String hint)
     {
         int orientation_landscape = -1;

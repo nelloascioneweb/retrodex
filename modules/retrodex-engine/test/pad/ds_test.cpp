@@ -21,6 +21,7 @@ int main(int, char **argv) {
     std::string out;
     char t[256];
     if (a[0] == "screen") { p = DsScreens(d(1), d(2), d(3), d(4)); continue; }
+    else if (a[0] == "upright") { p = DsScreens::upright(d(1), d(2), d(3), d(4)); continue; }
     else if (a[0] == "home") { p.setHome(n(1), d(2), d(3), d(4)); continue; }
     else if (a[0] == "set") (a[1] == "guides" ? p.guides : p.snap) = a[2] == "1";
     else if (a[0] == "load") p.load(a.size() > 1 ? a[1] : "");
@@ -42,15 +43,15 @@ int main(int, char **argv) {
     else if (a[0] == "undo") p.undo();
     else if (a[0] == "reset") p.reset();
     else continue;
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < p.count; k++) {
       const DsRect &r = p.get(k);
       if (r.x < -0.01 || r.y < -0.01 || r.right() > p.width + 0.01 || r.bottom() > p.height + 0.01) out += " OUTSIDE:" + std::to_string(k);
     }
-    const DsRect &u = p.get(0), &b = p.get(1);
-    if (a[0] != "move" && std::min(u.right(), b.right()) - std::max(u.x, b.x) > 1.01 * p.unit &&
+    const DsRect &u = p.get(0), b = p.count == 2 ? p.get(1) : DsRect{0, 0, 0};
+    if (p.count == 2 && a[0] != "move" && std::min(u.right(), b.right()) - std::max(u.x, b.x) > 1.01 * p.unit &&
         std::min(u.bottom(), b.bottom()) - std::max(u.y, b.y) > 1.01 * p.unit)
       out += " OVER";
-    snprintf(t, sizeof t, "%lld,%lld,%lld %lld,%lld,%lld %d %d %d", tenths(u.x), tenths(u.y), tenths(u.w), tenths(b.x), tenths(b.y), tenths(b.w), p.percent(0), p.percent(1), p.canUndo());
+    snprintf(t, sizeof t, "%lld,%lld,%lld %lld,%lld,%lld %d %d %d", tenths(u.x), tenths(u.y), tenths(u.w), tenths(b.x), tenths(b.y), tenths(b.w), p.percent(0), p.count == 2 ? p.percent(1) : 0, p.canUndo());
     std::cout << line << " -> " << out << " [" << p.save() << "] " << t << (p.isMirror() ? " mirror" : "") << "\n";
   }
 }

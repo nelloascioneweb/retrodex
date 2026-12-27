@@ -41,6 +41,7 @@ import {
   setAuto,
   signOut,
   skipCheck,
+  stopBringing,
   startSignIn,
   stayWithMatch,
   stayWithMine,
@@ -462,8 +463,8 @@ function DialogBox({ dialog: d }: { dialog: Dialog }) {
       body = (
         <>
           <Dots />
-          <Text style={[styles.body, styles.center]}>{t('cloud.checking')}</Text>
-          <TextButton label={t('cloud.playNow')} onPress={skipCheck} />
+          <Text style={[styles.body, styles.center]}>{t(d.bringing ? 'cloud.bringing' : 'cloud.checking')}</Text>
+          <TextButton label={t(d.bringing ? 'cloud.cancel' : 'cloud.playNow')} onPress={() => (d.bringing ? stopBringing() : void skipCheck())} />
         </>
       );
       break;

@@ -1,0 +1,86 @@
+Retrodex (iOS): the four corners of a copied picture go to new memory at each
+upload, and one log line says how pictures are copied on the device.
+
+diff --git a/src/display/gl/gl-meta.cpp b/src/display/gl/gl-meta.cpp
+index 1e3a365..31664dd 100644
+--- a/src/display/gl/gl-meta.cpp
++++ b/src/display/gl/gl-meta.cpp
+@@ -154,6 +154,13 @@ void vaoUnbind(VAO &vao)
+ 
+ #define HAVE_NATIVE_BLIT (gl.BlitFramebuffer && shState->config().smoothScaling <= Bilinear && shState->config().smoothScalingDown <= Bilinear)
+ 
++#ifdef MKXPZ_BUILD_IOS
++bool blitIsNative()
++{
++	return HAVE_NATIVE_BLIT;
++}
++#endif
++
+ int blitScaleIsSpecial(TEXFBO &target, bool targetPreferHires, const IntRect &targetRect, TEXFBO &source, const IntRect &sourceRect)
+ {
+ 	int targetWidth = targetRect.w;
+diff --git a/src/display/gl/gl-meta.h b/src/display/gl/gl-meta.h
+index 8572490..620506b 100644
+--- a/src/display/gl/gl-meta.h
++++ b/src/display/gl/gl-meta.h
+@@ -75,6 +75,11 @@ void blitRectangle(const IntRect &src, const IntRect &dst,
+                    bool smooth = false);
+ void blitEnd();
+ 
++#ifdef MKXPZ_BUILD_IOS
++/* Retrodex (iOS): whether pictures are copied with glBlitFramebuffer. */
++bool blitIsNative();
++#endif
++
+ }
+ 
+ #endif // GLMETA_H
+diff --git a/src/display/gl/quad.h b/src/display/gl/quad.h
+index ecff83e..95a2db0 100644
+--- a/src/display/gl/quad.h
++++ b/src/display/gl/quad.h
+@@ -98,6 +98,12 @@ struct Quad
+ 	void updateBuffer()
+ 	{
+ 		VBO::bind(vbo);
++#ifdef MKXPZ_BUILD_IOS
++		/* Retrodex (iOS): the draw before this one may still be reading the
++		 * buffer. With new memory for each upload (the old one is let go by
++		 * the driver when that draw is done) nothing has to wait or be copied. */
++		VBO::allocEmpty(sizeof(Vertex[4]), GL_DYNAMIC_DRAW);
++#endif
+ 		VBO::uploadSubData(0, sizeof(Vertex[4]), vert);
+ 		VBO::unbind();
+ 	}
+diff --git a/src/sharedstate.cpp b/src/sharedstate.cpp
+index 83af953..f7b5e50 100644
+--- a/src/sharedstate.cpp
++++ b/src/sharedstate.cpp
+@@ -37,6 +37,9 @@
+ #include "binding.h"
+ #include "exception.h"
+ #include "sharedmidistate.h"
++#ifdef MKXPZ_BUILD_IOS
++#include "debugwriter.h"
++#endif
+ 
+ #include <unistd.h>
+ #include <stdio.h>
+@@ -208,6 +211,17 @@ void SharedState::initInstance(RGSSThreadData *threadData)
+ 	}
+ 
+ 	SharedState::instance->p->defaultFont = defaultFont;
++
++#ifdef MKXPZ_BUILD_IOS
++	/* Retrodex (iOS): the way pictures are copied on this device, for the
++	 * reports. Here because the shaders have been compiled by now, and
++	 * fb_fetch is taken back if the one that needs it was refused. */
++	Debug() << "[Retrodex] picture copies: native blit" << (GLMeta::blitIsNative() ? "yes," : "no,")
++	        << "framebuffer fetch" << (gl.fb_fetch ? "yes," : "no,")
++	        << "renderer" << (const char*) gl.GetString(GL_RENDERER)
++	        << "| GL" << (const char*) gl.GetString(GL_VERSION)
++	        << "| GLSL" << (const char*) gl.GetString(GL_SHADING_LANGUAGE_VERSION);
++#endif
+ }
+ 
+ void SharedState::finiInstance()
