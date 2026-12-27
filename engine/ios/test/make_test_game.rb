@@ -68,6 +68,103 @@ main = <<~'RUBY'
         snap.to_file(File.join(dir.empty? ? '.' : dir, 'snap.png')) rescue log << "to_file #{$!.message}"
       end
     end
+    # Smooth movement on a map made of sprites (RETRODEX_TEST_BETWEEN=1). The
+    # engine for iPhone draws pictures in between two frames of the game, with
+    # what moved placed part of the way back (engine/ios/patches/0112, 0116).
+    # A map as the CustomTilemap of Essentials 16 to 19 makes it: the ground
+    # is one picture larger than the screen, scrolled by showing another part
+    # of it and drawn anew a tile further on at its edge; trees and roofs are
+    # one sprite per tile, handed out again in list order at every frame.
+    # Each picture in between has to be, to the pixel, the picture of the
+    # whole map a few pixels back. On an iPad with 0.2.22 the ground stayed
+    # where it was and a line of grass showed through the trees.
+    if ENV['RETRODEX_TEST_BETWEEN'] == '1' && Graphics.respond_to?(:retrodex_between)
+      Graphics.retrodex_between(0) # from now on, on any screen
+      bg.visible = box.visible = false
+      w, h, t = Graphics.width, Graphics.height, 32
+      map_view = Viewport.new(0, 0, w, h)
+      seed = 7
+      dice = lambda { seed = (seed * 1103515245 + 12345) & 0x7fffffff; seed >> 8 }
+      set = Bitmap.new(8 * t, t)
+      8.times do |i|
+        set.fill_rect(i * t, 0, t, t, Color.new(20 + 30 * i, 250 - 25 * i, 90))
+        set.fill_rect(i * t + 3 + i, 5, 9, 6 + 2 * i, Color.new(255, 255, 255))
+      end
+      trees = Array.new(100) { Array.new(100) { dice.call % 5 < 2 ? nil : dice.call % 8 } }
+      ground = Sprite.new(map_view)
+      ground.z = 0
+      pictures = [Bitmap.new(w + 320, h + 320), Bitmap.new(w + 320, h + 320)]
+      tiles = []
+      ox = oy = 40 * t
+      gx, gy, shown = ox - 160, oy - 160, nil
+      paint = lambda do
+        shown = shown == 0 ? 1 : 0
+        b = pictures[shown]
+        b.clear
+        (gy / t).upto((gy + b.height - 1) / t) do |y|
+          (gx / t).upto((gx + b.width - 1) / t) do |x|
+            b.fill_rect(x * t - gx, y * t - gy, t, t, Color.new((x * 37 + y * 11) % 200 + 30, (x * 53 + y * 7) % 200 + 30, (x * 17 + y * 29) % 200 + 30))
+            b.fill_rect(x * t - gx + 2, y * t - gy + 2, 5, 3, Color.new(0, 0, 0))
+          end
+        end
+        ground.bitmap = b
+      end
+      place = lambda do |cx, cy, follow|
+        if follow
+          before = [gx, gy]
+          gx -= t if cx - gx < t
+          gy -= t if cy - gy < t
+          gx += t if cx - gx + w > w + 320 - t
+          gy += t if cy - gy + h > h + 320 - t
+          paint.call if shown.nil? || before != [gx, gy]
+        end
+        ground.src_rect.set(cx - gx, cy - gy, w, h)
+        count = 0
+        (cy / t - 1).upto((cy + h) / t + 1) do |y|
+          (cx / t - 1).upto((cx + w) / t + 1) do |x|
+            id = trees[y][x] or next
+            s = (tiles[count] ||= Sprite.new(map_view).tap { |n| n.bitmap = set })
+            s.src_rect.set(id * t, 0, t, t)
+            s.x, s.y, s.z, s.visible = x * t - cx, y * t - cy, y * t - cy + 64, true
+            count += 1
+          end
+        end
+        count.upto(tiles.size - 1) { |i| tiles[i].visible = false }
+      end
+      made = wrong = none = frame = 0
+      first = nil
+      [[0, 4, 40], [0, -4, 40], [4, 0, 40], [-4, 0, 40], [4, 4, 24], [0, 8, 20], [-8, 0, 20], [0, 0, 3], [0, -4, 12]].each do |dx, dy, steps|
+        steps.times do
+          ox += dx
+          oy += dy
+          place.call(ox, oy, true)
+          Graphics.update
+          next if (frame += 1) < 3
+          [1 / 3.0, 0.5, 2 / 3.0].each do |back|
+            got = Graphics.retrodex_between(back)
+            next none += 1 unless got
+            # The whole map that much of the way back, drawn as a frame.
+            place.call(ox - (dx * back).round, oy - (dy * back).round, false)
+            want = Graphics.snap_to_bitmap
+            place.call(ox, oy, false)
+            Graphics.snap_to_bitmap.dispose # the engine is told the true places again
+            made += 1
+            unless got.raw_data == want.raw_data
+              wrong += 1
+              first ||= "frame #{frame}, step #{dx},#{dy}, #{back.round(2)} back"
+            end
+            got.dispose
+            want.dispose
+          end
+        end
+      end
+      line = "between: #{made} pictures, #{wrong} wrong, #{none} not drawn#{first && " (first: #{first})"}"
+      log << line
+      System.puts("[Retrodex test] #{line}") rescue nil
+      ([ground] + tiles).each(&:dispose)
+      (pictures + [set]).each(&:dispose)
+      map_view.dispose
+    end
     view = Viewport.new(0, 0, 64, 64)
     kept = [view, Sprite.new(view), Plane.new, Tilemap.new(view), Window.new]
     20.times { kept << Sprite.new.tap { |k| k.bitmap = Bitmap.new(32, 32) } }

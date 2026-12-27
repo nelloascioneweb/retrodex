@@ -1,0 +1,251 @@
+diff --git a/binding/graphics-binding.cpp b/binding/graphics-binding.cpp
+index 894163b..efebb71 100644
+--- a/binding/graphics-binding.cpp
++++ b/binding/graphics-binding.cpp
+@@ -275,6 +275,28 @@ RB_METHOD_GUARD(graphicsSnapToBitmap)
+ }
+ RB_METHOD_GUARD_END
+ 
++/* Retrodex: Graphics.retrodex_between(back), see Graphics::snapBetween */
++RB_METHOD_GUARD(graphicsRetrodexBetween)
++{
++    RB_UNUSED_PARAM;
++    
++    double back;
++    rb_get_args(argc, argv, "f", &back RB_ARG_END);
++    
++    Bitmap *result = 0;
++    
++    GFX_GUARD_EXC( result = shState->graphics().snapBetween((float) back); );
++    
++    if (!result)
++        return Qnil;
++    
++    VALUE obj = wrapObject(result, BitmapType);
++    bitmapInitProps(result, obj);
++    
++    return obj;
++}
++RB_METHOD_GUARD_END
++
+ RB_METHOD(graphicsResizeScreen)
+ {
+     RB_UNUSED_PARAM;
+@@ -438,6 +460,7 @@ void graphicsBindingInit()
+     _rb_define_module_function(module, "fadeout", graphicsFadeout);
+     _rb_define_module_function(module, "fadein", graphicsFadein);
+     _rb_define_module_function(module, "snap_to_bitmap", graphicsSnapToBitmap);
++    _rb_define_module_function(module, "retrodex_between", graphicsRetrodexBetween);
+     _rb_define_module_function(module, "resize_screen", graphicsResizeScreen);
+     _rb_define_module_function(module, "resize_window", graphicsResizeWindow);
+     _rb_define_module_function(module, "center", graphicsCenter);
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index eb2d230..451558f 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -677,6 +677,9 @@ namespace Motion {
+     float back = 0;
+     bool active = false;
+     Crowd crowd;
++    /* A test asked for pictures in between: what moves is followed on any
++     * screen, also while none are shown (Graphics::snapBetween) */
++    static bool asked = false;
+ }
+ 
+ struct FPSLimiter {
+@@ -1110,7 +1113,7 @@ struct GraphicsPrivate {
+             !Motion::Pacer::wanted(1 / period, frameRate) || rest) {
+             if (rest) --rest;
+             pacer.reset();
+-            Motion::active = false;
++            Motion::active = Motion::asked;
+             return false;
+         }
+         
+@@ -1646,6 +1649,17 @@ Bitmap *Graphics::snapToBitmap() {
+     return new Bitmap(p->screen.getPP().frontBuffer());
+ }
+ 
++Bitmap *Graphics::snapBetween(float back) {
++    Motion::asked = true;
++    if (!Motion::active)
++        return 0;
++    
++    Motion::back = back;
++    Bitmap *result = snapToBitmap();
++    Motion::back = 0;
++    return result;
++}
++
+ int Graphics::width() const { return p->scResLores.x; }
+ 
+ int Graphics::height() const { return p->scResLores.y; }
+diff --git a/src/display/graphics.h b/src/display/graphics.h
+index ac5ab55..6956623 100644
+--- a/src/display/graphics.h
++++ b/src/display/graphics.h
+@@ -55,6 +55,11 @@ public:
+ 	void fadein(int duration);
+ 
+ 	Bitmap *snapToBitmap();
++	/* Retrodex: the screen as drawn in between the frame before and this one
++	 * (motion.h), 'back' of the way back. For the tests: from the first call
++	 * on, what moves is followed on any screen; 0 until a frame has been
++	 * drawn since. */
++	Bitmap *snapBetween(float back);
+ 
+ 	int width() const;
+ 	int height() const;
+diff --git a/src/display/motion.h b/src/display/motion.h
+index fdc5d79..7bcadda 100644
+--- a/src/display/motion.h
++++ b/src/display/motion.h
+@@ -268,6 +268,75 @@ namespace Motion
+ 		}
+ 	};
+ 
++	/* What a sprite shows of its picture. The same games keep the ground of a
++	 * map in one picture larger than the screen, and scroll it by moving the
++	 * part of it that the sprite shows: the sprite itself never moves. Taken
++	 * for standing still, the ground stayed where it was while the trees and
++	 * people on it were drawn in between: a tree whose foot is on the ground
++	 * and whose top is a sprite came apart by a pixel or two, and a line of
++	 * grass showed through it while walking (seen on an iPad with 0.2.22).
++	 *
++	 * 'x' and 'y' are the corner of the part shown. A step as large as the
++	 * part is another picture of an animation, not a scroll. */
++	struct Scroll
++	{
++		Point point;
++		const void *picture = 0;
++		int w = 0, h = 0;
++		/* It has scrolled before: a ground, not a character */
++		bool scrolls = false;
++		/* Its picture was changed for another: it moves with its group */
++		bool shared = false;
++
++		void set(float x, float y, int width, int height, const void *shown, const void *group)
++		{
++			const bool same = shown == picture && width == w && height == h;
++			const Point::Was was = point.set(x, y);
++			if (was == Point::Told)
++				return;
++
++			if (width != w || height != h)
++				scrolls = false;
++			picture = shown;
++			w = width;
++			h = height;
++			shared = false;
++
++			const float dx = x - point.lastX, dy = y - point.lastY;
++
++			if (was == Point::Known && same && fabsf(dx) < width && fabsf(dy) < height)
++			{
++				if (dx || dy)
++				{
++					scrolls = true;
++					if (active)
++						crowd.vote(group, dx, dy);
++				}
++				return;
++			}
++
++			point.from(x, y);
++			shared = scrolls && active;
++		}
++
++		/* How far back what it shows is to be drawn, as for a sprite's place */
++		void offset(const void *group, int &x, int &y) const
++		{
++			x = y = 0;
++			if (!back)
++				return;
++			if (shared)
++			{
++				crowd.common(group, x, y);
++				x = (int) lroundf(x * back);
++				y = (int) lroundf(y * back);
++				return;
++			}
++			x = (int) lroundf((point.x - point.lastX) * back);
++			y = (int) lroundf((point.y - point.lastY) * back);
++		}
++	};
++
+ 	/* Which refreshes of the screen a game frame covers. Times in seconds. */
+ 	struct Pacer
+ 	{
+diff --git a/src/display/sprite.cpp b/src/display/sprite.cpp
+index fbdcf83..c786350 100644
+--- a/src/display/sprite.cpp
++++ b/src/display/sprite.cpp
+@@ -73,6 +73,9 @@ struct SpritePrivate
+     /* Retrodex: see motion.h */
+     Motion::Body motion;
+     float shownMatrix[16];
++    Motion::Scroll scroll;
++    /* By how much the quad's part of the picture is moved now */
++    Vec2i scrolled;
+     
+     FloatRect srcRect;
+     FloatRect adjustedSrcRect;
+@@ -405,6 +408,7 @@ struct SpritePrivate
+         }
+         
+         quad.setPosRect(FloatRect(0, 0, rect.w, rect.h));
++        scrolled = Vec2i();
+         bushDirty = true;
+         
+         if (wave.active)
+@@ -620,6 +624,31 @@ struct SpritePrivate
+         wave.qArray.commit();
+     }
+     
++    /* The part of the picture shown at this refresh of the screen */
++    void showScrolled()
++    {
++        int x = 0, y = 0;
++        
++        if (bitmap == realBitmap && !mirrored && !nullOrDisposed(bitmap) && !bitmap->hasHires())
++        {
++            scroll.offset(viewport, x, y);
++            
++            const FloatRect &rect = adjustedSrcRect;
++            if (rect.x - x < 0 || rect.y - y < 0 ||
++                rect.x - x + rect.w > bitmap->width() || rect.y - y + rect.h > bitmap->height())
++                x = y = 0;
++        }
++        
++        if (x == scrolled.x && y == scrolled.y)
++            return;
++        
++        FloatRect rect = adjustedSrcRect;
++        rect.x -= x;
++        rect.y -= y;
++        quad.setTexRect(rect);
++        scrolled = Vec2i(x, y);
++    }
++    
+     /* The sprite's place at this refresh of the screen */
+     const float *getShownMatrix()
+     {
+@@ -655,6 +684,7 @@ struct SpritePrivate
+         const IntRect rect = realSrcRect->toIntRect();
+         const Motion::Crowd::What what = { viewport, realBitmap, rect.x, rect.y, rect.w, rect.h };
+         motion.set(mat[12], mat[13], what);
++        scroll.set(rect.x, rect.y, rect.w, rect.h, realBitmap, viewport);
+         
+         updateVisibility();
+         
+@@ -1157,7 +1187,10 @@ void Sprite::draw()
+     if (p->wave.active)
+         p->wave.qArray.draw();
+     else
++    {
++        p->showScrolled();
+         p->quad.draw();
++    }
+     
+     TEX::setSmooth(false);
+ 
