@@ -130,7 +130,7 @@ async function importGame() {
   for (;; await wait(5000)) {
     const n = notes();
     if (n && (!patch || n[1].patchedAt)) {
-      if (patch) rows.push(`step\timport: the patch changed ${n[1].patchFiles} files, ${n[1].patchNotes ?? 0} notes, ${n[1].patchUnknownSentences ?? 0} unknown sentences`);
+      if (patch) rows.push(n[1].system ? 'step\timport: the patch is applied' : `step\timport: the patch changed ${n[1].patchFiles} files, ${n[1].patchNotes ?? 0} notes, ${n[1].patchUnknownSentences ?? 0} unknown sentences`);
       break;
     }
     if (Date.now() - start > 1_500_000) throw new Error(`the import does not finish (screen: ${visible()})`);
