@@ -97,6 +97,7 @@ module QARound
 				same = [$game_map.map_id.to_s, trainer.money.to_s] == want
 				saves = Dir.glob('{*,*/*}.rxdata').reject { |f| f =~ /\AData/i }.map { |f| File.size(f) }
 				note('info', "reopen: files next to the game of #{saves.join(', ')} bytes")
+				Dir.glob('*.rxdata').select { |f| File.size(f) < 2000 }.each { |f| note('info', "reopen: a small one holds #{QASaves.shape(File.open(f, 'rb') { |io| Marshal.load(io) })}"[0, 900]) }
 				note('info', "reopen: map #{$game_map.map_id}, money #{trainer.money}, saved #{want.join(', ')}")
 				note('step', "reopen: the save goes on #{same ? 'from where it was' : 'from ANOTHER place'}")
 			end
@@ -155,6 +156,16 @@ Object.prepend(QAReading)
 # Where a game looks for its saves before the menu of the title: a new word has
 # only its length here, the log is public.
 module QASaves
+	def self.shape(o)
+		case o
+		when Array then "[#{o.map { |x| shape(x) }.join(', ')}]"
+		when Hash then "{#{o.map { |k, v| "#{k.is_a?(Symbol) ? k : shape(k)} => #{shape(v)}" }.join(', ')}}"
+		when String then "text of #{o.length}"
+		when Numeric, nil, true, false then o.inspect
+		else "#{o.class}(#{o.instance_variables.map { |v| "#{v}: #{shape(o.instance_variable_get(v))}" }.join(', ')})"
+		end
+	end
+
 	def self.look(path, there)
 		return if $scene.class.to_s =~ /\AScene_Map/ || path.to_s !~ /\.(?:rxdata|rvdata2?)\z/i || path.to_s =~ %r{(?:\A|/)Data/}i
 		name = File.basename(path.to_s).gsub(/[a-z]{3,}/i) { |w| w =~ /\A(?:game|save|file|auto|slot|rxdata)\z/i ? w : "<#{w.length}>" }
