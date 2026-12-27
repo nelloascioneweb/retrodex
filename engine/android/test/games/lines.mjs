@@ -20,7 +20,9 @@ export function clean(line) {
   if (kind === 'fix') {
     const t = text.replace(/^\[Retrodex\] /, '');
     // An error met and handled ("Errno::ENOENT: ..."): not a correction.
-    if (CHANGING.test(t) || /^[A-Z]\w*(::\w+)*: /.test(t) && /Error|Errno/.test(t.split(': ')[0])) return null;
+    if (CHANGING.test(t) || /^(?:[A-Z]\w*(?:::\w+)+|[A-Z]\w*Error): /.test(t)) return null;
+    // Names of the game's files, and many.
+    if (/^(?:missing file|path case|preload active)\b/.test(t)) return null;
     const ours = /script differs/.test(t);
     return ['fix', t
       .replace(/(event script fixed for Ruby 1\.8): .*/, '$1')

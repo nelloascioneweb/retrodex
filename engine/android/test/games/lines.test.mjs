@@ -8,6 +8,9 @@ assert.deepEqual(clean('fix\t[Retrodex] change to Data/Map012.rxdata not made: N
 assert.deepEqual(clean("error\tmaps Map012\tNoMethodError\tundefined method `foo' for \"secret words\":String\t044:Text:12:in `draw' < /data/x/win32_wrap.ota.rb:9:in `update'"),
   ['error', "maps Map012: NoMethodError undefined method `foo' @ 044:Text in draw < win32_wrap.ota.rb in update"]);
 assert.deepEqual(clean('error\tsave\tRuntimeError\tsecret words\t'), ['error', 'save: RuntimeError @ ?']);
+assert.equal(clean('fix\t[Retrodex] missing file: Audio/BGM/Secret.ogg'), null);
+assert.equal(clean('fix\t[Retrodex] path case: a/Secret.png -> a/secret.PNG'), null);
+assert.equal(clean('fix\t[Retrodex] QA::Stop: 500 | x.rb:3'), null);
 assert.equal(clean('cur\tmap 3'), null);
 assert.equal(clean('fix\t[Retrodex] Errno::ENOENT: No such file or directory - Secret.rxdata'), null);
 assert.equal(clean('fix\t[Retrodex] map 12: 38 of 40 frames per second, scripts 4 ms a frame'), null);

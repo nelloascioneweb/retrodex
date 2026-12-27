@@ -164,7 +164,7 @@ module QA
 					tag, what, more = l.dup.force_encoding('UTF-8').scrub('?').chomp.split("\t", 3)
 					next unless tag =~ /\A(?:wild|trainer|menu|mart|map|pc|name|egg|evo)(?:_|\z)/ && what
 					case what
-					when 'ok' then QARound.note('step', "play #{tag}: done")
+					when /\Aok/ then QARound.note('step', "play #{tag}: done")
 					when /\ASTOP/ then QARound.note('step', "play #{tag}: not finished in its time")
 					when /\AERR ([\w:]+): (.*) @ (.*)\z/
 						QARound.note('step', "play #{tag}: ERROR")
