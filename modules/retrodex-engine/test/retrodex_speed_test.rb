@@ -157,6 +157,20 @@ class SpeedTest < Minitest::Test
     assert_operator frames, :>, 0.6
   end
 
+  # The chip still draws when the next frame begins, which waits for it.
+  def test_a_phone_with_a_slow_graphics_chip
+    usual, = play(5, work: 0.1)
+    RetrodexSpeed.speed = 2
+    from = [$clock, Graphics.frame_count]
+    while $clock < from[0] + 5
+      drawn = Graphics.drawn
+      Graphics.update
+      $clock += Graphics.drawn > drawn ? 0.1 : 0.01
+    end
+    frames = (Graphics.frame_count - from[1]) / ($clock - from[0]) / Graphics.frame_rate
+    assert_in_delta 2, frames / usual, 0.3
+  end
+
   def test_one_tap_is_one_step_and_a_held_arrow_goes_as_at_1x
     RetrodexSpeed.speed = 3
     steps = 0
