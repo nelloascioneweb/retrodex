@@ -54,3 +54,6 @@ cloud/phone-test/pictures/
 # Google's settings for the notifications (app.config.js)
 /google-services.json
 __pycache__/
+
+# The preload inside the JS bundle: made by scripts/gen-preload.mjs (metro.config.js)
+/modules/retrodex-engine/src/preload.generated.ts

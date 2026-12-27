@@ -48,8 +48,8 @@
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "web": "expo start --web",
-    "lint": "expo lint",
-    "typecheck": "tsc --noEmit",
+    "lint": "node scripts/gen-preload.mjs --quiet && expo lint",
+    "typecheck": "node scripts/gen-preload.mjs --quiet && tsc --noEmit",
     "build:dev": "eas build --profile development --platform android",
     "gen:preload": "node scripts/gen-preload.mjs",
     "update:preview": "eas update --channel preview --environment preview"
