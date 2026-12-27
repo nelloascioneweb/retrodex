@@ -7069,6 +7069,7 @@ module RetrodexHM7
 	EXTRA = 64
 	STRIP = 2
 	KEEP = 24
+	TILES = CHUNK / 32
 	LINES = (CHUNK + EXTRA) / 32
 
 	# What the game asks to the library, for the few answers it needs.
@@ -7128,7 +7129,12 @@ module RetrodexHM7
 		out
 	end
 
-	# The map's ground in squares, made when they are needed.
+	# Part of the ground: its bitmap, its place and, for each line of tiles, the
+	# ones already drawn (a bit each).
+	Square = Struct.new(:bitmap, :cx, :cy, :done)
+
+	# The map's ground in squares. A tile is drawn when it comes into view: a
+	# whole square at once was up to 2323 copies in a frame of a walk.
 	class Ground
 		attr_reader :width, :height
 
@@ -7145,6 +7151,7 @@ module RetrodexHM7
 			set.tileset_name = map.tileset_name
 			set.autotile_names = map.autotile_names
 			@tiles = TileDrawingHelper.fromTileset(set)
+			@places = {}
 		end
 
 		def line(y)
@@ -7156,82 +7163,55 @@ module RetrodexHM7
 			cx %= @columns if @loop_x
 			return nil if cx < 0 || cy < 0 || cx >= @columns || cy >= @lines
 			key = [cx, cy]
-			found = @squares.delete(key) || finish(key)
+			found = @squares.delete(key) || Square.new(Bitmap.new(CHUNK, CHUNK + EXTRA), cx, cy, Array.new(LINES, 0))
 			@squares[key] = found
 		end
 
-		# Squares next to the view, made a little at every frame, the ones it is
-		# moving towards first: a whole square at once would stop the flight.
-		def prepare(first, last, top, low, dx, dy)
-			unless @making
-				around = []
-				(first - 1..last + 1).each do |cx|
-					(top - 1..low + 1).each do |cy|
-						next if cx.between?(first, last) && cy.between?(top, low)
-						kx = @loop_x ? cx % @columns : cx
-						ky = @loop_y ? cy % @lines : cy
-						next if kx < 0 || ky < 0 || kx >= @columns || ky >= @lines || @squares.key?([kx, ky])
-						ahead = (cx > last ? dx : cx < first ? -dx : 0) + (cy > low ? dy : cy < top ? -dy : 0)
-						around << [ahead, kx, ky] if ahead > 0
-					end
-				end
-				return if around.empty?
-				_, cx, cy = around.max_by(&:first)
-				start(cx, cy)
-			end
-			lines(1)
-			return if @making[2] < LINES
-			@squares[@making[0]] = @making[1]
-			@making = nil
+		# The least used squares go, never one of those on the screen.
+		def trim(seen)
+			keep = [KEEP, seen].max
+			@squares.shift[1].bitmap.dispose while @squares.length > keep
 		end
 
-		def start(cx, cy)
-			@making = [[cx, cy], Bitmap.new(CHUNK, CHUNK + EXTRA), 0]
-		end
-
-		def finish(key)
-			waiting = @making && @making[0] != key ? @making : nil
-			@making = nil if waiting
-			start(*key) unless @making
-			lines(LINES)
-			made = @making[1]
-			@making = waiting
-			made
-		end
-
-		def trim
-			while @squares.length > KEEP
-				@squares.shift[1].dispose
+		# The tiles of a square from pixel x1 to x2 and y1 to y2, if not there yet.
+		def show(square, x1, y1, x2, y2)
+			i1, i2 = x1.div(32).clamp(0, TILES - 1), x2.div(32).clamp(0, TILES - 1)
+			wanted = (1 << (i2 + 1)) - (1 << i1)
+			y1.div(32).clamp(0, LINES - 1).upto(y2.div(32).clamp(0, LINES - 1)) do |j|
+				missing = wanted & ~square.done[j]
+				next if missing == 0
+				square.done[j] |= missing
+				i1.upto(i2) { |i| tile(square, i, j) if missing[i] == 1 }
 			end
 		end
 
-		# The next lines of tiles of the square being made.
-		def lines(count)
-			(cx, cy), b, from = @making
-			data = @map.data
-			across = CHUNK / 32
-			upto = [from + count, LINES].min
-			(from...upto).each do |j|
-				y = cy * across + j
-				y %= @map.height if @loop_y
-				next if y >= @map.height
-				across.times do |i|
-					x = cx * across + i
-					next if x >= @map.width
-					3.times do |k|
-						id = data[x, y, k]
-						@tiles.bltTile(b, i * 32, j * 32, id) if id && id > 0
-					end
-				end
+		def tile(square, i, j)
+			x = square.cx * TILES + i
+			y = square.cy * TILES + j
+			y %= @map.height if @loop_y
+			return if x >= @map.width || y >= @map.height
+			3.times do |k|
+				id = @map.data[x, y, k]
+				next if !id || id <= 0
+				id < 384 ? water(square.bitmap, i * 32, j * 32, id) : @tiles.bltTile(square.bitmap, i * 32, j * 32, id)
 			end
-			@making[2] = upto
+		end
+
+		# Autotiles are made of four pieces: each is put together once.
+		def water(bitmap, x, y, id)
+			@sheet ||= Bitmap.new(16 * 32, 24 * 32)
+			place = @places[id]
+			unless place
+				place = @places[id] = Rect.new(id % 16 * 32, id / 16 * 32, 32, 32)
+				@tiles.bltTile(@sheet, place.x, place.y, id)
+			end
+			bitmap.blt(x, y, @sheet, place)
 		end
 
 		def dispose
-			@squares.each_value(&:dispose)
+			@squares.each_value { |square| square.bitmap.dispose }
 			@squares.clear
-			@making[1].dispose if @making
-			@making = nil
+			@sheet.dispose if @sheet
 			@tiles.dispose
 		end
 	end
@@ -7276,22 +7256,26 @@ module RetrodexHM7
 			shape
 			middle = $game_map.display_x.to_i / 4 + 320
 			top = $game_map.display_y.to_i / 4 + $game_temp.pivot
-			seen = [[], []]
+			seen = {}
 			n = 0
 			@rows.each do |y, line, rows, zoom|
 				gy = @ground.line(top + line)
 				cy = gy.div(CHUNK)
-				first = (middle - 320 / zoom).floor.div(CHUNK)
-				last = (middle + (Graphics.width - 320) / zoom).ceil.div(CHUNK)
-				seen[0] << first << last
-				seen[1] << cy
+				left = (middle - 320 / zoom).floor
+				right = (middle + (Graphics.width - 320) / zoom).ceil
+				first = left.div(CHUNK)
+				last = right.div(CHUNK)
 				(first..last).each do |cx|
 					square = @ground.square(cx, cy)
 					next unless square
+					seen[square.object_id] = true
+					from = gy - cy * CHUNK
+					# A pixel more on each side, for a picture that is smoothed.
+					@ground.show(square, left - cx * CHUNK - 1, from - 1, right - cx * CHUNK + 1, from + rows)
 					s = sprite(@strips, n)
 					n += 1
-					s.bitmap = square unless s.bitmap.equal?(square)
-					s.src_rect.set(0, gy - cy * CHUNK, CHUNK, rows)
+					s.bitmap = square.bitmap unless s.bitmap.equal?(square.bitmap)
+					s.src_rect.set(0, from, CHUNK, rows)
 					s.x = 320
 					s.y = y
 					# From the middle of the view: whole numbers, so squares touch exactly.
@@ -7304,17 +7288,7 @@ module RetrodexHM7
 			end
 			@strips[n..-1].each { |s| s.visible = false }
 			people(surfaces)
-			@ground.trim
-			@before ||= [middle, top]
-			moved = [middle - @before[0], top - @before[1]]
-			@going = moved unless moved == [0, 0]
-			@before = [middle, top]
-			@seen = seen.map(&:minmax).flatten
-		end
-
-		# Called at every frame, also when nothing moves.
-		def prepare
-			@ground.prepare(*@seen, *@going) if @seen && @seen.all? && @going
+			@ground.trim(seen.size)
 		end
 
 		def people(surfaces)
@@ -7379,12 +7353,6 @@ module RetrodexHM7
 				end
 
 				def to_theta(*); end
-
-				alias_method :retrodex_update, :update unless method_defined?(:retrodex_update)
-				def update
-					retrodex_update
-					@retrodex_view.prepare if @retrodex_view
-				end
 
 				alias_method :retrodex_dispose, :dispose unless method_defined?(:retrodex_dispose)
 				def dispose
