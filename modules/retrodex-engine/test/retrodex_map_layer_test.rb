@@ -242,6 +242,34 @@ class RetrodexMapLayerTest < Minitest::Test
     assert_empty System::LOG
   end
 
+  # On entering a map the game itself draws all of the picture.
+  def test_the_whole_picture_of_a_tall_tileset_sends_each_tile_once
+    map, tileset, water = @parts
+    tall = Bitmap.new(256, 64).tap { |b| b.blt(0, 0, tileset, Rect.new(0, 0, 256, 64)) }
+    tall.define_singleton_method(:mega?) { true }
+    tall.define_singleton_method(:disposed?) { false }
+    sent = Hash.new(0)
+    count = Module.new do
+      define_method(:blt) do |x, y, from, rect, *more|
+        sent[[rect.x, rect.y]] += 1 if from.equal?(tall)
+        super(x, y, from, rect, *more)
+      end
+    end
+    Bitmap.prepend(count)
+    right, quick = Ground.new(map, tileset, water, true), QuickGround.new(map, tall, water, true)
+    [[40, 40], [300, 200], [8, 96]].each do |x, y|
+      right.at(x, y)
+      quick.instance_variable_set(:@ox, x)
+      quick.instance_variable_set(:@oy, y)
+      quick.retrodex_from_sheets { quick.whole }
+      assert_equal right.layer0.bitmap.rows, quick.layer0.bitmap.rows
+    end
+    assert_equal [1], sent.values.uniq
+    # After that the picture copies as any other.
+    quick.layer0.bitmap.blt(0, 0, tall, Rect.new(0, 0, 32, 32))
+    assert_equal 2, sent[[0, 0]]
+  end
+
   def test_an_error_leaves_it_to_the_game
     quick = QuickGround.new(*@parts, true)
     quick.at(40, 40)

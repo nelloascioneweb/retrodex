@@ -17,6 +17,18 @@ if git log -1 --format=%B | grep -qiE '\[(skip ci|ci skip|no ci|skip actions|act
 fi
 # Refused when this commit does not contain the last correction: it would undo it.
 git push --dry-run origin "$branch"
+# Two of us starting from the same correction both pass the check above, and
+# the phones would get the second one without the first. So this commit is
+# written down on GitHub before anything is published: a ref that starts no
+# workflow and only moves forward. Whoever comes second is refused here, with
+# nothing published. After a correction that was given up, move it back with:
+#   git push origin "+refs/remotes/origin/ota/$version:$claim"
+claim="refs/ota-claims/$version"
+git push origin "HEAD:$claim" || {
+  echo "NOTHING PUBLISHED. Another correction for $version is being published, or was published, from a commit this one does not contain."
+  echo "Do: git fetch origin \"$claim\" && git log -1 FETCH_HEAD   then start again from that commit."
+  exit 1
+}
 # The phones first: if this stops, nobody has the correction yet.
 npx eas-cli update --channel preview --environment preview --platform all --message "$message" --non-interactive || {
   echo "NOT PUBLISHED on Windows and Mac, and EAS stopped on the phones: read the error above, then run this script again."

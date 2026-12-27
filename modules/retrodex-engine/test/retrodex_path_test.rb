@@ -266,6 +266,34 @@ class RetrodexPathTest < Minitest::Test
     assert_equal 0, disk_calls { refute File.exist?("Graphics/Pictures/Somebody.png") }
   end
 
+  # A picture or a sound made while playing and used at once.
+  def test_every_way_to_write_is_seen_at_once
+    ways = {
+      "File.open" => ->(p) { File.open(p, "wb") { |f| f.write("x") } },
+      "File.new" => ->(p) { f = File.new(p, "w"); f.write("x"); f.close },
+      "open" => ->(p) { open(p, "wb") { |f| f.write("x") } },
+      "File.write" => ->(p) { File.write(p, "x") },
+      "IO.binwrite" => ->(p) { IO.binwrite(p, "x") },
+      "IO.copy_stream" => ->(p) { IO.copy_stream("Graphics/Pictures/Vincent.png", p) },
+      "IO.sysopen" => ->(p) { IO.for_fd(IO.sysopen(p, "w")).close },
+      "File.rename" => ->(p) { IO.binwrite("new.tmp", "x"); File.rename("new.tmp", p) },
+      "FileUtils.cp" => ->(p) { FileUtils.cp("Graphics/Pictures/Vincent.png", p) },
+      "FileUtils.mv" => ->(p) { IO.binwrite("new.tmp", "x"); FileUtils.mv("new.tmp", p) },
+      "absolute" => ->(p) { File.write(File.expand_path(p), "x") },
+      "Pathname" => ->(p) { require "pathname"; Pathname.new(p).binwrite("x") },
+    }
+    ways.each_with_index do |(name, write), i|
+      settle
+      t = File.mtime("Graphics/Pictures")
+      path = "Graphics/Pictures/made#{i}.png"
+      refute File.exist?(path)
+      write.call(path)
+      File.utime(t, t, "Graphics/Pictures") # also where the folder keeps its time
+      assert File.exist?(path), name
+      assert File.exist?(path.sub("made", "MADE")), name
+    end
+  end
+
   def test_write_into_real_folder_keeps_name
     File.open("graphics/pictures/Save1.rxdata", "wb") { |f| f.write("s") }
     assert File.retrodex_exact_exist?("Graphics/Pictures/Save1.rxdata")
