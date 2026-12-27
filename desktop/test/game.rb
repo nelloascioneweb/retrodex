@@ -18,7 +18,28 @@ begin
   RetrodexKeysPage.define_singleton_method(:down?) { |_| (ticks += 1).between?(480, 490) }
   Graphics.update
   log << "keys page #{ticks > 480 && !$RETRODEX_FIRST_TIME ? "closed after #{ticks} frames" : "ERROR not shown (#{ticks})"}, brightness #{Graphics.brightness}"
-  320.times do
+  # Then F1, over the game that goes on: the test takes a picture of the screen for
+  # each file it finds, and deletes it.
+  look = lambda do |name|
+    file = File.join(ENV['RETRODEX_SAVE_DIR'], "look-#{name}")
+    File.write(file, '')
+    900.times do
+      Graphics.update
+      Input.update
+      break unless File.exist?(file)
+    end
+    File.delete(file) if File.exist?(file)
+  end
+  4.times { Graphics.update }
+  look['reminder']
+  %w[full small none].each do |name|
+    RetrodexKeysPanel.cycle
+    Graphics.update
+    corner = Graphics.snap_to_bitmap.get_pixel(480, 100)
+    log << "keys panel #{RetrodexKeysPanel.mode.inspect}#{' ERROR in the picture of the game' unless corner.red.to_i == 91}#{' ERROR off' if RetrodexKeysPanel.off?}"
+    look[name] unless name == 'none'
+  end
+  60.times do
     Graphics.update
     Input.update
   end

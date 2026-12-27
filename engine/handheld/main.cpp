@@ -806,6 +806,9 @@ static const char *t(const char *key) {
       {"space", {"Spazio", "Space", "Espacio", "Espace"}},
       {"touch", {"Schermo touch", "Touch screen", "Pantalla táctil", "Écran tactile"}},
       {"mouse", {"Mouse", "Mouse", "Ratón", "Souris"}},
+      {"button", {"Tasto", "Button", "Botón", "Bouton"}},
+      {"smaller", {"piccolo", "smaller", "pequeño", "petit"}},
+      {"close", {"chiudi", "close", "cerrar", "fermer"}},
       {"swapKey", {"Scambia schermi", "Swap screens", "Cambiar pantallas", "Inverser"}},
   };
   const int lang = gLang == "it" ? 0 : gLang == "es" ? 2 : gLang == "fr" ? 3 : 1;
@@ -842,6 +845,13 @@ class Window {
 
  private:
   enum class Page { None, Main, Keys, Save, Load, Replace, Restart };
+  /** The keys over the game, which goes on: what each does, or only which button it is. */
+  enum class Panel { None, Full, Small };
+  struct Key {
+    string what, key;
+    uint32_t bits = 0; // the console's buttons that light its row
+    string badge;      // the console's button, when it is just one
+  };
   struct Item {
     string text;
     std::function<void()> action;
@@ -861,6 +871,9 @@ class Window {
   bool quit = false, swapped = false;
   string layout = "top-bottom";
   Page page = Page::None;
+  Panel panel = Panel::None;
+  SDL_Rect panelBox = {0, 0, 0, 0}; // the panel, or the reminder of F1 in its place
+  Uint32 remindUntil = 0;
   bool keysOnly = false; // the page of the keys opened over the game, not from the menu
   int chosen = 0, replacing = 0;
   std::vector<Item> items;
@@ -886,6 +899,10 @@ class Window {
   void place();
   void draw();
   void drawMenu();
+  std::vector<Key> keyRows();
+  void nextPanel();
+  void drawPanel();
+  void remind(Uint32 ms) { remindUntil = SDL_GetTicks() + ms; }
   void pointer(int x, int y, bool down);
   void setLayout();
   void fullscreen();
@@ -965,6 +982,7 @@ bool Window::open(bool resumed) {
   }
   openPad();
   say(t(pad ? (resumed ? "resumedPad" : "hintPad") : (resumed ? "resumed" : "hint")), 5000);
+  remind(6000);
   return true;
 }
 
@@ -1055,6 +1073,7 @@ void Window::draw() {
     SDL_RenderClear(renderer);
   }
   if (page != Page::None) drawMenu();
+  else drawPanel();
   if (!toast.empty() && page == Page::None) {
     if (SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) toast.clear();
     else {
@@ -1229,8 +1248,104 @@ void Window::showKeys() {
 }
 
 void Window::menuBack() {
-  if (keysOnly) return show(Page::None);
+  if (keysOnly) {
+    remind(3000);
+    return show(Page::None);
+  }
   show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : Page::Main);
+}
+
+#ifdef __APPLE__
+static const char *const KEYS_KEY = "Fn + F1"; // F1 alone changes the brightness
+#else
+static const char *const KEYS_KEY = "F1";
+#endif
+
+/** The keyboard's keys, or with a controller only what is not written on it. */
+std::vector<Window::Key> Window::keyRows() {
+  auto bit = [](int button) { return 1u << button; };
+  std::vector<Key> keys;
+  keys.push_back({t("move"), t(pad ? "stick" : "arrows"),
+                  bit(RETRO_DEVICE_ID_JOYPAD_UP) | bit(RETRO_DEVICE_ID_JOYPAD_DOWN) | bit(RETRO_DEVICE_ID_JOYPAD_LEFT) | bit(RETRO_DEVICE_ID_JOYPAD_RIGHT)});
+  auto button = [&](const char *name, const string &key, int id) { keys.push_back({name, key, bit(id), name}); };
+  if (!pad) {
+    button("A", t("a"), RETRO_DEVICE_ID_JOYPAD_A);
+    button("B", "X", RETRO_DEVICE_ID_JOYPAD_B);
+    if (ds()) {
+      button("X", "S", RETRO_DEVICE_ID_JOYPAD_X);
+      button("Y", ui.keyName(SDL_SCANCODE_Z), RETRO_DEVICE_ID_JOYPAD_Y);
+    }
+  }
+  if (ds() || gSystem == "gba") {
+    button("L", pad ? "L1, L2" : ui.keyName(SDL_SCANCODE_Q), RETRO_DEVICE_ID_JOYPAD_L);
+    button("R", pad ? "R1, R2" : ui.keyName(SDL_SCANCODE_W), RETRO_DEVICE_ID_JOYPAD_R);
+  }
+  if (!pad) button("START", t("space"), RETRO_DEVICE_ID_JOYPAD_START);
+  button("SELECT", pad ? "Back / Share" : "Backspace", RETRO_DEVICE_ID_JOYPAD_SELECT);
+  if (ds()) {
+    keys.push_back({t("touch"), t("mouse")});
+    keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
+  }
+  if (!pad) keys.push_back({t("speedKey"), ui.keyName(SDL_SCANCODE_F)});
+  return keys;
+}
+
+/** F1: the full panel, the small one, none. A controller's buttons have the console's names: no small one. */
+void Window::nextPanel() {
+  panel = panel == Panel::None ? Panel::Full : panel == Panel::Full && !pad ? Panel::Small : Panel::None;
+  if (panel == Panel::None) remind(3000);
+}
+
+/** In the top right corner, over the game: glass, and the row of a key lights up while it is held. */
+void Window::drawPanel() {
+  const int u = ui.unit(h, w);
+  panelBox = {0, 0, 0, 0};
+  if (panel == Panel::Small && pad) panel = Panel::Full;
+  const string name = t("keys");
+  if (panel == Panel::None) {
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), remindUntil)) return;
+    const int cap = ui.width(KEYS_KEY, u) + u, wide = cap + ui.width(name, u) + u * 2;
+    panelBox = {w - wide - u, u, wide, u * 2};
+    ui.glass(panelBox, 0x1B1340, 215, 0x7CFFC4);
+    ui.cap({panelBox.x + u / 2, panelBox.y + u * 3 / 8, cap, u * 5 / 4}, 0xF8F8F8, 0x8F83C9);
+    ui.text(KEYS_KEY, panelBox.x + u / 2 + cap / 2, panelBox.y + u, u * 4 / 5, 0x160B3A, Ui::Center);
+    ui.text(name, panelBox.x + cap + u, panelBox.y + u, u, 0xFFFFFF, Ui::Left);
+    return;
+  }
+  const bool full = panel == Panel::Full;
+  std::vector<Key> rows = keyRows();
+  if (full) rows.push_back({"Menu", pad ? t("stickR") : "Esc"});
+  else rows.erase(std::remove_if(rows.begin(), rows.end(), [](const Key &k) { return !k.bits; }), rows.end());
+  const int line = std::min(u * 9 / 5, (h - u * 5) / (int)rows.size());
+  const int size = std::min(u * 9 / 10, line * 3 / 5);
+  const int cap = u * (pad ? 9 : 6), mark = u * 3;
+  const int wide = full ? cap + mark + u * 11 : cap + mark + u * 3 / 2;
+  panelBox = {w - wide - u, u, wide, line * (int)rows.size() + u * 5 / 2};
+  ui.glass(panelBox, 0x1B1340, 166, 0x7A62F0);
+  const string next = string(KEYS_KEY) + ": " + t(full && !pad ? "smaller" : "close");
+  int y = panelBox.y + u / 4;
+  if (full) {
+    ui.text(name, panelBox.x + u / 2, y + u, u * 6 / 5, 0x7CFFC4, Ui::Left);
+    ui.text(next, panelBox.x + wide - u / 2, y + u, size, 0xFFFFFF, Ui::Right);
+    y += u * 2;
+  } else ui.text(next, panelBox.x + wide / 2, panelBox.y + panelBox.h - u, size, 0xFFFFFF, Ui::Center);
+  const uint32_t held = gKeys | gPad;
+  const int x = panelBox.x + u / 2;
+  for (const Key &k : rows) {
+    if (held & k.bits) ui.tint({panelBox.x + 3, y, wide - 6, line}, 0x7CFFC4, 120);
+    ui.cap({x, y + line / 10, cap, line * 4 / 5}, 0xF8F8F8, 0x8F83C9);
+    ui.text(k.key, x + cap / 2, y + line / 2 - line / 20, size, 0x160B3A, Ui::Center, cap - u / 2);
+    const int middle = x + cap + mark / 2;
+    if (!k.badge.empty()) {
+      const uint32_t color = k.badge == "A" ? 0x7CFFC4 : k.badge == "B" ? 0xFF7AA8 : k.badge == "X" ? 0x7A62F0 : k.badge == "Y" ? 0xFFD166 : 0x5646A0;
+      const int d = line * 4 / 5, badge = k.badge.size() > 1 ? mark - u / 4 : d;
+      ui.cap({middle - badge / 2, y + line / 10, badge, d}, color, color);
+      ui.text(k.badge, middle, y + line / 2, k.badge.size() > 1 ? size * 2 / 3 : size, k.badge == "A" || k.badge == "B" || k.badge == "Y" ? 0x160B3A : 0xFFFFFF, Ui::Center, badge - 4);
+    }
+    if (full) ui.text(k.badge.empty() ? k.what : string(t("button")) + " " + k.badge, x + cap + mark + u / 4, y + line / 2, size, 0xFFFFFF, Ui::Left, wide - cap - mark - u * 5 / 4);
+    else if (k.badge.empty()) ui.text("+", middle, y + line / 2, size, 0xFFFFFF, Ui::Center);
+    y += line;
+  }
 }
 
 void Window::drawMenu() {
@@ -1248,35 +1363,15 @@ void Window::drawMenu() {
   const int line = page == Page::Main ? std::min(u * 5 / 2, (h - u * 6) / (int)items.size() - u / 3) : u * 5 / 2;
   int bw = std::min(w - u * 2, u * (cards ? 38 : 26));
 
+  // The page has L and R in one row and ours at the end: it is all there is to read.
   std::vector<std::pair<string, string>> keys;
   if (page == Page::Keys) {
-    // The keyboard's keys, or with a controller only what is not written on it.
-    keys = {{t("move"), t(pad ? "stick" : "arrows")}};
-    if (!pad) {
-      keys.push_back({"A", t("a")});
-      keys.push_back({"B", "X"});
-      if (ds()) {
-        keys.push_back({"X", "S"});
-        keys.push_back({"Y", ui.keyName(SDL_SCANCODE_Z)});
-      }
-      if (ds() || gSystem == "gba") keys.push_back({"L / R", ui.keyName(SDL_SCANCODE_Q) + " / " + ui.keyName(SDL_SCANCODE_W)});
-      keys.push_back({"START", t("space")});
-      keys.push_back({"SELECT", "Backspace"});
-    } else {
-      if (ds() || gSystem == "gba") keys.push_back({"L / R", "L1 / R1, L2 / R2"});
-      keys.push_back({"SELECT", "Back / Share"});
+    for (const Key &k : keyRows()) {
+      if (k.badge == "R") keys.back() = {"L / R", keys.back().second + " / " + k.key};
+      else keys.push_back({k.what, k.key});
     }
-    if (ds()) {
-      keys.push_back({t("touch"), t("mouse")});
-      keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
-    }
-    if (!pad) keys.push_back({t("speedKey"), ui.keyName(SDL_SCANCODE_F)});
     keys.push_back({t("full"), "F11"});
-#ifdef __APPLE__
-    keys.push_back({t("keys"), "Fn + F1"}); // F1 alone changes the brightness
-#else
-    keys.push_back({t("keys"), "F1"});
-#endif
+    keys.push_back({t("keys"), KEYS_KEY});
     keys.push_back({"Menu", pad ? t("stickR") : "Esc"});
   }
 
@@ -1398,7 +1493,7 @@ void Window::press(SDL_Keysym key, bool down) {
   if (down) {
     const bool alt = key.mod & (KMOD_ALT | KMOD_GUI);
     if (key.scancode == SDL_SCANCODE_F11 || (alt && key.scancode == SDL_SCANCODE_RETURN)) return fullscreen();
-    if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : showKeys();
+    if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : page == Page::None ? nextPanel() : showKeys();
     if (page != Page::None) {
       switch (key.scancode) {
         case SDL_SCANCODE_UP:
@@ -1490,7 +1585,13 @@ void Window::pointer(int x, int y, bool down) {
     }
     return;
   }
-  if (!ds() || !game.w || !game.h) return;
+  if (!ds()) {
+    // On a DS the mouse is the touch screen: there only F1.
+    SDL_Point p = {x, y};
+    if (down && SDL_PointInRect(&p, &panelBox)) nextPanel();
+    return;
+  }
+  if (!game.w || !game.h) return;
   auto scaled = [](int at, int size) { return std::max(-32767, std::min(32767, (int)((2.0 * at / size - 1) * 32767))); };
   gPointerX = scaled(x - game.x, game.w);
   gPointerY = scaled(y - game.y, game.h);
@@ -1519,6 +1620,7 @@ void Window::events() {
       case SDL_MOUSEMOTION:
         if (page != Page::None) pointer(e.motion.x, e.motion.y, false);
         else if (gPointerDown) pointer(e.motion.x, e.motion.y, true);
+        else if (!ds()) remind(3000);
         break;
       case SDL_CONTROLLERDEVICEADDED:
         if (!pad) {
@@ -1657,6 +1759,8 @@ void Window::loop() {
 
 void Window::finish(const std::atomic<bool> &done) {
   page = Page::None;
+  panel = Panel::None;
+  remindUntil = 0;
   say(t("finishing"), 60000);
   while (!done) {
     SDL_PumpEvents();
