@@ -22,8 +22,8 @@ const FILES = `/data/data/${APP}/files`;
 const GAMES = `${FILES}/games`;
 const NO_JIT = " --es variables 'melonds_jit_enable=disabled'";
 const RPG = ['+', 'A', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START', 'SPEED'];
-const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED'];
-const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
+const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
+const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
 // What a player had saved sideways before this version: it must not change.
 const SIDEWAYS = { rpg: 'A:1:1:40:60:120', gba: 'B:1:1:50:40:110' };
 
@@ -245,7 +245,7 @@ try {
   console.log('--- gba upright');
   await rom('PadGba', 'game.gba', 'gba', true)();
   check(isUpright(), 'the GBA game opens upright');
-  const gbaHome = await settled(GBA, 8);
+  const gbaHome = await settled(GBA, 11);
   shot('gba-upright');
   apart(gbaHome, w, h);
   await turn(1);
@@ -272,7 +272,7 @@ try {
   await kill();
   await rom('PadGba', 'game.gba', 'gba', false)();
   check(!isUpright(), 'without the choice the GBA game is sideways');
-  await settled(GBA, 8);
+  await settled(GBA, 11);
   await kill();
 
   // ------------------------------------------------------------------- DS
@@ -280,7 +280,7 @@ try {
   await rom('PadDs', 'game.nds', 'nds', true)();
   await turn(1);
   check(!isUpright(), 'a DS game still turns with the phone');
-  await settled(DS_SIDE, 11);
+  await settled(DS_SIDE, 14);
   await turn(0);
   await kill();
 
