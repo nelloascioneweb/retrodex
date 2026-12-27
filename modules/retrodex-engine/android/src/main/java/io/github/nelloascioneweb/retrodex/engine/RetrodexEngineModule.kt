@@ -1970,6 +1970,21 @@ class RetrodexEngineModule : Module() {
     // Where the Settings offer it.
     Function("canPlayUpright") { canStand() }
 
+    // Settings: "Button and screen layout" without a game, for "rpg", "gba" or "ds" games.
+    // RPG and GBA as "Games screen" says; a DS turns with the phone there too.
+    Function("openPadSetup") { kind: String, upright: Boolean ->
+      val intent = if (kind == "rpg") {
+        Intent(context, PadSetupActivity::class.java)
+      } else {
+        Intent(context, HandheldActivity::class.java)
+          .putExtra(HandheldActivity.EXTRA_SETUP, true)
+          .putExtra(HandheldActivity.EXTRA_SYSTEM, if (kind == "ds") "nds" else "gba")
+      }
+      context.startActivity(
+        intent.putExtra(HandheldActivity.EXTRA_UPRIGHT, upright && canStand()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }
+
     Function("launchGame") { path: String ->
       val dir = File(path)
       try {

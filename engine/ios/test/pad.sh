@@ -4,7 +4,8 @@
 # script (RETRODEX_TEST_PAD), saves, and starts the game again. Then the RPG
 # Maker and the GBA game with the phone upright, the choice of the Settings
 # (RETRODEX_TEST_UPRIGHT): the picture above the buttons, moved too, and the
-# places of the phone on its side left as they were.
+# places of the phone on its side left as they were. Last, the same page opened
+# from the Settings, where no game runs.
 #   engine/ios/test/pad.sh <device> <name for the pictures>
 # Needs TestGame.zip and hb/ (see .github/workflows/ios-check.yml).
 APP=io.github.nelloascioneweb.retrodex
@@ -77,5 +78,32 @@ if [ -f hb/RetrodexDS.nds ]; then
   grep "turn test" "$log"
   grep -q "turn test: done" "$log" && ! grep -q "turn test:.*WRONG" "$log" || { echo "::error::$NAME: the screens after a turn"; FAILED=1; }
 fi
+# "Button and screen layout" opened from the Settings, with no game running
+# (RETRODEX_TEST_PAD_SETUP): the same page over a sample picture, which saves
+# and gives the app back.
+#   setup <kind of games> <kind of layout it must save> [VAR=value...]
+setup() {
+  local games=$1 kind=$2; shift 2
+  local log="$PWD/shots/pad-$NAME-setup-$games.txt"
+  xcrun simctl terminate "$DEVICE" $APP 2>/dev/null; sleep 2
+  # The app forgets the places first: what is kept at the end was saved here.
+  env "$@" SIMCTL_CHILD_RETRODEX_TEST_PAD_SETUP="$games" xcrun simctl launch --stdout="$log" "$DEVICE" $APP
+  for i in $(seq -w 1 30); do
+    sleep 2; shot "setup-$games-$i"
+    grep -q "pad setup test: $games closed" "$log" 2>/dev/null && break
+  done
+  sleep 2; shot "setup-$games-closed"
+  grep -E "pad (setup )?test" "$log"
+  grep -q "pad setup test: $games open ok" "$log" && grep -q "pad setup test: $games closed ok" "$log" &&
+    grep -Eq "pad test: ($kind) saved (.*;)?A:" "$log" && ! grep -q WRONG "$log" ||
+    { echo "::error::$NAME: button and screen layout from the Settings, $games games"; FAILED=1; return; }
+  local saved; saved=$(sed -En "s/^pad test: ($kind) saved .*/\\1/p" "$log" | head -1)
+  [ -n "$(kept "$saved")" ] || { echo "::error::$NAME: nothing kept for $saved after the page of the Settings"; FAILED=1; }
+}
+setup rpg rpg
+setup gba gba-portrait SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1
+grep -q "pad test: gba-portrait picture moved ok" "$PWD/shots/pad-$NAME-setup-gba.txt" || { echo "::error::$NAME: the sample picture did not move"; FAILED=1; }
+# A DS game turns with the phone, whatever the Settings say: either way here.
+setup ds "ds-portrait|ds-landscape" SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1
 xcrun simctl terminate "$DEVICE" $APP 2>/dev/null
 [ -z "$FAILED" ]

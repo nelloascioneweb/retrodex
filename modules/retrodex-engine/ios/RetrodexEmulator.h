@@ -24,6 +24,13 @@ NS_ASSUME_NONNULL_BEGIN
        completion:(void (^_Nullable)(void))completion
             error:(NSString *_Nullable *_Nullable)error;
 
+/// "Button and screen layout" from the Settings, without a game: the page of
+/// the games of `kind` ("rpg", "gba" or "ds") over a sample picture, as it
+/// opens from a game's menu. `upright` is the player's choice in the Settings
+/// (a DS game turns with the phone). `completion` runs when the page closes.
+/// Returns NO while a game runs.
++ (BOOL)openPadSetup:(NSString *)kind upright:(BOOL)upright completion:(void (^_Nullable)(void))completion;
+
 @end
 
 NS_ASSUME_NONNULL_END

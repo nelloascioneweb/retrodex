@@ -47,6 +47,15 @@
             android:resizeableActivity="true"
             android:preferMinimalPostProcessing="true"
             android:exported="false" />
+        <!-- "Button and screen layout" of RPG Maker games from the Settings, without a game. -->
+        <activity
+            android:name="io.github.nelloascioneweb.retrodex.engine.PadSetupActivity"
+            android:process=":emu"
+            android:label="@string/mkxpz_engine_name"
+            android:theme="@style/MkxpzEngineTheme"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|keyboard|keyboardHidden|navigation"
+            android:resizeableActivity="true"
+            android:exported="false" />
         <!-- Cloud saves: held by a running game so that the app can copy its saves (GameWatch.kt). -->
         <service
             android:name="io.github.nelloascioneweb.retrodex.engine.GameWatchService"

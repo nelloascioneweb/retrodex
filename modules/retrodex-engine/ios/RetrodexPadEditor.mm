@@ -201,6 +201,49 @@ UIAlertController *RetrodexPadRestoreAlert(NSString *kind, void (^done)(void), v
   return ask;
 }
 
+static UIColor *Color(uint32_t argb);
+
+UIImage *RetrodexSampleGame(int w, int h, int screen)
+{
+  const int tile = 16;
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat new];
+  format.scale = 1;
+  format.opaque = YES;
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(w, h) format:format];
+  return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    auto fill = ^(uint32_t argb, CGFloat x, CGFloat y, CGFloat right, CGFloat bottom) {
+      [Color(argb) setFill];
+      UIRectFill(CGRectMake(x, y, right - x, bottom - y));
+    };
+    if (screen == 0) {
+      // A path across a meadow, somebody on it, and a box of text.
+      for (int y = 0; y < h; y += tile)
+        for (int x = 0; x < w; x += tile)
+          fill((x / tile * 7 + y / tile * 13) % 5 == 0 ? 0xFF3F9A4E : 0xFF48A858, x, y, x + tile, y + tile);
+      fill(0xFFD9C58A, w / 2.0 - tile, 0, w / 2.0 + tile, h);
+      fill(0xFFD9C58A, 0, h / 2.0, w, h / 2.0 + 2 * tile);
+      for (int i = 0; i < 6; i++) {
+        int x = tile * (1 + i * 5) % (w - tile), y = tile * (1 + (i * 5) % 4);
+        fill(0xFF2E6B3A, x, y, x + tile, y + tile);
+      }
+      fill(0xFF5B3FD9, w / 2.0 - 6, h / 2.0 - 4, w / 2.0 + 6, h / 2.0 + 10);
+      fill(0xFFF3C9A0, w / 2.0 - 5, h / 2.0 - 12, w / 2.0 + 5, h / 2.0 - 3);
+      fill(0xFFFFFFFF, 6, h - 38, w - 6, h - 6);
+      fill(0xFF8A8A8A, 14, h - 28, w * 0.6, h - 24);
+      fill(0xFF8A8A8A, 14, h - 18, w * 0.4, h - 14);
+    } else {
+      // The touch screen of a DS: four big keys.
+      for (int y = 0; y < h; y += tile)
+        for (int x = 0; x < w; x += tile)
+          fill((x / tile + y / tile) % 2 == 0 ? 0xFF243656 : 0xFF20304A, x, y, x + tile, y + tile);
+      CGFloat kw = w * 0.4, kh = h * 0.34, gx = (w - 2 * kw) / 3, gy = (h - 2 * kh) / 3;
+      [Color(0xFF7A62F0) setFill];
+      for (int i = 0; i < 4; i++)
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(gx + (i % 2) * (kw + gx), gy + (i / 2) * (kh + gy), kw, kh) cornerRadius:8] fill];
+    }
+  }];
+}
+
 static UIColor *Color(uint32_t argb)
 {
   return [UIColor colorWithRed:((argb >> 16) & 255) / 255.0 green:((argb >> 8) & 255) / 255.0 blue:(argb & 255) / 255.0
