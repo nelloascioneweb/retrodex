@@ -2862,17 +2862,72 @@ module RetrodexControls
 		b.font.bold = false rescue nil
 	end
 
+	# The panel of the keys over a computer's game (RetrodexKeysPanel): frame,
+	# texts and buttons on an empty bitmap, whose glass is another picture. Rows
+	# as in draw_page; small: only which key is which button of the phone.
+	CAP = Color.new(143, 131, 201)
+	PANEL_TOP = { false => 32, true => 6 }
+
+	def self.panel_step(count, small)
+		[(384 - 16 - PANEL_TOP[small] - (small ? 24 : 6)) / [count, 1].max, 30].min
+	end
+
+	def self.panel_size(count, small)
+		[small ? 138 : 330, PANEL_TOP[small] + count * panel_step(count, small) + (small ? 24 : 6)]
+	end
+
+	def self.draw_panel(b, rows, small, hint)
+		w, h = panel_size(rows.length, small)
+		frame(b, 0, 0, w, h, 2, FRAME)
+		if small
+			fit_text(b, 6, h - 24, w - 12, 20, hint, WHITE, 14, 1)
+		else
+			b.font.bold = true rescue nil
+			fit_text(b, 12, 6, 190, 24, texts[:title], MINT, 20)
+			b.font.bold = false rescue nil
+			fit_text(b, w - 122, 6, 112, 24, hint, WHITE, 14, 2)
+		end
+		step = panel_step(rows.length, small)
+		size = step - 5
+		rows.each_with_index do |(label, desc), i|
+			y = PANEL_TOP[small] + i * step + 2
+			name = label == :speed ? "#{RetrodexSpeed.speed}x" : label
+			if keyboard?
+				cap = label == :speed ? 'F' : PC_LONG[lang][label] || label(label)
+				pill(b, 10, y, 74, size, label, cap, WHITE, DARK, CAP)
+				symbol(b, 88, y, 40, size, label, name)
+			else
+				symbol(b, 10, y, 64, size, label, name)
+			end
+			next if small
+			x = keyboard? ? 134 : 80
+			two_lines(b, x, y - 2, w - x - 8, step, keyboard? ? desc.sub(PHONE_ONLY, '') : desc)
+		end
+	end
+
+	# In one line or, when it is too long, in two smaller ones.
+	def self.two_lines(b, x, y, w, h, str)
+		b.font.size = 16
+		return fit_text(b, x, y, w, h, str, WHITE, 16) if (b.text_size(str).width rescue 0) <= w
+		b.font.size = 14
+		words = str.split(' ')
+		first = [words.shift]
+		first << words.shift while words.any? && (b.text_size((first + words[0, 1]).join(' ')).width rescue 0) <= w
+		fit_text(b, x, y, w, h / 2 + 1, first.join(' '), WHITE, 14)
+		fit_text(b, x, y + h / 2 - 1, w, h / 2 + 1, words.join(' '), WHITE, 14)
+	end
+
 	# A rounded label for L, R, SELECT, START.
-	def self.pill(b, x, y, w, h, label, name = nil)
+	def self.pill(b, x, y, w, h, label, name = nil, fill = PILL, ink = WHITE, edge = SHADOW)
 		label = name || self.label(label)
 		r = 6
 		h.times do |row|
 			d = [row, h - 1 - row].min
 			cut = d < r ? (r - Math.sqrt(r * r - (r - d - 0.5) ** 2)).round : 0
-			b.fill_rect(x + cut, y + row, w - cut * 2, 1, row >= h - 3 ? SHADOW : PILL)
+			b.fill_rect(x + cut, y + row, w - cut * 2, 1, row >= h - 3 ? edge : fill)
 		end
 		b.font.bold = true rescue nil
-		b.font.color = WHITE
+		b.font.color = ink
 		size = (h * 0.6).round
 		b.font.size = size
 		while size > 10 && (b.text_size(label).width rescue 0) > w - 8
@@ -2986,7 +3041,7 @@ module RetrodexSnapshot
 	OLD_DEF = /^([ \t]*)def self\.snap_to_bitmap[ \t]*\r?$/
 
 	def self.capture(width, height)
-		full = ENGINE.call
+		full = RetrodexKeysPanel.hidden { ENGINE.call }
 		f = $ResizeFactor.is_a?(Numeric) ? $ResizeFactor : 1
 		x = ($ResizeOffsetX.to_f * f).round
 		y = ($ResizeOffsetY.to_f * f).round
@@ -11131,9 +11186,10 @@ end
 # "Which key does what?": who goes on with a game started on another device has
 # never seen its controls, which games explain only at the beginning. The page
 # opens by itself the first time a game starts on a device ($RETRODEX_FIRST_TIME,
-# from the app) and then whenever the player wants: F1 on a keyboard, the right
-# stick pressed on a computer's controller, "Controls" in the phone's side menu
-# (which sends F1). On a keyboard it also shows the phone's button of each key.
+# from the app) and then whenever the player wants: "Controls" in the phone's
+# side menu (which sends F1) or in the game's own. On a computer F1, or the right
+# stick of a controller, shows instead a panel over the game, which goes on
+# (RetrodexKeysPanel). On a keyboard both show the phone's button of each key.
 # It works in every game: it uses only the engine's own methods, kept here before
 # the game changes them, and the game does not see the keys pressed meanwhile.
 module RetrodexKeysPage
@@ -11200,7 +11256,7 @@ module RetrodexKeysPage
 		'fr' => { touch: "Vitesse : touche ici, ou fl\u00e8ches", pc: "Vitesse 1x, 2x, 3x (ici : fl\u00e8ches)" },
 	}
 	# Some games write their own Sprite and Viewport on top of these.
-	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= dispose], Viewport => %i[initialize z= dispose] }
+	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= visible= opacity= disposed? dispose], Viewport => %i[initialize z= visible= disposed? dispose] }
 		.map { |k, names| [k, names.map { |n| [n, k.instance_method(n)] }.to_h] }.to_h
 	KEY = Input.method(:pressex?)
 	MOUSE_Y = Input.method(:mouse_y)
@@ -11276,8 +11332,9 @@ module RetrodexKeysPage
 		asked = KEY.call(:F1) || stick?
 		new = asked && !@asked
 		@asked = asked
-		return unless new || $RETRODEX_FIRST_TIME
 		first = $RETRODEX_FIRST_TIME
+		return RetrodexKeysPanel.frame(new) if $RETRODEX_DESKTOP && !first && !RetrodexKeysPanel.off?
+		return unless new || first
 		$RETRODEX_FIRST_TIME = false
 		show(first)
 	rescue Exception => e
@@ -11299,6 +11356,7 @@ module RetrodexKeysPage
 	def self.show(first = false)
 		return if @open
 		@open = true
+		RetrodexKeysPanel.close
 		measure_touch
 		frames = Graphics.frame_count
 		light = Graphics.brightness
@@ -11375,6 +11433,15 @@ module RetrodexKeysPage
 				retrodex_transition_before_keys(*args)
 				RetrodexKeysPage.frozen = false
 			end
+
+			# What a game does with a picture of the screen (battle intros, menus)
+			# must not carry the panel with it.
+			if $RETRODEX_DESKTOP
+				alias_method(:retrodex_snap_before_keys, :snap_to_bitmap)
+				def snap_to_bitmap(*args)
+					RetrodexKeysPanel.hidden { retrodex_snap_before_keys(*args) }
+				end
+			end
 		end
 		class << System
 			# The engine's own window of the keys: in English, and none on a phone.
@@ -11396,6 +11463,207 @@ module RetrodexKeysPage
 		System.set_window_title(System.window_title) if $RETRODEX_DESKTOP
 	rescue Exception => e
 		System.puts("[Retrodex] keys page not ready: #{e.class}: #{e.message}") rescue nil
+	end
+end
+
+# The keys over a computer's game, which goes on and gets every key but F1: who
+# comes from the phone reads them while playing. F1, or the right stick, goes
+# from the full panel (what each key does) to the small one (which button of the
+# phone it is) to none; with a controller, whose buttons have the phone's names,
+# there is no small one. The row of a key lights up while it is held. Without
+# the panel, a reminder of F1 stays for a while at the start and when the mouse
+# moves. A click on either is an F1.
+module RetrodexKeysPanel
+	GLASS = Color.new(27, 19, 64, 166)
+	LIT = Color.new(124, 255, 196, 120)
+	MARGIN = 8
+	AT_START = 6.0
+	AFTER_MOUSE = 3.0
+	FADE = 0.3
+	NEXT = {
+		'it' => { small: '{F1}: piccolo', close: '{F1}: chiudi', stick: 'Levetta destra' },
+		'en' => { small: '{F1}: smaller', close: '{F1}: close', stick: 'Right stick' },
+		'es' => { small: "{F1}: peque\u00f1o", close: '{F1}: cerrar', stick: 'Stick derecho' },
+		'fr' => { small: '{F1} : petit', close: '{F1} : fermer', stick: 'Stick droit' },
+	}
+	# The engine's button of each of the phone's, kept before a game changes them.
+	BUTTONS = { 'A' => :C, 'B' => :B, 'X' => :A, 'Y' => :Z, 'L' => :L, 'R' => :R, 'SELECT' => :X, 'START' => :A }
+		.map { |phone, name| [phone, Input.const_defined?(name) ? Input.const_get(name) : nil] }.to_h
+	ARROWS = %i[UP DOWN LEFT RIGHT].map { |name| Input.const_defined?(name) ? Input.const_get(name) : nil }.compact
+	MOUSE = [Input.method(:mouse_x), Input.method(:mouse_y)]
+
+	class << self
+		attr_reader :mode
+
+		def off?
+			@off ? true : false
+		end
+
+		# After every frame of the game. new: F1 was pressed.
+		def frame(new)
+			look_at_mouse
+			new ||= clicked?
+			cycle if new
+			look = [shown, RetrodexScreen::WIDTH.call, RetrodexScreen::HEIGHT.call, RetrodexControls.keyboard?, RetrodexSpeed.speed]
+			if look != @look || gone?
+				close
+				build(*look[0, 3]) if look[0]
+				@look = look
+			end
+			look[0] == :reminder ? fade : light
+		rescue Exception => e
+			raise if e.is_a?(SystemExit) || e.is_a?(Interrupt) || e.class.name =~ /Reset|Hangup/
+			@off = true
+			close rescue nil
+			System.puts("[Retrodex] keys panel: #{e.class}: #{e.message}") rescue nil
+		end
+
+		def cycle
+			@mode = { nil => :full, :full => RetrodexControls.keyboard? ? :small : nil, :small => nil }[@mode]
+			@until = @mode ? 0 : now + AFTER_MOUSE
+		end
+
+		def shown
+			@mode = :full if @mode == :small && !RetrodexControls.keyboard?
+			@until ||= now + AT_START
+			@mode || (now < @until ? :reminder : nil)
+		end
+
+		# Runs the block without the panel on the screen.
+		def hidden
+			view = @view unless gone?
+			set(view, :visible=, false) if view
+			yield
+		ensure
+			set(view, :visible=, true) if view && !set(view, :disposed?)
+		end
+
+		def close
+			things, @things = @things, nil
+			@view = @rows = @look = nil
+			(things || []).each { |o| o.is_a?(Bitmap) ? o.dispose : set(o, :dispose) unless o.is_a?(Bitmap) ? o.disposed? : set(o, :disposed?) }
+		end
+
+		private
+
+		def now
+			Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		end
+
+		def set(object, name, *args)
+			RetrodexKeysPage.set(object, name, *args)
+		end
+
+		# A game that starts again throws away every picture, ours too.
+		def gone?
+			@things ? @things.any? { |o| o.is_a?(Bitmap) ? o.disposed? : set(o, :disposed?) } : false
+		end
+
+		def rows
+			list = RetrodexKeysPage.rows
+			return list.reject { |label, _| label == :speed } unless RetrodexControls.keyboard?
+			# "(here: arrows)" is true only on the page.
+			list.map { |label, text| [label, label == :speed ? text.sub(/ \(.*\)/, '') : text] }
+		end
+
+		def words(kind)
+			RetrodexKeysPage.words(NEXT[RetrodexControls.lang][kind])
+		end
+
+		def build(kind, w, h)
+			@zoom = [w / 512.0, h / 384.0].min
+			@things = []
+			@view = keep(RetrodexKeysPage.make(Viewport, 0, 0, w, h))
+			set(@view, :z=, 999_999)
+			return build_reminder(w) if kind == :reminder
+			small = kind == :small
+			list = rows
+			wide, high = RetrodexControls.panel_size(list.length, small)
+			place(w, wide, high)
+			glass = picture(wide, high, 0)
+			glass.fill_rect(0, 0, wide, high, GLASS)
+			step = RetrodexControls.panel_step(list.length, small)
+			lamp = keep(Bitmap.new(wide - 8, step - 1))
+			lamp.fill_rect(0, 0, wide - 8, step - 1, LIT)
+			@rows = list.each_with_index.map do |(label, _), i|
+				sprite = add(lamp, 4, RetrodexControls::PANEL_TOP[small] + i * step, 1)
+				set(sprite, :visible=, false)
+				[label, sprite, false]
+			end
+			RetrodexControls.draw_panel(picture(wide, high, 2), list, small, words(small || !RetrodexControls.keyboard? ? :close : :small))
+		end
+
+		def build_reminder(w)
+			key = RetrodexControls.keyboard? ? RetrodexKeysPage.words('{F1}') : words(:stick)
+			name = RetrodexControls.texts[:title]
+			place(w, 164, 30)
+			b = picture(164, 30, 0)
+			b.fill_rect(0, 0, 164, 30, GLASS)
+			RetrodexControls.frame(b, 0, 0, 164, 30, 2, RetrodexControls::MINT)
+			cap = RetrodexControls.keyboard? && !RetrodexKeysPage::APPLE ? 34 : 70
+			RetrodexControls.pill(b, 6, 5, cap, 20, key, key, RetrodexControls::WHITE, RetrodexControls::DARK, RetrodexControls::CAP)
+			RetrodexControls.fit_text(b, cap + 12, 3, 164 - cap - 18, 24, name, RetrodexControls::WHITE, 16)
+		end
+
+		# The top right corner: the dialogues are at the bottom.
+		def place(w, wide, high)
+			@left = w - ((wide + MARGIN) * @zoom).to_i
+			@top = (MARGIN * @zoom).to_i
+			@size = [wide * @zoom, high * @zoom]
+		end
+
+		def picture(w, h, z)
+			keep(Bitmap.new(w, h)).tap { |b| @last = add(b, 0, 0, z) }
+		end
+
+		def add(bitmap, x, y, z)
+			sprite = keep(RetrodexKeysPage.make(Sprite, @view))
+			set(sprite, :bitmap=, bitmap)
+			set(sprite, :zoom_x=, @zoom)
+			set(sprite, :zoom_y=, @zoom)
+			set(sprite, :x=, @left + (x * @zoom).to_i)
+			set(sprite, :y=, @top + (y * @zoom).to_i)
+			set(sprite, :z=, z)
+			sprite
+		end
+
+		def keep(thing)
+			@things.unshift(thing) # sprites go away before what they show
+			thing
+		end
+
+		def light
+			(@rows || []).each do |row|
+				down = held?(row[0])
+				next if down == row[2]
+				set(row[1], :visible=, row[2] = down)
+			end
+		end
+
+		def held?(label)
+			return RetrodexKeysPage::KEY.call(:F) ? true : false if label == :speed
+			buttons = label == :dpad ? ARROWS : [BUTTONS[label]].compact
+			buttons.any? { |b| RETRODEX_NATIVE_PRESS.call(b) }
+		end
+
+		def fade
+			set(@last, :opacity=, [((@until - now) / FADE * 255).to_i, 255].min.clamp(0, 255))
+		end
+
+		def look_at_mouse
+			at = MOUSE.map(&:call)
+			@until = now + AFTER_MOUSE if @mouse && at != @mouse && !@mode && now + AFTER_MOUSE > @until.to_f
+			@mouse = at
+		end
+
+		def clicked?
+			down = RETRODEX_NATIVE_PRESS.call(Input::MOUSELEFT) ? true : false
+			new = down && !@down
+			@down = down
+			return false unless new && @things
+			x, y = @mouse
+			x.between?(@left, @left + @size[0]) && y.between?(@top, @top + @size[1])
+		end
 	end
 end
 # <<< retrodex-keys-page

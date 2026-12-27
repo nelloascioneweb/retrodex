@@ -19,7 +19,7 @@ def counted(title, lines, most = 25)
   lines.tally.sort_by { |_, n| -n }.first(most).each { |line, n| puts "  #{n} x #{line}" }
 end
 
-own = /\A(?:== #{slug} |-- #{slug} \w+: |#{slug}: (?:import failed|opened and left|stopped with an error|stuck|the app closed)|GBA\/DS game)/
+own = /\A(?:== #{slug} |-- #{slug} \w+: |#{slug}: (?:import failed|opened and left|stopped with an error|stuck|the app closed|handheld ))/
 crashes = false
 read[printed].each do |line|
   crashes = line.include?(': crash reports') if line.start_with?('::group::')

@@ -6,7 +6,7 @@
  * Needs playwright-core. Pictures go to test/pictures.
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,7 +86,14 @@ try {
   const log = join(saves, 'Game.rxdata');
   await page.waitForTimeout(6000);
   await wholeScreen('2-game');
-  for (let i = 0; i < 120 && !existsSync(log); i++) await page.waitForTimeout(500);
+  for (let i = 0; i < 300 && !existsSync(log); i++) {
+    // The game asks for a picture of its panel of the keys, and goes on after it.
+    for (const f of readdirSync(saves).filter((name) => name.startsWith('look-'))) {
+      await wholeScreen('2-' + f);
+      rmSync(join(saves, f), { force: true });
+    }
+    await page.waitForTimeout(200);
+  }
   controller?.kill();
   await page.waitForTimeout(3000);
   await wholeScreen('3-after');
