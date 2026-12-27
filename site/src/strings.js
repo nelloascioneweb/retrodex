@@ -242,6 +242,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
+  { v: '0.2.22', d: '2026-12-27', items: [
+    ['Telefono in verticale anche nei giochi RPG e GBA, con una scelta nelle Impostazioni', 'Giochi RPG Maker senza una velocità propria: ora 2x e 3x, con un tasto sullo schermo o F sul computer', 'Ogni gioco tiene i suoi salvataggi separati, e quelli GBA non si rovinano più riprendendo la partita', 'Su Android, corretta la chiusura all’avvio di alcuni giochi con lettere accentate nel nome'],
+    ['Phone held upright in RPG and GBA games too, with a choice in Settings', 'RPG Maker games without a speed option of their own: now 2x and 3x, with an on-screen button or F on a computer', 'Each game keeps its own separate saves, and GBA ones are no longer damaged when you resume', 'On Android, fixed some games with accented letters in their name closing at start'],
+    ['Móvil en vertical también en los juegos RPG y GBA, con una opción en Ajustes', 'Juegos de RPG Maker sin velocidad propia: ahora 2x y 3x, con un botón en pantalla o F en el ordenador', 'Cada juego guarda sus partidas por separado, y las de GBA ya no se dañan al reanudar', 'En Android, corregido el cierre al iniciar de algunos juegos con letras acentuadas en el nombre'],
+    ['Téléphone à la verticale aussi dans les jeux RPG et GBA, avec un choix dans Réglages', 'Jeux RPG Maker sans vitesse propre : maintenant 2x et 3x, avec un bouton à l’écran ou F sur ordinateur', 'Chaque jeu garde ses propres sauvegardes, et celles des jeux GBA ne s’abîment plus à la reprise', 'Sur Android, correction de la fermeture au lancement de certains jeux avec des lettres accentuées dans leur nom']] },
   { v: '0.2.21', d: '2026-12-25', items: [
     ['Nei giochi DS sposti, ingrandisci e inverti i due schermi, su telefono e tablet', 'In verticale gli schermi DS partono più in basso, sotto la fotocamera', 'Giochi GBA e DS a velocità 2x e 3x'],
     ['In DS games you can move, resize and swap the two screens, on phones and tablets', 'Held upright, the DS screens start lower, below the camera', 'GBA and DS games at 2x and 3x speed'],
