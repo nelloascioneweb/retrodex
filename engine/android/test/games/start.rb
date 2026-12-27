@@ -26,6 +26,21 @@ module QARound
 		end
 	end
 
+	# The menu of the title: "New Game" or "Continue" is not always where the
+	# cursor starts (Re:Union: with the confirm button alone, for ever "Check for
+	# Update").
+	module TitleMenu
+		def pbChoose(commands, *rest)
+			want = PART == :start ? 'New Game' : 'Continue'
+			names = [want, (_INTL(want) rescue want)]
+			at = commands.index { |c| names.include?(c.to_s) }
+			window = @sprites && @sprites['cmdwindow']
+			QARound.note('info', "#{PART}: title menu of #{commands.length}, cursor at #{window ? window.index.inspect : '?'}, #{want} at #{at.inspect}")
+			window.index = at if at && window
+			super
+		end
+	end
+
 	class << self
 		attr_reader :press
 
@@ -44,6 +59,10 @@ module QARound
 			if scene != @scene
 				@scene = scene
 				note('at', scene)
+			end
+			if !@menu && defined?(PokemonLoad_Scene)
+				@menu = true
+				PokemonLoad_Scene.prepend(TitleMenu)
 			end
 			return unless on_map?
 			@map_frames = @map_frames.to_i + 1
