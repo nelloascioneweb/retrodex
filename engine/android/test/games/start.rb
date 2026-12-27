@@ -151,3 +151,25 @@ module QAReading
 	end
 end
 Object.prepend(QAReading)
+
+# Where a game looks for its saves before the menu of the title: a new word has
+# only its length here, the log is public.
+module QASaves
+	def self.look(path, there)
+		return if $scene.class.to_s =~ /\AScene_Map/ || path.to_s !~ /\.(?:rxdata|rvdata2?)\z/i || path.to_s =~ %r{(?:\A|/)Data/}i
+		name = File.basename(path.to_s).gsub(/[a-z]{3,}/i) { |w| w =~ /\A(?:game|save|file|auto|slot|rxdata)\z/i ? w : "<#{w.length}>" }
+		line = "#{name} #{there ? 'found' : 'not there'}"
+		return if (@told ||= []).include?(line) || @told.length > 12
+		@told << line
+		QARound.note('info', "#{QARound::PART}: looks for #{line}")
+	end
+	%i[exist? file? open].each do |m|
+		define_method(m) do |path, *rest, &block|
+			ok = false
+			super(path, *rest, &block).tap { |r| ok = r ? true : false }
+		ensure
+			QASaves.look(path, ok) if path.is_a?(String)
+		end
+	end
+end
+[File, FileTest].each { |c| c.singleton_class.prepend(QASaves) } if QARound::PART == :reopen
