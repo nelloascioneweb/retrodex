@@ -72,9 +72,6 @@ SOURCE = File.read(File.expand_path('../android/src/main/assets/retrodex/win32_w
 SECTION = SOURCE[/# >>> retrodex-speed.*?# <<< retrodex-speed/m] or abort 'section not found'
 eval(SECTION) # rubocop:disable all
 def RetrodexSpeed.now = $clock
-$game = :fireash
-RetrodexSpeed.run
-abort 'a game with its own speed was changed' if RetrodexSpeed.const_defined?(:REPEAT)
 $game = :xeno
 RetrodexSpeed.run
 
@@ -91,9 +88,10 @@ class SpeedTest < Minitest::Test
     Graphics.frame_count = 0
     Graphics.drawn = 0
     Graphics.next_frame = $clock
-    %i[@available @asked @f @typed].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
+    %i[@available @asked @f @typed @game].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
     RetrodexSpeed.speed = 1
     RetrodexSpeed.instance_variable_set(:@available, nil)
+    $GameSpeed = $CanToggle = $speed_up = $game_switches = nil
   end
 
   # The game runs for some seconds; its code takes "work" seconds a frame.
@@ -195,32 +193,116 @@ class SpeedTest < Minitest::Test
     assert_equal 1, Graphics.waited
   end
 
-  def test_a_game_with_its_own_speed_keeps_that_one
-    $game = :fireash
-    RetrodexSpeed.step
-    assert_equal 1, RetrodexSpeed.speed
-    $game = nil
-    RetrodexSpeed.instance_variable_set(:@available, nil)
-    $RGSS_SCRIPTS = [[1, 'Turbo', '', '$GameSpeed = 0']]
-    refute RetrodexSpeed.available?
-    RetrodexSpeed.instance_variable_set(:@available, nil)
-    $RGSS_SCRIPTS = [[1, 'Main', '', "caf\xe9"]]
-    assert RetrodexSpeed.available?
+  def in_game(game)
+    $game = game
+    %i[@available @game].each { |v| RetrodexSpeed.instance_variable_set(v, nil) }
   end
 
-  def test_the_phones_button_says_the_speed_only_where_there_is_one
-    first = lambda do |game|
-      $game = game
+  # Fire Ash: $GameSpeed is the speed itself, and a file keeps it.
+  def test_the_games_own_speed_works_at_1x_and_never_multiplies_ours
+    in_game(:fireash)
+    kept = nil
+    Object.send(:define_method, :save_speed_setting) { |n| kept = n }
+    Object.send(:private, :save_speed_setting)
+    $GameSpeed = 3
+    Graphics.update
+    assert_equal 3, $GameSpeed, 'its own, as before'
+    RetrodexSpeed.step
+    Graphics.update
+    assert_equal [2, 1, 1], [RetrodexSpeed.speed, $GameSpeed, kept]
+    $GameSpeed = 2 # its key again
+    Graphics.update
+    assert_equal 1, $GameSpeed
+    2.times { RetrodexSpeed.step }
+    $GameSpeed = 2
+    Graphics.update
+    assert_equal [1, 2], [RetrodexSpeed.speed, $GameSpeed]
+  ensure
+    Object.send(:remove_method, :save_speed_setting)
+  end
+
+  # Anil and others: a place among the stages, which multiplies the clock.
+  def test_a_game_that_multiplies_the_clock
+    in_game(nil)
+    Object.const_set(:SPEEDUP_STAGES, [1, 1.5, 2])
+    $GameSpeed = 2
+    clock = System.singleton_class
+    clock.alias_method(:unscaled, :uptime)
+    clock.define_method(:uptime) { SPEEDUP_STAGES[$GameSpeed] * unscaled }
+    before = System.uptime
+    RetrodexSpeed.step
+    Graphics.update
+    assert_equal 0, $GameSpeed
+    assert_operator System.uptime, :>=, before
+    _, speed, = play(3)
+    assert_in_delta 2, speed, 0.05
+  ensure
+    clock.alias_method(:uptime, :unscaled)
+    Object.send(:remove_const, :SPEEDUP_STAGES)
+  end
+
+  def test_the_games_that_change_the_frame_rate
+    { 'RetrodexOpalo' => 100, 'RetrodexSevii' => 200, 'RetrodexAfricanvs' => 120, 'RetrodexDesolation' => 200, 'RetrodexReborn' => 120 }.each do |name, fast|
+      in_game(nil)
+      RetrodexSpeed.speed = 1
+      RetrodexSpeed.instance_variable_set(:@game, name)
+      Graphics.frame_rate = fast
+      $speed_up = true
+      Graphics.update
+      assert_equal fast, Graphics.frame_rate, name
+      RetrodexSpeed.speed = 3
+      Graphics.update
+      assert_equal 40, Graphics.frame_rate, name
+      refute $speed_up, name if name =~ /Reborn|Desolation/
+    end
+  end
+
+  def test_insurgence_keeps_its_speed_in_the_save
+    in_game(nil)
+    RetrodexSpeed.instance_variable_set(:@game, 'RetrodexInsurgence')
+    $PokemonSystem = Struct.new(:turbospeed).new(3)
+    Graphics.frame_rate = 220
+    RetrodexSpeed.speed = 2
+    Graphics.update
+    assert_equal [0, 40], [$PokemonSystem.turbospeed, Graphics.frame_rate]
+  ensure
+    $PokemonSystem = nil
+  end
+
+  def test_it_waits_where_the_game_forbids_its_own
+    in_game(nil)
+    RetrodexSpeed.instance_variable_set(:@game, 'RetrodexUT')
+    RetrodexSpeed.speed = 3
+    $game_switches = { 996 => true }
+    frames, clock, = play(3)
+    assert_in_delta 1, frames, 0.05
+    assert_in_delta 1, clock, 0.05
+    assert_equal '1x', ENV['RETRODEX_SPEED']
+    $game_switches = {}
+    frames, = play(3)
+    assert_in_delta 3, frames, 0.1
+    assert_equal '3x', ENV['RETRODEX_SPEED']
+  end
+
+  def test_an_unknown_game
+    { '$GameSpeed = 0; SPEEDUP_STAGES = [1, 2]' => true, 'SPEEDUP_STAGES = [1, 2]' => false, "caf\xe9" => true }.each do |code, there|
+      in_game(nil)
+      $RGSS_SCRIPTS = [[1, 'Turbo', '', code]]
+      assert_equal there, RetrodexSpeed.available?, code
+    end
+  end
+
+  def test_the_phones_button_says_the_speed
+    %i[fireash xeno].each do |game|
+      in_game(game)
+      RetrodexSpeed.speed = 1
       ENV.delete('RETRODEX_SPEED')
-      RetrodexSpeed.instance_variable_set(:@available, nil)
       RetrodexSpeed.instance_variable_set(:@ticks, 0)
       Graphics.update
-      ENV['RETRODEX_SPEED']
+      assert_equal '1x', ENV['RETRODEX_SPEED']
+      RetrodexSpeed.step
+      assert_equal '2x', ENV['RETRODEX_SPEED']
     end
-    assert_nil first.call(:fireash)
-    assert_equal '1x', first.call(:xeno)
-    RetrodexSpeed.step
-    assert_equal '2x', ENV['RETRODEX_SPEED']
   end
 
   def test_the_keys
@@ -267,30 +349,23 @@ class SpeedTest < Minitest::Test
   end
 
   # Essentials 20 and 21: the game's own speed is a plugin, loaded after the
-  # first frame in some games.
+  # first frame in some games. Not the usual one: ours leaves.
   def test_a_speed_plugin_found_late
-    $game = nil
+    in_game(nil)
     ENV.delete('RETRODEX_SPEED')
     RetrodexSpeed.instance_variable_set(:@available, nil)
     RetrodexSpeed.instance_variable_set(:@ticks, 0)
     Graphics.update
     assert_equal '1x', ENV['RETRODEX_SPEED']
-    $GameSpeed = 0
+    $CanToggle = true
     RetrodexSpeed.step
     assert_equal 1, RetrodexSpeed.speed
     assert_nil ENV['RETRODEX_SPEED']
     refute RetrodexSpeed.available?
-  ensure
-    $GameSpeed = nil
   end
 
-  # The games known today. A new one is told apart by the words of its page.
-  def test_which_games_have_their_own
-    free = SOURCE.scan(/^module (Retrodex\w+)\n(.*?)^end$/m).filter_map do |name, code|
-      rows = code[/^\tROWS = (\{.*?^\t\})/m, 1] or next
-      name unless eval(rows)['en'].any? { |_, text| text =~ RetrodexSpeed::OWN_ROW } # rubocop:disable all
-    end
-    assert_equal %w[RetrodexXeno RetrodexTGOM RetrodexTGOMRankUp RetrodexUranium RetrodexSolar RetrodexOneShot], free
-    assert_match RetrodexSpeed::OWN_ROW, 'Hold it: the game goes faster'
+  # The tables name sections that exist.
+  def test_the_names_of_the_games
+    (RetrodexSpeed::CALM.keys + RetrodexSpeed::WAITS.keys).each { |name| assert_match(/^module #{name}$/, SOURCE) }
   end
 end
