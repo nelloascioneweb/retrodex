@@ -41,10 +41,15 @@ export function hackOfCode(code: string | undefined): string | null {
   return BY_CODE[code ?? '']?.name ?? null;
 }
 
-// The same rules as titleFromName in Handheld.kt, RetrodexHandheld.swift and desktop/src/handheld.ts.
-const VERSIONS = /(^|[^a-z0-9])(?:(?:v\d+(?:[._]\d+)*|\d+(?:\.\d+)+)[a-z]?|(?:patch|rev|beta|alpha|rc)[\s_-]+\d+)(?![a-z0-9])/gi;
+/** "beta30d", "(Beta 3)": it stays in the name, or two betas of a game look the same in the Library. */
+const BETA = /(^|[^a-z0-9])(beta|alpha)[\s_-]*(\d+[a-z]?)(?![a-z0-9])/gi;
+const BETA_WORD = /^(beta|alpha)\d+[a-z]?$/i;
+
+// The same rules as titleFromName in Handheld.kt, RetrodexHandheld.swift and desktop/src/handheld.ts,
+// but for the betas: those name the folders of the saves too, and must not change.
+const VERSIONS = /(^|[^a-z0-9])(?:(?:v\d+(?:[._]\d+)*|\d+(?:\.\d+)+)[a-z]?|(?:patch|rev|rc)[\s_-]+\d+)(?![a-z0-9])/gi;
 const NOISE =
-  /^(rc\d*|beta\d*|alpha\d*|official|patch(ed)?|final|full|en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$/i;
+  /^(rc\d*|beta|alpha|official|patch(ed)?|final|full|en|eng|english|it|ita|es|esp|fr|fre|de|ger|jp|jpn|usa|eur|europe|u|e|j|rom|hack|romhack|version|ver)$/i;
 /** Words that say nothing about the game. */
 const EMPTY = /^(\d+|game|gioco|juego|jeu|rom|roms|gba|gbc|gb|nds|ds|file|download|downloads|xdelta|ups|bps|ips|new|nuovo|nuova|copy|copia|of|di|de|untitled|output|out|temp|tmp|test)$/i;
 
@@ -54,12 +59,13 @@ export function nameOfFile(file: string | undefined): string | null {
   const words = file
     .replace(/^.*[\\/]/, '')
     .replace(/\.[a-z0-9]{2,6}$/i, '')
-    .replace(/[[(][^\])]*[\])]/g, ' ')
+    .replace(/[[(][^\])]*[\])]/g, (tag) => ` ${tag.match(BETA)?.[0].slice(1) ?? ''} `)
+    .replace(BETA, '$1$2$3')
     .replace(/^\d{3,5}\s*-\s*/, '')
     .replace(VERSIONS, '$1 ')
     .split(/[\s_\-.]+/)
     .filter((w) => w && !NOISE.test(w));
-  if (words.every((w) => EMPTY.test(w))) return null;
+  if (words.every((w) => EMPTY.test(w) || BETA_WORD.test(w))) return null;
   const title = words.join(' ');
   return title === title.toLowerCase() ? title.charAt(0).toUpperCase() + title.slice(1) : title;
 }

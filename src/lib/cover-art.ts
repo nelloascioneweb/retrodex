@@ -71,7 +71,8 @@ export function nameMatches(term: string, name: string): boolean {
  */
 async function findGameId(game: InstalledGame, chosen?: number): Promise<number | null> {
   if (chosen) return chosen;
-  const names = [game.title, game.folder.replace(/[._-]+/g, ' ').replace(/\bv?\d+(\.\d+)+\b/gi, '')];
+  const title = game.title.replace(/ (beta|alpha)\d+[a-z]?\b/i, '');
+  const names = [title, game.folder.replace(/[._-]+/g, ' ').replace(/\bv?\d+(\.\d+)+\b/gi, '')];
   for (const term of [...new Set(names.flatMap(searchTerms))]) {
     const results = await api<{ id: number; name: string }>(
       `/search/autocomplete/${encodeURIComponent(term)}`
