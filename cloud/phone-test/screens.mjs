@@ -20,7 +20,7 @@ const GAME = `${FILES}/games/PadDs`;
 const UP = 'ds-portrait-screens';
 const SIDE = 'ds-landscape-screens';
 const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
-const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
+const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', 'MENU', 'SAVE', 'LOAD', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
 
 // ---------------------------------------------------------- what is drawn
 
