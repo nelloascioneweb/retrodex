@@ -7,6 +7,11 @@ module QA
 		def setup_game
 			ThreadLoader.awaitRuntimeData if defined?(ThreadLoader) && ThreadLoader.respond_to?(:awaitRuntimeData)
 			rejuv_setup
+			# The first kind of trainer is nobody's: only a player's gets a Pokedex, and
+			# without it no battle starts and no save opens again.
+			return if $Trainer.pokedex.dexList
+			player = $cache.trainertypes.keys.find { |k| $cache.trainertypes[k].checkFlag?(:player) }
+			$Trainer = PokeBattle_Trainer.new('QA', player)
 		end
 
 		def rejuv_save; RTP.getSaveFileName('Game.rxdata'); end
