@@ -1,16 +1,23 @@
 package io.github.nelloascioneweb.retrodex.engine
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.util.Log
+import android.view.Gravity
 import com.swordfish.libretrodroid.ShaderConfig
 import java.io.File
 import java.io.IOException
 
 /**
- * The picture filter of GBA and DS games, chosen in the Settings or in a
- * game's menu: one for all of them, none until the player picks one. The
- * names are the same on every device (RetrodexFilter.h on iPhone and
- * computers); "sharp" is only here, because the others are sharp already.
+ * The picture filter of the games, chosen in the Settings or in a game's menu:
+ * one for all of them, none until the player picks one. The names are the same
+ * on every device (RetrodexFilter.h on iPhone and computers) and in the engine
+ * of the RPG Maker games, with the same numbers (engine/patches/0017); "sharp"
+ * is only here, because the others are sharp already.
  */
 enum class PictureFilter(val id: String, val title: Int, val note: Int) {
   NONE("none", R.string.emu_filter_none, R.string.emu_filter_none_note),
@@ -45,6 +52,37 @@ enum class PictureFilter(val id: String, val title: Int, val note: Int) {
         file(context).writeText(filter.id)
       } catch (e: IOException) {
         Log.w("Retrodex", "Filter not kept", e)
+      }
+    }
+
+    fun interface OnPick {
+      fun picked(filter: PictureFilter)
+    }
+
+    /** The filters, each with a few words on what it does. Once shown, give it to [aside]. */
+    fun dialog(activity: Activity, now: PictureFilter, pick: OnPick): AlertDialog {
+      val names = entries.map { f ->
+        SpannableStringBuilder(activity.getString(f.title)).append("\n").append(
+          activity.getString(f.note), RelativeSizeSpan(0.8f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+      }
+      return AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle(R.string.emu_filter)
+        .setSingleChoiceItems(names.toTypedArray<CharSequence>(), entries.indexOf(now)) { _, which -> pick.picked(entries[which]) }
+        .setPositiveButton(R.string.emu_cheats_back, null)
+        .create()
+    }
+
+    /** At the side, or at the bottom upright, with nothing dark over the game: its picture is what one looks at. */
+    fun aside(dialog: AlertDialog, width: Int, height: Int) {
+      dialog.window?.apply {
+        setDimAmount(0f)
+        if (width > height) {
+          setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
+          setLayout(minOf(width / 2, (340 * context.resources.displayMetrics.density).toInt()), -2)
+        } else {
+          setGravity(Gravity.BOTTOM)
+        }
       }
     }
   }

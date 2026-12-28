@@ -1066,6 +1066,7 @@ export class Engine {
       return;
     }
     const { exe, ruby } = this.program();
+    mkdirSync(this.handheldData(), { recursive: true }); // for the filter chosen in the game
     const { width, height } = this.host.screen();
     const preload = join(this.paths.data, 'retrodex-preload.rb');
     writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${this.preload}`);
@@ -1093,6 +1094,8 @@ export class Engine {
           RETRODEX_SAVE_DIR: saves,
           RETRODEX_PRELOAD: preload,
           RETRODEX_RUBYLIB: ruby,
+          RETRODEX_FILTER: this.getFilter(),
+          RETRODEX_FILTER_FILE: this.filterFile(),
         },
       },
       {
@@ -1157,12 +1160,15 @@ export class Engine {
     start(program, keep, end);
   }
 
-  // ---------- the picture filter of GBA and DS games ----------
+  // ---------- the picture filter ----------
 
   /** Where engine/handheld keeps its settings, the filter among them: its menu changes it too. */
   private handheldData(): string {
     return join(this.paths.data, 'handheld');
   }
+
+  /** One for all games: the RPG ones read and write it too (retrodex-filter in the preload). */
+  private filterFile = () => join(this.handheldData(), 'filter.txt');
 
   listFilters(): string[] {
     return FILTERS;
@@ -1170,7 +1176,7 @@ export class Engine {
 
   getFilter(): string {
     try {
-      const name = readFileSync(join(this.handheldData(), 'filter.txt'), 'utf8').trim();
+      const name = readFileSync(this.filterFile(), 'utf8').trim();
       return FILTERS.includes(name) ? name : 'none';
     } catch {
       return 'none'; // never chosen
@@ -1180,7 +1186,7 @@ export class Engine {
   setFilter(name: string): void {
     if (!FILTERS.includes(name)) return;
     mkdirSync(this.handheldData(), { recursive: true });
-    writeFileSync(join(this.handheldData(), 'filter.txt'), name);
+    writeFileSync(this.filterFile(), name);
   }
 
   /** "Players online": here the app's page stays open during a game and does the counting. */

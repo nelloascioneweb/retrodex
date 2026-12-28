@@ -1321,7 +1321,7 @@ static NSString *SavedAt(NSDate *date)
 #pragma mark - The game screen
 
 static NSString *const kQuickKeysOff = @"RetrodexQuickKeysOff";
-// The picture filter of GBA and DS games, chosen in the Settings or in a game's menu: one for all of them.
+// The picture filter of the games, chosen in the Settings or in a game's menu: one for all of them.
 static NSString *const kFilter = @"RetrodexPictureFilter";
 static NSArray<NSString *> *Filters(void) { return @[ @"none", @"smooth", @"lcd", @"crt" ]; }
 static retrodex::Filter ChosenFilter(void)
@@ -2240,94 +2240,22 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [self presentViewController:menu animated:YES completion:nil];
 }
 
-/// The picture filters, each with a few words on what it does. Not an alert:
-/// it stands at the side (at the bottom upright), with nothing dark over the
-/// game, whose picture changes at once at every touch.
+/// The list of the filters, over the game: made again to mark the one picked.
 - (void)showFilters
 {
   [_filterPage removeFromSuperview];
-  UIView *page = [[UIView alloc] initWithFrame:self.view.bounds]; // takes the touches meant for the game
-  page.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  page.accessibilityViewIsModal = YES;
-  _filterPage = page;
-
-  UIScrollView *box = [UIScrollView new];
-  box.backgroundColor = [UIColor colorWithRed:0x1B / 255.0 green:0x12 / 255.0 blue:0x44 / 255.0 alpha:0.97];
-  box.layer.cornerRadius = 14;
-  box.translatesAutoresizingMaskIntoConstraints = NO;
-  [page addSubview:box];
-
-  UIStackView *list = [UIStackView new];
-  list.axis = UILayoutConstraintAxisVertical;
-  list.translatesAutoresizingMaskIntoConstraints = NO;
-  [box addSubview:list];
-
-  UILabel *title = [UILabel new];
-  title.text = T(@"filter");
-  title.font = [UIFont boldSystemFontOfSize:17];
-  title.textColor = UIColor.whiteColor;
-  title.textAlignment = NSTextAlignmentCenter;
-  [title.heightAnchor constraintEqualToConstant:44].active = YES;
-  [list addArrangedSubview:title];
-
-  NSString *chosen = @(retrodex::filterName(ChosenFilter()));
-  UIColor *mint = [UIColor colorWithRed:0x7C / 255.0 green:1 blue:0xC4 / 255.0 alpha:1];
   __weak RetrodexEmuViewController *weak = self;
-  for (NSString *name in Filters()) {
-    const BOOL on = [name isEqualToString:chosen];
-    NSString *key = [@"filter-" stringByAppendingString:name];
-    NSString *note = T([key stringByAppendingString:@"Note"]);
-    UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
-    NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
-        initWithString:[NSString stringWithFormat:@"%@ %@\n", on ? @"✓" : @"○", T(key)]
-            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold],
-                          NSForegroundColorAttributeName: on ? mint : UIColor.whiteColor }];
-    [text appendAttributedString:[[NSAttributedString alloc]
-        initWithString:note
-            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:13],
-                          NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.7] }]];
-    [row setAttributedTitle:text forState:UIControlStateNormal];
-    row.titleLabel.numberOfLines = 0;
-    row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    row.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", T(key), note];
-    if (on) row.accessibilityTraits |= UIAccessibilityTraitSelected;
-    [row addAction:[UIAction actionWithHandler:^(UIAction *a) { [weak pickFilter:name]; }] forControlEvents:UIControlEventTouchUpInside];
-    [row.heightAnchor constraintEqualToConstant:52].active = YES;
-    [list addArrangedSubview:row];
-  }
-
-  UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
-  [back setTitle:T(@"cheatsBack") forState:UIControlStateNormal];
-  back.titleLabel.font = [UIFont boldSystemFontOfSize:17];
-  back.tintColor = mint;
-  [back addAction:[UIAction actionWithHandler:^(UIAction *a) { [weak closeFilters]; }] forControlEvents:UIControlEventTouchUpInside];
-  [back.heightAnchor constraintEqualToConstant:48].active = YES;
-  [list addArrangedSubview:back];
-
-  [self.view addSubview:page];
-  UILayoutGuide *safe = page.safeAreaLayoutGuide;
-  const BOOL side = self.view.bounds.size.width > self.view.bounds.size.height;
-  NSLayoutConstraint *all = [box.heightAnchor constraintEqualToAnchor:list.heightAnchor];
-  all.priority = UILayoutPriorityDefaultHigh; // it scrolls on the smallest screens
-  [NSLayoutConstraint activateConstraints:@[
-    [list.topAnchor constraintEqualToAnchor:box.contentLayoutGuide.topAnchor],
-    [list.bottomAnchor constraintEqualToAnchor:box.contentLayoutGuide.bottomAnchor],
-    [list.leadingAnchor constraintEqualToAnchor:box.frameLayoutGuide.leadingAnchor constant:18],
-    [list.trailingAnchor constraintEqualToAnchor:box.frameLayoutGuide.trailingAnchor constant:-18],
-    [box.widthAnchor constraintEqualToConstant:MIN(320, self.view.bounds.size.width - 24)],
-    [box.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-16],
-    all,
-    side ? [box.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8]
-         : [box.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-    side ? [box.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor]
-         : [box.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
-  ]];
-  UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, title);
+  _filterPage = [RetrodexEmulator filterPageOver:self.view
+      picked:^{
+        [weak useFilter];
+        [weak showFilters];
+      }
+      closed:^{ [weak closeFilters]; }];
 }
 
 - (void)pickFilter:(NSString *)name
 {
-  [NSUserDefaults.standardUserDefaults setObject:name forKey:kFilter];
+  RetrodexEmulator.filter = name;
   [self useFilter];
   if (_filterPage) [self showFilters]; // with the new one marked
 }
@@ -3030,6 +2958,97 @@ static UIWindow *sWindow;
 {
   // Only a name there is: anything else is none.
   [NSUserDefaults.standardUserDefaults setObject:@(retrodex::filterName(retrodex::filterNamed(name.UTF8String ?: ""))) forKey:kFilter];
+}
++ (NSString *)filterTitle { return FilterTitle(); }
+
+/// The picture filters, each with a few words on what it does. Not an alert:
+/// it stands at the side (at the bottom upright), with nothing dark over the
+/// game, whose picture changes at once at every touch.
++ (UIView *)filterPageOver:(UIView *)game picked:(void (^)(void))picked closed:(void (^)(void))closed
+{
+  UIView *page = [[UIView alloc] initWithFrame:game.bounds]; // takes the touches meant for the game
+  page.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  page.accessibilityViewIsModal = YES;
+  __weak UIView *weak = page;
+
+  UIScrollView *box = [UIScrollView new];
+  box.backgroundColor = [UIColor colorWithRed:0x1B / 255.0 green:0x12 / 255.0 blue:0x44 / 255.0 alpha:0.97];
+  box.layer.cornerRadius = 14;
+  box.translatesAutoresizingMaskIntoConstraints = NO;
+  [page addSubview:box];
+
+  UIStackView *list = [UIStackView new];
+  list.axis = UILayoutConstraintAxisVertical;
+  list.translatesAutoresizingMaskIntoConstraints = NO;
+  [box addSubview:list];
+
+  UILabel *title = [UILabel new];
+  title.text = T(@"filter");
+  title.font = [UIFont boldSystemFontOfSize:17];
+  title.textColor = UIColor.whiteColor;
+  title.textAlignment = NSTextAlignmentCenter;
+  [title.heightAnchor constraintEqualToConstant:44].active = YES;
+  [list addArrangedSubview:title];
+
+  NSString *chosen = @(retrodex::filterName(ChosenFilter()));
+  UIColor *mint = [UIColor colorWithRed:0x7C / 255.0 green:1 blue:0xC4 / 255.0 alpha:1];
+  for (NSString *name in Filters()) {
+    const BOOL on = [name isEqualToString:chosen];
+    NSString *key = [@"filter-" stringByAppendingString:name];
+    NSString *note = T([key stringByAppendingString:@"Note"]);
+    UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
+        initWithString:[NSString stringWithFormat:@"%@ %@\n", on ? @"✓" : @"○", T(key)]
+            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold],
+                          NSForegroundColorAttributeName: on ? mint : UIColor.whiteColor }];
+    [text appendAttributedString:[[NSAttributedString alloc]
+        initWithString:note
+            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:13],
+                          NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.7] }]];
+    [row setAttributedTitle:text forState:UIControlStateNormal];
+    row.titleLabel.numberOfLines = 0;
+    row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    row.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", T(key), note];
+    if (on) row.accessibilityTraits |= UIAccessibilityTraitSelected;
+    [row addAction:[UIAction actionWithHandler:^(UIAction *a) {
+      RetrodexEmulator.filter = name;
+      picked();
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [row.heightAnchor constraintEqualToConstant:52].active = YES;
+    [list addArrangedSubview:row];
+  }
+
+  UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+  [back setTitle:T(@"cheatsBack") forState:UIControlStateNormal];
+  back.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+  back.tintColor = mint;
+  [back addAction:[UIAction actionWithHandler:^(UIAction *a) {
+    [weak removeFromSuperview];
+    closed();
+  }] forControlEvents:UIControlEventTouchUpInside];
+  [back.heightAnchor constraintEqualToConstant:48].active = YES;
+  [list addArrangedSubview:back];
+
+  [game addSubview:page];
+  UILayoutGuide *safe = page.safeAreaLayoutGuide;
+  const BOOL side = game.bounds.size.width > game.bounds.size.height;
+  NSLayoutConstraint *all = [box.heightAnchor constraintEqualToAnchor:list.heightAnchor];
+  all.priority = UILayoutPriorityDefaultHigh; // it scrolls on the smallest screens
+  [NSLayoutConstraint activateConstraints:@[
+    [list.topAnchor constraintEqualToAnchor:box.contentLayoutGuide.topAnchor],
+    [list.bottomAnchor constraintEqualToAnchor:box.contentLayoutGuide.bottomAnchor],
+    [list.leadingAnchor constraintEqualToAnchor:box.frameLayoutGuide.leadingAnchor constant:18],
+    [list.trailingAnchor constraintEqualToAnchor:box.frameLayoutGuide.trailingAnchor constant:-18],
+    [box.widthAnchor constraintEqualToConstant:MIN(320, game.bounds.size.width - 24)],
+    [box.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-16],
+    all,
+    side ? [box.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8]
+         : [box.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+    side ? [box.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor]
+         : [box.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+  ]];
+  UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, title);
+  return page;
 }
 
 + (BOOL)coresInstalled

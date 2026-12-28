@@ -15,10 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.SpannableStringBuilder
-import android.text.Spanned
 import android.text.format.DateUtils
-import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.util.Log
@@ -912,28 +909,9 @@ class HandheldActivity : Activity() {
    * try another.
    */
   private fun pickFilter() {
-    val all = PictureFilter.entries
-    val names = all.map { f ->
-      SpannableStringBuilder(getString(f.title)).append("\n").append(
-        getString(f.note), RelativeSizeSpan(0.8f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-      )
-    }
-    val d = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-      .setTitle(R.string.emu_filter)
-      .setSingleChoiceItems(names.toTypedArray<CharSequence>(), all.indexOf(filter)) { _, which -> changeFilter(all[which]) }
-      .setPositiveButton(R.string.emu_cheats_back, null)
-      .create()
+    val d = PictureFilter.dialog(this, filter, ::changeFilter)
     show(d)
-    // At the side, or at the bottom upright, with nothing dark over the game: its picture is what one looks at.
-    d.window?.apply {
-      setDimAmount(0f)
-      if (root.width > root.height) {
-        setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-        setLayout(minOf(root.width / 2, (340 * resources.displayMetrics.density).toInt()), -2)
-      } else {
-        setGravity(Gravity.BOTTOM)
-      }
-    }
+    PictureFilter.aside(d, root.width, root.height)
   }
 
   private fun changeFilter(to: PictureFilter) {

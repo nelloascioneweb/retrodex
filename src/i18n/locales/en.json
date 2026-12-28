@@ -230,7 +230,7 @@
     "gamesUpright": "Upright",
     "gamesScreenBody": "How you hold the phone while you play. Upright, the picture is at the top and the buttons under it, and you can move them from here below or from the game's menu. DS games always turn with the phone.",
     "filter": "Picture filter",
-    "filterBody": "For all GBA and DS games; you can change it from a game's menu too. Only the picture changes: the game and your saves stay the same. If a game slows down, choose None.",
+    "filterBody": "For all games; you can change it while you play too. Only the picture changes: the game and your saves stay the same. If a game slows down, choose None.",
     "filters": {
       "none": "None",
       "noneNote": "The game's picture, just as it is",

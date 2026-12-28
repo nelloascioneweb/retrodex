@@ -1,5 +1,6 @@
 #import "RetrodexGameLauncher.h"
 #import "RetrodexGamepad.h"
+#import "RetrodexEmulator.h"
 #import <UIKit/UIKit.h>
 #include <stdlib.h>
 
@@ -7,6 +8,8 @@
 // SDL_main by SDL_main.h on iOS.
 extern "C" int SDL_main(int argc, char *argv[]);
 extern "C" void SDL_SetMainReady(void);
+// The picture filter, by its place in kNames (engine/patches/0017).
+extern "C" void RetrodexPictureFilter(int kind);
 
 static BOOL sRunning = NO;
 static BOOL sUpright = NO;
@@ -29,12 +32,19 @@ static BOOL sUpright = NO;
     unsetenv(name.UTF8String);
 }
 
++ (void)useFilter
+{
+  NSUInteger kind = [@[ @"none", @"sharp", @"smooth", @"lcd", @"crt" ] indexOfObject:RetrodexEmulator.filter];
+  RetrodexPictureFilter(kind == NSNotFound ? 0 : (int)kind);
+}
+
 + (BOOL)launchGameAtPath:(NSString *)path completion:(void (^)(int))completion
 {
   if (sRunning)
     return NO;
   sRunning = YES;
   [self setEngineEnv:@"RETRODEX_GAME_PATH" value:path];
+  [self useFilter]; // it may have changed since the last game
   // SDL's view controller allows only these (SDL reads hints from the
   // environment): games are landscape, on iPad too, unless the player chose
   // to hold the phone upright.

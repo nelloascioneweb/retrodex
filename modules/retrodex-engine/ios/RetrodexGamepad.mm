@@ -1,4 +1,5 @@
 #import "RetrodexGamepad.h"
+#import "RetrodexEmulator.h"
 #import "RetrodexGameLauncher.h"
 #import "RetrodexPadEditor.h"
 #import <GameController/GameController.h>
@@ -282,6 +283,7 @@ static CGFloat RetrodexGameScale(CGSize size)
   UIView *_panel;
   retrodex::PadLayout _home; // the buttons where the app puts them
   CGRect _area;              // where _home is in this view
+  __weak UIView *_filterPage; // the list of the picture filters, while it is open
   RetrodexPadEditor *_editor; // open while the player moves the buttons
   BOOL _hasSpeed;             // the preload has a speed for this game
   BOOL _upright;              // the player holds the phone upright (the Settings)
@@ -386,6 +388,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     title,
     [self menuItem:MenuText(@"library") action:@selector(backToLibrary)],
     [self menuItem:MenuText(@"controls") action:@selector(showControls)],
+    [self menuItem:RetrodexEmulator.filterTitle action:@selector(showFilters)],
     [self menuItem:RetrodexPadText(_upright ? @"screens_title" : @"title") action:@selector(moveButtons)],
     [self menuItem:RetrodexPadText(_upright ? @"screens_restore_menu" : @"restore_menu") action:@selector(restoreButtons)],
     [self menuItem:MenuText(@"import") action:@selector(importSaves)],
@@ -394,7 +397,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     [self menuItem:MenuText(@"close") action:@selector(closeMenu)],
   ]];
   // Only when some button, or the picture, was moved.
-  stack.arrangedSubviews[4].hidden = RetrodexPadSaved(self.kind).empty() && (!_upright || RetrodexPadSaved(RetrodexPadScreens(self.kind)).empty());
+  stack.arrangedSubviews[5].hidden = RetrodexPadSaved(self.kind).empty() && (!_upright || RetrodexPadSaved(RetrodexPadScreens(self.kind)).empty());
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -535,6 +538,21 @@ static CGFloat RetrodexGameScale(CGSize size)
   if (!has)
     _speed.hidden = YES;
   [self setNeedsLayout];
+}
+
+/// The game goes on behind the list, and shows each filter as it is chosen.
+- (void)showFilters
+{
+  if (_scrim)
+    [self closeMenu];
+  [_filterPage removeFromSuperview];
+  __weak RetrodexGamepadView *weak = self;
+  _filterPage = [RetrodexEmulator filterPageOver:self
+      picked:^{
+        [RetrodexGameLauncher useFilter];
+        [weak showFilters]; // with the new one marked
+      }
+      closed:^{}];
 }
 
 - (void)moveButtons

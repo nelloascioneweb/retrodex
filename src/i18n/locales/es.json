@@ -233,7 +233,7 @@
     "gamesUpright": "Vertical",
     "gamesScreenBody": "Cómo sujetas el teléfono mientras juegas. En vertical la imagen queda arriba y los botones debajo, y puedes moverlos desde aquí abajo o desde el menú del juego. Los juegos de DS giran siempre con el teléfono.",
     "filter": "Filtro gráfico",
-    "filterBody": "Vale para todos los juegos de GBA y DS, y también se cambia desde el menú del juego. Solo cambia la imagen: el juego y las partidas siguen igual. Si un juego va lento, elige Ninguno.",
+    "filterBody": "Vale para todos los juegos, y también se cambia mientras juegas. Solo cambia la imagen: el juego y las partidas siguen igual. Si un juego va lento, elige Ninguno.",
     "filters": {
       "none": "Ninguno",
       "noneNote": "La imagen del juego, tal como es",

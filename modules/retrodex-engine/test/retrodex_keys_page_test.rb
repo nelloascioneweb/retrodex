@@ -110,6 +110,16 @@ module RetrodexSpeed
   end
 end
 
+# The picture filter too: here only its row among the keys.
+module RetrodexFilter
+  KEY = :F3
+  class << self
+    attr_accessor :available, :name
+    alias available? available
+    def texts = { row: 'Picture filter' }
+  end
+end
+
 # A game that puts its own code on top of the engine's, as Essentials does.
 $RETRODEX_DESKTOP = true
 System.window_title = 'Opalo'
@@ -131,6 +141,7 @@ class KeysPageTest < Minitest::Test
     @drawn = []
     RetrodexSpeed.speed = 1
     RetrodexSpeed.free = false
+    RetrodexFilter.available = false
     Input.mouse_x = Input.mouse_y = 0
     %i[@mode @until @mouse @down @off].each { |v| RetrodexKeysPanel.instance_variable_set(v, nil) }
     RetrodexKeysPage.instance_variable_set(:@asked, false)
@@ -297,6 +308,17 @@ class KeysPageTest < Minitest::Test
     assert_equal [:dpad, 'B'], lit
     panel([], [])
     assert_empty lit
+  end
+
+  def test_the_filter_has_a_row_of_its_own_with_a_keyboard
+    RetrodexFilter.available = true
+    RetrodexFilter.name = 'none'
+    assert_equal [:filter, 'Picture filter'], panel([:F1], [])[0][0].last
+    panel([:F3], [:F3])
+    assert_equal [:filter], lit
+    RetrodexFilter.name = 'crt'
+    assert_equal 1, panel([], []).size, 'drawn again with the new one'
+    RetrodexControls.stub(:keyboard?, false) { refute_includes panel([])[0][0].map(&:first), :filter }
   end
 
   def test_the_pictures_a_game_takes_do_not_have_it
