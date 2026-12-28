@@ -36,7 +36,7 @@ env:
   GAMES_REPO: nelloascioneweb/retrodex-test-files
 
 concurrency:
-  group: android-games-${{ github.ref }}
+  group: android-games-${{ github.ref }}${{ inputs.filters && '-filters' || '' }}
   cancel-in-progress: true
 
 jobs:
