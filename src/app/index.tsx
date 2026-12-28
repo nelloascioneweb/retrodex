@@ -90,15 +90,17 @@ import { saysUnreadable, unreadableArchive } from '@/lib/game-archive';
 import { guessLanguage } from '@/lib/game-language';
 import {
   addPlayTime,
+  closeOpenSessions,
   daysAgo,
   loadPlayHistory,
   markAdded,
-  markPlayed,
+  markStarted,
   playTime,
   type PlayHistory,
 } from '@/lib/play-history';
 import { gamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
+import { lastWritten } from '@/lib/last-written';
 import { findLostSave, takeLostSave } from '@/lib/lost-save';
 import { askAfterGame, reportSent } from '@/lib/notifications';
 import { markInGame } from '@/lib/online-players';
@@ -195,7 +197,8 @@ export default function LibraryScreen() {
   // Also after a save was brought here: its game was played elsewhere.
   const dialog = cloud.dialog?.kind;
   useEffect(() => {
-    if (!dialog || dialog === 'broughtIn') loadPlayHistory().then(setHistory);
+    if (dialog && dialog !== 'broughtIn') return;
+    void (closing ??= closeOpenSessions(lastWritten)).catch(() => {}).then(loadPlayHistory).then(setHistory);
   }, [dialog]);
 
   // Packed by its author in a way the engine cannot open: Retrodex takes the
@@ -241,7 +244,7 @@ export default function LibraryScreen() {
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);
-      markPlayed(game.path, session.current.start).then(setHistory);
+      markStarted(game.path, session.current.start).then(setHistory);
       return true;
     } catch (e) {
       Alert.alert(t('library.launchError', { message: (e as Error).message }));
@@ -883,6 +886,9 @@ function LanguageBadge({ game }: { game: InstalledGame }) {
   const label = languageOf(game);
   return label ? <Badge label={label} /> : null;
 }
+
+/** The sessions of the last time the app was open, counted once. */
+let closing: Promise<void> | undefined;
 
 function startSession(path: string) {
   return { path, start: Date.now(), left: false };

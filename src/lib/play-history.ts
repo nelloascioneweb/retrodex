@@ -1,18 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { counted, type GameStats } from './session-time';
+
+export type { GameStats };
+
 const STORAGE_KEY = 'retrodex.lastPlayed';
-
-/** Longest session counted, so a game left open overnight doesn't add 10 hours. */
-const MAX_SESSION_MS = 8 * 60 * 60 * 1000;
-
-export type GameStats = {
-  /** When the game was last started (milliseconds). */
-  last: number;
-  /** Total time spent in the game (milliseconds). */
-  totalMs: number;
-  /** When the game was added (milliseconds): it starts on top of the Library. */
-  added?: number;
-};
 
 /** Play stats keyed by game folder path. */
 export type PlayHistory = Record<string, GameStats>;
@@ -40,7 +32,12 @@ async function update(path: string, change: (s: GameStats) => GameStats): Promis
   return history;
 }
 
-/** Call when a game starts, or with the time of a save made elsewhere and brought here. */
+/** Call when a game starts: until addPlayTime, its session is an open one. */
+export function markStarted(path: string, start: number): Promise<PlayHistory> {
+  return update(path, (s) => ({ ...s, last: Math.max(s.last, start), open: start }));
+}
+
+/** Call with the time of a save made elsewhere and brought here. */
 export function markPlayed(path: string, time = Date.now()): Promise<PlayHistory> {
   return update(path, (s) => ({ ...s, last: Math.max(s.last, time) }));
 }
@@ -52,8 +49,20 @@ export function markAdded(path: string): Promise<PlayHistory> {
 
 /** Call when the player comes back from the game: adds the session to the total. */
 export function addPlayTime(path: string, start: number, now = Date.now()): Promise<PlayHistory> {
-  const ms = Math.min(Math.max(0, now - start), MAX_SESSION_MS);
-  return update(path, (s) => ({ ...s, totalMs: s.totalMs + ms }));
+  return update(path, (s) => counted(s, start, now));
+}
+
+/**
+ * Call once, when the app opens. The sessions left open by a phone that turned
+ * off, or by an app that was closed, count until the last file the game wrote:
+ * how long it went on after that is not known.
+ */
+export async function closeOpenSessions(lastSign: (path: string) => Promise<number>): Promise<void> {
+  for (const [path, { open }] of Object.entries(await loadPlayHistory())) {
+    if (!open) continue;
+    const end = await lastSign(path).catch(() => 0);
+    await update(path, (s) => (s.open === open ? counted(s, open, end) : s));
+  }
 }
 
 /** Whole days between [time] and today, counted on calendar days. */
