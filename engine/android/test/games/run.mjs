@@ -79,7 +79,11 @@ function look() {
 
 /** A GBA or DS game: it draws, answers to the buttons, and goes on from where it was left. */
 async function handheld(folder, info) {
-  const key = async (k) => { sh(`input keyevent KEYCODE_BUTTON_${k}`); await wait(700); };
+  // Held for a moment, as a finger does: "input keyevent" presses and releases
+  // at once, and a slow machine draws no frame between the two, so the game
+  // never sees the button. The command wants two keys: MUTE is not the game's.
+  const hold = (k) => sh(`input keycombination -t 200 KEYCODE_MUTE KEYCODE_${k}`);
+  const key = async (k) => { hold(`BUTTON_${k}`); await wait(500); };
   const emu = () => sh(`pidof ${APP}:emu || true`).trim();
   const open = () => sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath '${folder}' --es rom '${folder}/${info.rom}' --es system ${info.system} --es title Test${info.system === 'nds' ? " --es variables 'melonds_jit_enable=disabled'" : ''}`);
   const resume = () => sh(`find ${FILES}/saves -name resume.state -size +0 2>/dev/null || true`).trim();
@@ -89,8 +93,8 @@ async function handheld(folder, info) {
     open();
     const looks = [];
     for (let i = 0; i < 24; i++) {
-      await key(part === 'start' ? (i % 4 === 3 ? 'START' : 'A') : ['A', 'B', 'START', 'A'][i % 4]);
-      if (part === 'reopen') sh(`input keyevent KEYCODE_DPAD_${['DOWN', 'RIGHT', 'UP', 'LEFT'][i % 4]}`);
+      await key(part === 'start' ? (i % 4 === 3 ? 'START' : 'A') : ['A', 'B', 'START', 'R1'][i % 4]);
+      if (part === 'reopen') hold(`DPAD_${['DOWN', 'RIGHT', 'UP', 'LEFT'][i % 4]}`);
       await wait(1800);
       looks.push(look());
     }
