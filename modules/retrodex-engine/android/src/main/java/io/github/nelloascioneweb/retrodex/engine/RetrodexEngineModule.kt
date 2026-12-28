@@ -776,9 +776,13 @@ class RetrodexEngineModule : Module() {
       val parts = n.split('/').dropLast(1)
       (0..parts.size).map { i -> parts.take(i).joinToString("") { "$it/" } }
     }.toSet()
+    val archive = Regex("[^/]+\\.rgss(ad|2a|3a)", RegexOption.IGNORE_CASE)
     return prefixes.maxByOrNull { prefix ->
-      names.count { it.startsWith(prefix) && it.removePrefix(prefix).substringBefore('/').lowercase() in top } * 1000 -
-        prefix.length
+      val here = names.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+        .filter { it.substringBefore('/').lowercase() in top }
+      // The game's archive says where the game folder is, also when a folder of the
+      // patch beside it ("Italiano/Graphics") holds more pictures than "Graphics".
+      here.size * 1000 - prefix.length + if (here.any { archive.matches(it) }) names.size * 1000 else 0
     } ?: ""
   }
 
