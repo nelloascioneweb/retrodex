@@ -10818,14 +10818,35 @@ module RetrodexKeyTexts
 		text
 	end
 
+	# A translation that wraps the game's lookup in turn (alias_method, then its
+	# own) gets this one under the other name, and would call it for ever: called
+	# again from inside, it is the game's own.
 	module Lookup
-		def getFromHash(*args)
-			RetrodexKeyTexts.fix(RetrodexKeyTexts.fix_moved(super, args.last))
+		%i[getFromHash getFromMapHash].each do |name|
+			inside = :"retrodex_#{name}"
+			define_method(name) do |*args|
+				now = Thread.current
+				own = now[inside] && RetrodexKeyTexts.own(self, name)
+				next own.call(*args) if own
+				begin
+					before, now[inside] = now[inside], true
+					RetrodexKeyTexts.fix(RetrodexKeyTexts.fix_moved(super(*args), args.last))
+				ensure
+					now[inside] = before
+				end
+			end
 		end
+	end
 
-		def getFromMapHash(*args)
-			RetrodexKeyTexts.fix(RetrodexKeyTexts.fix_moved(super, args.last))
-		end
+	def self.own(mod, name)
+		@own && @own[[mod, name]]
+	end
+
+	def self.hook(mod)
+		return if mod.singleton_class.ancestors.include?(Lookup)
+		@own ||= {}
+		%i[getFromHash getFromMapHash].each { |name| @own[[mod, name]] = mod.method(name) if mod.respond_to?(name) }
+		mod.singleton_class.prepend(Lookup)
 	end
 
 	# MessageTypes is defined by the game's scripts: hooked when it is.
@@ -10833,7 +10854,7 @@ module RetrodexKeyTexts
 		@tp = TracePoint.new(:end) do |tp|
 			mod = tp.self
 			next unless mod.is_a?(Module) && mod.name == 'MessageTypes'
-			mod.singleton_class.prepend(Lookup) unless mod.singleton_class.ancestors.include?(Lookup)
+			hook(mod)
 			@tp.disable
 		end
 		@tp.enable

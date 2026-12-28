@@ -112,6 +112,22 @@ class RetrodexGamesTest < Minitest::Test
     end
   RUBY
 
+  # A translation wraps the game's lookup after ours: once each, never for ever.
+  def test_key_texts_wrapped_again
+    mt = Module.new do
+      def self.getFromHash(_type, key) "game #{key}" end
+      def self.getFromMapHash(_type, key) "map #{key}" end
+    end
+    RetrodexKeyTexts.hook(mt)
+    RetrodexKeyTexts.hook(mt)
+    mt.singleton_class.class_eval do
+      alias_method :getFromHash_before, :getFromHash
+      def getFromHash(type, key) "patch #{getFromHash_before(type, key)}" end
+    end
+    2.times { assert_equal "patch game word", mt.getFromHash(0, "word") }
+    assert_equal "map word", mt.getFromMapHash(0, "word")
+  end
+
   def test_reborn_scene_map
     out = RetrodexSource.apply(REBORN_SCENE_MAP, RetrodexReborn::SCENE_MAP, "test")
     refute_nil out
