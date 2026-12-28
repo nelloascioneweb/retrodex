@@ -99,6 +99,7 @@ import {
 } from '@/lib/play-history';
 import { gamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
+import { findLostSave, takeLostSave } from '@/lib/lost-save';
 import { askAfterGame, reportSent } from '@/lib/notifications';
 import { markInGame } from '@/lib/online-players';
 import { measuresSpeed } from '@/lib/speed-report';
@@ -249,9 +250,47 @@ export default function LibraryScreen() {
   };
 
   // With an account the most recent save comes here first.
-  const play = (game: InstalledGame) => {
+  const playNow = (game: InstalledGame) => {
     if (cloudAvailable) void playWithCloud(game, () => start(game));
     else start(game);
+  };
+
+  // Asked before anything else: the next save of the game would write over it.
+  const lostAsked = useRef(new Set<string>());
+  const play = async (game: InstalledGame) => {
+    const lost =
+      isHandheld(game) && !lostAsked.current.has(game.path)
+        ? await findLostSave(game.path).catch((e) => {
+            console.warn('[Retrodex] lost save', e);
+            return null;
+          })
+        : null;
+    if (!lost) return playNow(game);
+    if (lostAsked.current.has(game.path)) return;
+    lostAsked.current.add(game.path);
+    const later = () => void lostAsked.current.delete(game.path);
+    Alert.alert(
+      t('library.lostTitle'),
+      t('library.lostText', { when: when(lost.savedAt) }),
+      [
+        { text: t('library.cancel'), style: 'cancel', onPress: later },
+        { text: t('library.lostNo'), onPress: () => playNow(game) },
+        {
+          text: t('library.lostYes'),
+          onPress: async () => {
+            try {
+              await takeLostSave(game.path, lost);
+              await savesChanged(game);
+              playNow(game);
+            } catch (e) {
+              later();
+              Alert.alert(t('library.savesError', { message: (e as Error).message }));
+            }
+          },
+        },
+      ],
+      { cancelable: true, onDismiss: later }
+    );
   };
 
   // Just added: its save may be waiting in the cloud.

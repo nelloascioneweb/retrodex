@@ -1,0 +1,100 @@
+/**
+ * A phone that turned off while Retrodex put a GBA or DS save in its place: the
+ * save is whole, but still under the name of the unfinished file. The Library
+ * offers it when the player opens the game.
+ *   node cloud/phone-test/lost-save.mjs app.apk RetrodexDS.nds
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { check } from './pad-tools.mjs';
+import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
+import { en, FILES, PLAY } from './small-game.mjs';
+
+const [apk, nds] = process.argv.slice(2);
+const SAVES = `${FILES}/saves/LostDs`;
+const dir = mkdtempSync(join(tmpdir(), 'lost-'));
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+const on = (name) => sh(`sha256sum ${SAVES}/${name} 2>/dev/null || true`).split(' ')[0].trim();
+const copies = () => sh(`sha256sum ${FILES}/save-backups/LostDs/*/game.sav 2>/dev/null || true`);
+
+function put(file, to) {
+  const owner = sh(`stat -c %U ${FILES}`).trim();
+  sh(`mkdir -p ${to.replace(/\/[^/]*$/, '')}`);
+  adb('push', file, to);
+  sh(`chown -R ${owner}:${owner} ${FILES}/games ${FILES}/saves; restorecon -R ${FILES}/games ${FILES}/saves`);
+}
+/** A save written an hour ago, whole or not. */
+function leave(name, size) {
+  const data = randomBytes(size);
+  writeFileSync(join(dir, 'save'), data);
+  put(join(dir, 'save'), `${SAVES}/${name}`);
+  sh(`touch -d "@$(($(date +%s) - 3600))" ${SAVES}/${name}`);
+  return sha(data);
+}
+async function library() {
+  sh(`am force-stop ${APP}`);
+  await wait(1500);
+  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+  await wait(8000);
+  if (screen().some(([t]) => t === en.guide.skip)) await tap(en.guide.skip);
+  await find(PLAY, 60);
+}
+const running = () => /HandheldActivity/.test(sh('dumpsys activity activities | grep -E "ResumedActivity" || true'));
+async function opened(what) {
+  for (const end = Date.now() + 60_000; !running(); await wait(1000)) if (Date.now() > end) throw new Error(what);
+  await wait(5000);
+  console.log('ok:', what);
+}
+
+await install(apk);
+try {
+  mkdirSync(join(dir, 'LostDs'));
+  writeFileSync(join(dir, 'LostDs/game.nds'), readFileSync(nds));
+  writeFileSync(join(dir, 'LostDs/retrodex.json'), JSON.stringify({ system: 'nds', rom: 'game.nds', title: 'Lost save', source: 'lost-save.nds' }));
+  for (const f of ['game.nds', 'retrodex.json']) put(join(dir, 'LostDs', f), `${FILES}/games/LostDs/${f}`);
+
+  // The first save of a game: nothing else is there.
+  const first = leave('game.sav.cloudpart', 524288);
+  await library();
+  await tap(PLAY);
+  await find(en.library.lostTitle, 30);
+  shot('first');
+  check(!on('game.sav'), 'nothing moves before the answer');
+  await tap(en.library.cancel);
+  await wait(1500);
+  check(!running() && on('game.sav.cloudpart') === first, 'closing the question changes nothing');
+  await tap(PLAY);
+  await tap(en.library.lostYes, 30);
+  await opened('the game starts after the answer');
+  check(on('game.sav') === first, 'the first save is back');
+  check(!on('game.sav.cloudpart'), 'nothing is left to ask about');
+
+  // A later one: the save of now becomes a safety copy.
+  sh(`am force-stop ${APP}`);
+  const later = leave('game.sav.cloudpart', 524288);
+  await library();
+  await tap(PLAY);
+  await find(en.library.lostTitle, 30);
+  shot('later');
+  await tap(en.library.lostYes);
+  await opened('the game starts with the later save');
+  check(on('game.sav') === later, 'the later save is in use');
+  check(copies().includes(first), 'the save before is among the safety copies');
+
+  // Turned off half way through the writing: there is nothing good to offer.
+  sh(`am force-stop ${APP}`);
+  leave('game.sav.cloudpart', 300000);
+  await library();
+  await tap(PLAY);
+  await opened('a half written save is not offered');
+  check(on('game.sav') === later, 'and the save in use stays');
+} catch (e) {
+  console.log(`FAILED ${e.stack}`);
+  shot('failed');
+  console.log(sh(`ls -laR ${FILES}/saves ${FILES}/save-backups ${FILES}/games 2>&1 || true`));
+  console.log(adb('logcat', '-d').split('\n').filter((l) => /Retrodex|ReactNativeJS|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-60).join('\n'));
+  process.exit(1);
+}
+process.exit(0);
