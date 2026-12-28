@@ -1073,11 +1073,30 @@ module RetrodexPath
 	def self.forget(*paths)
 		@known = {}
 		return if !paths.empty? && paths.none? { |p| /graphics|audio|fonts/i.match?(p.to_s) }
-		@folders = {}
-		@listings = {}
+		forget_folders
 	rescue ArgumentError, EncodingError
+		forget_folders
+	end
+
+	def self.forget_folders
 		@folders = {}
 		@listings = {}
+		@forgotten = (@forgotten || 0) + 1
+	end
+
+	# Dir.chdir with a block comes back to the same folder: what was known of
+	# the game's folders holds again after it, unless something there changed
+	# in the meantime. Essentials enters the temporary folder for every picture
+	# it cannot find, events with no picture included (Sevii: 18 times on a
+	# walk across three maps), and all of the game's folders were listed again.
+	def self.elsewhere
+		kept = [@folders, @listings]
+		forget_folders
+		mark = @forgotten
+		yield
+	ensure
+		@folders, @listings = kept if mark && @forgotten == mark
+		@known = {}
 	end
 
 	# A folder of the game and what was found in it. While its time does not
@@ -1274,10 +1293,12 @@ RetrodexPathForget.on(Graphics.singleton_class, [:screenshot]) if defined?(Graph
 class << Dir
 	alias_method :retrodex_chdir_before_forget, :chdir
 	def chdir(*a, &b)
-		return retrodex_chdir_before_forget(*a) { |*d| RetrodexPath.forget; b.call(*d) } if b
-		retrodex_chdir_before_forget(*a)
-	ensure
-		RetrodexPath.forget
+		return RetrodexPath.elsewhere { retrodex_chdir_before_forget(*a) { |*d| b.call(*d) } } if b
+		begin
+			retrodex_chdir_before_forget(*a)
+		ensure
+			RetrodexPath.forget
+		end
 	end
 end
 
@@ -14606,6 +14627,10 @@ module RetrodexEssentialsFixes
 		RetrodexDarkness.fix(src)
 	end
 
+	def self.fix_file_char(src)
+		RetrodexFileChar.fix(src)
+	end
+
 	FIXES = [
 		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
 		[:fix_autotile_strips, 'animated tiles drawn a strip at a time'],
@@ -14618,6 +14643,7 @@ module RetrodexEssentialsFixes
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_circle, 'circles drawn in one go'],
 		[:fix_comment_list, 'event comments read without copying the list'],
+		[:fix_file_char, 'missing pictures known at once'],
 		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
@@ -16441,6 +16467,39 @@ module RetrodexQuietEvents
 	end
 end
 # <<< retrodex-quiet-events
+
+# >>> retrodex-file-char (tested by modules/retrodex-engine/test/retrodex_file_char_test.rb)
+# Essentials 16 and 17 look for each picture with five endings, and for each
+# one ask three times whether a file is there by opening it: a missing one
+# was an error raised and caught, three times. Characters were looked for so
+# whenever a map near the player was made (Sevii: 55 searches, a third of the
+# time spent making its characters). A picture or sound of the game that is
+# not there now says so at once, from what the file names know of its folders
+# (asked again when a file is written, renamed or deleted); one that is there
+# is read as before, and so is any other file and any game in an archive. A
+# folder ("Graphics/Characters", what an event with no picture asks for) was
+# never a file: nil as before.
+module RetrodexFileChar
+	HEAD = /^(def pbGetFileChar\(file\)\r?\n([ \t]*)file=canonicalize\(file\)\r?\n)(?=[ \t]*if !\(safeExists\?\("\.\/Game\.rgssad"\) \|\| safeExists\?\("\.\/Game\.rgss2a"\)\)\r?$)/
+
+	OWN = /\A(?:\.\/)?(?:Graphics|Audio)\//i
+
+	def self.missing?(file)
+		return true if file.empty? || file.end_with?('/')
+		return false unless OWN.match?(file)
+		return false if File.exist?('Game.rgssad') || File.exist?('Game.rgss2a')
+		!File.exist?(file) || File.directory?(file)
+	rescue StandardError
+		false
+	end
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexFileChar')
+		fixed = src.sub(HEAD) { "#{$1}#{$2}return nil if RetrodexFileChar.missing?(file)\n" }
+		fixed.equal?(src) || fixed == src ? nil : fixed
+	end
+end
+# <<< retrodex-file-char
 
 # >>> retrodex-offline (tested by modules/retrodex-engine/test/retrodex_offline_test.rb)
 # Without a network the engine's HTTPLite raises MKXPError, which is not a
