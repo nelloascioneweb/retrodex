@@ -5775,6 +5775,22 @@ module RetrodexRejuv
 	CHOICES = [["        commands.push(pbCsvField!(cmds))\n", "        commands.push(RetrodexRejuv.choice(pbCsvField!(cmds)))\n"]]
 	CHOICE_IN = %i[ScriptTexts Natures Items ItemPlurals Moves MapNames PlaceNames QuestDataMessages FormNames CurrencyNames TrainerTypes]
 	# Words drawn without looking for a translation.
+	# Achievements: names, what to do, and the words when one is reached.
+	ACHIEVEMENTS = [
+		['Kernel.pbMessage(\\"Achievement', 'Kernel.pbMessage(RetrodexRejuv.reached \\"Achievement'],
+		['LocationWindow.new(\\"Achievement', 'LocationWindow.new(RetrodexRejuv.reached \\"Achievement'],
+	]
+	ACHIEVEMENTS_MORE = <<~'RUBY'
+		# Retrodex: in Italian too.
+		alias retrodex_achievement_text achievementText
+		def achievementText
+			return retrodex_achievement_text unless RetrodexRejuv.italian?
+			$retrodex_achievements ||= retrodex_achievement_text.transform_values { |a|
+				a.merge(name: RetrodexRejuv.speak(a[:name]), description: RetrodexRejuv.speak(a[:description]))
+			}
+		end
+	RUBY
+	REGION = [' if !$cache.town_map[', ' if !@region.include?('].map { |s| ["return @defaultRegionName#{s}", "return RetrodexRejuv.speak(@defaultRegionName)#{s}"] }
 	SAVES = [['["Normal Save", ', '[RetrodexRejuv.speak("Normal Save"), '], ['["Autosave", ', '[RetrodexRejuv.speak("Autosave"), '],
 		['savename + " Auto Save"', 'savename + " " + RetrodexRejuv.speak("Auto Save")']]
 	PURIFY = [['pbConfirm("Would you like to switch sets?")', 'pbConfirm(RetrodexRejuv.speak("Would you like to switch sets?"))'],
@@ -5892,6 +5908,14 @@ module RetrodexRejuv
 		text.is_a?(String) && !text.empty? && italian? ? MessageTypes.getFromHash(:ScriptTexts, text) : text
 	rescue StandardError
 		text
+	end
+
+	# "Achievement ...!", its name and level, the points: line by line.
+	def self.reached(text)
+		return text unless italian?
+		text.split("\n").map { |line|
+			line =~ /\A(.*)( \(Level \d+\)|: \d+)\z/ ? speak($1) + $2.sub('Level', 'Livello') : speak(line)
+		}.join("\n")
 	end
 
 	# A choice: what follows the name (a level, a price) stays, translated apart.
@@ -6044,16 +6068,19 @@ module RetrodexRejuv
 			'Party.rb' => [['Y summary', PARTY]],
 			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
 			'Battler.rb' => [['name of an ice', ICE]],
+			'Achievements.rb' => [['words of the achievements', ACHIEVEMENTS, ACHIEVEMENTS_MORE]],
+			'RegionMap.rb' => [['name of the region', REGION]],
 			'ReadyMenu.rb' => [['a field move from the quick menu', READY]],
 			'ClientData.rb' => [['language at the first start', CLIENT]],
 			'Options.rb' => [['no Portable Mode', OPTIONS], ['no Autorunning', OPTIONS_RUN], ['no Update Prompts', OPTIONS_UPDATES]],
-		}.each { |file, groups| groups.each { |what, changes| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes) } }
+		}.each { |file, groups| groups.each { |what, changes, more| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes, more) } }
 		RetrodexSource.patch_file('Controls.rb', 'Rejuvenation: phone controls page', [], CONTROLS)
 		RetrodexSource.on_load_data(/Map001\.rxdata\z/i) do |map|
 			RetrodexSource.log(fix_intro(map) ? 'Rejuvenation: opening choice is now Phone controls' : 'Rejuvenation: opening choice differs, left as it is')
 		end
 		RetrodexSource.on_load_data(/Map535\.rxdata\z/i) { |map| fix_octal(map) }
 		RetrodexRejuvArt.run
+		RetrodexRejuvBars.run
 		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : text }
 		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
 	rescue Exception => e
@@ -6281,7 +6308,9 @@ module RetrodexRejuvArt
 
 	# The letters of the battle buttons, in squares of two pixels.
 	LETTERS = {
-		'A' => %w[.##. #..# #..# #### #..# #..# #..# #..#], 'C' => %w[.##. #..# #... #... #... #... #..# .##.],
+		'A' => %w[.##. #..# #..# #### #..# #..# #..# #..#], 'B' => %w[###. #..# #..# ###. #..# #..# #..# ###.],
+		'D' => %w[###. #..# #..# #..# #..# #..# #..# ###.], 'P' => %w[###. #..# #..# ###. #... #... #... #...],
+		'.' => %w[. . . . . . . #], 'Q' => %w[.##. #..# #..# #..# #..# #..# #.## .###], 'V' => %w[#..# #..# #..# #..# #..# #..# .##. .##.], 'C' => %w[.##. #..# #... #... #... #... #..# .##.],
 		'E' => %w[#### #... #... ###. #... #... #... ####], 'F' => %w[#### #... #... ###. #... #... #... #...],
 		'G' => %w[.##. #..# #... #... #.## #..# #..# .##.], 'H' => %w[#..# #..# #..# #### #..# #..# #..# #..#],
 		'I' => %w[### .#. .#. .#. .#. .#. .#. ###], 'L' => %w[#... #... #... #... #... #... #... ####],
@@ -6362,6 +6391,262 @@ module RetrodexRejuvArt
 		'contentwarning' => ->(b) { warning(b) },
 	}.freeze
 	PICTURES = %r{\AGraphics[/\\]Pictures[/\\](#{DRAW.keys.join('|')})(?:\.png)?\z}i
+end
+
+# Pokemon Rejuvenation: the words in the bars, types and statuses of the menus,
+# all made of squares of two pixels. A word is touched only when it is seen
+# where it was in the game's own pictures.
+module RetrodexRejuvBars
+	# Rows of a letter, one figure each in base 32; the first one is its width.
+	BAR = { 'A' => '4f9f99', 'B' => '4e9e9e', 'C' => '4f888f', 'D' => '4e999e', 'E' => '4f8e8f', 'G' => '4f8b9f', 'I' => '111111', 'L' => '48888f',
+		'M' => '5rllhh', 'N' => '5hpljh', 'O' => '4f999f', 'P' => '4f9f88', 'R' => '4f9ea9', 'S' => '4f8f1f', 'T' => '5v4444', 'X' => '5ha4ah' }.freeze
+	TINY = { 'A' => '3755755', 'B' => '3656556', 'C' => '3744447', 'D' => '3655556', 'E' => '3744647', 'F' => '3744644', 'G' => '3744557', 'H' => '3555755',
+		'I' => '1111111', 'L' => '3444447', 'M' => '3577555', 'N' => '3755555', 'O' => '3755557', 'P' => '3755744', 'R' => '3755665', 'S' => '3744316',
+		'T' => '3722222', 'U' => '3555557', 'V' => '3555552', 'X' => '3552255', 'Y' => '3555222', 'Z' => '3711247', ':' => '1010010', '.' => '1000001', '-' => '3000700',
+		'/' => '3112244', ' ' => '1000000' }.freeze
+	WHITE = Color.new(248, 248, 248)
+	DARK = Color.new(61, 23, 25)
+	EXIT = ['#####.#...#.#.#####', '#......#.#..#...#..'].freeze
+	BACK = ['#####...####...#####.##..##', '######.######.######.##.###'].freeze
+	HP = ['#..#.###.', '####.#..#', '#..#.####', '#..#.#...'].freeze
+	QUEUE = ['#####', '#...#', '#...#'].freeze
+	TYPES = { 'normal' => 'NORMALE', 'fighting' => 'LOTTA', 'flying' => 'VOLANTE', 'poison' => 'VELENO', 'ground' => 'TERRA', 'rock' => 'ROCCIA',
+		'bug' => 'COLEOTT.', 'ghost' => 'SPETTRO', 'steel' => 'ACCIAIO', 'fire' => 'FUOCO', 'water' => 'ACQUA', 'grass' => 'ERBA', 'electric' => 'ELETTRO',
+		'psychic' => 'PSICO', 'ice' => 'GHIACCIO', 'dragon' => 'DRAGO', 'dark' => 'BUIO', 'fairy' => 'FOLLETTO', 'shadow' => 'OMBRA' }.freeze
+	SHORT = { 'ELETTRO' => 'ELETT.', 'SPETTRO' => 'SPETT.', 'GHIACCIO' => 'GHIACC.', 'FOLLETTO' => 'FOLL.' }.freeze
+	STATUSES = { 'burn' => 'SCT', 'fainted' => 'ESA', 'frozen' => 'CGL', 'poison' => 'AVV', 'sleep' => 'SON' }.freeze
+	# The words that were on each of them (see mask).
+	SEEN = {
+		'icons/typebug' => 'qor6oi', 'icons/typedark' => '1bqgbt8', 'icons/typedragon' => 'mba0er', 'icons/typeelectric' => 'udo0rp', 'icons/typefairy' => 'is6qg5',
+		'icons/typefighting' => '12a57k7', 'icons/typefire' => '1wmdzll', 'icons/typeflying' => '1d56qnv', 'icons/typeghost' => '2vwv5f', 'icons/typegrass' => 'evo3td',
+		'icons/typeground' => '1eea5fj', 'icons/typeice' => '1xwupq9', 'icons/typenormal' => '1iks7tw', 'icons/typepoison' => 'klc6h', 'icons/typepsychic' => 'r65xkh',
+		'icons/typerock' => '71ipai', 'icons/typeshadow' => '11yc3vg', 'icons/typesteel' => '1je99in', 'icons/typewater' => '1crt7ap', 'pokedex/pokedexbug' => '7imris',
+		'pokedex/pokedexdark' => 'q2ip99', 'pokedex/pokedexdragon' => '1wuusyy', 'pokedex/pokedexelectric' => '1bjdiwi', 'pokedex/pokedexfairy' => 'v85wrv', 'pokedex/pokedexfighting' => 'okhknu',
+		'pokedex/pokedexfire' => '19y7jfe', 'pokedex/pokedexflying' => 'z9qil6', 'pokedex/pokedexghost' => '1vowcjk', 'pokedex/pokedexgrass' => '1d7dhin', 'pokedex/pokedexground' => 'qumo50',
+		'pokedex/pokedexice' => 'pel409', 'pokedex/pokedexnormal' => 'k45cfg', 'pokedex/pokedexpoison' => '13uutbx', 'pokedex/pokedexpsychic' => '1b8kd2p', 'pokedex/pokedexrock' => 'sbpm12',
+		'pokedex/pokedexshadow' => 'spj1pf', 'pokedex/pokedexsteel' => 'k8kab4', 'pokedex/pokedexwater' => '1vu7obi', 'riftdex/typedark' => 'uaiivb', 'riftdex/typedragon' => '76c7r9',
+		'riftdex/typeelectric' => '1j9c33a', 'riftdex/typefairy' => '8pggc4', 'riftdex/typefighting' => 'ungdkj', 'riftdex/typefire' => '7o7xga', 'riftdex/typeghost' => '1n2566l',
+		'riftdex/typegrass' => '1fuk4bz', 'riftdex/typeground' => 'ifvfcw', 'riftdex/typeice' => '1cv44uq', 'riftdex/typepoison' => 'g395za', 'riftdex/typepsychic' => '1f1axmy',
+		'riftdex/typerock' => '7m0og4', 'riftdex/typesteel' => '1ezjkuy', 'riftdex/typewater' => 'xlyx4p', 'party/statusburn' => 'vtvaej', 'party/statusfainted' => 'uhau7q',
+		'party/statusfrozen' => '4cwgkp', 'party/statuspoison' => 'ar6i2b', 'party/statussleep' => 'txh10p', 'battle/battlestatusesburn' => '1grq056', 'battle/battlestatusesdburn' => '67jim0',
+		'battle/battlestatusesdfrozen' => 'n1nopi', 'battle/battlestatusesdpoison' => '1xb6frg', 'battle/battlestatusesdsleep' => '1kteuzh', 'battle/battlestatusesfrozen' => '1ugfnlu', 'battle/battlestatusespoison' => '1rk75om',
+		'battle/battlestatusessleep' => 'v97nwh',
+	}.freeze
+
+	def self.rows(char, font)
+		case font
+		when :bar, :tiny, :short, :lean
+			code = (font == :bar ? BAR : TINY)[char]
+			w = code[0].to_i
+			lines = code[1..].each_char.map { |c| c.to_i(32).to_s(2).rjust(w, '0').tr('01', '.#') }
+			font == :short ? lines.values_at(0, 1, 3, 4, 5) : font == :lean ? lines.values_at(0, 1, 1, 2, 3, 4, 4, 5) : lines
+		else
+			lines = RetrodexRejuvArt::LETTERS[char]
+			font == :low ? lines.values_at(0, 1, 3, 4, 6, 7) : lines
+		end
+	end
+
+	def self.wide(str, font, gap: 1, bold: false)
+		str.each_char.sum { |c| rows(c, font)[0].length + gap + (bold ? 1 : 0) } - gap
+	end
+
+	# align: 0 from x, 1 around x, 2 up to x. shade: right and below, like the game's.
+	def self.write(b, str, x, y, ink, font, shade: nil, bold: false, gap: 1, align: 0)
+		x -= wide(str, font, gap: gap, bold: bold) * align / 2 * 2
+		spots = []
+		str.each_char do |c|
+			lines = rows(c, font)
+			lines.each_with_index { |row, j| row.each_char.with_index { |p, i| spots << [x + i * 2, y + j * 2] if p == '#' } }
+			x += (lines[0].length + gap + (bold ? 1 : 0)) * 2
+		end
+		w = bold ? 4 : 2
+		spots.each { |a, o| b.fill_rect(a, o, w + 2, 4, shade) } if shade
+		spots.each { |a, o| b.fill_rect(a, o, w, 2, ink) }
+	end
+
+	# Each row takes the colour it has at the column "from".
+	def self.rub(b, x, y, w, h, from)
+		h.times { |j| b.fill_rect(x, y + j, w, 1, b.get_pixel(from, y + j)) }
+	end
+
+	def self.lit?(b, x, y)
+		c = b.get_pixel(x, y)
+		c.alpha > 60 && c.red + c.green + c.blue > 560
+	end
+
+	def self.at?(b, x, y, lines, dark: false)
+		return false if b.width < x + lines[0].length * 2 || b.height < y + lines.length * 2
+		lines.each_with_index.all? { |row, j| row.each_char.with_index.all? { |p, i| lit?(b, x + i * 2, y + j * 2) == ((p == '#') ^ dark) } }
+	end
+
+	def self.mask(b)
+		Zlib.crc32((0...b.height / 2).map { |j| (0...b.width / 2).map { |i| c = b.get_pixel(i * 2, j * 2); c.alpha > 60 && [c.red, c.green, c.blue].min > 239 ? '#' : '.' }.join }.join).to_s(36)
+	end
+
+	def self.type(b, name, word)
+		big = name.include?('pokedex/')
+		small = name.include?('riftdex/')
+		big ? rub(b, 8, 6, 80, 20, 4) : small ? rub(b, 6, 6, 48, 14, 4) : rub(b, 2, 6, 60, 16, 0)
+		grey = small ? nil : Color.new(120, 120, 116)
+		word = SHORT.fetch(word, word) if small
+		bold = big && wide(word, :tall, bold: true) <= 42
+		font = wide(word, :tall, bold: bold) <= (big ? 42 : small ? 24 : 30) ? :tall : :lean
+		write(b, word, b.width / 2, big ? 8 : small ? 5 : 6, WHITE, font, shade: grey, bold: bold, align: 1)
+	end
+
+	def self.status(b, name, word)
+		if name.include?('battle/')
+			ink = nil
+			(0...16).step(2) { |j| (0...48).step(2) { |i| c = b.get_pixel(i, j); ink = c if c.alpha > 0 && (ink.nil? || c.alpha > ink.alpha) } }
+			return unless ink
+			b.fill_rect(b.rect, Color.new(255, 255, 255, 0))
+			write(b, word, 24, 0, ink, :tall, gap: 2, align: 1)
+		else
+			rub(b, 8, 2, 28, 12, 6)
+			write(b, word, 22, 2, WHITE, :low, align: 1)
+		end
+	end
+
+	def self.known(b, name)
+		return unless RetrodexRejuv.italian?
+		kind = name[/(?:type|pokedex|battlestatusesd?|status)([a-z]+)\z/, 1] or return
+		return unless SEEN[name] && SEEN[name] == mask(b)
+		name =~ /status/ ? status(b, name, STATUSES[kind]) : type(b, name, TYPES[kind])
+	end
+
+	# EXIT and its button, on every screen with the bar at the top.
+	def self.leave(b)
+		return unless at?(b, 424, 8, EXIT)
+		if RetrodexRejuv.italian?
+			rub(b, 420, 8, 44, 10, 418)
+			write(b, 'ESCI', 462, 8, WHITE, :bar, align: 2)
+		end
+		return if RetrodexControls.keyboard?
+		b.fill_rect(472, 6, 10, 14, b.get_pixel(476, 6))
+		write(b, 'B', 474, 8, DARK, :bar)
+	end
+
+	def self.key(b, x, y, letter, paper, ink = DARK)
+		b.fill_rect(x, y, 10, 10, paper)
+		write(b, letter, x + (BAR[letter][0] == '4' ? 2 : 0), y, ink, :bar)
+	end
+
+	# The two buttons that change map, L and R.
+	def self.sides(b, x, y)
+		return unless at?(b, x, y, QUEUE, dark: true)
+		return if RetrodexControls.keyboard?
+		ink = b.get_pixel(x, y)
+		paper = b.get_pixel(x + 10, y)
+		[['L', x], ['R', x + 36]].each { |c, at| b.fill_rect(at, y, 10, 12, paper); write(b, c, at + 2, y, ink, :bar) }
+	end
+
+	def self.maps(b, left)
+		seen = at?(b, left + 80, 8, ['##.##..###'])
+		sides(b, left + 12, 8)
+		return unless seen && RetrodexRejuv.italian?
+		rub(b, left + 80, 8, 98, 10, left + 78)
+		write(b, 'MAPPE', left + 80, 8, WHITE, :bar)
+	end
+
+	def self.dex(b)
+		return unless at?(b, 176, 338, ['###.#.###'])
+		italian = RetrodexRejuv.italian?
+		phone = !RetrodexControls.keyboard?
+		sides(b, 58, 344)
+		return unless italian || phone
+		rub(b, 172, 338, 98, 24, 170)
+		pale = Color.new(223, 224, 225)
+		write(b, "#{phone ? 'SEL' : 'A'}:A-Z", 176, 338, pale, :short)
+		write(b, "#{phone ? 'Y' : 'S'}:#{italian ? 'NUMERO' : 'NUM.'}", 176, 352, pale, :short)
+		if italian
+			rub(b, 400, 344, 72, 10, 398)
+			write(b, 'CERCA', 470, 344, pale, :bar, align: 2)
+		end
+		key(b, 486, 344, 'X', b.get_pixel(484, 350), Color.new(41, 45, 46)) if phone
+	end
+
+	# The notes of a field and of its overlay, one button to go from one to the other.
+	def self.field(b, over)
+		return unless at?(b, 396, 8, ['.....', '.###.'])
+		if over && RetrodexRejuv.italian?
+			rub(b, 336, 8, 52, 10, 330)
+			write(b, 'CAMPO', 386, 8, WHITE, :bar, align: 2)
+		end
+		key(b, 396, 8, 'X', b.get_pixel(402, 6)) unless RetrodexControls.keyboard?
+	end
+
+	def self.sort(b)
+		return unless at?(b, 4, 162, ['###.###.###.###', '#...#.#.#.#..#.'])
+		italian = RetrodexRejuv.italian?
+		phone = !RetrodexControls.keyboard?
+		return unless italian || phone
+		rub(b, 4, 160, 180, 14, 2)
+		write(b, italian ? (phone ? 'ORDINA SEL:NOME/X:TIPO' : 'A:NOME/Z:TIPO/S:NUM.') : 'SORT: SEL:NAME/X:TYPE', 4, 162, WHITE, :tiny)
+	end
+
+	def self.heal(b)
+		return unless at?(b, 14, 14, ['#..#', '####']) || at?(b, 124, 14, ['#...#'])
+		if RetrodexRejuv.italian?
+			rub(b, 14, 10, 84, 16, 12)
+			RetrodexRejuvArt.line(b, [['Autocura', WHITE]], 56, 3, 27, max: 84, shade: Color.new(20, 20, 20), bottom: 28)
+		end
+		return if RetrodexControls.keyboard?
+		b.fill_rect(118, 10, 16, 16, b.get_pixel(116, 8))
+		write(b, 'L', 122, 10, WHITE, :tall)
+	end
+
+	def self.back(b)
+		return unless at?(b, 440, 6, BACK)
+		if RetrodexRejuv.italian?
+			ink = b.get_pixel(440, 6)
+			RetrodexRejuvArt.cover(b, 438, 5, 60, 18)
+			write(b, 'ESCI', 440, 6, ink, :tall, bold: true)
+		end
+		return if RetrodexControls.keyboard?
+		b.fill_rect(414, 8, 16, 16, b.get_pixel(422, 6))
+		write(b, 'B', 418, 8, Color.new(56, 88, 152), :tall)
+	end
+
+	# HP and EXP beside a bar; paper is a place with nothing written.
+	def self.points(b, x, y, seen, word, paper)
+		return unless RetrodexRejuv.italian? && at?(b, x, y, seen)
+		ink = b.get_pixel(x, y)
+		w = seen[0].length * 2
+		b.fill_rect(x, y, w, seen.length * 2, b.get_pixel(*paper))
+		if seen.length == 4
+			['####..###', '#..#.##..', '####...##', '#....###.'].each_with_index { |row, j| row.each_char.with_index { |p, i| b.fill_rect(x + i * 2, y + j * 2, 2, 2, ink) if p == '#' } }
+		else
+			write(b, word, x + w / 2, y, ink, :bar, gap: 2, align: 1)
+		end
+	end
+
+	def self.card(b)
+		return unless RetrodexRejuv.italian? && b.get_pixel(76, 36).alpha == 0 && b.get_pixel(66, 40).alpha == 0
+		RetrodexRejuvArt.cover(b, 58, 32, 180, 28)
+		write(b, 'TESSERA', 146, 36, Color.new(0, 0, 0, 0), :tall, shade: Color.new(40, 76, 168), bold: true, gap: 2, align: 1)
+	end
+
+	OWN = {
+		'regionmap/mapoverlay' => ->(b) { maps(b, 224) }, 'regionmap/mapchangecontrols' => ->(b) { maps(b, 0) },
+		'pokedex/pokedexbg' => ->(b) { dex(b) }, 'party/autohealicon' => ->(b) { heal(b) },
+		'party/partyhp' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) }, 'party/partyhpfnt' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) },
+		'summary/summary3' => ->(b) { points(b, 332, 108, ['##.##.#####', '##.##.##.##', '#####.#####'] + ['##.##.##...'] * 2, 'PS', [344, 106]) },
+		'summary/summary1' => ->(b) { points(b, 322, 370, ['#####.##.##.#####', '##....#####.##.##'] + ['####...###..#####', '##....#####.##...', '#####.##.##.##...'], 'ESP', [316, 370]) },
+		'pokegear/barfield' => ->(b) { field(b, false) }, 'pokegear/baroverlay' => ->(b) { field(b, true) },
+		'achievements/achievementsbg' => ->(b) { back(b) }, 'trainer card/trainercard' => ->(b) { card(b) },
+	}.freeze
+
+	def self.draw(b, name)
+		leave(b) if b.width == 512
+		return sort(b) if name.start_with?('bag/')
+		OWN[name] ? OWN[name].call(b) : known(b, name)
+	end
+
+	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary[13]|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\', '/')) }
+	end
 end
 # Sentences that the Italian patch leaves in English. Each line is a code, made
 # from the original sentence, and our Italian: the patch's own translation, when
@@ -7920,6 +8205,43 @@ module RetrodexRejuvWords
 0m1nznh2sgxlb Vuoi cambiare set?
 21uoehupadzvj Vuoi continuare a guardare gli ologrammi?
 0yhzzsfaagoc2 (automatico)
+1uh17e5nxuwk4 Piedi Stanchi
+2g09rovr7vuoq Cammina per il mondo.
+1byrc2zta2rer Prendili Tutti
+0m1a8m1azwcqx Cattura Pok~e9mon.
+2nv3ohq4s0yzu Di Corsa nell'Erba Alta
+0jzuomkxv8smw Incontra Pok~e9mon.
+2pspblif72atz Una Lotta al Giorno
+1qq7fk9413xon Affronta lotte con Allenatori.
+1nycvear2bsno Gli Strumenti Servono
+29yit983b67b1 Usa strumenti.
+27c1k9iba2ljq Fare Provviste
+04t7ocddo7cx4 Compra strumenti.
+3ucmqkj6uo3yf Venditore
+3ruaerwujj3hz Vendi strumenti.
+1t719cuk7wi87 Cacciatore di Tesori
+05mcbixe0rjd8 Trova strumenti nelle Ball a terra.
+3n7kngvyujigw Lotta Feroce
+04aeysrjsdm2w Usa mosse in lotta.
+2cs7cd0n2j1ms Manutenzione in Lotta
+059uk2umrd8qe Usa strumenti in lotta.
+1ig9u6r7e8uy8 Istinto da Cacciatore
+02tlgcz0u0cwd Cattura Pok~e9mon cromatici.
+057uu8owo3b6r Baby Boom
+0cvtytnrfazzo Fai schiudere uova.
+1wbkark7tc54l Sforzi Fruttuosi
+2yjr7svmzhib9 Fai evolvere Pok~e9mon.
+1aaoolp5859ta ~c8 una pietra, Luigi
+1eqo4ccgj7krj Fai evolvere Pok~e9mon con una pietra evolutiva.
+3bdv6mb8gdr2d Spazzino
+27gjdu7mhg2dh Raccogli strumenti con Raccolta.
+2x8nmrthr63bd L'Amicizia ~e8 Magica
+1ljsu5h977cd4 Raggiungi l'amicizia massima (255) con Pok~e9mon.
+2pqjzifvh57oi Obiettivo raggiunto!
+2bc801b7esudx PA ottenuti
+1iib4gijaws7t Regione di Aevium
+01cyxq25n4t33 Regione di Aevium (Passato)
+3pqumjxzhfrim Nessun Segnale
 TEXT
 	def self.code(text)
 		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')

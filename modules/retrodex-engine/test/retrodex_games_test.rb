@@ -1521,6 +1521,36 @@ class RetrodexGamesTest < Minitest::Test
     words.instance_variable_set(:@table, nil)
   end
 
+  # Every word of the menus' pictures has its letters and fits its place.
+  def test_rejuv_bars
+    bars = RetrodexRejuvBars
+    bars::TYPES.each do |kind, word|
+      assert bars.wide(word, :lean) <= 32, word
+      assert bars.wide(word, :tall) <= 42 || bars.wide(word, :lean) <= 42, word
+      assert bars.wide(bars::SHORT.fetch(word, word), :lean) <= 24, word if bars::SEEN["riftdex/type#{kind}"]
+    end
+    bars::STATUSES.each_value { |word| assert bars.wide(word, :low) <= 14, word }
+    %w[ESCI MAPPE CERCA CAMPO B X L R PS ESP].each { |word| assert bars.wide(word, :bar) <= 30, word }
+    ['ORDINA SEL:NOME/X:TIPO', 'A:NOME/Z:TIPO/S:NUM.', 'SORT: SEL:NAME/X:TYPE'].each { |word| assert bars.wide(word, :tiny) <= 90, word }
+    bars::SEEN.each_key do |name|
+      assert name =~ /\A(?:icons|riftdex|pokedex|party|battle)\//, name
+      assert "Graphics/#{'Pictures/' unless name.start_with?('icons')}#{name}" =~ bars::PICTURES, name
+      assert_equal name, $1
+    end
+    assert_nil "Graphics/Pictures/Bag/bag1" =~ bars::PICTURES
+  end
+
+  # An achievement reached: three lines, numbers kept.
+  def test_rejuv_achievement
+    rejuv = RetrodexRejuv
+    keep = %i[italian? speak].to_h { |m| [m, rejuv.method(m)] }
+    rejuv.define_singleton_method(:italian?) { true }
+    rejuv.define_singleton_method(:speak) { |t| "<#{t}>" }
+    assert_equal "<Wow!>\n<Long Walk> (Livello 3)\n<Points>: 12", rejuv.reached("Wow!\nLong Walk (Level 3)\nPoints: 12")
+  ensure
+    keep.each { |m, f| rejuv.define_singleton_method(m, f) }
+  end
+
   # A choice inside a message: the name alone is translated, by the patch in
   # any of its lists or by us; its price and level stay.
   def test_rejuv_choices
