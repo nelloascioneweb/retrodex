@@ -1,0 +1,99 @@
+diff --git a/cmake/FetchDependencies.cmake b/cmake/FetchDependencies.cmake
+index 0cefaadc..795ca974 100644
+--- a/cmake/FetchDependencies.cmake
++++ b/cmake/FetchDependencies.cmake
+@@ -86,6 +86,7 @@ if (${CMAKE_MAJOR_VERSION} VERSION_GREATER_EQUAL 4)
+     set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+ endif ()
+ FetchContent_MakeAvailable(melonDS libretro-common embed-binaries glm zlib libslirp pntr fmt yamc span-lite date)
++include("${CMAKE_CURRENT_LIST_DIR}/RetrodexMelonDS.cmake")
+ 
+ if (TRACY_ENABLE)
+     set(BUILD_SHARED_LIBS OFF)
+diff --git a/cmake/RetrodexMelonDS.cmake b/cmake/RetrodexMelonDS.cmake
+new file mode 100644
+index 00000000..c11f2e55
+--- /dev/null
++++ b/cmake/RetrodexMelonDS.cmake
+@@ -0,0 +1,57 @@
++# Retrodex: corrections to melonDS itself, which is fetched while configuring.
++# Runs again at every configure: a correction already there is left alone, and
++# one that no longer fits stops the build.
++function(retrodex_correct file before after)
++    file(READ "${file}" text)
++    string(FIND "${text}" "${after}" done)
++    if (NOT done EQUAL -1)
++        return()
++    endif ()
++    string(FIND "${text}" "${before}" at)
++    if (at EQUAL -1)
++        message(FATAL_ERROR "Retrodex: the correction of ${file} does not fit this melonDS")
++    endif ()
++    string(REPLACE "${before}" "${after}" text "${text}")
++    file(WRITE "${file}" "${text}")
++endfunction()
++
++# A hack with a game code of its own is in no list, and got the 8 KB EEPROM of
++# small games: a Pokémon game then says "saved" and nothing is written. Games
++# this large are given the 512 KB flash of the Pokémon games instead.
++retrodex_correct("${melonds_SOURCE_DIR}/src/NDSCart.cpp"
++[[            romparams.SaveMemType = 2; // assume EEPROM 64k (TODO FIXME)]]
++[[            romparams.SaveMemType = cartromsize >= 64 * 1024 * 1024 ? 6 : 2; // Retrodex: FLASH 512 KB, or EEPROM 64k]])
++
++# A state made before that correction holds the 8 KB: the flash keeps its size,
++# or the addresses of the next save would wrap around.
++# The game goes on from there, but believes it has already saved once: Pokémon
++# Platinum then writes only a part, until something in the PC boxes changes.
++retrodex_correct("${melonds_SOURCE_DIR}/src/NDSCart/CartRetail.cpp"
++[[    file->Var32(&SRAMLength);
++    if (SRAMLength != oldlen)
++    {]]
++[[    file->Var32(&SRAMLength);
++    u32 statelen = SRAMLength;
++    if (!file->Saving && SRAMType == 3 && statelen == 8192 && oldlen > statelen)
++    {
++        // Retrodex: nothing the game wrote ever got into those 8 KB.
++        SRAMLength = oldlen;
++        auto unused = std::make_unique<u8[]>(statelen);
++        file->VarArray(unused.get(), statelen);
++        statelen = 0;
++    }
++    else if (SRAMLength != oldlen)
++    {]])
++retrodex_correct("${melonds_SOURCE_DIR}/src/NDSCart/CartRetail.cpp"
++[[    if (SRAMLength)
++    {
++        file->VarArray(SRAM.get(), SRAMLength);
++    }
++
++    // SPI status shito]]
++[[    if (statelen)
++    {
++        file->VarArray(SRAM.get(), SRAMLength);
++    }
++
++    // SPI status shito]])
+diff --git a/src/libretro/core/core.cpp b/src/libretro/core/core.cpp
+index df32f077..b9591449 100644
+--- a/src/libretro/core/core.cpp
++++ b/src/libretro/core/core.cpp
+@@ -1065,7 +1065,9 @@ bool MelonDsDs::CoreState::Unserialize(std::span<const std::byte> data) noexcept
+         _savestateSize = SerializeSize();
+     }
+ 
+-    if (data.size() != _savestateSize) {
++    // Retrodex: made before cmake/RetrodexMelonDS.cmake, with an 8 KB EEPROM in place of the 512 KB flash.
++    const bool smallSave = Console->GetNDSSaveLength() == 512 * 1024 && data.size() + (512 - 8) * 1024 == *_savestateSize;
++    if (data.size() != _savestateSize && !smallSave) {
+         retro::error("Expected to load a {}-byte savestate, got {} bytes", *_savestateSize, data.size());
+         return false;
+     }
+@@ -1094,7 +1096,7 @@ bool MelonDsDs::CoreState::Unserialize(std::span<const std::byte> data) noexcept
+         return false;
+     }
+ 
+-    if (data.size() != *_savestateSize) {
++    if (data.size() != *_savestateSize && !smallSave) {
+         retro::error("Expected a {}-byte savestate, got one of {} bytes", *_savestateSize, data.size());
+         retro::set_error_message("Can't load this savestate, most likely the ROM or the core is wrong.");
+         return false;
