@@ -1,0 +1,68 @@
+diff --git a/src/platform/libretro/libretro.c b/src/platform/libretro/libretro.c
+index db7f003..40ee4eb 100644
+--- a/src/platform/libretro/libretro.c
++++ b/src/platform/libretro/libretro.c
+@@ -22,6 +22,7 @@
+ #ifdef M_CORE_GBA
+ #include <mgba/gba/core.h>
+ #include <mgba/gba/interface.h>
++#include <mgba/internal/gba/cheats.h>
+ #include <mgba/internal/gba/gba.h>
+ #endif
+ #include <mgba-util/memory.h>
+@@ -1051,21 +1052,47 @@ bool retro_unserialize(const void* data, size_t size) {
+ 	return success;
+ }
+ 
++// Clearing the device only frees the sets: what they changed in the game (ROM
++// patches, the breakpoint of a master code) would stay, and the game would stop
++// at a breakpoint that belongs to nobody. Each set is turned off and taken out first.
+ void retro_cheat_reset(void) {
+-	mCheatDeviceClear(core->cheatDevice(core));
++	struct mCheatDevice* device = core->cheatDevice(core);
++	while (mCheatSetsSize(&device->cheats)) {
++		struct mCheatSet* set = *mCheatSetsGetPointer(&device->cheats, mCheatSetsSize(&device->cheats) - 1);
++		set->enabled = false;
++		mCheatRefresh(device, set);
++		mCheatRemoveSet(device, set);
++		mCheatSetDeinit(set);
++	}
+ }
+ 
++// Every cheat is a set of its own: the kind of its codes is found from its first
++// line, and must not be the one of the cheat before.
+ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
+ 	UNUSED(index);
+-	UNUSED(enabled);
++	if (!enabled) {
++		return;
++	}
+ 	struct mCheatDevice* device = core->cheatDevice(core);
+-	struct mCheatSet* cheatSet = NULL;
+-	if (mCheatSetsSize(&device->cheats)) {
+-		cheatSet = *mCheatSetsGetPointer(&device->cheats, 0);
+-	} else {
+-		cheatSet = device->createSet(device, NULL);
+-		mCheatAddSet(device, cheatSet);
++	struct mCheatSet* cheatSet = device->createSet(device, NULL);
++#ifdef M_CORE_GBA
++	// The codes after a CodeBreaker "9" line are encrypted with it, also in other cheats.
++	if (core->platform(core) == mPLATFORM_GBA) {
++		size_t s;
++		for (s = mCheatSetsSize(&device->cheats); s > 0; --s) {
++			struct GBACheatSet* other = (struct GBACheatSet*) *mCheatSetsGetPointer(&device->cheats, s - 1);
++			if (other->cbMaster) {
++				struct GBACheatSet* set = (struct GBACheatSet*) cheatSet;
++				set->cbRngState = other->cbRngState;
++				set->cbMaster = other->cbMaster;
++				memcpy(set->cbSeeds, other->cbSeeds, sizeof(set->cbSeeds));
++				memcpy(set->cbTable, other->cbTable, sizeof(set->cbTable));
++				break;
++			}
++		}
+ 	}
++#endif
++	mCheatAddSet(device, cheatSet);
+ // Convert the super wonky unportable libretro format to something normal
+ #ifdef M_CORE_GBA
+ 	if (core->platform(core) == mPLATFORM_GBA) {

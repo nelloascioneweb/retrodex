@@ -2,7 +2,7 @@
 # Tries the finished player with free test programs: play, save, save states,
 # going on from where the player left, touch screen, patches.
 #   try.sh PLAYER ROMS WORK
-# ROMS holds slow-save.gba (slow-save.s), flash-bank.gba (flash-bank.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
+# ROMS holds slow-save.gba (slow-save.s), flash-bank.gba (flash-bank.s), cheats.gba (cheats.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
 # (engine/ios/test/handheld/ds) with a.xdelta, which adds "hello world" to it. The pictures stay in WORK.
 set -euo pipefail
 player=$1 roms=$2 work=$3
@@ -129,6 +129,43 @@ play panel-ds nds RetrodexDS.nds "size 1100 620;wait 60;key F1;wait 5;shot $work
 play panel-pad gba hello.gba "wait 60;pad on;wait 20;key F1;wait 5;shot $work/panel-pad.png;key F1;wait 5;key F1;wait 5;shot $work/panel-pad-again.png;quit"
 different panel-pad panel panel-small
 play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
+
+# Cheats: cheats.gba writes in its save the money (100) and the price (17) it sees. One that was
+# left on is on from the start; the first one turned on from the menu asks, and makes a copy of the save.
+sees() { python3 -c 'import sys; b = open(sys.argv[1], "rb").read(); print(b[0], b[1])' "$work/sàve ñ gba-cheats/game.sav"; }
+list="$work/gàme/cheats.txt"
+printf 'retrodex-cheats 1\n- Money é\n82000000 00FF\n- Price\n60000188 00000022\n' >"$list"
+play cheats-1 gba cheats.gba "wait 60;key Escape;wait 5;shot $work/cheats-menu.png;quit"
+[ "$(sees)" = "100 17" ] || fail "cheats that are off: $(sees)"
+open="key Escape;wait 5;key Down;key Down;key Down;key Down;key Return;wait 5"
+play cheats-2 gba cheats.gba "wait 60;$open;shot $work/cheats-off.png;key Return;wait 5;shot $work/cheats-warn.png;key Escape;wait 5;key Escape;key Escape;wait 20;quit"
+grep -q "^- Money" "$list" || fail "a cheat went on without the yes"
+play cheats-3 gba cheats.gba "wait 60;$open;key Down;key Return;wait 5;key Return;wait 5;shot $work/cheats-on.png;key Up;key Return;wait 5;key Escape;key Escape;wait 60;quit"
+[ "$(sees)" = "255 34" ] || fail "two cheats on: $(sees)"
+[ "$(head -n 1 "$list")" = "retrodex-cheats 1 ok" ] && [ "$(grep -c '^+ ' "$list")" -eq 2 ] || fail "the list of the cheats: $(cat "$list")"
+[ -s "$(ls "$work/còpie gba-cheats"/[0-9]*/game.sav | head -n 1)" ] || fail "no copy before the first cheat"
+play cheats-4 gba cheats.gba "wait 30;shot $work/cheats-start.png;wait 60;$open;key Down;key Return;wait 5;key Escape;key Escape;wait 60;quit"
+grep -q "cheats on: 2" "$work/cheats-4.log" || fail "the cheats did not stay on"
+[ "$(sees)" = "255 17" ] || fail "a cheat turned off leaves its mark: $(sees)"
+# More than fit in the window: the list follows the chosen one.
+{ echo "retrodex-cheats 1 ok"; for n in $(seq 40); do printf -- '- Cheat %s\n82000000 00FF\n' "$n"; done; } >"$list"
+play cheats-5 gba cheats.gba "wait 60;$open;shot $work/cheats-many.png;key Up;key Up;wait 5;shot $work/cheats-last.png;key Return;wait 5;quit"
+[ "$(grep -n '^+' "$list" | tail -n 1)" = "80:+ Cheat 40" ] || fail "the last of many cheats: $(grep -n '^+' "$list")"
+# DS: the program's upper screen turns yellow with the cheat, here in 400 equal lines.
+corner() { python3 -c '
+import struct, sys, zlib
+b = open(sys.argv[1], "rb").read(); at = 8; data = b""
+while at < len(b):
+    n = struct.unpack(">I", b[at:at + 4])[0]
+    if b[at + 4:at + 8] == b"IDAT": data += b[at + 8:at + 8 + n]
+    at += n + 12
+print(*("on" if c > 200 else "off" for c in zlib.decompress(data)[1:4]))' "$work/$1.png"; }
+{ printf 'retrodex-cheats 1 ok\n+ Yellow\n'; for n in $(seq 400); do echo "02300000 12345678"; done; } >"$list"
+rm -f "$work/sàve ñ nds-RetrodexDS/resume.state"
+play cheats-ds nds RetrodexDS.nds "size 512 768;wait 240;shot $work/cheats-ds-on.png;$open;key Return;wait 5;key Escape;key Escape;wait 60;shot $work/cheats-ds-off.png;quit"
+[ "$(corner cheats-ds-on)" = "on on off" ] || fail "the DS cheat does nothing: $(corner cheats-ds-on)"
+[ "$(corner cheats-ds-off)" = "off off off" ] || fail "the DS cheat does not turn off: $(corner cheats-ds-off)"
+rm "$list"
 
 # "Report a problem" in the menu: one line for the app, with the console and the ROM's name.
 play report gba hello.gba "wait 60;key Escape;wait 5;key Up;key Up;key Return;wait 10;shot $work/report.png;quit"

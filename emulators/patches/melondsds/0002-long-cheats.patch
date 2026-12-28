@@ -1,0 +1,44 @@
+diff --git a/src/libretro/core/core.cpp b/src/libretro/core/core.cpp
+index df32f07..8ce81a4 100644
+--- a/src/libretro/core/core.cpp
++++ b/src/libretro/core/core.cpp
+@@ -17,6 +17,7 @@
+ #include "core.hpp"
+ 
+ #include <array>
++#include <cctype>
+ #include <charconv>
+ #include <DSi.h>
+ 
+@@ -1224,7 +1225,18 @@ void MelonDsDs::CoreState::CheatSet(unsigned index, bool enabled, std::string_vi
+     if (!Console)
+         return;
+ 
+-    if (!regex_match(code.cbegin(), code.cend(), _cheatSyntax)) {
++    // Not a regex on the whole code: libstdc++ matches it with one call inside the other,
++    // and a code of a few hundred lines ran out of stack.
++    size_t digits = 0;
++    bool valid = true;
++    for (char c : code) {
++        if (std::isxdigit(static_cast<unsigned char>(c)))
++            ++digits;
++        else if (digits % 8 != 0 || !(c == '+' || c == '-' || std::isspace(static_cast<unsigned char>(c))))
++            valid = false;
++    }
++
++    if (!valid || digits == 0 || digits % 8 != 0) {
+         // If we're trying to activate this cheat code, but it's not valid...
+         retro::set_warn_message("Cheat #{} ({:.8}...) isn't valid, ignoring it.", index, code);
+         return;
+diff --git a/src/libretro/core/core.hpp b/src/libretro/core/core.hpp
+index bb52319..65146ea 100644
+--- a/src/libretro/core/core.hpp
++++ b/src/libretro/core/core.hpp
+@@ -183,7 +183,6 @@ namespace MelonDsDs {
+         bool _syncClock = false;
+         std::unique_ptr<error::ErrorScreen> _messageScreen = nullptr;
+         // TODO: Switch to compile time regular expressions (see https://compile-time.re)
+-        std::regex _cheatSyntax { "^\\s*[0-9A-Fa-f]{8}([+\\s-]*[0-9A-Fa-f]{8})*$", REGEX_OPTIONS };
+         std::regex _tokenSyntax { "[0-9A-Fa-f]{8}", REGEX_OPTIONS };
+         // This object is meant to be stored in a placement-new'd byte array,
+         // so having this flag lets us detect if the core has been initialized

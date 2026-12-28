@@ -12,6 +12,7 @@
 // and shown by a CADisplayLink on the main thread; sound goes through a ring
 // buffer to AVAudioEngine, whose fill level also paces the core.
 #import "RetrodexEmulator.h"
+#import "RetrodexCheats.h"
 #import "RetrodexEmuSpeed.h"
 #import "RetrodexGameLauncher.h"
 #import "RetrodexGamepad.h"
@@ -77,6 +78,7 @@ static NSString *T(NSString *key)
   dispatch_once(&once, ^{
     table = @{
       @"it": @{
+        @"cheatsTitle": @"Cheat", @"cheatsNone": @"Nessun cheat. Per aggiungerne uno torna alla Libreria: tocca ⋯ sul gioco e poi Cheat. La partita riprende da qui.", @"cheats": @"Cheat (accesi: %d)", @"cheatsOn": @"Cheat accesi: %d", @"cheatsNote": @"Per aggiungerne altri torna alla Libreria: il gioco riprende da qui.", @"cheatsBack": @"Torna al gioco", @"cheatsWarnTitle": @"Prima di accendere", @"cheatsWarn": @"Un cheat cambia il gioco mentre giochi: un codice sbagliato può bloccarlo o rovinare il salvataggio.\n\nRetrodex fa ora una copia del salvataggio: la trovi nella Libreria, in «Copie di sicurezza» del gioco.\n\nI codici scritti per il gioco originale possono non funzionare sulle hack.", @"cheatsWarnGo": @"Fai la copia e accendi", @"cheatsError": @"Cheat non cambiato: memoria piena?",
         @"speed": @"Velocità: %dx", @"speedTitle": @"Velocità di gioco", @"speedNormal": @"%dx (normale)",
         @"report": @"Segnala un problema", @"reported": @"Segnalazione salvata: verrà inviata quando torni alla Libreria.",
         @"continue": @"Continua", @"save": @"Salva stato", @"load": @"Carica stato",
@@ -100,6 +102,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria è piena. Vai alla schermata Home senza chiudere Retrodex, elimina qualcosa, poi torna qui e tocca Riprova.", @"menu": @"Menu",
       },
       @"en": @{
+        @"cheatsTitle": @"Cheats", @"cheatsNone": @"No cheats. To add one go back to the Library: tap ⋯ on the game, then Cheats. The game goes on from here.", @"cheats": @"Cheats (on: %d)", @"cheatsOn": @"Cheats on: %d", @"cheatsNote": @"To add more go back to the Library: the game goes on from here.", @"cheatsBack": @"Back to the game", @"cheatsWarnTitle": @"Before you turn it on", @"cheatsWarn": @"A cheat changes the game while you play: a wrong code can block it or ruin your save.\n\nRetrodex now makes a copy of your save: you find it in the Library, in the game's “Safety copies”.\n\nCodes written for the original game may not work on hacks of it.", @"cheatsWarnGo": @"Make the copy and turn it on", @"cheatsError": @"Cheat not changed: is the storage full?",
         @"speed": @"Speed: %dx", @"speedTitle": @"Game speed", @"speedNormal": @"%dx (normal)",
         @"report": @"Report a problem", @"reported": @"Report saved: it will be sent when you go back to the Library.",
         @"continue": @"Continue", @"save": @"Save state", @"load": @"Load state",
@@ -123,6 +126,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"The storage is full. Go to the Home screen without closing Retrodex, delete something, then come back here and tap Try again.", @"menu": @"Menu",
       },
       @"es": @{
+        @"cheatsTitle": @"Trucos", @"cheatsNone": @"Ningún truco. Para añadir uno vuelve a la Biblioteca: toca ⋯ en el juego y luego Trucos. La partida sigue desde aquí.", @"cheats": @"Trucos (activos: %d)", @"cheatsOn": @"Trucos activos: %d", @"cheatsNote": @"Para añadir más vuelve a la Biblioteca: el juego sigue desde aquí.", @"cheatsBack": @"Volver al juego", @"cheatsWarnTitle": @"Antes de activarlo", @"cheatsWarn": @"Un truco cambia el juego mientras juegas: un código equivocado puede bloquearlo o estropear la partida.\n\nRetrodex hace ahora una copia de la partida: la encuentras en la Biblioteca, en «Copias de seguridad» del juego.\n\nLos códigos del juego original pueden no funcionar en los hacks.", @"cheatsWarnGo": @"Hacer la copia y activarlo", @"cheatsError": @"Truco sin cambiar: ¿memoria llena?",
         @"speed": @"Velocidad: %dx", @"speedTitle": @"Velocidad del juego", @"speedNormal": @"%dx (normal)",
         @"report": @"Informar de un problema", @"reported": @"Informe guardado: se enviará cuando vuelvas a la Biblioteca.",
         @"continue": @"Continuar", @"save": @"Guardar estado", @"load": @"Cargar estado",
@@ -146,6 +150,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria está llena. Ve a la pantalla de inicio sin cerrar Retrodex, elimina algo, vuelve aquí y toca Reintentar.", @"menu": @"Menú",
       },
       @"fr": @{
+        @"cheatsTitle": @"Cheats", @"cheatsNone": @"Aucun cheat. Pour en ajouter un, retourne à la Bibliothèque : touche ⋯ sur le jeu, puis Cheats. La partie reprendra d’ici.", @"cheats": @"Cheats (activés : %d)", @"cheatsOn": @"Cheats activés : %d", @"cheatsNote": @"Pour en ajouter, retourne à la Bibliothèque : le jeu reprendra d'ici.", @"cheatsBack": @"Retour au jeu", @"cheatsWarnTitle": @"Avant de l'activer", @"cheatsWarn": @"Un cheat modifie le jeu pendant que tu joues : un mauvais code peut le bloquer ou abîmer ta sauvegarde.\n\nRetrodex fait maintenant une copie de la sauvegarde : tu la trouves dans la Bibliothèque, dans « Copies de sécurité » du jeu.\n\nLes codes du jeu original peuvent ne pas marcher sur les hacks.", @"cheatsWarnGo": @"Faire la copie et l'activer", @"cheatsError": @"Cheat non modifié : mémoire pleine ?",
         @"speed": @"Vitesse : %dx", @"speedTitle": @"Vitesse du jeu", @"speedNormal": @"%dx (normale)",
         @"report": @"Signaler un problème", @"reported": @"Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque.",
         @"continue": @"Continuer", @"save": @"Sauvegarder l'état", @"load": @"Charger un état",
@@ -224,6 +229,8 @@ struct Core {
   bool (*unserialize)(const void *, size_t);
   bool (*load_game)(const struct retro_game_info *);
   void (*unload_game)(void);
+  void (*cheat_reset)(void);
+  void (*cheat_set)(unsigned, bool, const char *);
   void *(*get_memory_data)(unsigned);
   size_t (*get_memory_size)(unsigned);
 };
@@ -539,6 +546,8 @@ static bool LoadCore(NSString *name, NSString **error)
   SYM(unserialize, retro_unserialize);
   SYM(load_game, retro_load_game);
   SYM(unload_game, retro_unload_game);
+  SYM(cheat_reset, retro_cheat_reset);
+  SYM(cheat_set, retro_cheat_set);
   SYM(get_memory_data, retro_get_memory_data);
   SYM(get_memory_size, retro_get_memory_size);
 #undef SYM
@@ -590,21 +599,44 @@ static bool gNotSaved = false; // core thread only
 
 /// Before a quick state brings back an older save: the current one is kept
 /// among the safety copies of the game (RetrodexCloudSaves.swift).
-static void KeepCartridgeCopy(NSString *saveDir)
+/// NO when there is a save and it could not be copied.
+static BOOL KeepCartridgeCopy(NSString *saveDir)
 {
   NSFileManager *fm = NSFileManager.defaultManager;
   NSString *save = [saveDir stringByAppendingPathComponent:kSramFile];
   if (![fm fileExistsAtPath:save])
-    return;
+    return YES;
   NSString *copies = [[[saveDir stringByDeletingLastPathComponent] stringByDeletingLastPathComponent]
       stringByAppendingPathComponent:[@"save-backups" stringByAppendingPathComponent:saveDir.lastPathComponent]];
   NSString *part = [copies stringByAppendingPathComponent:@"part"];
   [fm removeItemAtPath:part error:nil];
   [fm createDirectoryAtPath:part withIntermediateDirectories:YES attributes:nil error:nil];
   if (![fm copyItemAtPath:save toPath:[part stringByAppendingPathComponent:kSramFile] error:nil])
-    return;
+    return NO;
   long long now = (long long)(NSDate.date.timeIntervalSince1970 * 1000);
-  [fm moveItemAtPath:part toPath:[copies stringByAppendingPathComponent:@(now).stringValue] error:nil];
+  return [fm moveItemAtPath:part toPath:[copies stringByAppendingPathComponent:@(now).stringValue] error:nil];
+}
+
+// The player's cheats, in the game's folder (RetrodexCheats.h).
+static NSString *gCheatsFile;
+
+static retrodex::Cheats ReadCheats(void)
+{
+  NSString *text = gCheatsFile ? [NSString stringWithContentsOfFile:gCheatsFile encoding:NSUTF8StringEncoding error:nil] : nil;
+  return retrodex::Cheats::parse(text.UTF8String ?: "");
+}
+
+static NSString *CheatsTitle(const retrodex::Cheats &cheats)
+{
+  return cheats.on() ? [NSString stringWithFormat:T(@"cheats"), cheats.on()] : T(@"cheatsTitle");
+}
+
+/// Core thread only.
+static void ApplyCheatsOnCore(const retrodex::Cheats &cheats)
+{
+  if (!gCore.cheat_reset || !gCore.cheat_set) return;
+  cheats.apply(gCore.cheat_reset, gCore.cheat_set);
+  EmuLog(@"cheats on: %d", cheats.on());
 }
 
 /// Core thread only: writes game.sav when the core keeps the cartridge save
@@ -2081,6 +2113,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [menu addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:T(@"speed"), gSpeed.load()] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak pickSpeed];
   }]];
+  [menu addAction:[UIAlertAction actionWithTitle:CheatsTitle(ReadCheats()) style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [weak showCheats];
+  }]];
   if ([self currentMode] == RetrodexEmuModeDSLandscape) {
     [menu addAction:[UIAlertAction actionWithTitle:T(@"swap") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
       [weak swapScreens];
@@ -2112,6 +2147,70 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [self presentViewController:menu animated:YES completion:nil];
 }
 
+/// The player's cheats, to turn on and off: they are written in the Library. It stays open until "Back to the game".
+- (void)showCheats
+{
+  const retrodex::Cheats cheats = ReadCheats();
+  UIAlertController *list = [UIAlertController alertControllerWithTitle:CheatsTitle(cheats)
+                                                                message:T(cheats.list.empty() ? @"cheatsNone" : @"cheatsNote")
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+  __weak RetrodexEmuViewController *weak = self;
+  for (size_t i = 0; i < cheats.list.size(); i++) {
+    const BOOL on = cheats.list[i].on, ask = !on && !cheats.accepted;
+    NSString *name = [NSString stringWithFormat:@"%@ %@", on ? @"✓" : @"○", @(cheats.list[i].name.c_str()) ?: @""];
+    [list addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+      if (ask) [weak warnCheats:i];
+      else [weak turnCheat:i copyFirst:NO];
+    }]];
+  }
+  [list addAction:[UIAlertAction actionWithTitle:T(@"cheatsBack") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+    [weak closeMenu];
+  }]];
+  [self presentViewController:list animated:YES completion:nil];
+}
+
+/// Once for each game: what a cheat can do, and a copy of the save as it is.
+- (void)warnCheats:(size_t)index
+{
+  UIAlertController *ask = [UIAlertController alertControllerWithTitle:T(@"cheatsWarnTitle") message:T(@"cheatsWarn")
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+  __weak RetrodexEmuViewController *weak = self;
+  [ask addAction:[UIAlertAction actionWithTitle:T(@"cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+    [weak showCheats];
+  }]];
+  [ask addAction:[UIAlertAction actionWithTitle:T(@"cheatsWarnGo") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [weak turnCheat:index copyFirst:YES];
+  }]];
+  [self presentViewController:ask animated:YES completion:nil];
+}
+
+/// In the file first, then in the game; the list comes back with the change.
+- (void)turnCheat:(size_t)index copyFirst:(BOOL)copyFirst
+{
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    __block BOOL ok = NO;
+    RunOnCore(^{
+      retrodex::Cheats cheats = ReadCheats();
+      if (index >= cheats.list.size()) return;
+      if (copyFirst) {
+        if (!CartridgeWriting()) SaveSramOnCore();
+        if (!KeepCartridgeCopy(@(gSaveDir.c_str()))) return;
+        cheats.accepted = true;
+      }
+      cheats.list[index].on = !cheats.list[index].on;
+      NSData *text = [@(cheats.text().c_str()) dataUsingEncoding:NSUTF8StringEncoding];
+      if (![text writeToFile:gCheatsFile options:NSDataWritingAtomic error:nil]) return;
+      ApplyCheatsOnCore(cheats);
+      ok = YES;
+    });
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (ok) return [self showCheats];
+      [self toast:T(@"cheatsError") seconds:4];
+      [self closeMenu];
+    });
+  });
+}
+
 // "Report a problem", as in the RPG menu: the module saves it as a report of
 // the player (RetrodexInGameMenu), sent from the Library. What helps for a
 // GBA/DS game, never the ROM or the saves.
@@ -2128,6 +2227,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
                : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
     @"screens": self.placesScreens ? @(_ds.save().c_str()) : @"",
     @"speed": @(gSpeed.load()),
+    @"cheats_on": @(ReadCheats().on()),
     @"orientation": b.size.width > b.size.height ? @"landscape" : @"portrait",
     @"screen": [NSString stringWithFormat:@"%.0fx%.0f", b.size.width, b.size.height],
     @"fps": @(gFps),
@@ -2840,6 +2940,7 @@ static void CoreOptions(NSString *system)
   struct retro_game_info game = {};
   std::string path = rom.fileSystemRepresentation;
   gRomName = rom.lastPathComponent;
+  gCheatsFile = [rom.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"cheats.txt"];
   gRomBytes = (long long)[[NSFileManager.defaultManager attributesOfItemAtPath:rom error:nil] fileSize];
   game.path = path.c_str();
   if (!info.need_fullpath) {
@@ -2906,7 +3007,15 @@ static void CoreOptions(NSString *system)
     if (resume) RunOnCore(^{ if (gRunning.load() && gCore.unserialize) ok = gCore.unserialize(resume.bytes, resume.length); });
     gResumeChecked.store(true);
     if (resume) EmuLog(@"resume: %@", ok ? @"ok" : @"failed");
-    if (ok) dispatch_async(dispatch_get_main_queue(), ^{ [weakVc toast:T(@"resumed")]; });
+    // The cheats left on; the game says so, or it would seem broken by itself.
+    const retrodex::Cheats cheats = ReadCheats();
+    NSMutableArray<NSString *> *said = [NSMutableArray new];
+    if (ok) [said addObject:T(@"resumed")];
+    if (cheats.on()) {
+      RunOnCore(^{ if (gRunning.load()) ApplyCheatsOnCore(cheats); });
+      [said addObject:[NSString stringWithFormat:T(@"cheatsOn"), cheats.on()]];
+    }
+    if (said.count) dispatch_async(dispatch_get_main_queue(), ^{ [weakVc toast:[said componentsJoinedByString:@"\n"] seconds:cheats.on() ? 3 : 1.8]; });
   });
   return YES;
 }

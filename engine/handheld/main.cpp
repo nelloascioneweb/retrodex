@@ -45,6 +45,7 @@
 #include <windows.h>
 #endif
 
+#include "../../modules/retrodex-engine/ios/RetrodexCheats.h"
 #include "../../modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
 #include "../../modules/retrodex-engine/ios/RetrodexRomPatch.h"
 #include "../../modules/retrodex-engine/ios/libretro.h"
@@ -127,6 +128,8 @@ static struct {
   X(bool, unserialize, (const void *, size_t)) \
   X(bool, load_game, (const struct retro_game_info *)) \
   X(void, unload_game, (void)) \
+  X(void, cheat_reset, (void)) \
+  X(void, cheat_set, (unsigned, bool, const char *)) \
   X(void *, get_memory_data, (unsigned)) \
   X(size_t, get_memory_size, (unsigned))
 #define X(ret, name, args) ret(*name) args;
@@ -419,15 +422,37 @@ static void saveCartridge() {
 }
 
 /** Before a quick state brings back an older save: the current one becomes a safety copy of the app (desktop/src/saves.ts). */
-static void keepCopy() {
+static bool keepCopy() {
   std::vector<uint8_t> data;
-  if (gCopies.empty() || !readFile(sramFile(), data) || data.empty()) return;
+  if (gCopies.empty() || !readFile(sramFile(), data) || data.empty()) return true; // nothing to lose
   const auto now = std::chrono::system_clock::now().time_since_epoch();
   const std::filesystem::path dir = std::filesystem::u8path(gCopies);
   std::error_code e;
   std::filesystem::create_directories(dir / "part", e);
-  if (!writeFile((dir / "part" / "game.sav").u8string(), data.data(), data.size())) return;
+  if (!writeFile((dir / "part" / "game.sav").u8string(), data.data(), data.size())) return false;
   std::filesystem::rename(dir / "part", dir / std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now).count()), e);
+  return !e;
+}
+
+// ---- the cheats of the player, in the game's folder (RetrodexCheats.h)
+
+static string gCheatsFile;
+
+static retrodex::Cheats readCheats() {
+  std::vector<uint8_t> data;
+  readFile(gCheatsFile, data);
+  return retrodex::Cheats::parse(string(data.begin(), data.end()));
+}
+
+static bool writeCheats(const retrodex::Cheats &cheats) {
+  const string text = cheats.text();
+  return writeFile(gCheatsFile, text.data(), text.size());
+}
+
+/** Core thread. */
+static void applyCheats(const retrodex::Cheats &cheats) {
+  cheats.apply(core.cheat_reset, core.cheat_set);
+  say("cheats on: %d", cheats.on());
 }
 
 // A game takes seconds to write its save: a file copied half way through is a
@@ -790,6 +815,20 @@ static const char *t(const char *key) {
       {"today", {"oggi", "today", "hoy", "aujourd’hui"}},
       {"replaceTitle", {"Sostituire lo slot %d?", "Replace slot %d?", "¿Reemplazar la ranura %d?", "Remplacer l’emplacement %d ?"}},
       {"replace", {"Sostituisci", "Replace", "Reemplazar", "Remplacer"}},
+      {"cheats", {"Cheat (accesi: %d)", "Cheats (on: %d)", "Trucos (activos: %d)", "Cheats (activés : %d)"}},
+      {"cheatsNo", {"Cheat", "Cheats", "Trucos", "Cheats"}},
+      {"cheatsNone1", {"Nessun cheat. Per aggiungerne uno torna alla Libreria:", "No cheats. To add one go back to the Library:", "Ningún truco. Para añadir uno vuelve a la Biblioteca:", "Aucun cheat. Pour en ajouter un, retourne à la Bibliothèque :"}},
+      {"cheatsNone2", {"⋯ sul gioco, poi Cheat. La partita riprende da qui.", "⋯ on the game, then Cheats. You go on from here.", "⋯ en el juego y luego Trucos. Sigues desde aquí.", "⋯ sur le jeu, puis Cheats. Tu reprendras d’ici."}},
+      {"cheatsOn", {"Cheat accesi: %d", "Cheats on: %d", "Trucos activos: %d", "Cheats activés : %d"}},
+      {"cheatOn", {"Acceso", "On", "Activo", "Activé"}},
+      {"cheatOff", {"Spento", "Off", "Apagado", "Désactivé"}},
+      {"cheatsNote", {"Per aggiungerne torna alla Libreria: il gioco riprende da qui", "To add more go back to the Library: the game goes on from here", "Para añadir más vuelve a la Biblioteca: el juego sigue desde aquí", "Pour en ajouter, retourne à la Bibliothèque : le jeu reprendra d’ici"}},
+      {"cheatsWarnTitle", {"Prima di accendere", "Before you turn it on", "Antes de activarlo", "Avant de l’activer"}},
+      {"cheatsWarn1", {"Un cheat cambia il gioco: un codice sbagliato può rovinarlo.", "A cheat changes the game: a wrong code can ruin it.", "Un truco cambia el juego: un código equivocado puede estropearlo.", "Un cheat modifie le jeu : un mauvais code peut l’abîmer."}},
+      {"cheatsWarn2", {"Retrodex fa ora una copia del salvataggio, in «Copie di sicurezza».", "Retrodex now makes a copy of your save, in “Safety copies”.", "Retrodex hace ahora una copia de la partida, en «Copias de seguridad».", "Retrodex fait maintenant une copie de la sauvegarde, dans « Copies de sécurité »."}},
+      {"cheatsWarn3", {"I codici del gioco originale possono non andare su una hack.", "Codes for the original game may not work on a hack.", "Los códigos del juego original pueden no funcionar en un hack.", "Les codes du jeu original peuvent ne pas marcher sur un hack."}},
+      {"cheatsWarnGo", {"Fai la copia e accendi", "Make the copy and turn it on", "Hacer la copia y activarlo", "Faire la copie et l’activer"}},
+      {"cheatError", {"Cheat non cambiato: disco pieno?", "Cheat not changed: is the disk full?", "Truco sin cambiar: ¿disco lleno?", "Cheat non modifié : disque plein ?"}},
       {"cancel", {"Annulla", "Cancel", "Cancelar", "Annuler"}},
       {"restart", {"Riavvia il gioco", "Restart the game", "Reiniciar el juego", "Redémarrer le jeu"}},
       {"restartTitle", {"Riavviare il gioco?", "Restart the game?", "¿Reiniciar el juego?", "Redémarrer le jeu ?"}},
@@ -866,7 +905,7 @@ class Window {
   void finish(const std::atomic<bool> &done);
 
  private:
-  enum class Page { None, Main, Keys, Save, Load, Replace, Restart };
+  enum class Page { None, Main, Keys, Save, Load, Replace, Restart, Cheats, CheatsWarn };
   /** The keys over the game, which goes on: what each does, or only which button it is. */
   enum class Panel { None, Full, Small };
   struct Key {
@@ -881,6 +920,7 @@ class Window {
     int slot = 0;
     bool lastOfRow = false; // a card: the next one starts a row
     SDL_Rect box = {0, 0, 0, 0};
+    string value = ""; // a cheat: whether it is on, at the end of its row
   };
 
   SDL_Window *window = nullptr;
@@ -902,8 +942,11 @@ class Window {
   std::vector<Item> items;
   Slot slots[SLOTS + QUICKS + 1];
   bool canUndoLoad = false; // before-load.state is of this run
-  string toast;
+  string toast, toastNext;
   Uint32 toastUntil = 0;
+  retrodex::Cheats cheats;
+  int cheatWanted = 0;     // the one that waits behind the warning
+  int firstShown = 0;      // where a list longer than the window starts
   int stickX = 0, stickY = 0;
 
   // A script instead of a player, for the automatic trials: "wait 60;key c;shot a.png;quit".
@@ -931,9 +974,12 @@ class Window {
   void setLayout();
   void fullscreen();
   void changeSpeed();
+  void turnCheat(int index);
+  string cheatsTitle() const { return cheats.on() ? t("cheats", cheats.on()) : string(t("cheatsNo")); }
   void report();
   void say(const string &text, Uint32 ms = 2500) {
     toast = text;
+    toastNext.clear();
     toastUntil = SDL_GetTicks() + ms;
   }
   string stateFile(int slot) const {
@@ -966,6 +1012,7 @@ bool Window::askAgain() {
 }
 
 bool Window::open(bool resumed) {
+  cheats = readCheats();
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
   SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
@@ -1014,7 +1061,12 @@ bool Window::open(bool resumed) {
     }
   }
   openPad();
-  say(t(pad ? (resumed ? "resumedPad" : "hintPad") : (resumed ? "resumed" : "hint")), 5000);
+  const string hint = t(pad ? (resumed ? "resumedPad" : "hintPad") : (resumed ? "resumed" : "hint"));
+  // First of all why the game is not as it was made.
+  if (cheats.on()) {
+    say(t("cheatsOn", cheats.on()), 3000);
+    toastNext = hint;
+  } else say(hint, 5000);
   remind(6000);
   return true;
 }
@@ -1108,8 +1160,10 @@ void Window::draw() {
   if (page != Page::None) drawMenu();
   else drawPanel();
   if (!toast.empty() && page == Page::None) {
-    if (SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) toast.clear();
-    else {
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) {
+      toast.clear();
+      if (!toastNext.empty()) say(string(toastNext), 5000);
+    } else {
       int size = ui.unit(h, w);
       int tw = ui.width(toast, size) + size * 2;
       SDL_Rect r = {(w - tw) / 2, h - size * 4, tw, size * 5 / 2};
@@ -1149,7 +1203,7 @@ void Window::show(Page p) {
   page = p;
   if (p != Page::Keys) keysOnly = false;
   items.clear();
-  chosen = 0;
+  chosen = firstShown = 0;
   // Nothing stays pressed in the game while the menu is open.
   gKeys = 0;
   gPad = 0;
@@ -1170,6 +1224,8 @@ void Window::show(Page p) {
         changeSpeed();
         items[chosen].text = t("speed", gSpeed);
       }});
+      cheats = readCheats();
+      items.push_back({cheatsTitle(), [this] { show(Page::Cheats); }});
       if (ds() && layout != "top-bottom")
         items.push_back({t("swap"), [this] {
           swapped = !swapped;
@@ -1227,11 +1283,60 @@ void Window::show(Page p) {
       items.push_back({t("cancel"), cancel});
       chosen = 1;
       break;
+    case Page::Cheats:
+      for (size_t i = 0; i < cheats.list.size(); i++) {
+        Item it;
+        it.text = cheats.list[i].name;
+        it.value = t(cheats.list[i].on ? "cheatOn" : "cheatOff");
+        it.action = [this, i] {
+          if (cheats.accepted || cheats.list[i].on) return turnCheat((int)i);
+          cheatWanted = (int)i;
+          show(Page::CheatsWarn);
+        };
+        items.push_back(it);
+      }
+      items.push_back({t("back"), cancel});
+      break;
+    case Page::CheatsWarn:
+      items.push_back({t("cheatsWarnGo"), [this] {
+        const int index = cheatWanted;
+        bool ok = false;
+        onCore([&] {
+          if (!cartridgeWriting()) saveCartridge();
+          ok = keepCopy();
+        });
+        if (ok) cheats.accepted = true;
+        show(Page::Cheats);
+        chosen = index;
+        if (ok) turnCheat(index);
+        else {
+          show(Page::None);
+          say(t("cheatError"), 5000);
+        }
+      }});
+      items.push_back({t("cancel"), [this] {
+        show(Page::Cheats);
+        chosen = cheatWanted;
+      }});
+      break;
     case Page::Replace:
       items.push_back({t("replace"), [this] { saveState(replacing); }});
       items.push_back({t("cancel"), [this] { show(Page::Save); }});
       break;
   }
+}
+
+/** The page stays: on or off, in the file first and then in the game. */
+void Window::turnCheat(int index) {
+  retrodex::Cheat &cheat = cheats.list[index];
+  cheat.on = !cheat.on;
+  if (!writeCheats(cheats)) {
+    cheat.on = !cheat.on;
+    show(Page::None);
+    return say(t("cheatError"), 5000);
+  }
+  onCore([this] { applyCheats(cheats); });
+  items[index].value = t(cheat.on ? "cheatOn" : "cheatOff");
 }
 
 // "Report a problem": one line for the app, which saves it as a report of
@@ -1261,7 +1366,7 @@ void Window::report() {
                 ",\"layout\":" + jsonText(ds() ? layout : "single") + ",\"screens_swapped\":" + (swapped ? "true" : "false") +
                 ",\"fullscreen\":" + (full ? "true" : "false") + ",\"window\":" + jsonText(std::to_string(ww) + "x" + std::to_string(wh)) +
                 ",\"renderer\":" + jsonText(info.name ? info.name : "") + ",\"video_driver\":" + jsonText(SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "") +
-                ",\"fps\":" + std::to_string((double)gFps) + ",\"speed\":" + std::to_string((int)gSpeed) + "}";
+                ",\"fps\":" + std::to_string((double)gFps) + ",\"speed\":" + std::to_string((int)gSpeed) + ",\"cheats_on\":" + std::to_string(cheats.on()) + "}";
   puts(line.c_str());
   fflush(stdout);
 }
@@ -1292,7 +1397,7 @@ void Window::menuBack() {
     remind(3000);
     return show(Page::None);
   }
-  show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : Page::Main);
+  show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : page == Page::CheatsWarn ? Page::Cheats : Page::Main);
 }
 
 #ifdef __APPLE__
@@ -1398,10 +1503,12 @@ void Window::drawMenu() {
                        : page == Page::Replace ? t("replaceTitle", replacing)
                        : page == Page::Keys    ? string(t("keys"))
                        : page == Page::Restart ? string(t("restartTitle"))
+                       : page == Page::Cheats  ? cheatsTitle()
+                       : page == Page::CheatsWarn ? string(t("cheatsWarnTitle"))
                                                : gTitle;
   // Closer together when the window is low: the main menu is long.
   const int line = page == Page::Main ? std::min(u * 5 / 2, (h - u * 6) / (int)items.size() - u / 3) : u * 5 / 2;
-  int bw = std::min(w - u * 2, u * (cards ? 38 : 26));
+  int bw = std::min(w - u * 2, u * (cards || page == Page::CheatsWarn ? 38 : page == Page::Cheats ? 32 : 26));
 
   // The page has L and R in one row and ours at the end: it is all there is to read.
   std::vector<std::pair<string, string>> keys;
@@ -1420,13 +1527,21 @@ void Window::drawMenu() {
   const int gap = u * 2 / 3;
   const int cardW = (bw - u * 2 - gap * (SLOTS - 1)) / SLOTS;
   const int cardH = cardW * 2 / 3 + u * 4;
-  const bool note = page == Page::Restart;
+  std::vector<string> notes;
+  if (page == Page::Restart) notes = {t("restartBody"), t("restartBody2")};
+  if (page == Page::Cheats) notes = cheats.list.empty() ? std::vector<string>{t("cheatsNone1"), t("cheatsNone2")} : std::vector<string>{t("cheatsNote")};
+  if (page == Page::CheatsWarn) notes = {t("cheatsWarn1"), t("cheatsWarn2"), t("cheatsWarn3")};
+  const int noteH = notes.empty() ? 0 : u + (int)notes.size() * u * 3 / 2;
   // Closer together when the window is low: the DS has many.
   const int row = keys.empty() ? 0 : std::min(u * 2, (h - u * 9) / (int)keys.size());
-  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + (note ? u * 4 : 0) + u;
+  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + noteH + u;
   int cardRows = 0;
   for (const Item &it : items) cardRows += it.lastOfRow;
-  bh += cards ? cardRows * (cardH + gap) + line : (int)items.size() * (line + gap / 2);
+  // The cheats can be more than fit: the list follows the chosen one.
+  int shown = (int)items.size();
+  if (page == Page::Cheats) shown = std::max(1, std::min(shown, (h - bh) / (line + gap / 2)));
+  firstShown = std::max(chosen - shown + 1, std::min(firstShown, std::min(chosen, (int)items.size() - shown)));
+  bh += cards ? cardRows * (cardH + gap) + line : shown * (line + gap / 2);
   SDL_Rect box = {(w - bw) / 2, std::max(0, (h - bh) / 2), bw, bh};
   ui.panel(box, 0x1B1340, 0x5B3FD9);
   ui.text(title, w / 2, box.y + u * 2, u * 5 / 4, 0xFFFFFF, Ui::Center, bw - u * 2);
@@ -1437,15 +1552,20 @@ void Window::drawMenu() {
     y += row;
   }
   if (!keys.empty()) y += u;
-  if (note) {
-    ui.text(t("restartBody"), w / 2, y + u / 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
-    ui.text(t("restartBody2"), w / 2, y + u * 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
-    y += u * 4;
+  for (size_t i = 0; i < notes.size(); i++) ui.text(notes[i], w / 2, y + u / 2 + (int)i * u * 3 / 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
+  y += noteH;
+  if (shown < (int)items.size()) {
+    const int all = shown * (line + gap / 2) - gap / 2, n = (int)items.size();
+    ui.fill({box.x + bw - u * 3 / 4, y + all * firstShown / n, u / 4, all * shown / n}, 0x7A62F0);
   }
   int x = box.x + u;
   for (size_t i = 0; i < items.size(); i++) {
     Item &it = items[i];
     const bool now = (int)i == chosen;
+    if ((int)i < firstShown || (int)i >= firstShown + shown) {
+      it.box = {0, 0, 0, 0};
+      continue;
+    }
     if (it.slot) {
       const Slot &s = slots[it.slot];
       it.box = {x, y, cardW, cardH};
@@ -1469,7 +1589,13 @@ void Window::drawMenu() {
     } else {
       it.box = {box.x + u, y, bw - u * 2, line};
       ui.panel(it.box, now ? 0x5B3FD9 : 0x261B57, now ? 0x7CFFC4 : 0x261B57);
-      ui.text(it.text, w / 2, y + line / 2, u, 0xFFFFFF, Ui::Center, bw - u * 3);
+      if (it.value.empty()) ui.text(it.text, w / 2, y + line / 2, u, 0xFFFFFF, Ui::Center, bw - u * 3);
+      else {
+        const bool on = it.value == t("cheatOn");
+        const int wide = ui.width(it.value, u);
+        ui.text(it.text, it.box.x + u, y + line / 2, u, 0xFFFFFF, Ui::Left, it.box.w - wide - u * 3);
+        ui.text(it.value, it.box.x + it.box.w - u, y + line / 2, u, on ? 0x7CFFC4 : 0xB9B0E0, Ui::Right);
+      }
       y += line + gap / 2;
     }
   }
@@ -1685,6 +1811,9 @@ void Window::events() {
       case SDL_MOUSEBUTTONDOWN:
         if (e.button.button == SDL_BUTTON_LEFT) pointer(e.button.x, e.button.y, true);
         break;
+      case SDL_MOUSEWHEEL:
+        if (page == Page::Cheats && e.wheel.y) menuMove(e.wheel.y > 0 ? -1 : 1);
+        break;
       case SDL_MOUSEBUTTONUP:
         if (e.button.button == SDL_BUTTON_LEFT && page == Page::None) gPointerDown = false;
         break;
@@ -1889,6 +2018,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   gRomName = rom.substr(rom.find_last_of("/\\") + 1);
+  gCheatsFile = rom.substr(0, rom.size() - gRomName.size()) + "cheats.txt";
   struct stat romInfo;
   if (stat(rom.c_str(), &romInfo) == 0) gRomSize = (long long)romInfo.st_size;
   string error;
@@ -1901,6 +2031,7 @@ int main(int argc, char **argv) {
   // Of the run before: its way back is not offered any more.
   unlink((gSaves + "/before-load.state").c_str());
   const bool resumed = loadResume();
+  applyCheats(readCheats());
   Window window;
   if (!window.open(resumed)) {
     say("cannot open the window: %s", SDL_GetError());

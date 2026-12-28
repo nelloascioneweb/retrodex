@@ -27,6 +27,9 @@ enum RetrodexHandheld {
     name.hasPrefix("__MACOSX/") || (name.split(separator: "/").last.map(String.init) ?? name).hasPrefix("._")
   }
 
+  /// The player's cheats (src/lib/cheats/core.ts), which RetrodexEmulator.mm reads too.
+  static func cheatsFile(_ dir: URL) -> URL { dir.appendingPathComponent("cheats.txt") }
+
   static func isHandheldGame(_ dir: URL) -> Bool {
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else { return false }
