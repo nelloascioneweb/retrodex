@@ -5928,6 +5928,14 @@ module RetrodexRejuv
 		false
 	end
 
+	# The help of a text to type has room for two lines: the patch's has three.
+	TYPE_HELP = /\AInserisci il testo con la tastiera\.\s+Premi ESC per annullare, o ENTER per confermare\.\z/
+	def self.in_two_lines(text)
+		text.is_a?(String) && text.match?(TYPE_HELP) ? "Scrivi con la tastiera. INVIO per\nconfermare, ESC per annullare." : text
+	rescue ArgumentError, EncodingError
+		text
+	end
+
 	def self.say(word)
 		italian? ? QUEST_WORDS.fetch(word, word) : word
 	end
@@ -6131,7 +6139,7 @@ module RetrodexRejuv
 		RetrodexSource.on_load_data(/Map535\.rxdata\z/i) { |map| fix_octal(map) }
 		RetrodexRejuvArt.run
 		RetrodexRejuvBars.run
-		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : text }
+		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : in_two_lines(text) }
 		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
 	rescue Exception => e
 		RetrodexSource.log("Rejuvenation controls not set: #{e.class}: #{e.message}")

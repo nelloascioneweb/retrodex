@@ -1378,6 +1378,15 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # The help of a text to type fits its two lines; any other text stays.
+  def test_rejuv_typing_help_in_two_lines
+    long = "Inserisci il testo con la tastiera.\nPremi ESC per annullare, o ENTER per confermare."
+    out = RetrodexRejuv.in_two_lines(long)
+    assert_equal 2, out.lines.length
+    assert out.lines.all? { |l| l.length < 36 }
+    [nil, 'Inventato', "\xE8".b].each { |t| assert_same t, RetrodexRejuv.in_two_lines(t) } # not changed
+  end
+
   # A sound asked for with an old name plays the file of today; the others stay.
   def test_rejuv_sounds_with_an_old_name
     file = Struct.new(:name, :volume)
