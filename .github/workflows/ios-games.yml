@@ -36,7 +36,7 @@ on:
         required: false
         default: ""
       app_run:
-        description: "Run of this workflow whose app to use, instead of building one"
+        description: "Run of this workflow or of ios-check.yml whose app to use, instead of building one"
         required: false
         default: ""
 
@@ -58,7 +58,7 @@ env:
   GAMES_REPO: nelloascioneweb/retrodex-test-files
 
 concurrency:
-  group: ios-games-${{ github.sha }}
+  group: ios-games-${{ github.sha }}-${{ inputs.games }}
 
 jobs:
   list:
@@ -143,14 +143,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: retrodex-sim-app
+          # Also the app of a run of ios-check.yml (main's, to compare).
+          pattern: "{retrodex-sim-app,ios-simulator-app}"
+          merge-multiple: true
           run-id: ${{ inputs.app_run || github.run_id }}
           github-token: ${{ github.token }}
       - name: Start a simulator
         run: |
           XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$XC"
-          tar xzf Retrodex-sim.tgz
+          for f in Retrodex-sim.tgz Retrodex.app.tar.gz; do if [ -f "$f" ]; then tar xzf "$f"; fi; done
+          # The corrections of this very app, not one published later.
+          /usr/libexec/PlistBuddy -c 'Set :EXUpdatesEnabled false' Retrodex.app/Expo.plist
           DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"

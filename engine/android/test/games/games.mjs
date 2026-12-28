@@ -9,7 +9,7 @@ const GAMES = {
   reborn: { bmap: 36 },
   unbreakableties: { name: 'ut', bmap: 32 },
   xenoverse: { name: 'xeno', bmap: 68, early: ['xeno/qa_extra.rb'], late: ['xeno/qa_late.rb'] },
-  uranium: { more: 'wild: %i[CHYINMUNK GYARADOS],', own: ['uranium.rb'], start: 'start_uranium.rb' },
+  uranium: { more: 'wild: %i[CHYINMUNK GYARADOS], slot_variable: 20,', own: ['uranium.rb'], start: 'start_uranium.rb' },
   solarlight: { name: 'solar', bmap: 7, more: "mdir: 'D', mn: 7,", own: ['solar.rb'] },
   insurgence: { bmap: 152, own: ['insurgence.rb'] },
   africanvs: { bmap: 33, own: ['africanvs.rb'] },

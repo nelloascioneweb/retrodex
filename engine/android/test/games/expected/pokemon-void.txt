@@ -54,5 +54,9 @@
 ~ step: play name: not finished in its time
 = step: play egg: done
 = step: play evo: done
+# An error of the game in its battle animations, which it handles: the moves change every time.
+~ error: play wild_TERRADUA: TypeError @ 228:BattleAnimationPlayer in - < 228:BattleAnimationPlayer in block in playTiming < 228:BattleAnimationPlayer in each
+~ error: play wild_CORELET: TypeError @ 228:BattleAnimationPlayer in - < 228:BattleAnimationPlayer in block in playTiming < 228:BattleAnimationPlayer in each
+~ error: play trainer_0: TypeError @ 228:BattleAnimationPlayer in - < 228:BattleAnimationPlayer in block in playTiming < 228:BattleAnimationPlayer in each
 ~ error: play trainer_1: TypeError @ 228:BattleAnimationPlayer in - < 228:BattleAnimationPlayer in block in playTiming < 228:BattleAnimationPlayer in each
 = step: play: few or no pictures all black

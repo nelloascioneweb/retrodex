@@ -173,5 +173,7 @@ grep -qs "def part_gclose$" "$QA/$NAME.rb" && TIMES=2 run gclose "gclose" "appen
 cat "$OUT"/*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
 cat "$OUT"/*/battle.txt 2>/dev/null | grep -q FAIL && echo "$SLUG battle: FAIL" >> "$OUT/problems.txt"
 cat "$OUT"/*/walk.txt 2>/dev/null | grep -q FAIL && echo "$SLUG walk: FAIL" >> "$OUT/problems.txt"
+# An error stopped the walk before its last line (the widest map).
+[ -d "$OUT/walk" ] && ! grep -q 'copies on map' "$OUT/walk/walk.txt" 2>/dev/null && echo "$SLUG walk: FAIL, stopped" >> "$OUT/problems.txt"
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]

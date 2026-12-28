@@ -19,7 +19,7 @@ def counted(title, lines, most = 25)
   lines.tally.sort_by { |_, n| -n }.first(most).each { |line, n| puts "  #{n} x #{line}" }
 end
 
-own = /\A(?:== #{slug} |-- #{slug} \w+: |#{slug}: (?:import failed|opened and left|stopped with an error|stuck|the app closed)|GBA\/DS game)/
+own = /\A(?:== #{slug} |-- #{slug} \w+: |#{slug}: (?:import failed|opened and left|stopped with an error|stuck|the app closed|handheld ))/
 crashes = false
 read[printed].each do |line|
   crashes = line.include?(': crash reports') if line.start_with?('::group::')
@@ -31,6 +31,15 @@ read[printed].each do |line|
     puts 'cannot decrypt'
   end
 end
+
+# game_errors.sh: "... (NoMethodError)" stops the game, unless a finalizer said it.
+left = %w[reopen reopen-err].flat_map do |name|
+  file = File.join(out, 'shots', "#{name}.txt")
+  lines = File.file?(file) ? read[file] : []
+  lines.each_index.select { |i| lines[i] =~ /\([A-Z][A-Za-z:]*Error\)\z/ && (i.zero? || !lines[i - 1].include?('Exception in finalizer')) }
+    .map { |i| error("#{lines[i][/\w+Error\)\z/]} #{lines[i]} #{lines[i + 1, 6].to_a.grep(/:\d+:in /).join(' ')}") }
+end
+counted('stopped while opened again', left)
 
 parts = Dir.glob(File.join(out, 'qa', '*', '*.txt')).group_by { |f| File.basename(f) }
 files = ->(name) { (parts[name] || []).flat_map(&read) }
@@ -44,6 +53,12 @@ counted('stopped by', files['fatal.txt'].map { |line| error(line) })
   bad = files["#{name}.txt"].reject { |line| line.start_with?('#') }
   puts "--- #{name}: #{bad.size} to look at" if parts["#{name}.txt"]
 end
-counted('saves', files['gsave.txt'].map { |line| line[/(?:ok|FAIL)\s*\z/].to_s.strip })
-walk = files['walk.txt'].grep(/\A(?:map \d+|\w* ?copies on map)|FAIL/)
+counted('saves', files['gsave.txt'].filter_map { |line| line[/\bFAIL\b/] || line[/\bok\b/] })
+walk = files['walk.txt'].grep(/\A(?:map \d+|\w* ?copies on map|copies from )|FAIL/)
 puts '--- walking', walk.first(12).map { |line| "  #{line[0, 220]}" } unless walk.empty?
+# The engine's own line, once a minute: smooth = pictures drawn between two of the game.
+%w[play walk].each do |part|
+  lines = Dir.glob(File.join(out, 'qa', "std*-#{part}.txt")).flat_map(&read)
+  frames = lines.filter_map { |line| line[/\[Retrodex\] frame: ([\w .,:;()]+)/, 1] }
+  puts "--- frames, #{part}", frames.first(8).map { |line| "  #{line}" } unless frames.empty?
+end

@@ -61,9 +61,9 @@ module QA
 			on = false
 			sampler.join
 			log('speed', "#{n} samples; running (with what it calls):")
-			all.sort_by { |_, v| -v }.first(45).each { |k, v| log('speed', format('  %5.1f%%  %s', 100.0 * v / n, k)) }
+			all.sort_by { |_, v| -v }[0, 45].each { |k, v| log('speed', format('  %5.1f%%  %s', 100.0 * v / n, k)) }
 			log('speed', 'the line itself:')
-			own.sort_by { |_, v| -v }.first(30).each { |k, v| log('speed', format('  %5.1f%%  %s', 100.0 * v / n, k)) }
+			own.sort_by { |_, v| -v }[0, 30].each { |k, v| log('speed', format('  %5.1f%%  %s', 100.0 * v / n, k)) }
 		end
 
 		def part_speed
@@ -119,10 +119,12 @@ end
 # Each copy costs little here and much on a phone: Xenoverse drew all of the
 # ground at once every few steps, 0.1 s on Nello's phone, and the times of the
 # simulator did not show it. A count is the same on every computer.
+# Where the ground is in perspective, also whether it is drawn right.
 module QA
 	class << self
+		# [0, n] and not first(n): some games (Sevii Islands, This Gym of Mine) write Array#first again.
 		def walk_maps
-			most = map_ids.sort_by { |i| -load_data(format('Data/Map%03d.rxdata', i)).events.size }.first(3)
+			most = map_ids.sort_by { |i| -load_data(format('Data/Map%03d.rxdata', i)).events.size }[0, 3]
 			[$game_map.map_id, *most].uniq
 		end
 
@@ -141,23 +143,88 @@ module QA
 					def stretch_blt(*a); $qa_copy&.call; super; end
 				end)
 			end
-			copies, frames = 0, []
+			copies, frames, from, ground = 0, [], Hash.new(0), []
 			[4, 6, 2, 8].each do |dir|
 				walk_to($game_map.map_id)
 				walk_frames(30, dir)
-				$qa_copy = -> { copies += 1 }
+				$qa_copy = lambda do
+					copies += 1
+					from[caller_locations(2, 8).reject { |l| l.path =~ /win32_wrap|preload/ }.map { |l| "#{File.basename(l.path)} #{l.label}" }[0, 2].join(' < ')] += 1
+				end
 				walk_frames(200, dir) do |start|
-					start ? copies = 0 : frames << [copies, dir]
+					next (copies = 0; from.clear) if start
+					frames << [copies, dir, copies > COPIES ? from.max_by(&:last) : nil]
 				end
 				$qa_copy = nil
+				ground << walk_ground
 			end
-			most, dir = frames.max_by(&:first)
+			most, dir, whose = frames.max_by { |f| f[0] }
 			many = frames.count { |c, _| c > COPIES }
 			log('walk', format('%scopies on map %d (%dx%d): %d a frame, the most %d (direction %d), over %d in %d of %d frames',
 				many > 0 ? 'FAIL ' : '', $game_map.map_id, $game_map.width, $game_map.height,
-				frames.sum(&:first) / frames.size, most, dir, COPIES, many, frames.size))
+				frames.sum { |f| f[0] } / frames.size, most, dir, COPIES, many, frames.size))
+			log('walk', "copies from #{whose[0]}: #{whose[1]}") if whose
+			ground.compact!
+			return if ground.empty?
+			tiles, wrong, holes = ground.transpose.map(&:sum)
+			log('walk', format('%scopies on map %d, ground in perspective: %d tiles looked at, %d not as the game draws them, %d places in view with no tile yet',
+				tiles == 0 || wrong + holes > 0 ? 'FAIL ' : '', $game_map.map_id, tiles, wrong, holes))
 		ensure
 			$qa_copy = nil
+		end
+
+		# Insurgence's ground in perspective (RetrodexHM7) is drawn a tile at a
+		# time: each tile against the game's own helper, pixel by pixel, and
+		# whether one in view is missing. Told in numbers, as the log is public.
+		def walk_ground
+			return unless defined?(RetrodexHM7::Square)
+			view = ObjectSpace.each_object(RetrodexHM7::View).find do |v|
+				strips = v.instance_variable_get(:@strips)
+				strips[0] && !strips[0].disposed? && strips[0].visible
+			end
+			return unless view
+			ground = view.instance_variable_get(:@ground)
+			helper = ground.instance_variable_get(:@tiles)
+			data = ground.instance_variable_get(:@map).data
+			high = ground.instance_variable_get(:@map).height
+			tiles = wrong = 0
+			squares = ground.instance_variable_get(:@squares).values
+			squares.each do |square|
+				b = square.bitmap
+				right = Bitmap.new(b.width, b.height)
+				done = []
+				square.done.each_with_index do |bits, j|
+					(b.width / 32).times do |i|
+						next if bits[i] == 0
+						x, y = square.cx * (b.width / 32) + i, square.cy * (b.width / 32) + j
+						y %= high if ground.instance_variable_get(:@loop_y)
+						next if x >= data.xsize || y >= data.ysize
+						3.times { |k| (id = data[x, y, k]) && id > 0 && helper.bltTile(right, i * 32, j * 32, id) }
+						done << [i, j]
+					end
+				end
+				was, now = right.raw_data.b, b.raw_data.b
+				right.dispose
+				tiles += done.size
+				wrong += done.count do |i, j|
+					32.times.any? do |row|
+						at = ((j * 32 + row) * b.width + i * 32) * 4
+						one, two = was.byteslice(at, 128), now.byteslice(at, 128)
+						one != two && one.unpack('C*').each_slice(4).zip(two.unpack('C*').each_slice(4)).any? do |p, q|
+							(p[3] > 0 || q[3] > 0) && p.zip(q).any? { |m, n| (m - n).abs > 3 }
+						end
+					end
+				end
+			end
+			holes = view.instance_variable_get(:@strips).select(&:visible).sum do |s|
+				square = squares.find { |q| q.bitmap.equal?(s.bitmap) }
+				next 1 unless square
+				from = [(s.ox - s.x / s.zoom_x).floor, 0].max.div(32)
+				to = [(s.ox + (Graphics.width - s.x) / s.zoom_x).ceil - 1, s.bitmap.width - 1].min.div(32)
+				rows = s.src_rect.y.div(32)..(s.src_rect.y + s.src_rect.height - 1).div(32)
+				rows.sum { |j| (from..to).count { |i| square.done[j][i] == 0 } }
+			end
+			[tiles, wrong, holes]
 		end
 
 		def walk_to(id)
@@ -167,6 +234,8 @@ module QA
 			$game_temp.player_new_y = map.height / 2
 			$game_temp.player_new_direction = 2
 			$scene.transfer_player
+			# Insurgence makes it when its map starts.
+			$scene.instance_variable_set(:@soar_window, Window_Soar_HUD.new) if defined?(Window_Soar_HUD)
 			$game_temp.transition_processing = false
 			Graphics.transition(0)
 		end
@@ -240,17 +309,20 @@ module QA
 				tp.disable
 			end
 			log('walk', '  a frame, in the method itself (slower than in play):')
-			own.sort_by { |_, v| -v }.first(30).each do |k, v|
+			own.sort_by { |_, v| -v }[0, 30].each do |k, v|
 				log('walk', format('    %6.2f ms %7.1f calls  %s#%s', v / count, calls[k].to_f / count, *k))
 			end
-			frames.each_index.sort_by { |i| -frames[i][0] }.first(2).each do |i|
-				log('walk', format('  frame %d: %.1f ms, memory %d ms%s', i, *frames[i].first(2), frames[i][2] ? ', end of a step' : ''))
-				kept[i].sort_by { |_, v| -v }.first(14).each { |k, v| log('walk', format('    %6.1f ms  %s', v, k)) }
+			frames.each_index.sort_by { |i| -frames[i][0] }[0, 2].each do |i|
+				log('walk', format('  frame %d: %.1f ms, memory %d ms%s', i, *frames[i][0, 2], frames[i][2] ? ', end of a step' : ''))
+				kept[i].sort_by { |_, v| -v }[0, 14].each { |k, v| log('walk', format('    %6.1f ms  %s', v, k)) }
 			end
 		end
 
 		def part_walk
 			setup_game
+			# Uranium takes a game without this for one of an old version, and starts it over at every frame.
+			Object.class_eval { def pbConvertDex(*a); end }
+			$game_switches[NEW_VERSION_SWITCH] = true if defined?(NEW_VERSION_SWITCH)
 			Object.class_eval { def pbGetTimeNow; Time.local(2026, 12, 25, 12, 30, 0); end }
 			Input.singleton_class.prepend(Module.new do
 				%i[dir4 dir8].each { |m| define_method(m) { $qa_dir || super() } }
