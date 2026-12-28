@@ -6159,6 +6159,8 @@ module RetrodexRejuv
 		RetrodexSource.on_load_data(/Map535\.rxdata\z/i) { |map| fix_octal(map) }
 		RetrodexRejuvArt.run
 		RetrodexRejuvBars.run
+		RetrodexRejuvTitles.run
+		RetrodexRejuvPages.run
 		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : in_two_lines(text) }
 		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
 	rescue Exception => e
@@ -8353,6 +8355,1167 @@ TEXT
 		found = MessageTypes.espandiGenere(found) if defined?(MessageTypes) && MessageTypes.respond_to?(:espandiGenere)
 		found
 	end
+end
+
+# Pokemon Rejuvenation: the titles of the chapters in Italian. The game has the
+# same picture with and without the words (_2 and _1): where they differ there
+# are words, so the picture under them comes back whole, also under the shapes
+# drawn on the third one. The sixteenth chapter has all its pictures in one sheet.
+module RetrodexRejuvTitles
+	WHITE = [255, 255, 255, 255].freeze
+	BLACK = [22, 12, 10, 235].freeze
+	ROSE = [196, 150, 168, 255].freeze
+	C = 'CAPITOLO '
+	END_OF = "FINE DELL'ATTO "
+	# words, side they start from, middle of that side, height of a capital, slope, widest
+	WORDS = {
+		1 => [[C + '1', :l, 14, 318, 24, 14.5, 230], ['IL CROCEVIA', :r, 496, 45, 14, 14.5, 160], ['DEL DESTINO', :r, 490, 69, 21, 14.5, 170]],
+		2 => [[C + '2', :l, 8, 21, 29, 0, 260], ['REDENZIONE', :r, 504, 364, 28, 0, 300]],
+		3 => [['LUCE CORROTTA', :c, 27, 189, 36, 90, 368], [C + '3', :r, 506, 358, 38, 0, 330]],
+		4 => [[C + '4', :c, 63, 142, 32, -71.5, 282], ['ISOLAMENTO', :c, 445, 244, 33, -71.5, 300]],
+		5 => [[C + '5', :c, 256, 24, 23, 0, 300], ['IMPRIGIONATI', :c, 257, 360, 23, 0, 300]],
+		6 => [[C + '6', :l, 10, 27, 25, 0, 230], ['UN IMPICCIO NIMPOSSIBILE', :r, 502, 367, 17, 0, 336]],
+		7 => [[C + '7', :l, 6, 19, 25, 0, 230], ['UN TEILA DI FUOCO E GHIACCIO', :r, 502, 364, 23, 0, 490]],
+		8 => [[C + '8', :c, 256, 32, 43, 0, 400], ['QUELLI CHE PERDIAMO', :c, 254, 362, 23, 0, 400]],
+		9 => [[C + '9', :r, 492, 72, 34, 10.8, 300], ["NON C'\u00c8 PI\u00d9 TEMPO DA PERDERE", :l, 9, 301, 20, 10.8, 362]],
+		10 => [[C + '10', :r, 498, 24, 30, 0, 300], ['FERMI SUI NOSTRI PASSI', :r, 506, 363, 28, 0, 494]],
+		11 => [[C + '11', :l, 4, 74, 36, -11, 300], ['ATTRAVERSO LA MASCHERA RIFLESSA', :r, 506, 311, 17, -8.8, 400]],
+		12 => [[C + '12', :l, 10, 27, 25, 0, 240], ['RICORDA, TI AMO', :r, 504, 358, 27, 0, 440]],
+		13 => [[C + '13', :r, 496, 54, 30, 6.3, 300], ['UNA RIUNIONE CONFLITTUALE', :l, 13, 323, 21, 6.5, 460]],
+		14 => [[C + '14', :l, 8, 22, 23, 0, 230], ['MORTE DI UNO, NASCITA DI UN ALTRO', :r, 500, 364, 20, 0, 488]],
+		15 => [[C + '15', :c, 255, 24, 23, 0, 300], ['VAGA CHIAREZZA', :c, 256, 355, 25, 0, 400]],
+	}.freeze
+	LAST = [['PARTE 1', 'TRA IL PARADISO', "E L'INFERNO"], ['PARTE 2', 'TUTTO INVANO'], ['PARTE 3', 'ULTIMA MOSSA'],
+		['PARTE 1', 'SOPRA IL PARADISO', "E L'INFERNO"], ['PARTE 2', 'CORRUZIONE DEL NUCLEO'], ['PARTE 3', 'BANCHETTO FINALE']].freeze
+	# What the game's own pictures look like (see code).
+	SEEN = { 1 => '3vzn1l', 2 => '1vudrid', 3 => '19cck7o', 4 => '1t7u8lz', 5 => '3fj1uk', 6 => 'w3anz1', 7 => 'oae4h2', 8 => '1mt3aa', 9 => '1ykwsm6', 10 => '1k6ie8', 11 => 'iiv5vo', 12 => '1ukewyx', 13 => 'mar10y', 14 => 'zxu96t', 15 => 'n7fsuq', 16 => 'n3304w' }.freeze
+
+	# A short number for what is seen in a picture.
+	def self.code(b)
+		seen = +''
+		(b.height / 16).times { |j| (b.width / 16).times { |i| c = b.get_pixel(i * 16 + 8, j * 16 + 8); seen << ((c.red + c.green + c.blue) * c.alpha / 6144).to_i.chr } }
+		Zlib.crc32(seen).to_s(36)
+	end
+
+	def self.known?(b, name)
+		SEEN[name] == code(b)
+	end
+
+	# Words drawn at any slope. They are written big and then every dot looks
+	# for its own place in them, four times.
+	def self.tilt(b, str, side, x, y, tall, slope, max, ink = WHITE)
+		if @kept && (left, top, word = @kept[[str, y, ink]])
+			return b.blt(left, top, word, word.rect)
+		end
+		big = Bitmap.new(8, 8)
+		big.font.name = 'Arial'
+		big.font.size = [tall * 3, 90].min
+		w = big.text_size(str).width + 16
+		font = big.font.dup
+		big.dispose
+		h = font.size * 2
+		big = Bitmap.new(w, h)
+		big.font = font
+		big.font.color = Color.new(255, 255, 255)
+		3.times { |i| big.draw_text(6 + i, 0, w, h, str) }
+		dots = big.raw_data
+		big.clear
+		big.draw_text(6, 0, w, h, 'H')
+		capital = big.raw_data
+		big.dispose
+		full = (0...h).select { |j| (0...[w, 80].min).any? { |i| capital.getbyte((j * w + i) * 4 + 3) > 127 } }
+		return if full.empty?
+		grow = full.length / tall.to_f
+		middle = (full.first + full.last + 1) / 2.0
+		wide = [(w - 14) / grow * 0.86, max.to_f].min
+		stretch = (w - 14) / wide
+		turn = slope * Math::PI / 180
+		cos = Math.cos(turn)
+		sin = Math.sin(turn)
+		away = side == :l ? wide / 2 : side == :r ? -wide / 2 : 0
+		cx = x + away * cos
+		cy = y + away * sin
+		half = tall * 0.85
+		rw = (wide / 2 * cos.abs + half * sin.abs).ceil + 1
+		rh = (wide / 2 * sin.abs + half * cos.abs).ceil + 1
+		left = cx.floor - rw
+		top = cy.floor - rh
+		paper = ink.first(3).pack('C3') << 0.chr
+		out = paper * (4 * rw * rh)
+		# Fixed point: the place in the big words of each dot and its three neighbours.
+		one = 65536
+		ax = (cos * stretch * one).round
+		bx = (sin * stretch * one).round
+		ay = (-sin * grow * one).round
+		by = (cos * grow * one).round
+		x0 = ((wide / 2 + (left + 0.25 - cx) * cos + (top + 0.25 - cy) * sin) * stretch * one).round + 7 * one
+		y0 = (((top + 0.25 - cy) * cos - (left + 0.25 - cx) * sin) * grow * one + middle * one).round
+		last_x = w * one - ax.abs - bx.abs
+		last_y = h * one - ay.abs - by.abs
+		low = ax.abs + bx.abs
+		high = ay.abs + by.abs
+		hx, kx, hy, ky = [ax, bx, ay, by].map { |n| n / 2 }
+		at = 3
+		(2 * rh).times do |j|
+			p = x0 + bx * j
+			q = y0 + by * j
+			(2 * rw).times do
+				if p >= low && p < last_x && q >= high && q < last_y
+					sum = dots.getbyte(((q >> 16) * w + (p >> 16)) * 4 + 3) + dots.getbyte(((q + hy >> 16) * w + (p + hx >> 16)) * 4 + 3) +
+						dots.getbyte(((q + ky >> 16) * w + (p + kx >> 16)) * 4 + 3) + dots.getbyte(((q + hy + ky >> 16) * w + (p + hx + kx >> 16)) * 4 + 3)
+					out.setbyte(at, sum * ink[3] / 1020) if sum > 0
+				end
+				p += ax
+				q += ay
+				at += 4
+			end
+		end
+		word = Bitmap.new(2 * rw, 2 * rh)
+		word.raw_data = out
+		b.blt(left, top, word, word.rect)
+		return word.dispose unless @kept
+		@kept[[str, y, ink]] = [left, top, word]
+	end
+
+	# Where the words were, the picture that has none.
+	def self.clean(b, bare, worded)
+		return b.blt(0, 0, bare, bare.rect) if b.equal?(worded)
+		a, w, now = [bare, worded, b].map { |m| m.raw_data.unpack('L*') }
+		now.each_index { |i| now[i] = a[i] if a[i] != w[i] }
+		b.raw_data = now.pack('L*')
+	end
+
+	def self.chapter(b, number, layer)
+		path = format('Graphics/Pictures/Chapter%02d_', number)
+		bare = Bitmap.new(path + '1')
+		@reading = true
+		worded = layer == 3 ? Bitmap.new(path + '2') : b
+		@reading = false
+		if [bare, worded, b].all? { |m| m.width == 512 && m.height == 384 } && known?(worded, number)
+			clean(b, bare, worded)
+			WORDS[number].each { |word| tilt(b, *word) }
+			if number == 8 && layer == 3
+				b.blt(165, 67, bare, Rect.new(165, 67, 180, 26))
+				tilt(b, END_OF + '1', :c, 254, 80, 19, 0, 200, BLACK)
+			end
+		end
+		bare.dispose
+		worded.dispose if layer == 3
+	ensure
+		@reading = false
+	end
+
+	# The sheet: a bare picture, one with its bars, then the three parts twice,
+	# the second time redder.
+	def self.last(b)
+		return unless b.width == 1536 && b.height == 1152 && known?(b, 16)
+		bare = Bitmap.new(512, 384)
+		bare.blt(0, 0, b, Rect.new(512, 0, 512, 384))
+		a = bare.raw_data.unpack('L*')
+		bare.dispose
+		part = Bitmap.new(512, 384)
+		@kept = {}
+		LAST.each_with_index do |(title, *names), i|
+			x = (i + 2) % 3 * 512
+			y = (i + 2) / 3 * 384
+			part.clear
+			part.blt(0, 0, b, Rect.new(x, y, 512, 384))
+			now = part.raw_data.unpack('L*')
+			512.times do |k|
+				up = (k * 0.153).to_i
+				# the title, the end of the act, the name of the part
+				[[50, 98, 0, 350], [322, 365, 290, 504], [366, 461, 200, 511]].each_with_index do |(from, to, x1, x2), kind|
+					next if k < x1 || k > x2
+					([from - up, 0].max..[to - up, 383].min).each do |j|
+						at = j * 512 + k
+						c = a[at]
+						r = c & 255
+						g = c >> 8 & 255
+						u = c >> 16 & 255
+						r, g, u = [r + 14, 255].min, g * 6 / 10, u * 6 / 10 if i > 2
+						r, g, u = [r, g, u].map { |n| n / 6 + 11 } if i == 2 && kind == 1 || kind == 2 && r + g + u > 150
+						next if kind != 1 && (now[at] >> 8 & 255) <= g + 8
+						now[at] = r | g << 8 | u << 16 | 0xff000000
+					end
+				end
+			end
+			part.raw_data = now.pack('L*')
+			tilt(part, C + '16 | ' + title, :l, 11, 72, 24, -8.7, 372)
+			tilt(part, END_OF + '2', :r, 488, 270, 19, -8.7, 230, i == 2 ? ROSE : BLACK)
+			if names.length == 2
+				tilt(part, names[0], :r, 497, 311, 20, -8.7, 300)
+				tilt(part, names[1], :r, 502, 345, 20, -8.7, 300)
+			else
+				tilt(part, names[0], :r, 502, 320, 24, -8.7, 330)
+			end
+			b.fill_rect(x, y, 512, 384, Color.new(0, 0, 0, 0))
+			b.blt(x, y, part, part.rect)
+		end
+		part.dispose
+		@kept.each_value { |_x, _y, word| word.dispose }
+	ensure
+		@kept = nil
+	end
+
+	def self.draw(b, name)
+		return unless !@reading && RetrodexRejuv.italian? && name =~ /(\d\d)_(\d)/
+		$1 == '16' ? last(b) : chapter(b, $1.to_i, $2.to_i)
+	end
+
+	PICTURES = %r{\AGraphics[/\\]Pictures[/\\](Chapter(?:0[1-9]_[23]|1[0-5]_[23]|16_0))(?:\.png)?\z}i
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name) }
+	end
+end
+
+# Pokemon Rejuvenation: the cards, letters and documents in Italian. Each one is
+# a list of small steps kept with the translations and read only when that
+# picture is shown: rub the words out, then write.
+module RetrodexRejuvPages
+	FONTS = { 'A' => 'Arial', 'E' => 'PokemonEmerald', 'N' => 'Cute Notes' }.freeze
+
+	def self.color(hex)
+		n = hex.to_i(16)
+		hex.length > 6 ? Color.new(n >> 24 & 255, n >> 16 & 255, n >> 8 & 255, n & 255) : Color.new(n >> 16 & 255, n >> 8 & 255, n & 255)
+	end
+
+	# How tall a capital of a font is, and how far its middle is from the line's.
+	def self.metric(name)
+		(@metrics ||= {})[name] ||= begin
+			b = Bitmap.new(80, 120)
+			b.font.name = name
+			b.font.size = 60
+			b.font.color = Color.new(255, 255, 255)
+			b.draw_text(0, 0, 80, 120, 'H')
+			dots = b.raw_data
+			b.dispose
+			rows = (0...120).select { |j| (0...80).any? { |i| dots.getbyte((j * 80 + i) * 4 + 3) > 127 } }
+			rows.empty? ? [0.7, 0] : [rows.length / 60.0, ((rows.first + rows.last + 1) / 2.0 - 60) / 60]
+		end
+	end
+
+	# One way of writing: font, height of a capital (size, for the game's own
+	# letters), colours.
+	class Pen
+		attr_reader :lead, :size
+
+		def initialize(font, size, bold)
+			@name = FONTS[font]
+			@bold = bold
+			@smooth = font == 'A'
+			@gap = font == 'E' ? '  ' : ' '
+			resize(size)
+		end
+
+		def resize(size)
+			@size = size
+			ratio, middle = RetrodexRejuvPages.metric(@name)
+			px = size
+			if @smooth
+				px = size / ratio
+			end
+			@px = [px.round, 96].min
+			@middle = middle * @px
+			@probe ||= Bitmap.new(8, 8)
+			@probe.font.name = @name
+			@probe.font.bold = false
+			@probe.font.size = @px
+			@wide = {}
+		end
+
+		# The spaces of the game's own letters are too thin to read.
+		def width(str)
+			@wide[str] ||= @probe.text_size(str.gsub(' ', @gap)).width
+		end
+
+		# Left end and middle of the line.
+		def write(b, str, x, y, ink, shade = nil, edge = nil)
+			str = str.gsub(' ', @gap)
+			w = @probe.text_size(str).width + 10
+			h = @px * 2
+			big = Bitmap.new(w, h)
+			big.font = @probe.font.dup
+			left = (x - 2).round
+			top = (y - h / 2.0 - @middle).round
+			pass = lambda do |c, spots|
+				clear = c.dup
+				clear.alpha = 0
+				big.fill_rect(big.rect, clear)
+				big.font.color = c
+				(@bold ? [2, 3] : [2]).each { |i| big.draw_text(i, 0, w, h, str) }
+				spots.each { |dx, dy| b.blt(left + dx, top + dy, big, big.rect) }
+			end
+			pass[edge, [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [-2, 0], [2, 0], [0, -2], [0, 2]]] if edge
+			pass[shade, [[1, 2]]] if shade
+			pass[ink, [[0, 0]]]
+			big.dispose
+		end
+
+		def dispose
+			@probe.dispose
+		end
+	end
+
+	# The lines of a text as wide as w; a word after ^ is in the second colour.
+	def self.wrap(pen, text, w)
+		text.split("\n", -1).flat_map do |part|
+			lines = [[]]
+			part.split(' ').each do |word|
+				lines << [] if !lines.last.empty? && pen.width((lines.last + [word]).join(' ').delete('^')) > w
+				lines.last << word
+			end
+			lines
+		end
+	end
+
+	# x y w: the box; y is the middle of the first line, h the room for all lines.
+	def self.write(b, font, args, text)
+		x, y, w, h, size = args.first(5).map(&:to_f)
+		inks = args[5].split(',').map { |c| color(c) }
+		side = args[6]
+		lead = args[7].to_f
+		more = args[8..-1].to_a
+		pen = Pen.new(font, size, more.include?('b'))
+		shade = more.grep(/\As=/).map { |c| color(c[2..-1]) }.first
+		edge = more.grep(/\Ao=/).map { |c| color(c[2..-1]) }.first
+		small = 1.0
+		lines = wrap(pen, text, w)
+		while (lines.length * lead * small > h + 1 || lines.any? { |l| pen.width(l.join(' ').delete('^')) > w }) && small > 0.6
+			small -= 0.04
+			pen.resize(font == 'A' ? size * small : (size * small).round)
+			lines = wrap(pen, text, w)
+		end
+		lines.each_with_index do |line, i|
+			str = line.join(' ').delete('^')
+			next if str.empty?
+			wide = [pen.width(str), w].min
+			left = side == 'c' ? x + (w - wide) / 2 : side == 'r' ? x + w - wide : x
+			middle = y + i * lead * small
+			if line.none? { |word| word.start_with?('^') }
+				pen.write(b, str, left, middle, inks[0], shade, edge)
+			else
+				line.chunk_while { |a, z| a.start_with?('^') == z.start_with?('^') }.inject('') do |done, words|
+					pen.write(b, words.join(' ').delete('^'), left + (done.empty? ? 0 : pen.width(done)), middle, inks[words[0].start_with?('^') ? 1 : 0], shade, edge)
+					done + words.join(' ').delete('^') + ' '
+				end
+			end
+		end
+		pen.dispose
+	end
+
+	# Is this dot part of a word? d: darker than, l: lighter than, w: whiter than,
+	# c: more coloured than, r: redder than, b: blue or white, g: greener than red,
+	# a: every dot but the first and the last.
+	def self.word?(mode)
+		n = mode[1..-1].to_i
+		case mode[0]
+		when 'd' then ->(r, g, u) { r * 3 + g * 6 + u < n * 10 }
+		when 'l' then ->(r, g, u) { r * 3 + g * 6 + u > n * 10 }
+		when 'w' then ->(r, g, u) { r > n && g > n && u > n }
+		when 'c' then ->(r, g, u) { [r, g, u].max - [r, g, u].min > n }
+		when 'r' then ->(r, g, u) { r - g > n && r - u > n }
+		when 'g' then ->(r, g, _) { g - r > n }
+		when 'a' then ->(*) { true }
+		when 'b' then ->(r, g, u) { u - r > n && g > r || r > 170 && g > 170 }
+		end
+	end
+
+	# The dots of the words, and those around them, take the colours at their two
+	# ends in the row. A row of dots is one number: a bit for each, 1 for a word.
+	def self.ink(b, x, y, w, h, mode, slope = 0)
+		test = word?(mode)
+		seen = Hash.new { |all, c| all[c] = c >> 24 > 0 && test[c & 255, c >> 8 & 255, c >> 16 & 255] ? '1' : '0' }
+		part = Bitmap.new(w, h)
+		part.blt(0, 0, b, Rect.new(x, y, w, h))
+		dots = part.raw_data.unpack('L*')
+		edges = mode[0] == 'a' ? (1 << w - 1) - 2 : (1 << w) - 1
+		rows = Array.new(h) { |j| seen.values_at(*dots[j * w, w]).join.to_i(2) & edges & inside(j, w, h, slope) }
+		h.times do |j|
+			near = ([j - 2, 0].max..[j + 2, h - 1].min).inject(0) { |sum, k| sum | rows[k] }
+			next if near == 0
+			near |= near << 1 | near >> 1 | near << 2 | near >> 2
+			near &= edges
+			line = (near & ((1 << w) - 1)).to_s(2).rjust(w, '0')
+			at = j * w
+			from = 0
+			while (from = line.index('1', from))
+				to = line.index('0', from) || w
+				a = from > 0 ? dots[at + from - 1] : nil
+				z = to < w ? dots[at + to] : a
+				a ||= z
+				break unless a
+				n = to - from + 1
+				if a == z
+					dots.fill(a, at + from, to - from)
+				else
+					(1...n).each do |t|
+						dots[at + from + t - 1] = [0, 8, 16, 24].inject(0) { |sum, s| sum | ((a >> s & 255) * (n - t) + (z >> s & 255) * t) / n << s }
+					end
+				end
+				from = to
+			end
+		end
+		part.raw_data = dots.pack('L*')
+		b.fill_rect(x, y, w, h, Color.new(0, 0, 0, 0))
+		b.blt(x, y, part, part.rect)
+		part.dispose
+	end
+
+	# The dots of a row that are in a box going down to the right: its corners
+	# are left alone.
+	def self.inside(j, w, h, slope)
+		return (1 << w) - 1 if slope == 0
+		down = slope.abs * w
+		from, to = slope > 0 ? [(j - h + down) / slope, j / slope] : [(down - j) / -slope, (h - j) / -slope]
+		from = [[from.ceil, 0].max, w].min
+		to = [[to.floor, from].max, w].min
+		((1 << to - from) - 1) << w - to
+	end
+
+	# A box takes the colours above and below it, softened along the row.
+	def self.melt(b, x, y, w, h)
+		part = Bitmap.new(w, h + 2)
+		part.blt(0, 0, b, Rect.new(x, y - 1, w, h + 2))
+		dots = part.raw_data.unpack('L*')
+		top, low = [0, h + 1].map do |j|
+			row = dots[j * w, w]
+			sums = [0, 8, 16, 24].map { |s| row.each_with_object([0]) { |c, all| all << all.last + (c >> s & 255) } }
+			Array.new(w) do |i|
+				from = [i - 14, 0].max
+				to = [i + 15, w].min
+				sums.map { |all| (all[to] - all[from]) / (to - from) }
+			end
+		end
+		rows = (1..h).flat_map { |j| top.zip(low).map { |a, z| 4.times.inject(0) { |sum, k| sum | (a[k] * (h + 1 - j) + z[k] * j) / (h + 1) << k * 8 } } }
+		part.raw_data = (dots.first(w) + rows + dots.last(w)).pack('L*')
+		b.fill_rect(x, y - 1, w, h + 2, Color.new(0, 0, 0, 0))
+		b.blt(x, y - 1, part, part.rect)
+		part.dispose
+	end
+
+	# A row or a column of the picture, repeated over a box.
+	def self.spread(b, x, y, w, h, from, across)
+		line = across ? Bitmap.new(w, 1) : Bitmap.new(1, h)
+		line.blt(0, 0, b, across ? Rect.new(x, from, w, 1) : Rect.new(from, y, 1, h))
+		b.fill_rect(x, y, w, h, Color.new(0, 0, 0, 0))
+		across ? h.times { |i| b.blt(x, y + i, line, line.rect) } : w.times { |i| b.blt(x + i, y, line, line.rect) }
+		line.dispose
+	end
+
+	# The cards of the help requests.
+	def self.card(b, title, body, clock)
+		spread(b, 28, 28, clock ? 408 : 452, 40, 27, false)
+		spread(b, 28, 92, 456, 162, 27, false)
+		spread(b, 80, 254, 200, 28, 27, false)
+		spread(b, 330, 254, 150, 28, 27, false)
+		b.raw_data = b.raw_data
+		black = 's=00000078'
+		write(b, 'A', ['37', '50', clock ? '398' : '444', '24', '19', 'ffffff', 'l', '24', 'b', black], title)
+		write(b, 'A', ['36', '109', '446', '142', '15', 'ffffff', 'l', '27', black], body)
+		write(b, 'A', ['80', '267', '192', '24', '16', 'ffffff', 'c', '20', black], 'RICOMPENSE')
+		write(b, 'A', ['330', '267', '140', '24', '16', 'ffffff', 'c', '20', black], 'CLIENTE')
+	end
+
+	def self.step(b, line, ox, oy)
+		head, text = line.split('|', 2)
+		kind, *args = head.split(' ')
+		n = args.map(&:to_i)
+		n[0] = n[0].to_i + ox
+		n[1] = n[1].to_i + oy
+		case kind
+		when 'ink' then ink(b, *n.first(4), args[4], args[5].to_f)
+		when 'fill' then b.fill_rect(*n.first(4), args[4] ? b.get_pixel(n[4] + ox, n[5] + oy) : Color.new(0, 0, 0, 0))
+		when 'paint' then b.fill_rect(*n.first(4), color(args[4]))
+		when 'rows' then spread(b, *n.first(4), n[4] + ox, false)
+		when 'cols' then spread(b, *n.first(4), n[4] + oy, true)
+		when 'melt' then melt(b, *n.first(4))
+		when 'cover' then RetrodexRejuvArt.cover(b, *n.first(4))
+		when 'base'
+			blank = Bitmap.new('Graphics/Pictures/' + args[0])
+			b.stretch_blt(b.rect, blank, blank.rect)
+			blank.dispose
+		when 'card' then card(b, *text.split('|'), args[0] == 'clock')
+		when 'tilt' then RetrodexRejuvTitles.tilt(b, text, args[0].to_sym, args[1].to_f, args[2].to_f, args[3].to_f, args[4].to_f, args[5].to_f, color(args[6]).yield_self { |c| [c.red.to_i, c.green.to_i, c.blue.to_i, 255] })
+		else
+			write(b, kind, n.first(2) + args[2..-1], text) if FONTS[kind]
+		end
+	end
+
+	# name => [codes of the pictures it is for, its steps]
+	def self.pages
+		@pages ||= RetrodexRejuvWords::PAGES.split("\n= ").each_with_object({}) do |page, all|
+			head, *steps = page.sub(/\A= /, '').split("\n")
+			names, codes = head.split(' ')
+			names.split(',').each { |name| all[name] = [codes.to_s.split(','), steps] }
+		end
+	end
+
+	def self.draw(b, name)
+		return unless RetrodexRejuv.italian?
+		codes, steps = pages[name]
+		return unless steps && codes.include?(RetrodexRejuvTitles.code(b))
+		ox = oy = 0
+		rubbed = false
+		steps = steps.flat_map { |line| line =~ /\Ause (\w+)/ ? pages[$1][1] : [line] }
+		steps.each do |line|
+			line = line.gsub(/~(\h\h)/) { [$1.hex].pack('U') }.gsub(/\{([LRY])\}/) { KEYS[$1][RetrodexControls.keyboard? ? 1 : 0] }
+			if line =~ /\Aat (\d+) (\d+)/
+				ox = $1.to_i
+				oy = $2.to_i
+				next
+			end
+			# The engine copies letters without blending them near what was
+			# cleared: writing all the dots back tells it nothing is empty.
+			letters = line.match?(/\A[AENt]/)
+			b.raw_data = b.raw_data if letters && rubbed
+			rubbed = !letters
+			step(b, line, ox, oy)
+		end
+	end
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr(' ', '_')) }
+	end
+
+	# The button of the phone, the key of the PC.
+	KEYS = { 'L' => %w[L [Q]], 'R' => %w[R [W]], 'Y' => ['Y (tenendolo premuto)', '[S]'] }.freeze
+
+	PICTURES = %r{\AGraphics[/\\]Pictures[/\\]((?:13-5|Blackst|Blakeory|clapboard|Completed|Countd|enemy_|FloorP|Karma|Lavender|M2|Melia|Missing|Motiv|nymvitfight|Obelisk|pathways2|player_|Project|Prologue|Quest|Records|RiftFl|Rorim|Saki|TeraRe|Terajuma|tutorial|v13|v135|v14Vitus|wave_|XenT)[^/\\]*?)(?:\.png)?\z}i
+end
+
+module RetrodexRejuvWords
+	PAGES = <<'TEXT'.freeze
+= karmafiles1 1bxaw8g
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|LINEE DI LEY
+A 19 71 471 296 12 949490 l 22.8|Il Nucleo contiene gallerie invisibili che avvolgono il pianeta e trasportano le informazioni necessarie a tutta la vita sulla terra.~0a~0aLa posizione di certe persone, bestie e ambienti naturali ~e8 legata direttamente alle Linee di Ley.~0a~0aPur essendo intangibili e invisibili a occhio nudo, le Linee di Ley possono essere perforate. Uno squarcio emette materia fisica che contiene dati corrotti sulla vita stessa.~0a~0aIl contatto fisico con i dati corrotti pu~f2 corrompere aspetto e DNA.
+= karmafiles1_1 190dat
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|LINEE DI LEY
+A 19 71 471 296 12 949490 l 22.8|Se il Nucleo viene spento, le Linee di Ley smettono di funzionare. I dati che sostengono la vita, presente e futura, non saranno pi~f9 possibili.~0a~0aDopo circa 20 anni, il processo di Morte del Pianeta raggiunger~e0 il culmine.~0a~0aCirca 20 anni dopo il culmine, la terra comincer~e0 a sgretolarsi nell'oceano e gli strati inizieranno a cedere.~0a~0aLa riattivazione richiede la presenza dell'Archetipo.
+= karmafiles2 p8t4kf
+ink 14 58 484 20 l105
+ink 14 80 122 24 l105
+ink 200 80 298 24 l105
+ink 14 106 484 262 l105
+paint 260 20 111 32 000000
+A 268 36 96 24 17 d8281e c 24 b|MANCA
+paint 137 82 60 16 000000
+A 141 89 52 16 10 d8281e c 16 b|MANCA
+A 19 67 471 22 12 949490 l 22|Durante il ripristino del mondo, Nymiera.EXE,
+A 16 90 116 22 12 949490 r 22|Vitus.EXE e poi
+A 203 90 288 22 12 949490 l 22|.EXE saranno eseguiti subito.
+A 19 135 471 230 12 949490 l 22.8|I seguenti programmi avranno il compito di mantenere rispettivamente l'ordine di Vita, Morte ed Equilibrio.~0a~0aOgni eseguibile ~e8 stato dotato di un'anima, fornita da tre volontari di un progetto pi~f9 piccolo, separato dal progetto dei Supervisori.
+= karmafiles2_1 1c2o62i
+ink 14 22 484 32 l105
+ink 14 100 484 70 l105
+ink 14 246 484 70 l105
+paint 282 69 86 26 000000
+A 285 81 80 24 15 d8281e c 24 b|MANCA
+A 19 37 470 24 18 949490 l 24 b|VOLONTARI
+A 20 110 240 70 12 949490 l 23|ET~c0: 32~0aSESSO: Femmina~0aSTATO: Ospite di Xerneas
+A 281 110 210 70 12 949490 l 23|ET~c0: 25~0aSESSO: N/D~0aSTATO: Ospite di Zygarde
+A 20 256 300 70 12 949490 l 23|ET~c0: 36~0aSESSO: Maschio~0aSTATO: Ospite di Yveltal
+= karmafiles3 pynkr8
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|SQUARCI GLITCH
+A 19 70 471 296 11.5 949490 l 21|La ricostruzione di TUTTI gli esseri viventi non ~e8 un processo perfetto. Umani e Pok~e9mon sono soggetti alla corruzione dei dati.~0a~0aIl contatto con la materia corrotta delle Linee di Ley trasforma la vittima in uno stato mostruoso, che dipende dall'individuo e ha tratti diversi a seconda della specie.~0a~0aTuttavia, un tratto comune a entrambi ~e8 la presenza di tipi che si pensava appartenessero soprattutto ai Pok~e9mon.~0a~0aForse persone e Pok~e9mon non sono cos~ec diversi come si credeva.
+= karmafiles4 1xap5ci
+ink 14 58 484 310 l105
+A 19 71 471 296 12 949490 l 22.8|Karma ~e8 un'IA che impara da sola, creata dalla responsabile del progetto, Variya.~0a~0aKarma ha il compito di produrre mondi diversi, per trovare quello con il miglior finale possibile.~0a~0aKarma decide se un mondo ~e8 idoneo alla "Fioritura" o se ~e8 destinato all'"Appassimento".~0a~0aKarma ~e8 il Monarca del Nucleo e gestisce il destino di ogni singolo essere vivente.
+= karmafiles4_1 1gmyfxp
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|APPASSIMENTO
+A 19 71 471 92 12 949490 l 22.8|Mondi ritenuti irrecuperabili. In questo caso Karma abbandona il mondo e il Nucleo viene spento. I mondi in questo stato si deteriorano fino a dissolversi del tutto.
+A 19 204 470 24 18 949490 l 24 b|FIORITURA
+A 19 238 471 122 12 949490 l 22.8|Mondi ritenuti un successo. In questo caso Karma libera il mondo dal controllo del Nucleo, che si dissolve del tutto, e il vero libero arbitrio ~e8 ripristinato. Da quel momento gli umani scelgono la propria strada.
+= karmafiles4_2 1fj62mg
+ink 14 70 484 298 l105
+A 19 91 471 260 12 949490 l 22.8|Ogni personalit~e0, stirpe, passato, presente e futuro ~e8 stato deciso da Karma fin dall'inizio di ciascun mondo.~0a~0aAnche se questo elimina l'individualit~e0 in ogni mondo, ci si aspetta che Karma "liberi" i mondi durante il processo di "Fioritura".~0a~0aLa presenza di Karma nel sistema ~e8 indicata dal simbolo di un occhio umano.
+= karmafiles5 16g2nrq
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|L'INTERCETTORE
+A 19 71 471 290 12 949490 l 22.8|Variya ha creato un modo per dare alle persone la possibilit~e0 di decidere il proprio destino: l'Intercettore.~0a~0aPer come ~e8 programmato, Karma DEVE avere un Intercettore attivo in ogni momento.~0a~0aQuesto utente ha la capacit~e0 di sfidare il destino assegnato da Karma.~0a~0aTuttavia, Karma pu~f2 manipolare e guidare l'Intercettore, se necessario.
+= karmafiles5_1 wfy9g2
+ink 14 80 484 288 l105
+A 19 102 471 250 12 949490 l 22.8|Tuttavia l'Intercettore ha dei "benefici", ignoti anche a Karma, per mantenere l'equilibrio.~0a~0aQuesti "benefici" sono custoditi nel profondo di Zeight: la capacit~e0 di accedere a innumerevoli versioni di s~e9 e ai loro dati.~0a~0aSono noti come Vantaggi dell'Intercettore. Questi "vantaggi" non possono essere modificati n~e9 rimossi da Karma.
+= karmafiles6 12suueg
+ink 50 66 416 90 l88
+ink 100 174 316 24 l100
+ink 140 218 240 26 l100
+N 50 94 412 80 40 8c8c88 c 36|Sei tra gli invitati~0anel Giardino d'Ossidiana.
+A 60 188 392 22 12 949490 c 22|Vieni, fai il salto e trovami.
+A 60 231 392 22 12 949490 c 22|Ti aspetter~f2.
+= lavenderletter_1 11oaqee
+ink 48 64 424 206 w150
+ink 150 312 200 24 w150
+A 60 72 392 16 10 f8f8f8 c 16|Carissima Lavender,
+A 60 88 414 180 10 f8f8f8 l 15.9|io e tua madre sentiamo tanto la tua mancanza. Perci~f2 abbiamo deciso che non possiamo pi~f9 vivere lontano da te, a Hoenn.~0a~0aVedi, carissima Lavender, ci hai coperto di vergogna nel peggiore dei modi. Non te ne sei neanche accorta, vero?~0a~0aLa stanza in cui leggi questa lettera? ~c8 tutta finta.~0aNon vedi la verit~e0? Mi fai pena.~0aHuey ~e8 con noi nel Vicolo. Tu non c'eri per lui.~0aTi osserviamo. Fai un rumore e il suo cesser~e0.~0aNon portare nessuno. Ricorda: ~e8 tutta colpa tua.
+A 60 324 392 16 10 f8f8f8 c 16|Con affetto, mamma e pap~e0
+= m2list,m2list_1,m2list_2 sj3z52,8sxv7d,15s1qtb
+ink 140 10 290 38 d215
+A 140 29 290 30 22 f25f83 c 30 b|LISTA NERA DI M2
+ink 247 251 34 26 d215
+A 250 264 36 16 11 f25f83 l 16|tu
+= v13talks gripfs
+fill 6 66 130 62 300 60
+fill 338 92 170 36 300 60
+fill 18 284 180 48 250 300
+fill 346 262 142 76 250 300
+E 10 80 150 60 30 f8f8f8 l 26 o=303030|Come sto?
+E 330 107 176 30 30 f8f8f8 r 26 o=303030|Bene, grazie
+E 24 300 176 30 30 f8f8f8 l 26 o=303030|Bene, grazie
+E 340 280 150 30 30 f8f8f8 r 26 o=303030|Come sto?
+= floorplans lbfehg
+fill 140 8 270 30 300 5
+A 100 23 320 24 15 4a3f37 c 24|Biblioteca Blacksteeple V13
+fill 212 44 112 20 330 50
+A 213 55 200 20 14 4a3f37 l 20|Libreria
+fill 280 107 176 23 470 110
+A 281 119 200 20 14 4a3f37 l 20|Area inferiore V9.5
+fill 280 151 206 21 470 110
+A 281 162 206 20 14 4a3f37 l 20|Sotterraneo inf. (2)
+fill 182 197 130 24 330 200
+A 183 210 200 20 14 4a3f37 l 20|Scala (1)
+fill 20 240 262 28 330 260
+A 21 253 330 20 14 4a3f37 l 20|Area inferiore opposta (2)
+= projectrapture_1 f4clks
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 284 220 d110
+A 41 126 284 212 11.5 1e1c1c l 19.3|Le informazioni di questo file non vanno rivelate a nessuno Storm Chaser tranne Jenner e Karrina.~0a~0aIl Progetto Rapture ~e8 il piano per ingannare Melia e farla unire agli Storm Chasers. Jenner ricever~e0 la Macchina Cattura da [CENSURATO]. Poi avviser~e0 il Team Xen della presenza di Melia nella Foresta di Goldenwood.
+ink 230 342 96 24 a0
+A 200 355 118 18 11.5 f9a72b r 18 b|AVANTI >
+= projectrapture_2 1f8ur5z
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 290 220 d110
+A 41 126 284 212 11.5 1e1c1c l 19.3|A quel punto Melia dovr~e0 fuggire dalla Foresta di Goldenwood e tornare al Laboratorio di East Gearen.~0a~0aJenner la mander~e0 poi sul Percorso 2, dove le appariranno Spacea e Tiempa. Saranno loro a farle l'offerta.
+ink 34 342 292 24 a0
+A 41 355 140 18 11.5 f9a72b l 18 b|< INDIETRO
+A 200 355 118 18 11.5 f9a72b r 18 b|AVANTI >
+= projectrapture_3 xh2n80
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 290 220 d110
+A 41 126 284 212 11.5 1e1c1c l 19.3|Il ruolo di Karrina ~e8 distrarre chi accompagna Melia. Chiunque decida di aiutarla sar~e0 allontanato dal percorso principale. Proprio per questo le abbiamo affidato la MT Frantumaroccia.
+ink 34 342 292 24 a0
+A 41 355 140 18 11.5 f9a72b l 18 b|< INDIETRO
+A 200 355 118 18 11.5 f9a72b r 18 b|AVANTI >
+= projectrapture_4 3xlczu
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 294 44 c50
+ink 36 112 294 220 d110
+A 41 126 286 38 11.5 8c2020 l 19.3|NON RIVELARE A JENNER LE INFORMAZIONI CHE SEGUONO
+A 41 184 284 150 11.5 1e1c1c l 19.3|Al termine del Progetto Rapture si proceder~e0 a eliminare la carica di Jenner. Maggiori informazioni saranno riportate nel file "Progetto Eradicazione".
+ink 34 342 150 24 a0
+A 41 355 140 18 11.5 f9a72b l 18 b|< INDIETRO
+= records_1 328wyl
+use records
+A 33 134 134 20 12 141414 l 20|Risa
+A 176 134 140 20 12 141414 l 20|Elizabeth Raider
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|19 giugno
+A 33 238 134 20 12 141414 l 20|Gearen City
+A 176 238 140 20 12 141414 l 20|18
+paint 34 293 330 18 ffffff
+A 33 302 220 20 12 141414 l 20|Malattia terminale, diagnosi:
+paint 33 302 226 2 141414
+paint 259 294 113 16 000000
+cols 32 312 200 22 336
+A 33 323 440 20 12 141414 l 20|Guarita
+= records_2 1iadx8
+use records
+use nophoto
+A 33 134 134 20 12 141414 l 20|Mosely
+A 176 134 140 20 12 141414 l 20|Carmicle
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|7 marzo
+A 33 238 134 20 12 141414 l 20|District of Hope
+A 176 238 140 20 12 141414 l 20|8 (all'ultimo avvistamento)
+cols 32 293 300 20 336
+A 33 302 440 20 12 141414 l 20|Scomparsa
+= records_3 12z3ruv
+use records
+A 33 134 134 20 12 141414 l 20|Lavender
+A 176 134 140 20 12 141414 l 20|Bloom
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|20 aprile
+A 33 238 134 20 12 141414 l 20|Dream District
+A 176 238 140 20 12 141414 l 20|16
+cols 32 293 300 20 336
+A 33 302 440 20 12 141414 l 20|Ricoverata
+= records_4 piryce
+use records
+A 33 134 134 20 12 141414 l 20|Veronica
+A 176 134 140 20 12 141414 l 20|Vasile
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|26 marzo
+A 33 238 134 20 12 141414 l 20|Gearen City
+A 176 238 140 20 12 141414 l 20|17
+cols 32 293 300 42 336
+A 33 302 440 42 12 141414 l 21|Ricoverata, trasformata in pietra.~0aNessuna cura trovata finora.
+= records_5 11gfvu3
+use records
+use nophoto
+A 33 134 134 20 12 141414 l 20|Talon
+A 176 134 140 20 12 141414 l 20|Atriedes
+A 33 186 134 20 12 141414 l 20|Maschio
+A 176 186 140 20 12 141414 l 20|18 gennaio
+A 33 238 134 20 12 141414 l 20|Akuwa Town
+A 176 238 140 20 12 141414 l 20|45
+cols 32 293 300 42 336
+A 33 302 440 42 12 141414 l 21|Ricoverato, trasformato in pietra.~0aNessuna cura trovata finora.
+= records_6 1qb03y4
+use records
+use nophoto
+A 33 134 134 20 12 141414 l 20|???
+A 176 134 140 20 12 141414 l 20|???
+A 33 186 134 20 12 141414 l 20|Maschio
+A 176 186 140 20 12 141414 l 20|???
+A 33 238 134 20 12 141414 l 20|Kanto (Isole)
+A 176 238 140 20 12 141414 l 20|Circa 53
+cols 32 293 300 20 336
+A 33 302 440 20 12 141414 l 20|Curato e dimesso
+= records_7 waf2zo
+cols 14 28 286 25 26
+A 19 40 280 22 17 0a0a0a l 22 b|OSPEDALE DELLA SPERANZA
+cols 14 57 150 20 78
+A 19 67 160 18 13 141414 l 18|Archivio
+paint 14 100 480 260 ffffff
+A 21 115 472 236 12 141414 l 20.2|Isiah Halvard, eccellente neurochirurgo e medico vissuto ad Aevium prima della calamit~e0. Era famoso per l'incredibile 99% di successo dei suoi interventi.~0a~0aEra un grande, ma purtroppo la sua storia fin~ec in tragedia. Emersero prove innegabili di abusi e negligenze mediche ai danni del suo unico figlio. Fu incarcerato per le sue azioni, ma poco dopo evase, prese suo figlio e scomparve. Settimane dopo fu trovato morto in casa, e del figlio non c'era traccia.~0a~0aMor~ec poco prima del suo 48~b0 compleanno.
+= records_9 1ghx7m
+cols 12 28 288 31 82
+A 19 43 286 26 18 1c1c1c l 26|Ospedale di Hiyoshi
+cols 12 63 220 17 82
+A 19 71 240 16 10 1c1c1c l 16 b|CARTELLE DEI PAZIENTI
+cols 31 105 137 14 154
+cols 174 105 138 14 154
+cols 31 157 137 45 206
+cols 174 157 138 14 206
+cols 31 209 137 14 257
+cols 174 209 138 45 257
+cols 31 275 200 12 355
+A 33 113 134 14 9 3f7a2c l 14 b|NOME
+A 176 113 134 14 9 3f7a2c l 14 b|COGNOME
+A 33 165 134 14 9 3f7a2c l 14 b|SESSO
+A 176 165 134 14 9 3f7a2c l 14 b|ALTEZZA
+A 33 217 134 14 9 3f7a2c l 14 b|RESIDENZA
+A 176 217 134 14 9 3f7a2c l 14 b|ET~c0
+A 33 281 200 14 9 3f7a2c l 14 b|DESCRIZIONE
+A 33 188 134 20 13 1c1c1c l 20|Femmina
+A 176 241 134 20 13 1c1c1c l 20|Vicina ai 40
+cols 31 290 446 46 355
+A 33 302 440 44 12 1c1c1c l 20|Lunghi capelli neri, cicatrice a forma di chiave sulla nuca. Sposata con Vitus Theolia. Madre di 4 figli.
+= v135card 196dicx
+ink 30 62 400 206 d165
+A 36 72 440 16 10 4a5fa8 c 16|A chi di competenza
+A 36 88 440 190 10 4a5fa8 l 15.9|A nome di Lady Angie, io, Cera, esigo varie cose dagli abitanti del Villaggio di Sashila.~0aEcco l'elenco:~0aIl necessario per cucinare~0aUna GROSSA nave~0aBiancheria da letto pulita~0a3 uova / 10 galloni di latte~0aSe le nostre richieste non saranno soddisfatte, il Villaggio di Sashila diventer~e0 una landa ghiacciata.~0aPortatemi queste cose al fortino brutto proprio vicino a Zorrialyn Coast.
+= v13card_1 o7tnqc
+base V13Card
+A 36 72 440 200 10 6f8086 l 15.9|Mi chiamo Lunala e vengo dal 3~b0 distretto di Bridgeport. Oggi mi sono sottoposta all'Archetipo per la prima volta. Mi ha rifiutata.~0a~0aLe forze mi abbandonano... Il mio corpo non ha retto il suo immenso potere.~0a~0aChiedo scusa a mia madre. Non sono riuscita ad avere successo. Dite a Leo che mi mancher~e0. Per me ~e8 la fine.~0a~0aPer la vita. Lunga vita alla Garufa Incorporated.
+A 60 325 392 16 10 6f8086 c 16|Lunala
+= v13card_2 19tjkmz
+base V13Card
+A 36 72 440 206 10 6f8086 l 15.9|Mi chiamo Azar. Ho accolto in me il potere dell'Archetipo. Anche se sono riuscito a tenerlo dentro di me... non avevo l'attitudine per manifestarlo...~0a~0aNel farlo, i miei occhi sono andati distrutti. Senza la tecnologia della Garufa non potrei scrivere... i miei ultimi pensieri.~0aMalgrado le cure immediate che ho ricevuto, pare che l'Archetipo stesso stia spegnendo il mio corpo.~0aMarcy... Mia cara Marcy... Non ho potuto salvarti.
+A 60 323 392 16 10 6f8086 c 16|Azar
+= v13card_3 1g3pq4w
+base V13Card
+A 36 72 440 200 10 6f8086 c 15.9|Mi chiamo... Jessica. Io... riesco appena a parlare...~0a~0aLa prova della mitragliatrice... Io... non ho potuto... manifestarlo...~0a~0aCos~ec... tanti... proiettili...~0a~0a~0a~0aViva... la Garufa Incorporated...~0a~0a~0aMamma... ti voglio... bene...
+A 60 325 392 16 10 6f8086 c 16|Jessica
+= v13card_4 jmw0wg
+base V13Card
+A 36 72 440 200 10 6f8086 l 15.9|Mi chiamo Hannah. Mi sono sottoposta al potere dell'Archetipo. Non mi ha rifiutata, per~f2...~0a~0aPer la mia inettitudine, mi ~e8 stata diagnosticata la Sindrome della Genesi.~0aLa Sindrome della Genesi compare quando il corpo non ha la forza di sostenere il potere dell'Archetipo.~0aPer questo agisce come un parassita e prosciuga la vita di chi lo ospita.~0aAnche se l'Archetipo fosse rimosso ora, il mio corpo quasi certamente non sopravviverebbe. Addio.
+A 60 324 392 16 10 6f8086 c 16|Hannah
+= v13card_5 1uzgjc6
+base V13Card
+A 36 72 440 200 10 6f8086 l 15.9|Mi chiamo Gillian. Oggi mi sono sottoposta al potere dell'Archetipo.~0aPurtroppo mi hanno diagnosticato la Sindrome della Genesi. Ho perso del tutto la parola e credo che anche la vista stia svanendo.~0a~0aTutta... tutta la vita sulla Terra perir~e0?~0aPerch~e9 non sappiamo gestire il potere di Dio?~0a~0aEcco cosa ci meritiamo noi umani per la nostra arroganza.~0a~0aLa Garufa Incorporated ci salver~e0 tutti. Deve farlo.
+A 60 324 392 16 10 6f8086 c 16|Gillian
+= v13card_6 1fownul
+base V13Card
+A 36 72 440 206 10 6f8086 l 15.9|Mi chiamo Emma. Oggi mi sono sottoposta al potere dell'Archetipo ed ~e8 stato un totale fallimento.~0aNon sono riuscita a manifestarlo e sono stata ferita a morte durante una prova. Pensavo di avere del potenziale... E invece no.~0aI medici dicono che non mi resta molto. ~c8 crudele, vero? La vita ~e8 cos~ec crudele.~0aMa ~e8 la strada che io e gli altri volontari abbiamo scelto. All'umanit~e0 restiamo solo noi.~0a...Ne vale la pena, alla fine? Per che cosa vogliamo sopravvivere? ...Comunque, sto perdendo le forze.~0aLa Garufa Incorporated ~e8 la nostra ultima speranza. Vi prego, salvateci.
+A 60 326 392 16 10 6f8086 c 16|Emma
+= v13advertisement rbvma
+ink 40 30 440 138 d150
+A 50 48 420 36 23 0e0f22 c 36 b|CERCHIAMO PERSONALE!
+A 60 87 400 72 15 27449a c 31.5 b|Cerchiamo studenti laboriosi, disposti a impegnarsi!
+ink 38 166 200 28 d150
+A 43 181 200 24 17 0e0f22 l 24 b|Requisiti:
+ink 38 202 330 124 d150
+A 43 216 330 100 15 27449a l 31.5 b|- Determinazione~0a- Bravura in matematica~0a- Ampie conoscenze mediche~0a- Esperienza di tirocinio
+= v13advertisement_1 1lt4eas
+ink 30 24 450 134 d175
+A 40 47 430 36 23 3d0f38 c 36 b|CERCHIAMO GENTE!!!
+A 40 84 430 80 14 c4558c c 27.5 b|S~cc~cc~cc, CERCHIAMO STUDENTI CHE SIANO... BOH, BRAVI A RECITARE O COSE COS~cc! FATECI RIDERE! STRAPPATE PARRUCCHE! FATE QUALCOSA!
+ink 38 168 200 27 d175
+A 41 181 200 24 16 3d0f38 l 24 b|REQUISITI:
+ink 36 202 370 122 d175
+A 41 216 370 96 14 c4558c l 30 b|- STUDIOSI~0a- BRAVI IN INGLESE~0a- GRANDI ESPERTI DI DRAMMI (E GOSSIP)~0a- ALMENO 10 ESPERIENZE SUL PALCO
+= v13advertisement_2 1qwz92f
+ink 40 24 440 138 d190
+A 40 49 432 36 24 4b52b8 c 36 b|Cerchiamo personale. Ora.
+A 44 87 424 72 14 e8962c c 27.5|NOI DI DISTRICT ELECTRICIANS CERCHIAMO STUDENTI CHE ECCELLANO IN INGEGNERIA ELETTRICA.
+ink 40 166 200 28 d185
+A 43 181 200 24 16 4b52b8 l 24|REQUISITI:
+ink 40 202 300 122 d185
+A 43 216 330 96 14 e8962c l 30|- STUDIOSI~0a- BRAVI IN INGEGNERIA~0a- BRAVI IN INGEGNERIA~0a- 3 ANNI DI ESPERIENZA
+= v13advertisement_3 1fdtui1
+ink 40 24 440 160 d185
+N 40 49 432 36 48 16473c c 36|Cerchiamo personale!!
+A 44 97 424 80 14 74ac34 c 29|Cerchiamo studenti che amino l'aria aperta e tutto ci~f2 che ~e8 botanica! Abbracciate un albero!
+ink 38 172 200 24 d185
+A 41 186 200 22 15 16473c l 22|Requisiti:
+ink 38 204 320 118 d185
+A 41 217 320 84 13 74ac34 l 26.5|- Fantasiosi~0a- Bravi in botanica~0a- Un po' di esperienza botanica~0a- Aver abbracciato almeno un albero
+= v13paper 4pruz6
+fill 100 40 320 26 60 50
+E 60 53 392 28 27 f01818 c 28|SALDO IN SOSPESO!!
+fill 14 74 478 94 20 180
+E 17 90 476 92 27 f0ecec l 30|Con la presente si ricorda a RISA BURNETT che ha un debito in sospeso con l'Ospedale della Speranza. Una nota dei nostri medici:
+fill 38 200 436 82 36 197
+E 41 212 432 82 27 f8f8f8 l 30|Dov'~e8 il manager di Risa?? Ha dimenticato il debito che ha con me? Pagate subito o la sua malattia diventer~e0 pubblica.
+fill 188 326 142 24 184 330
+E 190 338 138 22 27 f0ecec r 22|Da pagare:
+= v13paper_1 14w95o3
+fill 64 36 422 60 60 100
+E 40 49 432 30 27 f8f8f8 c 32|I LIMITI DEL BURATTINAIO
+paint 106 60 300 2 f8f8f8
+E 40 81 432 30 27 f8f8f8 c 32|E LE SUE GLORIOSE REGOLE~7e!
+paint 106 92 300 2 f8f8f8
+fill 24 98 466 234 60 97
+fill 24 332 412 26 60 97
+E 35 115 454 236 27 f8f8f8 l 30.5|1.) Il Burattinaio non pu~f2 manipolare il mondo reale!~0a2.) ~c8 impossibile distruggere il Burattinaio dal suo mondo!~0a3.) Il Burattinaio dice sempre la verit~e0, anche se ~e8 una bugia.~0a4.) Il Burattinaio non far~e0 mai del male a nulla che non sia un oggetto.
+= v13paper_2 eta75q
+fill 64 36 422 30 60 70
+E 40 52 432 30 27 d8b8c0 c 30|Motore Ligosomnia
+paint 160 63 192 2 d8b8c0
+fill 20 68 470 262 60 67
+fill 20 330 428 28 60 67
+E 24 84 466 236 27 d8b8c0 l 29.5|Presentato da Xara e Jean come progetto dell'ultimo anno. Lo scopo era portare avanti le ricerche di Zania di Unima. Il motore proietta i sogni degli umani (non dei Pok~e9mon) in un piano digitale. Cos~ec si potrebbe entrare nel subconscio di qualcuno ed esaminare le possibili cause delle sue ansie.
+E 24 342 416 26 27 d8b8c0 c 28|"I sogni cedono il passo al subconscio"
+= v13paper_3 m06pax
+fill 64 36 422 30 60 70
+E 40 52 432 30 27 d8b8c0 c 30|Motore Ligosomnia
+paint 160 63 192 2 d8b8c0
+fill 18 68 478 230 60 67
+E 24 84 460 236 27 d8b8c0 l 29.5|Il Motore Ligosomnia partecip~f2 anche al concorso per la borsa di studio Top-Notch Student, ma alla fine perse contro il Sakitron, creato da Saki Blakeory.~0aDopo la sconfitta, Xara e Jean abbandonarono ogni lavoro sul motore.~0a~0aO almeno, cos~ec credevano tutti.
+= v13xenpurgisproposal 1k7oxyw
+fill 50 10 414 36 300 6
+A 60 30 392 28 19 e8e8e8 c 28|Proposta Xenpurgis
+fill 50 58 414 290 300 56
+A 54 72 408 240 13 e8e8e8 l 25.8|Lo Xenpurgis ~e8 stato progettato per essere lo Squarcio Dimensionale pi~f9 potente mai creato.~0aGrazie all'enorme quantit~e0 di energia ottenuta dal Laboratorio dei Pok~e9mon Ombra e da altre fonti, abbiamo reso possibile l'impossibile. Liberare lo Xenpurgis a Grand Dream City garantir~e0 il successo del Progetto Renovar~e9.
+A 96 310 360 40 13 c02828 l 26|Proposta approvata da~0aMadame X
+= v13xenpurgisproposal2 xeiwr1
+fill 47 6 421 208 300 4
+fill 100 214 360 34 300 4
+A 51 21 412 224 13 e8e8e8,d83030 l 25.8|Dopo molte prove, abbiamo trovato un modo per rendere lo Xenpurgis assolutamente ^imbattibile. Perch~e9 sia possibile, dobbiamo collocare quattro punti di energia in determinate aree (indicate nel rapporto precedente). L'importanza dei punti sar~e0 spiegata meglio in un prossimo rapporto.
+= v13xenpurgisproposal3 16dr5mo
+fill 47 4 418 262 300 2
+A 51 20 412 250 13 e8e8e8 l 25.8|Di solito uno Squarcio Dimensionale ~e8 composto da una sola anima. Io sto provando a usarne pi~f9 di una. Il problema ~e8 che, per quanto mi sforzi, non riesco a fondere tutte le anime in un unico essere, come una chimera. Posso per~f2 collegarle come nodi: tutte separate, eppure connesse nello stesso momento.~0aDevo fare altre prove.
+= v13warning 1y6mdzq
+fill 118 22 276 42 110 10
+E 122 44 268 44 60 f83030 c 44|ATTENZIONE!
+= v13warning_1 hzjd4a
+fill 118 22 276 42 110 10
+E 122 44 268 44 60 f83030 c 44|ATTENZIONE!
+fill 4 100 504 200 300 340
+A 11 112 492 184 12 f83030 l 24|ALLERTA: tornado nella zona di Spotlight City!~0aALLERTA: grandine tra Kugearen e Amberette Town!~0aALLERTA: forti temporali nella zona del Percorso 4!~0aALLERTA: grandine nella zona di Sheridan Village!~0aALLERTA: grandine nella zona di Hiyoshi City!~0aALLERTA: forti temporali nella zona di Hiyoshi City!~0aALLERTA: venti forti nella zona di Hiyoshi City!~0aALLERTA: tornado nella zona di Hiyoshi City!
+= xentransmission_2 hmqsb4
+rows 126 334 262 30 110
+E 60 349 392 26 27 f8e8e8 c 26|Trasmissione in arrivo...
+= xentransmission_3,xentransmission_4,xentransmission_5,xentransmission_6,xentransmission_7,xentransmission_8,xentransmission_9,xentransmission_10,xentransmission_11,xentransmission_12,xentransmission_13,xentransmission_14,xentransmission_15,xentransmission_16 10nwjri,8s59tt,1awi1f1,vvmpqg,7non5m,bh4es7,dt1gsq,bonvjq,1muit2c,14x5nmc,5w7qi3,1kyllad,qw0puh,13k6wpv
+fill 186 64 136 31
+E 156 80 192 30 27 a8d0dc c 30 o=284858|Priorit~e0 alta
+fill 186 192 136 31
+E 156 208 192 30 27 a8d0dc c 30 o=284858|Priorit~e0 bassa
+= 13-5calendar,terajuma_calender 198molt,tw8ow1
+fill 8 38 497 24 250 34
+A 6 49 60 20 14 d8f0f0 c 20|Lun
+A 65 49 60 20 14 d8f0f0 c 20|Mar
+A 128 49 62 20 14 d8f0f0 c 20|Mer
+A 191 49 62 20 14 d8f0f0 c 20|Gio
+A 254 49 62 20 14 d8f0f0 c 20|Ven
+A 318 49 62 20 14 d8f0f0 c 20|Sab
+A 385 49 62 20 14 d8f0f0 c 20|Dom
+A 448 49 54 20 14 d8f0f0 c 20|Sett.
+= countdowngo 12tdae8
+fill 100 120 330 140
+A 100 193 330 100 84 4a78ac c 100 b|VIA!
+= blacksteepleflshbck 1evimw8
+fill 181 132 78 20 179 142
+A 178 142 84 18 10 5a4038 c 18|Eh?
+= blacksteepleflshbck_1 1jnx9g
+fill 202 184 80 18 206 185
+A 200 193 82 18 10 5a4038 c 18|Che c'~e8?
+= blacksteepleflshbck_3 n4xozq
+fill 173 187 78 18 172 196
+A 170 196 84 18 10 5a4038 c 18|A-Aspetta!
+= missingposter opspig
+ink 110 0 260 50 a0
+ink 110 36 270 54 a0 0.06
+ink 36 296 434 110 a0 0.053
+tilt c 263 31 34 4 250 c01f2d|SCOMPARSA
+tilt c 260 69 14 4 250 181414|HAI VISTO QUESTA RAGAZZA?
+tilt c 246 317 13 3.8 370 b52838|ET~c0: 18 | SESSO: FEMMINA | ALTEZZA: 170 CM
+tilt c 246 340 13 3.8 385 b52838|PESO: 61 KG | OCCHI: BLU | CAPELLI: ROSSI
+tilt c 243 359 10 3.8 350 2a2020|VISTA L'ULTIMA VOLTA CON UNA MAGLIETTA BIANCA
+tilt c 243 375 10 3.8 350 2a2020|E UNA GIACCA NERA CON LE MANICHE A TRE QUARTI
+= meliaaudition 16eljxa
+paint 0 152 512 88 000000
+E 10 171 492 40 54 e8a828 c 38|PROVINO DI MELIA
+E 10 208 492 40 54 e8a828 c 38|(CASSETTA)
+= motivationbar5 1w9s99g
+fill 20 26 480 40
+A 20 47 472 34 24 ea3535 c 34 b|MOTIVAZIONE AL MASSIMO!!!
+= obeliskformat_2 1w7w3cu
+ink 136 168 240 54 l118
+A 100 195 312 60 34 949490 c 60|BENVENUTI
+= rorimaction oz8k7l
+fill 4 133 90 29 440 120
+A 6 146 84 22 16 f8f8f8 l 22 b|SCENA
+fill 102 122 380 33 440 118
+N 110 140 380 34 36 f8f8f8 l 34|LOTTA N. 1
+fill 4 171 182 29 440 164
+A 6 185 178 22 16 f8f8f8 l 22 b|PRODUZIONE
+fill 4 213 146 29 440 204
+A 6 225 142 22 16 f8f8f8 l 22 b|REGISTA
+= rorimaction2 1fokwkc
+fill 4 133 90 29 440 120
+A 6 146 84 22 16 f8f8f8 l 22 b|SCENA
+fill 102 122 380 33 440 118
+N 110 140 380 34 36 f8f8f8 l 34|LOTTA N. 2
+fill 4 171 182 29 440 164
+A 6 185 178 22 16 f8f8f8 l 22 b|PRODUZIONE
+fill 4 213 146 29 440 204
+A 6 225 142 22 16 f8f8f8 l 22 b|REGISTA
+= clapboard1,clapboard2,clapboard3 1rsef23,1wmo805,1ucaciz
+fill 10 226 120 20 200 236
+A 14 236 160 18 12 f8f8f8 l 18|N. PROD.
+fill 66 256 90 20 60 262
+A 68 266 90 18 12 f8f8f8 c 18|SCENA
+fill 218 256 80 20 210 262
+A 218 266 80 18 12 f8f8f8 c 18|CIAK
+fill 360 256 80 20 350 262
+A 360 266 80 18 12 f8f8f8 c 18|RULLO
+fill 8 364 56 20 6 362
+A 11 374 54 18 12 f8f8f8 l 18|DATA
+fill 340 364 92 20 337 362
+A 346 374 92 18 12 f8f8f8 l 18|AUDIO
+fill 8 402 110 20 6 400
+A 9 412 110 18 12 f8f8f8 l 18|PRODUZ.
+fill 8 442 110 21 6 440
+A 9 453 106 18 12 f8f8f8 l 18|REGISTA
+= clapboardaction y5csel
+fill 100 276 320 106
+A 90 332 330 90 60 ffffff c 90 b o=000000|AZIONE!
+= sakistream 10yarbe
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 404 118 74 20 470 111
+A 405 128 72 16 8 f8f8f8 l 16|Omd Saki!
+fill 393 160 85 18 470 111
+A 394 168 82 16 8 f8f8f8 l 16|Saki? Puoi
+fill 326 178 152 18 470 111
+A 327 185 150 16 8 f8f8f8 l 16|rispondermi ai DM?
+fill 424 196 54 17 470 111
+A 425 204 52 16 8 f8f8f8 l 16|Ritira
+fill 326 213 152 49 470 111
+A 327 221 150 48 8 f8f8f8 l 16|subito quello che hai detto sui tipi Erba.
+= sakistream_1,sakistream_2 1301f08,cktfua
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 404 118 74 20 470 111
+A 405 128 72 16 8 f8f8f8 l 16|Omd Saki!
+fill 393 160 85 18 470 111
+A 394 168 82 16 8 f8f8f8 l 16|Saki? Puoi
+fill 326 178 152 18 470 111
+A 327 185 150 16 8 f8f8f8 l 16|rispondermi ai DM?
+fill 424 196 54 17 470 111
+A 425 204 52 16 8 f8f8f8 l 16|Ritira
+fill 326 213 152 49 470 111
+A 327 221 150 48 8 f8f8f8 l 16|subito quello che hai detto sui tipi Erba.
+fill 326 279 152 66 470 111
+A 327 287 150 66 8 f8f8f8 l 16|Dove sei finita? ~c8 da un sacco che cerco di contattarti!!!
+= sakistream_3 1h5msp
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 340 115 130 20 470 111
+A 326 125 152 16 8 f8f8f8 c 16|Connessione...
+= sakistream_4 1skh50u
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 326 129 152 36 470 111
+A 327 137 150 34 8 f8f8f8 l 16|Cavolo, ~e8 caduta la connessione...
+= teraresultsscreen 1no38fg
+fill 180 8 150 26
+A 100 20 312 22 13 ffffff c 22|S~ec, sono morti!
+fill 20 90 240 22 14 84
+A 24 101 240 20 12 ffffff l 20|Ricompense
+fill 48 114 190 22 14 84
+A 51 125 190 20 12 ffffff l 20|Nucleo di Diamante
+fill 48 139 190 22 14 84
+A 51 149 190 20 12 ffffff l 20|Nucleo di Perla
+fill 48 163 190 22 14 84
+A 51 173 190 20 12 ffffff l 20|Piumpotenza
+fill 48 188 190 22 14 84
+A 51 198 190 20 12 ffffff l 20|Caram. Esp. XL
+fill 48 216 160 22 14 84
+A 51 227 170 20 12 ffffff l 20|Caram. Esp. L
+fill 48 245 160 22 14 84
+A 51 256 170 20 12 ffffff l 20|Caram. Esp. XL
+fill 48 273 150 22 14 84
+A 51 284 150 20 12 ffffff l 20|Caram. Esp. L
+= v13hueyreward,v13hueyreward_1,v13hueyreward_2 eranr3,cofbe,1nyta2l
+fill 28 38 138 24 100 37
+A 29 50 134 22 14 555555 l 22|NOME
+fill 172 37 60 26 200 37
+A 174 50 56 22 13 555555 c 22|MEDIA
+fill 270 38 152 24 340 37
+A 271 50 150 22 14 555555 l 22|NOME
+fill 428 37 60 26 460 37
+A 430 50 56 22 13 555555 c 22|MEDIA
+= pathways2 1hct5ni
+ink 106 26 116 36 w170
+ink 288 26 120 36 w170
+A 100 43 124 30 20 ffffff c 30 b s=00000090|Via 1
+A 288 43 124 30 20 ffffff c 30 b s=00000090|Via 2
+= m2party rq12ab
+ink 90 292 340 33 g10
+A 90 308 332 26 17 3ff0a0 c 26|Central Building, 99~b0 piano!
+ink 160 328 190 33 w165
+A 130 344 252 26 16 f8d8f0 c 26|QUANDO: 16 DIC
+ink 124 70 282 142 b0
+cols 154 70 200 140 226
+A 100 109 316 74 40 3fa4ff c 74 b|SERATA
+A 100 178 316 74 40 ffffff c 74 b|FESTA!
+= enemy_phase_s 13ld3c5
+melt 46 112 454 52
+A 60 138 436 50 34 f0a030 c 50 b o=8c1c20|FASE NEMICA
+= player_phase_s 1i6z0gw
+melt 36 112 480 52
+A 60 138 436 50 34 f0a030 c 50 b o=8c1c20|FASE ALLEATA
+= wave_clear_s 19873xx
+melt 36 112 480 52
+A 60 138 436 50 34 f0a030 c 50 b o=8c1c20|ONDATA VINTA!
+= blakeoryatheneumsearch g5waln
+ink 78 106 220 29 a0
+A 82 121 300 20 14 9090a8 l 20|Cerca...
+ink 40 148 200 28 d95
+A 42 162 330 24 16 14142a l 24|RISULTATI
+= blakeoryatheneumsearch_1 15lqpbd
+ink 40 148 200 28 d95
+A 42 162 330 24 16 14142a l 24|RISULTATI
+= blakeoryatheneumsearch_5 1h12x3i
+ink 40 148 200 28 d95
+A 42 162 330 24 16 14142a l 24|RISULTATI
+ink 78 106 220 29 a0
+A 82 121 300 20 14 14141f l 20|Intercettore
+= blakeoryatheneumsearch_2 667her
+ink 40 148 350 28 d95
+A 42 162 370 24 16 14142a l 24|RISULTATI - 24 TROVATI
+ink 40 184 420 143 d120
+A 42 194 420 118 12 23233c l 19.2|Madame X [Criminale]~0aMadame Ex [Programma TV]~0aMadame Hex [Personaggio TV]~0aMadame Dex [Personaggio di Internet]~0aMadame Blissey [Veterana di guerra]~0aMadame Nurse [Programma TV]~0aMadame Aroma [Comitato esecutivo del carnevale]
+ink 40 330 100 20 d100
+A 42 340 140 18 11 14142a l 18|[MOSTRA ALTRO]
+= blakeoryatheneumsearch_3 6kvdfo
+ink 78 106 220 29 a0
+A 82 121 300 20 14 14141f l 20|Intercettore
+ink 40 148 326 28 d95
+A 42 162 322 24 16 14142a l 24|RISULTATI - 1 TROVATO
+ink 40 184 420 26 d120
+A 42 194 420 18 12 23233c l 19.2|L'Intercettore [INFORMAZIONI RISERVATE]
+= blakeoryatheneumwebpage_1 19qajxd
+ink 38 92 270 220 d110
+A 42 104 262 212 12 23233c l 19.2|Madame X ~e8 a capo dell'organizzazione criminale Team Xen.~0a~0aSi fanno molte ipotesi su dove si trovi e quali siano i suoi obiettivi, ma nulla ~e8 confermato. Altre informazioni sul suo conto scarseggiano.~0a~0aMadame X ~e8 ancora latitante.
+= riftflashback_1 u04mtp
+fill 60 168 400 40
+E 60 190 392 30 27 f8f8f8 c 28|Perch~e9 mi sento cos~ec?
+= riftflashback_2 hi70aj
+fill 60 168 400 40
+E 60 190 392 30 27 f8f8f8 c 28|C'~e8 qualcosa di reale?
+= riftflashback_3 1sm9fht
+fill 40 168 440 40
+E 40 190 432 30 27 f8f8f8 c 28|Mi manchi... Ma so che non ~e8 reale...
+= riftflashback_4 1sgpa72
+fill 60 168 400 40
+E 60 190 392 30 27 f8f8f8 c 28|Che calore...
+= prologuesong 4ubp88
+fill 0 0 1536 1152
+at 0 0
+E 0 84 512 90 27 5cc85c c 30 b o=102010|Oh, per colui~0ache canta~0adi tempi migliori...
+at 512 0
+E 0 114 512 30 27 5cc85c c 30 b o=102010|Scaccia la tua tristezza!
+at 1024 0
+E 0 114 512 30 27 5cc85c c 30 b o=102010|Immergiti nella luce...
+at 0 384
+E 0 84 512 60 27 5cc85c c 30 b o=102010|Oh, per colui~0ache cerca la luce che guida...
+at 512 384
+E 0 112 512 30 27 5cc85c c 30 b o=102010|L'era dell'odio sta svanendo!
+at 1024 384
+E 0 18 512 60 27 5cc85c c 30 b o=102010|Addio, addio...~0aGli Angeli canteranno...
+at 0 768
+E 0 36 512 30 27 5cc85c c 30 b o=102010|"Bagnati nella nostra luce!"
+at 512 768
+E 0 18 512 60 27 5cc85c c 30 b o=102010|Addio, addio...~0aAlle nostre pene e al dolore...
+at 1024 768
+E 0 30 512 30 27 5cc85c c 30 b o=102010|E tutti ci bagneremo nella luce di Dio!
+= v14vitusstorm 1c8rgo9
+at 512 384
+cols 10 96 492 34 94
+A 20 111 472 30 19 f8f8f8 c 30|D E A   D E L L A   L U N A
+= records
+cols 14 28 286 25 26
+A 19 40 280 22 17 0a0a0a l 22 b|OSPEDALE DELLA SPERANZA
+cols 14 57 150 20 78
+A 19 67 160 18 13 141414 l 18|Cartelle dei pazienti
+cols 31 106 137 48 153
+cols 174 106 139 48 153
+cols 31 158 137 48 204
+cols 174 158 139 48 204
+cols 31 210 137 47 255
+cols 174 210 139 47 255
+cols 32 277 200 15 336
+A 33 115 134 14 9 e3125f l 14 b|NOME
+A 176 115 134 14 9 e3125f l 14 b|COGNOME
+A 33 168 134 14 9 e3125f l 14 b|SESSO
+A 176 168 134 14 9 e3125f l 14 b|DATA DI NASCITA
+A 33 220 134 14 9 e3125f l 14 b|LUOGO DI RESIDENZA
+A 176 220 134 14 9 e3125f l 14 b|ET~c0
+A 33 284 200 14 9 e3125f l 14 b|STATO ATTUALE:
+= nophoto
+rows 338 154 138 60 340
+A 338 171 138 60 15 1c1c1c c 27 b|FOTO~0aMANCANTE
+TEXT
 end
 # <<< retrodex-rejuv
 

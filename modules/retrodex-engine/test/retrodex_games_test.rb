@@ -1858,6 +1858,36 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes out, 'RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL('
   end
 
+  # The documents in Italian: each page has the code of its pictures and only
+  # steps that are known; what a step asks of another page is there.
+  def test_rejuv_pages
+    pages = RetrodexRejuvPages.pages
+    assert_operator pages.length, :>, 80
+    kinds = %w[ink fill paint rows cols melt cover base card tilt at use A E N]
+    pages.each do |name, (codes, steps)|
+      refute_empty steps, name
+      steps.each do |line|
+        kind = line[/\A\w+/]
+        assert_includes kinds, kind, "#{name}: #{line[0, 20]}"
+        assert pages.key?(line.split(' ')[1]), name if kind == 'use'
+        assert_includes line, '|', name if %w[card tilt A E N].include?(kind)
+      end
+      next if codes.any? { |c| c =~ /\A[0-9a-z]+\z/ }
+      assert pages.any? { |_n, (_c, other)| other.include?("use #{name}") }, "#{name}: no picture"
+    end
+    refute RetrodexRejuvWords::PAGES.match?(/[^\x00-\x7e]/)
+  end
+
+  # A picture that is not the one known, or a game in English, is left alone.
+  def test_rejuv_pages_leave_other_pictures
+    name = RetrodexRejuvPages.pages.keys.first
+    picture = Object.new
+    RetrodexRejuvTitles.stub(:code, 'other') do
+      RetrodexRejuv.stub(:italian?, true) { assert_nil RetrodexRejuvPages.draw(picture, name) }
+    end
+    RetrodexRejuv.stub(:italian?, false) { assert_nil RetrodexRejuvPages.draw(picture, name) }
+  end
+
   # Rejuvenation's getItemName takes named values: they reach it as they are.
   def test_item_name_with_named_values
     Object.class_eval { def getItemName(item, article = nil, plural: false, color: false) [item, article, plural, color] end; private :getItemName }
