@@ -137,7 +137,8 @@ export default function AddGameScreen() {
       ERR_ARCHIVE_DAMAGED: t('library.archiveText'),
       ERR_NO_SPACE: t('library.archiveSpace'),
       ERR_NO_GAME: t('add.errorFileAccess'),
-      ERR_CLOUD_READ: t('add.errorCloud'),
+      // MEGA gives up after two minutes: a large game never arrives that way.
+      ERR_CLOUD_READ: /\bmega\.privacy\./.test(raw) ? t('add.errorCloudMega') : t('add.errorCloud'),
       ERR_NOT_A_GAME: t('add.errorNotGame'),
       ERR_PATCH_INSTALLER: t('add.errorInstaller'),
       ERR_PATCH_ALREADY: t('add.errorPatchAlready'),
