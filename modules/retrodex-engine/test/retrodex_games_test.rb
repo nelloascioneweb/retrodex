@@ -2258,6 +2258,34 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexKeyTexts.instance_variable_set(:@moved, nil)
   end
 
+  # The key to run was Shift, and Retrodex runs with B on a PC too.
+  def test_rejuv_keys_on_phone_and_pc
+    sign = "Press the [Shift] button to run!"
+    texts = { sign => "Premi il tasto [Shift] per correre!" }
+    mt = Module.new
+    mt.define_singleton_method(:getFromMapHash) { |_, s| texts.fetch(s, s) }
+    mt.singleton_class.prepend(RetrodexKeyTexts::Lookup)
+    assert_equal texts[sign], mt.getFromMapHash(0, sign), "other games: nothing changes"
+    RetrodexKeyTexts.instance_variable_set(:@any, nil)
+    RetrodexKeyTexts.instance_variable_set(:@table, RetrodexKeyTexts::GAMES["RetrodexRejuv"])
+    RetrodexKeyTexts.instance_variable_set(:@moved, RetrodexKeyTexts::MOVED["RetrodexRejuv"])
+    assert_equal "Premi il tasto [B] per correre!", mt.getFromMapHash(0, sign)
+    assert_equal "Shift is not a button here.", mt.getFromMapHash(0, "Shift is not a button here.")
+    f = ->(t) { RetrodexKeyTexts.fix(t) }
+    assert_equal "Look at any time from the menu.", f.("Look at any time by pressing F11.")
+    assert_equal "Guarda in qualsiasi momento dal menu.", f.("Guarda in qualsiasi momento premendo F11.")
+    assert_equal "Press B to cancel, or A to confirm.", f.("Press ESC to cancel, or ENTER to confirm.")
+    assert_equal "Premi B per annullare, o A per confermare.", f.("Premi ESC per annullare, o ENTER per confermare.")
+    texts.clear
+    assert_equal "Press the [B] button to run!", mt.getFromMapHash(0, sign), "the original"
+    $RETRODEX_DESKTOP = true
+    assert_equal "Press the [#{RetrodexControls.label("B")}] button to run!", mt.getFromMapHash(0, sign), "a keyboard"
+    assert_equal "Look at any time by pressing F11.", f.("Look at any time by pressing F11."), "a keyboard has it"
+  ensure
+    $RETRODEX_DESKTOP = nil
+    %i[@moved @table @any].each { |v| RetrodexKeyTexts.instance_variable_set(v, nil) }
+  end
+
   def test_uranium_translated_pictures
     ["Graphics/Titles/Start", "Graphics/Translations/Italian/Start_it", "Graphics/Pictures/../Translations/French/Start_fr.png"].each { |f| assert_match RetrodexUranium::TITLE_PICTURE, f }
     ["Graphics/Titles/Start2", "Graphics/Translations/Italian/Startup_it", "Graphics/Pictures/Start"].each { |f| refute_match RetrodexUranium::TITLE_PICTURE, f }

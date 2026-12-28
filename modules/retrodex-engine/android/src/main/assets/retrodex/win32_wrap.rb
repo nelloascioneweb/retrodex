@@ -15096,6 +15096,9 @@ module RetrodexKeyTexts
 			[/Premi S mentre \u00e8 aperta una finestra di dialogo, oppure tieni premuto S nella mappa/, 'Tieni premuto Y in qualsiasi momento, anche durante un dialogo,'],
 			[/at any time by pressing\s+F2, and can be reconfigured by pressing F1\./, "at any time\nfrom the menu."],
 			[/premendo F2, e possono essere riconfigurati premendo F1\./, 'dal menu.'],
+			[/at any time by pressing F11\./, 'at any time from the menu.'], [/in qualsiasi momento premendo F11\./, 'in qualsiasi momento dal menu.'],
+			# Choosing two types by hand: no word of the keyboard in it.
+			[/Press ESC to cancel, or ENTER to confirm\./, 'Press B to cancel, or A to confirm.'], [/Premi ESC per annullare, o ENTER per confermare\./, 'Premi B per annullare, o A per confermare.'],
 			[/(?<=press )the "A" key(?: on your keyboard)?/, 'SELECT'], [/(?<=premi |premere )il tasto "A"(?: sulla tua tastiera)?/, 'SELECT'],
 			[/\busando il tasto "A"/, 'con SELECT'], [/using the "A"(\s+)keyboard key/, 'with the\1SELECT button'],
 			[/press "A"/, 'press SELECT'], [/premi "A"/, 'premi SELECT'],
@@ -15120,8 +15123,12 @@ module RetrodexKeyTexts
 			[/pressing Z to rotate/, 'X'],
 			[/check opponent with Z/, 'X'],
 		],
+		# Shift switched the automatic run off: B runs, on a PC too.
+		'RetrodexRejuv' => [
+			[/the \[Shift\] button to run/, 'B'],
+		],
 	}
-	LETTER = /(?<![A-Za-z])Z(?![A-Za-z])/
+	LETTER = /(?<![A-Za-z])Z(?![A-Za-z])|(?<=\[)Shift(?=\])/
 	ACTION = /the Action button|il tasto Azione/
 
 	def self.rows(games)
@@ -15140,7 +15147,7 @@ module RetrodexKeyTexts
 	end
 
 	def self.fix_moved(text, source)
-		return text unless !moved.empty? && text.is_a?(String) && source.is_a?(String) && source.include?('Z')
+		return text unless !moved.empty? && text.is_a?(String) && source.is_a?(String) && source.match?(LETTER)
 		_, button = moved.find { |re, _| source.match?(re) }
 		return text unless button
 		text.gsub(LETTER) { RetrodexControls.label(button) }.gsub(ACTION) { RetrodexControls.label('A') }
