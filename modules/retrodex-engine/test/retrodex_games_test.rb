@@ -1608,6 +1608,12 @@ class RetrodexGamesTest < Minitest::Test
       assert_equal name, $1
     end
     assert_nil "Graphics/Pictures/Bag/bag1" =~ bars::PICTURES
+    bars::SIGNS.each_key do |name|
+      assert bars::OWN[name], name
+      assert "Graphics/Pictures/#{name}" =~ bars::PICTURES, name
+    end
+    assert bars.wide("PUNTA", :short, gap: 2) * 6 <= 144 && %w[PERSO VINTO].all? { |word| bars.wide(word, :tall) * 6 <= 144 }
+    assert bars.wide("SQUADRA", :tall, bold: true) <= 70 && bars.wide("CREDITI", :tall, bold: true) <= 48
   end
 
   # An achievement reached: three lines, numbers kept.

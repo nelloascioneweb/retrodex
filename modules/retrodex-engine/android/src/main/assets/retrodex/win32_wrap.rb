@@ -6706,11 +6706,86 @@ module RetrodexRejuvBars
 		write(b, 'TESSERA', 146, 36, Color.new(0, 0, 0, 0), :tall, shade: Color.new(40, 76, 168), bold: true, gap: 2, align: 1)
 	end
 
+	# The pictures below are drawn over only when they are the ones we know.
+	SIGNS = {
+		'storage/boxpartytab' => '1eew7tq', 'storage/boxsides' => 'bicftz', 'summary/summaryability' => 'kqjxqz', 'roulette/creditbox' => '1wykh70',
+		'slot machine/bg' => '1bno2hn', 'slot machine/insert' => 'qorfot', 'slot machine/win' => '1ksflgw', 'slot machine/lose' => '50m08d',
+	}.freeze
+
+	# The PC boxes and the ability page of a Pokemon.
+	def self.boxes(b)
+		return unless RetrodexRejuv.italian?
+		rub(b, 238, 350, 74, 18, 230)
+		rub(b, 406, 350, 62, 18, 400)
+		ink = Color.new(248, 136, 48)
+		write(b, 'SQUADRA', 274, 351, ink, :tall, bold: true, align: 1)
+		write(b, 'ESCI', 437, 351, ink, :tall, bold: true, align: 1)
+	end
+
+	def self.party(b)
+		return unless RetrodexRejuv.italian?
+		rub(b, 54, 244, 64, 26, 44)
+		RetrodexRejuvArt.squares(b, 'INDIETRO', 86, 249, WHITE, Color.new(40, 44, 48))
+	end
+
+	def self.ability(b)
+		ink = b.get_pixel(416, 26)
+		if RetrodexRejuv.italian?
+			rub(b, 412, 22, 58, 18, 410)
+			write(b, 'ESCI', 418, 23, ink, :tall, bold: true)
+		end
+		return if RetrodexControls.keyboard?
+		rub(b, 388, 22, 22, 18, 410)
+		write(b, 'B', 396, 23, ink, :tall, bold: true)
+	end
+
+	# The slot machine: its bar, its counters and the lights of its display.
+	def self.slots(b)
+		blue = b.get_pixel(280, 16)
+		unless RetrodexControls.keyboard?
+			[['A', 298], ['B', 418]].each { |c, x| b.fill_rect(x, 8, 16, 16, WHITE); write(b, c, x + 4, 8, blue, :tall) }
+		end
+		return unless RetrodexRejuv.italian?
+		rub(b, 184, 6, 78, 20, 182)
+		rub(b, 442, 6, 56, 20, 440)
+		write(b, 'PUNTA', 186, 8, WHITE, :tall, bold: true)
+		write(b, 'ESCI', 444, 8, WHITE, :tall, bold: true)
+		rub(b, 370, 49, 50, 12, 364)
+		rub(b, 446, 49, 54, 12, 440)
+		write(b, 'CREDITI', 395, 50, WHITE, :bar, align: 1)
+		write(b, 'PREMIO', 473, 50, WHITE, :bar, align: 1)
+	end
+
+	def self.lights(b, word, y, h, font, gap: 1)
+		return unless RetrodexRejuv.italian?
+		ink = Color.new(248, 184, 16)
+		(b.width / 152).times do |n|
+			b.fill_rect(n * 152 + 8, y, 136, h, Color.new(0, 0, 0))
+			x = n * 152 + 76 - wide(word, font, gap: gap) * 3
+			word.each_char do |c|
+				lines = rows(c, font)
+				lines.each_with_index { |row, j| row.each_char.with_index { |p, i| b.fill_rect(x + i * 6, y + j * 6, 4, 4, ink) if p == '#' } }
+				x += (lines[0].length + gap) * 6
+			end
+		end
+	end
+
+	def self.credits(b)
+		return unless RetrodexRejuv.italian?
+		b.fill_rect(8, 8, 100, 20, b.get_pixel(12, 8))
+		write(b, 'CREDITI', 58, 10, Color.new(248, 208, 24), :tall, shade: Color.new(48, 48, 40), bold: true, align: 1)
+	end
+
 	OWN = {
+		'storage/boxsides' => ->(b) { boxes(b) }, 'storage/boxpartytab' => ->(b) { party(b) }, 'summary/summaryability' => ->(b) { ability(b) },
+		'slot machine/bg' => ->(b) { slots(b) }, 'slot machine/insert' => ->(b) { lights(b, 'PUNTA', 16, 28, :short, gap: 2) },
+		'slot machine/lose' => ->(b) { lights(b, 'PERSO', 22, 52, :tall) }, 'slot machine/win' => ->(b) { lights(b, 'VINTO', 40, 46, :tall) },
+		'roulette/creditbox' => ->(b) { credits(b) },
 		'regionmap/mapoverlay' => ->(b) { maps(b, 224) }, 'regionmap/mapchangecontrols' => ->(b) { maps(b, 0) },
 		'pokedex/pokedexbg' => ->(b) { dex(b) }, 'party/autohealicon' => ->(b) { heal(b) },
 		'party/partyhp' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) }, 'party/partyhpfnt' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) },
 		'summary/summary3' => ->(b) { points(b, 332, 108, ['##.##.#####', '##.##.##.##', '#####.#####'] + ['##.##.##...'] * 2, 'PS', [344, 106]) },
+		'summary/summary4' => ->(b) { points(b, 332, 108, ['##.##.#####', '##.##.##.##', '#####.#####'] + ['##.##.##...'] * 2, 'PS', [344, 106]) },
 		'summary/summary1' => ->(b) { points(b, 322, 370, ['#####.##.##.#####', '##....#####.##.##'] + ['####...###..#####', '##....#####.##...', '#####.##.##.##...'], 'ESP', [316, 370]) },
 		'pokegear/barfield' => ->(b) { field(b, false) }, 'pokegear/baroverlay' => ->(b) { field(b, true) },
 		'achievements/achievementsbg' => ->(b) { back(b) }, 'trainer card/trainercard' => ->(b) { card(b) },
@@ -6719,10 +6794,11 @@ module RetrodexRejuvBars
 	def self.draw(b, name)
 		leave(b) if b.width == 512
 		return sort(b) if name.start_with?('bag/')
+		return if SIGNS[name] && SIGNS[name] != RetrodexRejuvTitles.code(b)
 		OWN[name] ? OWN[name].call(b) : known(b, name)
 	end
 
-	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary[13]|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
+	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
 
 	def self.run
 		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\', '/')) }
@@ -9531,6 +9607,9 @@ A 33 284 200 14 9 e3125f l 14 b|STATO ATTUALE:
 = nophoto
 rows 338 154 138 60 340
 A 338 171 138 60 15 1c1c1c c 27 b|FOTO~0aMANCANTE
+= v13healthbar,v13healthbar_1,v13healthbar_2,v13healthbar_3 1hvcwz8,12fhmuj,klosf9,1am3dyu
+fill 160 8 190 22
+E 130 20 248 24 27 f8f8f8 c 26|SPACEA E TIEMPA
 = quest#01 5kbqb1
 card clock|POK~c9MON RUBATO!|Stavo passeggiando con il mio Starly dalle parti di Oceana Pier quando un tizio me l'ha rubato all'improvviso!~0aPer favore, qualcuno lo recuperi! Non ho altri Pok~e9mon per farlo da me.
 = quest#02 ddve90
