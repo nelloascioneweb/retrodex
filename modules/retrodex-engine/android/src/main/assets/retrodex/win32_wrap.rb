@@ -2894,7 +2894,7 @@ module RetrodexControls
 			name = label == :speed ? "#{RetrodexSpeed.speed}x" : label
 			name = RetrodexFilter::SHORT[RetrodexFilter.name] if label == :filter
 			if keyboard?
-				cap = { speed: 'F', filter: RetrodexFilter::KEY.to_s }[label] || PC_LONG[lang][label] || label(label)
+				cap = { speed: 'F', filter: RetrodexKeysPage::APPLE ? 'Fn + F3' : 'F3' }[label] || PC_LONG[lang][label] || label(label)
 				pill(b, 10, y, 74, size, label, cap, WHITE, DARK, CAP)
 				symbol(b, 88, y, 40, size, label, name)
 			else

@@ -224,7 +224,7 @@ test('a game starts with its own folders and says when it ends', { skip: process
   put(
     join(engine, ENGINE_EXE),
     // The app makes room (started) only when the game's window is open.
-    '#!/bin/sh\necho "$RETRODEX_GAME_DIR" > "$RETRODEX_SAVE_DIR/seen"\necho "[Retrodex] preload active: x"\necho boom >&2\nexit $(cat "$RETRODEX_GAME_DIR/code")\n'
+    '#!/bin/sh\necho "$RETRODEX_GAME_DIR" > "$RETRODEX_SAVE_DIR/seen"\necho "$RETRODEX_FILTER" > "$RETRODEX_SAVE_DIR/filter"\nprintf crt > "$RETRODEX_FILTER_FILE"\necho "[Retrodex] preload active: x"\necho boom >&2\nexit $(cat "$RETRODEX_GAME_DIR/code")\n'
   );
   chmodSync(join(engine, ENGINE_EXE), 0o755);
   const app = make({ engine });
@@ -240,6 +240,9 @@ test('a game starts with its own folders and says when it ends', { skip: process
   await run();
   assert.deepEqual(app.host.events, [['started'], ['onGameOpened', { path: game }], ['ended'], ['onGameEnded', { path: game }]]);
   assert.equal(readFileSync(join(app.dir, 'data/saves/Prova/seen'), 'utf8').trim(), game);
+  // The picture filter goes in, and the one chosen in the game comes out.
+  assert.equal(readFileSync(join(app.dir, 'data/saves/Prova/filter'), 'utf8').trim(), 'none');
+  assert.equal(app.engine.getFilter(), 'crt');
   assert.match(
     readFileSync(join(app.dir, 'data/retrodex-preload.rb'), 'utf8'),
     /^\$RETRODEX_DESKTOP = true\n\$RETRODEX_SCREEN = \[1920, 1040\]\n\$RETRODEX_LANG = 'it'\n/
