@@ -63,8 +63,9 @@ import {
 } from './handheld';
 import { adoptNames, gameIni } from './names';
 import { findCartridge, findRpg, placeOf, type Root } from './outside';
-import { isSaveName, Saves, sha256 } from './saves';
+import { isSaveName, Saves, sha256, writeWhole } from './saves';
 import { hasVoidArchive, openVoidArchive } from './void-archive';
+import { parseCheats } from '../../src/lib/cheats/core';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
 
 export type Paths = {
@@ -129,6 +130,8 @@ function withoutSettings(file: string): void {
   }
 }
 
+/** The player's cheats, in the game's folder: engine/handheld reads it too. */
+const CHEATS_FILE = 'cheats.txt';
 const ART = ['custom', 'hero', 'grid'] as const;
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
@@ -233,7 +236,7 @@ export class Engine {
           gridCredit: art.gridCredit,
           patchLanguage: meta.patchLanguage as string | undefined,
           patchAuthor: meta.patchAuthor as string | undefined,
-          ...(system && this.romFacts(path, system, meta)),
+          ...(system && { ...this.romFacts(path, system, meta), cheatsOn: this.cheatsOn(path) }),
         };
         return {
           folder,
@@ -305,6 +308,29 @@ export class Engine {
   async renameGame(path: string, title: string): Promise<void> {
     const clean = title.trim().slice(0, 80);
     this.writeMeta(this.game(path), clean ? { title: clean, renamed: true } : { title: undefined, renamed: undefined });
+  }
+
+  /** The player's cheats for a GBA or DS game (src/lib/cheats/core.ts): "" without any. */
+  async readCheats(path: string): Promise<string> {
+    const file = join(this.game(path), CHEATS_FILE);
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+
+  /** With [copyFirst] the saves of now become a safety copy before the first cheat goes on: without it nothing changes. */
+  async writeCheats(path: string, text: string, copyFirst: boolean): Promise<void> {
+    const game = this.game(path);
+    if (!this.system(game)) throw new Error('Not a ROM: ' + path);
+    if (copyFirst) this.saves(game).snapshot();
+    writeWhole(join(game, CHEATS_FILE), Buffer.from(text));
+  }
+
+  private cheatsOn(game: string): string | undefined {
+    try {
+      const on = parseCheats(readFileSync(join(game, CHEATS_FILE), 'utf8')).cheats.filter((c) => c.on).length;
+      return on ? String(on) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async setPatchInfo(path: string, patchName: string, language: string | null, author: string | null): Promise<void> {

@@ -31,6 +31,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -60,6 +61,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -859,6 +862,7 @@ class HandheldActivity : Activity() {
     )
     if (canUndoLoad && beforeLoadFile.isFile) items.add(getString(R.string.emu_undo_load) to { undoLoad() })
     items.add(getString(R.string.emu_speed, speed) to { pickSpeed() })
+    items.add(cheatsTitle(Cheats.of(gameDir)) to { showCheats() })
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
       val ds = placesScreens
@@ -892,6 +896,105 @@ class HandheldActivity : Activity() {
         }
         .setNegativeButton(R.string.emu_cancel, null),
     )
+  }
+
+  // ---------------------------------------------------------------- cheats
+
+  private val gameDir get() = File(intent.getStringExtra(EXTRA_GAME_PATH)!!)
+
+  private fun cheatsTitle(cheats: Cheats) =
+    if (cheats.on() > 0) getString(R.string.emu_cheats, cheats.on()) else getString(R.string.emu_cheats_title)
+
+  /** The player's cheats, to turn on and off: they are written in the Library. */
+  private fun showCheats() {
+    val cheats = Cheats.of(gameDir)
+    val dp = resources.displayMetrics.density
+    val rows = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+    }
+    lateinit var d: AlertDialog
+    cheats.list.forEachIndexed { index, cheat ->
+      rows.addView(Switch(this).apply {
+        text = cheat.name
+        isChecked = cheat.on
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        minHeight = (52 * dp).toInt()
+        setOnCheckedChangeListener { v, on ->
+          val now = Cheats.of(gameDir)
+          if (now.list.getOrNull(index)?.on != !on) return@setOnCheckedChangeListener
+          if (on && !now.accepted) {
+            d.dismiss()
+            warnCheats(index)
+          } else {
+            turnCheat(index, on, copyFirst = false) { ok ->
+              if (ok) d.setTitle(cheatsTitle(Cheats.of(gameDir))) else v.isChecked = !on
+            }
+          }
+        }
+      }, LinearLayout.LayoutParams(-1, -2))
+    }
+    rows.addView(TextView(this).apply {
+      setText(if (cheats.list.isEmpty()) R.string.emu_cheats_none else R.string.emu_cheats_note)
+      setTextColor(0xFFB9B0E0.toInt())
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setPadding(0, (12 * dp).toInt(), 0, (8 * dp).toInt())
+    })
+    d = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+      .setTitle(cheatsTitle(cheats))
+      .setView(ScrollView(this).apply { addView(rows) })
+      .setPositiveButton(R.string.emu_cheats_back, null)
+      .create()
+    show(d)
+  }
+
+  /** Once for each game: what a cheat can do, and a copy of the save as it is. */
+  private fun warnCheats(index: Int) {
+    show(
+      AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle(R.string.emu_cheats_warn_title)
+        .setMessage(R.string.emu_cheats_warn_body)
+        .setNegativeButton(R.string.emu_cancel) { _, _ -> showCheats() }
+        .setPositiveButton(R.string.emu_cheats_warn_go) { _, _ ->
+          turnCheat(index, true, copyFirst = true) { ok ->
+            if (ok) toast(getString(R.string.emu_cheats_on, Cheats.of(gameDir).on()))
+          }
+        },
+    )
+  }
+
+  /** One at a time: each starts from the list the one before left. */
+  private val cheatsLock = Mutex()
+
+  /** In the file first, then in the game. */
+  private fun turnCheat(index: Int, on: Boolean, copyFirst: Boolean, done: (Boolean) -> Unit) {
+    scope.launch {
+      val ok = try {
+        cheatsLock.withLock {
+          val sram = if (copyFirst) LibretroDroidSession.serializeSRAM() else ByteArray(0)
+          val now = withContext(Dispatchers.IO) {
+            if (copyFirst) {
+              if (sram.isNotEmpty() && !isWriting(sram)) writeIfChanged(sramFile, sram)
+              GameSaves.of(this@HandheldActivity, gameDir).snapshot()
+            }
+            val before = Cheats.of(gameDir)
+            if (before.list[index].on == on) before else before.turned(index).also { Cheats.write(gameDir, it.text()) }
+          }
+          applyCheats(now)
+        }
+        true
+      } catch (e: Throwable) {
+        Log.e(TAG, "Cheat not changed", e)
+        toast(getString(R.string.emu_cheats_error))
+        false
+      }
+      done(ok)
+    }
+  }
+
+  private suspend fun applyCheats(cheats: Cheats) {
+    LibretroDroidSession.setCheats(cheats.list.filter { it.on }.map { it.line() })
+    Log.i(TAG, "cheats on: ${cheats.on()}")
   }
 
   /**
@@ -1134,6 +1237,7 @@ class HandheldActivity : Activity() {
       put("screen", "${root.width}x${root.height}")
       put("played_ms", ran())
       put("speed", speed)
+      put("cheats_on", Cheats.of(gameDir).on())
       if (speed > 1) put("speed_reached", Math.round(reached * 100) / 100.0)
     }
     scope.launch(Dispatchers.IO) {
@@ -1152,17 +1256,25 @@ class HandheldActivity : Activity() {
       it.isFile && !it.name.endsWith(".state") && !it.name.endsWith(".png") && !it.name.endsWith("part")
     }?.maxOfOrNull { it.lastModified() } ?: 0L
 
-  /** At start: goes on from where the player left, unless the game saved after. */
+  /** At start: goes on from where the player left, unless the game saved after, with the cheats left on. */
   private fun resume() {
-    if (!resumeFile.isFile) return
     scope.launch {
-      val ok = try {
+      val ok = resumeFile.isFile && try {
         val data = withContext(Dispatchers.IO) { ResumePoint.open(resumeFile, sramFile, newestCartridgeSave()) }
         if (data == null) Log.i(TAG, "Resume state older than the cartridge save: starting normally")
         data != null && LibretroDroidSession.unserializeState(data)
       } catch (e: Throwable) {
         Log.e(TAG, "Resume failed", e)
         false
+      }
+      val cheats = withContext(Dispatchers.IO) { Cheats.of(gameDir) }
+      if (cheats.on() > 0) {
+        try {
+          applyCheats(cheats)
+          toast(getString(R.string.emu_cheats_on, cheats.on()))
+        } catch (e: Throwable) {
+          Log.e(TAG, "Cheats not turned on", e)
+        }
       }
       if (ok) toast(getString(R.string.emu_resumed))
     }

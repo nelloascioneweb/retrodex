@@ -1027,7 +1027,8 @@ class RetrodexEngineModule : Module() {
     return listOf("romCrc", "romTitle", "source", "patchName", "patchSource")
       .filter { meta.optString(it).isNotEmpty() }.associateWith { meta.optString(it) } +
       listOf("renamed", "described").filter { meta.optBoolean(it) }.associateWith { "1" } +
-      (code?.let { mapOf("headerCode" to it) } ?: emptyMap())
+      (code?.let { mapOf("headerCode" to it) } ?: emptyMap()) +
+      (Cheats.of(game).on().takeIf { it > 0 }?.let { mapOf("cheatsOn" to "$it") } ?: emptyMap())
   }
 
   private fun gameInfo(game: File): Map<String, String?> {
@@ -1706,6 +1707,18 @@ class RetrodexEngineModule : Module() {
           it.put("title", clean).put("renamed", true)
         }
       }
+    }
+
+    // The player's cheats for a GBA or DS game (src/lib/cheats/core.ts): "" without any.
+    AsyncFunction("readCheats") { gamePath: String -> Cheats.read(File(gamePath)) }
+
+    // With [copyFirst] the saves of now become a safety copy before the first
+    // cheat goes on: without it nothing changes.
+    AsyncFunction("writeCheats") { gamePath: String, text: String, copyFirst: Boolean ->
+      val game = File(gamePath)
+      if (!isHandheldGame(game)) throw IllegalArgumentException("Not a ROM: $gamePath")
+      if (copyFirst) cloudSaves(game).snapshot()
+      Cheats.write(game, text)
     }
 
     // Keeps the name found by titles.ts, never over the player's, and the
