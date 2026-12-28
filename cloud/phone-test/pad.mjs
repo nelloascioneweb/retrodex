@@ -155,7 +155,7 @@ const kill = async () => {
 const RPG = ['+', 'A', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START', 'SPEED'];
 const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
 const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
-const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
+const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', 'MENU', 'SAVE', 'LOAD', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
 
 let failed;
 try {
