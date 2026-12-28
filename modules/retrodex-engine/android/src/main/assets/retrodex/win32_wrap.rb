@@ -12220,7 +12220,7 @@ module RetrodexQuietEvents
 	end
 
 	def self.fix(src)
-		return nil if !src.is_a?(String) || !src.include?('def pbEventCommentInput(*args)')
+		return nil if !src.is_a?(String) || !src.include?('def pbEventCommentInput')
 		out = src.sub(COMMENT) { "#{$1}list = RetrodexQuietEvents.list(args[0])" }
 		out == src ? nil : out
 	end
