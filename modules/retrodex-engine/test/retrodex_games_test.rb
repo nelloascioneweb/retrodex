@@ -3070,6 +3070,50 @@ class RetrodexGamesTest < Minitest::Test
     $game_map, $game_switches = old
   end
 
+  # A game saved in Tarento before an update kept the old rules of the tileset:
+  # a soldier's step was refused and the scene never ended.
+  def test_africanvs_saved_map
+    src = "      if magicNumberMatches\n             $MapFactory.setMapChanged($game_map.map_id)\n      end\n"
+    out = RetrodexSource.apply(src, RetrodexAfricanvs::LOAD, "test")
+    assert_operator out.index("refresh_tilesets"), :<, out.index("setMapChanged")
+    RubyVM::InstructionSequence.compile(out)
+    old = $data_tilesets
+    fields = Struct.new(:tileset_name, :autotile_names, :passages, :priorities, :terrain_tags, :fog_name)
+    $data_tilesets = { 24 => fields.new("hgss", %w[flores], :new_passages, :new_priorities, :new_tags, "new fog") }
+    game_map = Object.new
+    { map: Struct.new(:tileset_id).new(24), autotile_names: %w[cascada], passages: :old, fog_name: "fog of an event" }.each { |k, v| game_map.instance_variable_set("@#{k}", v) }
+    lost = Object.new
+    lost.instance_variable_set(:@map, Struct.new(:tileset_id).new(99))
+    lost.instance_variable_set(:@passages, :old)
+    RetrodexAfricanvs.refresh_tilesets(Struct.new(:maps).new([lost, game_map]))
+    get = ->(o, k) { o.instance_variable_get("@#{k}") }
+    assert_equal [%w[flores], :new_passages, :new_priorities, :new_tags, "hgss"],
+                 %w[autotile_names passages priorities terrain_tags tileset_name].map { |k| get.(game_map, k) }
+    assert_equal "fog of an event", get.(game_map, :fog_name)
+    assert_equal :old, get.(lost, :passages)
+  ensure
+    $data_tilesets = old
+  end
+
+  # Its Italian translation: keys of a PC in the texts, and a notice that was
+  # written in Spanish for every language.
+  def test_africanvs_italian_words
+    rows = RetrodexKeyTexts::GAMES["RetrodexAfricanvs"]
+    fix = ->(text) { rows.reduce(text) { |out, (re, to)| out.gsub(re, to) } }
+    assert_equal "Se premi R riporrai", fix.("Se premi il tasto CTRL riporrai")
+    assert_equal "Premi A per fermare il cursore", fix.("Premi il tasto C per fermare il cursore")
+    assert_equal "Premi SELECT per scorrere la descrizione", fix.("Premi A per scorrere la descrizione")
+    assert_equal "REGISTRAZIONE\nPremi B per annullare.", fix.("REGISTRAZIONE\nPremi ESC per annullare.")
+    src = "        setLogro(5, 3)\n        pbSEPlay(\"MiningAllFound\")\n        Kernel.pbMessage(\"\u00a1Logro!\")\n      end\n"
+    out = RetrodexSource.apply(src, RetrodexAfricanvs::UNLOCKED, "test")
+    assert_includes out, "Kernel.pbMessage(RetrodexAfricanvs.unlocked || \"\u00a1Logro!\")"
+    old = $PokemonSystem
+    words = [0, 1, 2].map { |n| $PokemonSystem = Struct.new(:language).new(n); RetrodexAfricanvs.unlocked }
+    assert_equal [nil, "Achievement unlocked!", "Obiettivo sbloccato!"], words
+  ensure
+    $PokemonSystem = old
+  end
+
   def test_africanvs_events
     audio = Struct.new(:name)
     cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
