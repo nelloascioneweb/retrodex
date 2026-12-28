@@ -395,6 +395,35 @@ jobs:
           grep -h "^ERROR" -A10 "$RESULT" 2>/dev/null || true
           [[ "$LINE" =~ ^between:\ ([0-9]+)\ pictures,\ 0\ wrong,\ 0\ not\ drawn$ ]] && [ "${BASH_REMATCH[1]}" -ge 700 ] || {
             echo "::error::a picture in between is not the map a few pixels back"; tail -30 shots/between-stdout.txt shots/between-stderr.txt; exit 1; }
+      - name: Picture filters in an RPG game
+        if: ${{ !cancelled() }}
+        run: |
+          # From the page in the side menu, over the game that goes on: the
+          # engine (engine/patches/0017) must take each one, and draw with it.
+          # Then a second start, with the one left on. Our own test game: its
+          # pictures may be in the log.
+          for RUN in page kept; do
+            xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+            [ $RUN = kept ] && xcrun simctl spawn "$DEVICE" defaults write io.github.nelloascioneweb.retrodex RetrodexPictureFilter smooth
+            env SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_FRAMES=1800 \
+              $([ $RUN = page ] && echo SIMCTL_CHILD_RETRODEX_TEST_FILTERS=6) \
+              xcrun simctl launch --stdout="$PWD/shots/rpg-filters-$RUN.txt" --stderr="$PWD/shots/rpg-filters-$RUN-err.txt" \
+              "$DEVICE" io.github.nelloascioneweb.retrodex
+            for i in $(seq -w 1 $([ $RUN = page ] && echo 12 || echo 5)); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/rpg-filters-$RUN-$i.png" >/dev/null 2>&1 || true; done
+            cat shots/rpg-filters-$RUN.txt shots/rpg-filters-$RUN-err.txt | tee shots/rpg-filters-$RUN-all.txt | grep -i filter || true
+          done
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          xcrun simctl spawn "$DEVICE" defaults delete io.github.nelloascioneweb.retrodex RetrodexPictureFilter || true
+          for i in page-04 page-06 page-08 page-10 page-12 kept-05; do
+            [ -f shots/rpg-filters-$i.png ] || continue
+            sips -s format jpeg -s formatOptions 60 -Z 900 shots/rpg-filters-$i.png --out /tmp/f.jpg >/dev/null && echo "picture rpg-filters-$i $(base64 -i /tmp/f.jpg | tr -d '\n')"
+          done
+          for F in smooth lcd crt none; do
+            grep -q "rpg filter test: $F" shots/rpg-filters-page-all.txt || { echo "::error::the page does not reach $F"; exit 1; }
+            grep -qE "^\s*filter $F" shots/rpg-filters-page-all.txt || { echo "::error::the engine does not take $F"; exit 1; }
+          done
+          grep -qE "^\s*filter smooth" shots/rpg-filters-kept-all.txt || { echo "::error::the filter is not kept"; exit 1; }
+          ! grep -h "filter not possible" shots/rpg-filters-*-all.txt || { echo "::error::a shader does not compile"; exit 1; }
       - name: iPad
         if: ${{ !cancelled() }}
         run: |

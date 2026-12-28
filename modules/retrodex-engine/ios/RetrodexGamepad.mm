@@ -624,6 +624,20 @@ static CGFloat RetrodexGameScale(CGSize size)
   [self moveButtons];
   [_editor runTest];
 }
+
+- (void)testFilter:(NSUInteger)step
+{
+  NSArray<NSString *> *all = RetrodexEmulator.filters;
+  if (step > all.count) {
+    [_filterPage removeFromSuperview];
+    return;
+  }
+  RetrodexEmulator.filter = all[step % all.count];
+  [RetrodexGameLauncher useFilter];
+  [self showFilters];
+  printf("rpg filter test: %s, menu \"%s\"\n", RetrodexEmulator.filter.UTF8String, RetrodexEmulator.filterTitle.UTF8String);
+  fflush(stdout);
+}
 #endif
 
 - (void)importSaves { [self postMenuAction:@"import"]; }
@@ -989,6 +1003,13 @@ static CFTimeInterval sGameStart;
     padDone = YES;
     [sView testButtons];
   }
+  // RETRODEX_TEST_FILTERS = seconds after the start: the page of the filters,
+  // each one for 4 seconds (none is the last), then back to the game.
+  static NSUInteger filterStep;
+  const char *filters = getenv("RETRODEX_TEST_FILTERS");
+  if (filters && sView && filterStep <= RetrodexEmulator.filters.count &&
+      CACurrentMediaTime() - padStart > atof(filters) + 4 * filterStep)
+    [sView testFilter:++filterStep];
   if (menu && !menuDone && sView && CACurrentMediaTime() - padStart > atof(menu)) {
     menuDone = YES;
     [sView openMenu];
