@@ -28,8 +28,9 @@ def download = { String url, File dest, String sha256 ->
   }
 }
 
-def engineTag = 'engine-0.1.19'
-def engineSha256 = '7acb0f8405b7716bd9be9d3e34a58854149e02f55874a2577405f5427d8378be'
+// The branch's own build while the picture filters are tried: engine-0.1.20 before the merge.
+def engineTag = 'engine-build--claude-project-thread-upiq9b'
+def engineSha256 = '0df0479072909e9c4abbad384d6e64bcbbe2506c546549c36c2a40177e3a8949'
 def engineAsset = 'engine-jnilibs-arm64-v8a.tar.gz'
 def engineUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${engineTag}/${engineAsset}"
 def localJniLibs = file('src/main/jniLibs')
@@ -57,7 +58,7 @@ if (!localJniLibs.exists() && !new File(engineLibsDir, 'arm64-v8a/libmkxp-z.so')
 // (e.g. Pokemon Reborn) need it to load rubygems, and only ship a Windows
 // copy. Packed as an asset, installed by MainActivity (RETRODEX_RUBYLIB).
 def rubyAsset = 'engine-ruby-stdlib.tar.gz'
-def rubySha256 = '8ccd6c20025e16eea9e9cef0a4b6b5c8080561c7c87b121a98461d85bcf0dd79'
+def rubySha256 = 'd0c6cc08785c410ec25073dd21c10d1a0ee99c7e196f223019fa890be705277f'
 def rubyUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${engineTag}/${rubyAsset}"
 def engineAssetsDir = new File(buildDir, "mkxp-z/${engineTag}-assets")
 def rbconfigFile = new File(engineAssetsDir, 'retrodex/ruby/rbconfig.rb')
