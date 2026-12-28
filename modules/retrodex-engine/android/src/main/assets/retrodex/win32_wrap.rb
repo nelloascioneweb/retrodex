@@ -12244,6 +12244,15 @@ module RetrodexAfricanvs
 		RetrodexSource.log("Africanvs: saved map left as it is: #{e.class}: #{e.message}")
 	end
 
+	# One notice of the achievements is written in Spanish for every language.
+	UNLOCKED = [["setLogro(5, 3)\n        pbSEPlay(\"MiningAllFound\")\n        Kernel.pbMessage(", "setLogro(5, 3)\n        pbSEPlay(\"MiningAllFound\")\n        Kernel.pbMessage(RetrodexAfricanvs.unlocked || "]]
+
+	def self.unlocked
+		{ 1 => 'Achievement unlocked!', 2 => 'Obiettivo sbloccato!' }[$PokemonSystem.language]
+	rescue StandardError
+		nil
+	end
+
 	# Music named with accents or spaces its file does not have.
 	MUSIC = {
 		"Preparaci\u00f3n" => 'Preparacion',
@@ -12349,6 +12358,7 @@ module RetrodexAfricanvs
 		patch.call('Menu bezier', 'Africanvs: X/START close the menu', MENU)
 		patch.call('Turbo', 'Africanvs: one picture of the turbo', TURBO)
 		patch.call('PScreen_Load', 'Africanvs: saved map with the tileset of today', LOAD)
+		patch.call('Pokemon_Evolution', 'Africanvs: achievement notice in the language played', UNLOCKED)
 		BUGS.each { |name, changes| patch.call(name, "Africanvs: errors of #{name}", changes) }
 		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| fix_map(map) }
 		PICTURES.each { |name, draw| RetrodexControls.modify_picture(picture(name)) { |b| draw.call(b) unless RetrodexControls.keyboard? } }
@@ -14924,6 +14934,12 @@ module RetrodexKeyTexts
 			[/Press A to do scroll/, 'Press SELECT to do scroll'],
 			[/PULSA A(?=\s+PARA VOLVER)/, 'PULSA SELECT'],
 			[/PRESS A(?=\s+TO RETURN)/, 'PRESS SELECT'],
+			# The Italian translation, a separate file made by fans (italian.dat).
+			[/premi il tasto CTRL(?=\s)/, 'premi R'],
+			[/Premi il tasto C per fermare/, 'Premi A per fermare'],
+			[/Premi A per scorrere la descrizione/, 'Premi SELECT per scorrere la descrizione'],
+			[/PREMI A(?=\s+PER (?:RI)?TORNARE)/, 'PREMI SELECT'],
+			[/(?<=Presione |Press |Premi )ESC(?= (?:para cancelar|to cancel|per annullare))/, 'B'],
 		],
 		# The pause menu's shortcuts: Mounts on X, Agenda on Y. B runs, Y turbo.
 		'RetrodexGadir' => [
