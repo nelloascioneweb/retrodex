@@ -157,6 +157,8 @@ class PadLayout {
     else if (id == "R") t = "L";
     else if (id == "SELECT") t = "START";
     else if (id == "START") t = "SELECT";
+    else if (id == "SAVE") t = "LOAD";
+    else if (id == "LOAD") t = "SAVE";
     else if (id == "+") return face();
     else if (ids.size() > 1) t = "+";
     return t.empty() || !key(t) ? Ids{} : Ids{t};

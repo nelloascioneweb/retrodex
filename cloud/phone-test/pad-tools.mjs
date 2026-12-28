@@ -5,7 +5,7 @@ import { APP, screen, sh, shot, tap, wait } from './phone.mjs';
 const FILES = `/data/data/${APP}/files`;
 export const words = Object.fromEntries(
   [...readFileSync(new URL('../../modules/retrodex-engine/android/src/main/res/values/strings.xml', import.meta.url), 'utf8')
-    .matchAll(/<string name="(pad_\w+)">(.*)<\/string>/g)].map(([, k, v]) => [k, v.replace(/\\'/g, "'")]),
+    .matchAll(/<string name="((?:pad|emu)_\w+)">(.*)<\/string>/g)].map(([, k, v]) => [k, v.replace(/\\'/g, "'")]),
 );
 
 export const check = (ok, what) => {

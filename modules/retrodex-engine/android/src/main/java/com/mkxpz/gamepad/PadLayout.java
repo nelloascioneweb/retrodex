@@ -25,7 +25,12 @@ public class PadLayout
     public static final String DPAD = "+";
     public static final String SWAP = "SWAP";
     public static final String SPEED = "SPEED";
-    /** Stands for the menu button in the answers of {@link #end} and {@link #resize}. */
+    /** GBA and DS: the quick state, saved by one and loaded by the other. */
+    public static final String SAVE = "SAVE", LOAD = "LOAD";
+    /**
+     * Stands for the menu button in the answers of {@link #end} and {@link #resize}.
+     * In a GBA or DS game it is a button like the others, with this name.
+     */
     public static final String MENU = "MENU";
     public static final int MIN_SIZE = 60, MAX_SIZE = 180;
 
@@ -233,7 +238,7 @@ public class PadLayout
         return g;
     }
 
-    /** The buttons at the other side: d-pad and A B X Y, L and R, SELECT and START. */
+    /** The buttons at the other side: d-pad and A B X Y, L and R, SELECT and START, the two of the quick state. */
     public List<String> twinOf(List<String> ids)
     {
         String id = ids.get(0), t = null;
@@ -241,6 +246,8 @@ public class PadLayout
         else if (id.equals("R")) t = "L";
         else if (id.equals("SELECT")) t = "START";
         else if (id.equals("START")) t = "SELECT";
+        else if (id.equals(SAVE)) t = LOAD;
+        else if (id.equals(LOAD)) t = SAVE;
         else if (id.equals(DPAD)) return face();
         else if (ids.size() > 1) t = DPAD;
         return t == null || key(t) == null ? null : Collections.singletonList(t);

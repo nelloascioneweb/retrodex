@@ -540,7 +540,7 @@
     "keysItem": "Objet enregistré",
     "keysHelp": "Voir les commandes pendant le jeu",
     "keysHelpPad": "Clic du stick droit",
-    "keysHandheld": "Les touches spéciales changent selon le jeu : la première fois que tu ouvres un jeu, tu vois les siennes. Dans les jeux GBA et DS, appuie sur Échap pour le menu avec les états sauvegardés.",
+    "keysHandheld": "Les touches spéciales changent selon le jeu : la première fois que tu ouvres un jeu, tu vois les siennes. Dans les jeux GBA et DS, appuie sur Échap pour le menu avec les états sauvegardés. F5 sauvegarde un état rapide et F8 le charge.",
     "languageWindows": "Comme Windows",
     "matchText": "Ce sont deux parties différentes du même jeu. Laquelle veux-tu continuer sur cet appareil ?",
     "matchSafe": "L’autre reste dans le cloud, à sa place : tu peux la reprendre depuis « Mes sauvegardes dans le cloud ».",

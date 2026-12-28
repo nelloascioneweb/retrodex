@@ -537,7 +537,7 @@
     "keysItem": "Registered item",
     "keysHelp": "See the controls while you play",
     "keysHelpPad": "Right stick click",
-    "keysHandheld": "Special keys change from game to game: the first time you open a game you see its own. In GBA and DS games press Esc for the menu with the save states.",
+    "keysHandheld": "Special keys change from game to game: the first time you open a game you see its own. In GBA and DS games press Esc for the menu with the save states. F5 saves a quick state and F8 loads it.",
     "languageWindows": "Same as Windows",
     "matchText": "These are two different playthroughs of the same game. Which one do you want to continue on this device?",
     "matchSafe": "The other one stays in the cloud, in its own place: you can pick it up from “My saves in the cloud”.",
