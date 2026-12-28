@@ -425,7 +425,9 @@ public class MainActivity extends SDLActivity
             lp.topMargin = y;
             mSurface.setLayoutParams(lp);
         }
-        if (mSurface.getVisibility() != View.VISIBLE) {
+        // Shown only once laid out there: the surface is made at once, with the size
+        // the view has in that moment. That layout calls this method again.
+        if (mSurface.getVisibility() != View.VISIBLE && !mSurface.isLayoutRequested()) {
             mSurface.setVisibility(View.VISIBLE);
             mSurface.requestFocus();
         }
