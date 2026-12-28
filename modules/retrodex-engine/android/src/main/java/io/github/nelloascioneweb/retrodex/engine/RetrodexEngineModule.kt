@@ -388,10 +388,27 @@ class RetrodexEngineModule : Module() {
     if (AdaptivePatch.dataPrefix(names) != null) return "files"
     // Any other Windows installer (e.g. a .bat + a PowerShell script)
     // instead of files to copy: it can't be run on the phone.
-    val hasInstaller = base.any { it.endsWith(".bat") || it.endsWith(".ps1") || it.endsWith(".cmd") || it.endsWith(".exe") }
+    return if (onlyInstaller(names) && ownPatchFolder(names) == null) "installer" else "files"
+  }
+
+  /** A Windows installer without the usual game folders beside it. */
+  private fun onlyInstaller(names: List<String>): Boolean {
+    val lower = names.map { it.lowercase() }
+    val hasInstaller = lower.any { it.endsWith(".bat") || it.endsWith(".ps1") || it.endsWith(".cmd") || it.endsWith(".exe") }
     val top = setOf("data", "graphics", "audio", "fonts", "plugins")
-    val hasGameFolders = lower.any { n -> n.split('/').dropLast(1).any { it in top } }
-    return if (hasInstaller && !hasGameFolders) "installer" else "files"
+    return hasInstaller && lower.none { n -> n.split('/').dropLast(1).any { it in top } }
+  }
+
+  /**
+   * Some games (Reborn, Rejuvenation) load the Ruby files of their own "patch"
+   * folder, from "Init" and "Mods". A translation made for it comes with an
+   * installer that only copies that folder: this is the folder it is in ("" =
+   * top), null when the archive is anything else.
+   */
+  private fun ownPatchFolder(names: List<String>): String? {
+    if (!onlyInstaller(names)) return null
+    val file = Regex("((?:.*/)?)patch/(?:init|mods)/[^/]+\\.rb", RegexOption.IGNORE_CASE)
+    return names.filter { !Handheld.isJunk(it) }.mapNotNull { file.matchEntire(it)?.groupValues?.get(1) }.minByOrNull { it.length }
   }
 
   /** ERR_ZIP_PASSWORD for a password-protected zip, ERR_ZIP_UNSUPPORTED for a rare method. */
@@ -1251,7 +1268,8 @@ class RetrodexEngineModule : Module() {
     if (classify(names) == "installer") {
       throw CodedException("ERR_PATCH_INSTALLER", "The patch is a Windows installer", null)
     }
-    val prefix = patchRoot(names, game)
+    val own = ownPatchFolder(names)
+    val prefix = own ?: patchRoot(names, game)
     val cache = mutableMapOf<File, Map<String, String>>()
     var written = 0
     for (charset in charsetsFor(uri)) {
@@ -1268,6 +1286,8 @@ class RetrodexEngineModule : Module() {
             if (entry.isDirectory || !entryName.startsWith(prefix)) continue
             val relative = entryName.removePrefix(prefix)
             if (relative.isEmpty()) continue
+            // Not the installer and its papers.
+            if (own != null && !relative.startsWith("patch/", ignoreCase = true)) continue
             val out = resolveCaseInsensitive(game, relative, cache).canonicalFile
             if (!out.path.startsWith(game.path + File.separator)) {
               throw IOException("Invalid path in archive: $entryName")

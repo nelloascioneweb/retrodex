@@ -1586,7 +1586,15 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 96), oy + 12 * s, 96 * s, 30 * s) round:NO];
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 50 * s, 90 * s, 26 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 50 * s, 90 * s, 26 * s) round:NO];
-      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:CGRectMake(ox + 5 * s, oy + top + fh / 3 - 36 * s, column - 10 * s, 30 * s) round:NO];
+      CGFloat row = oy + top + fh / 3 - 36 * s;
+      // The quick state beside L and R, as far from them as the picture allows.
+      // Shorter screens (16:9, iPad) have the picture there: at the two edges,
+      // in the row of the swap button, which starts after the first.
+      BOOL beside = column >= 150 * s;
+      CGFloat qx = beside ? MIN(MAX(114 * s, MIN(column, w - frame) - 41 * s), 120 * s) : 14 * s;
+      CGFloat qy = beside ? oy + 12 * s : row;
+      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:beside ? CGRectMake(ox + 5 * s, row, column - 10 * s, 30 * s)
+          : CGRectMake(ox + 60 * s, row, MAX(40 * s, column - 65 * s), 30 * s) round:NO];
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
       CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
@@ -1597,9 +1605,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"A" key:RETRO_DEVICE_ID_JOYPAD_A frame:CGRectMake(right(8, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
       [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(52, 40), dy + 84 * s, 40 * s, 40 * s) round:YES];
       [self speedButton:CGRectMake(right(45, 60), oy + 136 * s, 60 * s, 26 * s)];
-      [self quickButtons:CGRectMake(ox + 118 * s, oy + 12 * s, 40 * s, 30 * s) load:CGRectMake(right(14, 40), oy + 84 * s, 40 * s, 30 * s)];
+      [self quickButtons:CGRectMake(ox + qx, qy, 40 * s, 30 * s) load:CGRectMake(ox + w - qx - 40 * s, qy, 40 * s, 30 * s)];
       CGFloat m = 30 * s;
-      _menuButton.frame = CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), oy + 92 * s, m, m);
+      _menuButton.frame = CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), controller || beside ? oy + 92 * s : row, m, m);
       break;
     }
   }

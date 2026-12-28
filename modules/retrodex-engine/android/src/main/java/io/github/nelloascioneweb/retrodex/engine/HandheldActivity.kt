@@ -567,7 +567,20 @@ class HandheldActivity : Activity() {
         button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 96f), 12 * s, 96 * s, 30 * s, square = true)
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 18 * s, 50 * s, 90 * s, 26 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 50 * s, 90 * s, 26 * s, square = true)
-        swapButton(5 * s, top + fh / 3f - 36 * s, column - 10 * s, 30 * s)
+        val row = top + fh / 3f - 36 * s
+        if (column >= DS_QUICK_COLUMN * s) {
+          // The quick state beside L and R, as far from them as the picture allows.
+          val x = (minOf(column, w - frame) - 41 * s).coerceIn(114 * s, 120 * s)
+          swapButton(5 * s, row, column - 10 * s, 30 * s)
+          menuButton(w - 90 * s, 92 * s, s)
+          quickButtons(x, w - x - 40 * s, 12 * s, 40 * s, 30 * s)
+        } else {
+          // Shorter screens (16:9, tablets) have the picture there: at the two
+          // edges, in the row of the swap button, which starts after the first.
+          swapButton(60 * s, row, maxOf(40 * s, column - 65 * s), 30 * s)
+          menuButton(w - 90 * s, row, s)
+          quickButtons(14 * s, w - 54 * s, row, 40 * s, 30 * s)
+        }
         val padTop = minOf(top + fh * 2f / 3f + 11 * s, h - 110 * s)
         dpad(22 * s, padTop, 102 * s)
         // Compact diamond (40) so it fits in the band at the right of the
@@ -599,11 +612,7 @@ class HandheldActivity : Activity() {
         menuButton(w / 2 - 15 * s, y, s)
         quickButtons(106 * s, w - 146 * s, y, 40 * s, 30 * s)
       }
-      Mode.DS_LANDSCAPE -> {
-        val s = h / 380f
-        menuButton(w - 90 * s, 92 * s, s)
-        quickButtons(118 * s, w - 54 * s, 12 * s, 40 * s, 30 * s, loadY = 84 * s)
-      }
+      Mode.DS_LANDSCAPE -> {} // above, with the swap button
     }
     putButtons(w, h, if (mode == Mode.DS_PORTRAIT || mode == Mode.GBA_PORTRAIT) w / 380f else h / 380f)
   }
@@ -746,7 +755,7 @@ class HandheldActivity : Activity() {
   }
 
   /** Save at the left and load at the right, unless the player turned them off in the menu. */
-  private fun quickButtons(saveX: Float, loadX: Float, y: Float, width: Float, height: Float, loadY: Float = y) {
+  private fun quickButtons(saveX: Float, loadX: Float, y: Float, width: Float, height: Float) {
     if (!quickKeys) return
     for ((id, x) in listOf(PadLayout.SAVE to saveX, PadLayout.LOAD to loadX)) {
       val save = id == PadLayout.SAVE
@@ -755,7 +764,7 @@ class HandheldActivity : Activity() {
       b.setForegroundResource(if (save) R.drawable.gamepad_quick_save else R.drawable.gamepad_quick_load)
       b.contentDescription = getString(if (save) R.string.emu_quick_save else R.string.emu_quick_load)
       b.setOnKeyUpListener { if (save) saveState(QUICK) else loadState(QUICK) }
-      placed.add(Placed(id, b, x, if (save) y else loadY, width, height))
+      placed.add(Placed(id, b, x, y, width, height))
     }
   }
 
@@ -1449,6 +1458,8 @@ class HandheldActivity : Activity() {
     private const val DS_SMALLEST = 0.9f
     /** Height of L, SELECT and the swap button above the DS touch screen in landscape. */
     private const val DS_ABOVE_TOUCH = 112f
+    /** The narrowest DS column in landscape with room for a quick state button beside L. */
+    private const val DS_QUICK_COLUMN = 150f
     /** Width kept free on each side of the GBA picture. */
     private const val GBA_SIDE_BAND = 124f
   }

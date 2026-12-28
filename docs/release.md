@@ -1,6 +1,6 @@
-0.2.23
+0.2.24
 
-- Giochi RPG Maker: il tasto "1x" per giocare a 2x o 3x ora c'è anche nei giochi che hanno già una loro velocità.
-- Sposta tasti e schermo dalle Impostazioni, senza avviare un gioco.
-- Corretti i giochi che si chiudevano senza internet, come GS Vitro.
-- L'app conta in forma anonima quanto sono fluidi i giochi, per correggere quelli lenti. Si spegne nelle Impostazioni.
+- Giochi GBA e DS: due tasti nuovi per salvare e ricaricare lo stato al volo. Tiene gli ultimi 3. Sul computer F5 e F8.
+- Il menu dei giochi GBA e DS ha un tasto sullo schermo, e "Riavvia il gioco" torna al titolo senza toccare i salvataggi.
+- Corretti i giochi RPG in verticale che a volte si aprivano tagliati.
+- Uranium in italiano parte e nomina i tasti del telefono. Corretti Sevii Islands e Insurgence.

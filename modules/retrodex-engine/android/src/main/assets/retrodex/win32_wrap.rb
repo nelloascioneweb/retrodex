@@ -6450,6 +6450,15 @@ module RetrodexUranium
 	DRAW_TEXT = [
 		['#{CJKUtils::WordRegexp::WordRegexp}[ \r\t\f]*)/n)', '#{CJKUtils::WordRegexp::WordRegexp}[ \r\t\f]*)/)'],
 	]
+	# The Italian translation goes to a new line after an apostrophe too, also
+	# before an accented letter, written as the first of its two bytes: with a
+	# regexp on letters that is a syntax error, and the game ended at once.
+	ACCENT_BYTE = '[a-zA-Z0-9\xC3]'
+	ACCENTS = '[a-zA-Z0-9\u00C0-\u00FF]'
+
+	def self.fix_draw_text(src)
+		src.include?(ACCENT_BYTE) ? src.gsub(ACCENT_BYTE) { ACCENTS } : nil
+	end
 
 	# "RGSS Linker.dll" and "RGSS FmodEx.dll": the game's Audio already knows how
 	# to play with the engine when FMOD is not its library.
@@ -6571,17 +6580,12 @@ module RetrodexUranium
 	MEGA_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]BATTLE[/\\]megaEvoButton(\.png)?\z}i
 
 	# Events read Z (held with C to flag a tile, to jump): it opens the menu now,
-	# so they read B. The texts that name the keys follow.
+	# so they read B. Their texts are changed when they are shown, after the
+	# game has looked for their translation (RetrodexKeyTexts::MOVED).
 	def self.fix_list(list)
 		list.each do |c|
 			if c.code == 111 && c.parameters == [11, 11]
 				c.parameters = [11, 12]
-			elsif c.code == 101 && c.parameters[0].is_a?(String)
-				text = c.parameters[0]
-				if text.start_with?('Hold Z w')
-					c.parameters[0] = text.sub('Hold Z', "Hold #{RetrodexControls.label('B')}")
-						.sub('the Action button', RetrodexControls.label('A'))
-				end
 			end
 		end
 	end
@@ -6621,7 +6625,22 @@ module RetrodexUranium
 	# A line left from the tests of the game: Ctrl near a berry tree printed it.
 	BERRIES = [["p berryData if Input.trigger?(Input::CTRL)\n", "\n"]]
 
-	TITLE_PICTURE = %r{(\A|[/\\])Graphics[/\\]Titles[/\\]Start(\.png)?\z}i
+	# Every language has its own, all of the same size (Translations/Italian/Start_it).
+	TITLE_PICTURE = %r{(\A|[/\\])(Graphics[/\\]Titles[/\\]Start|Translations[/\\][^/\\]+[/\\]Start_[a-z]+)(\.png)?\z}i
+
+	# The translated pictures that name keys: the discs at the top of phone and
+	# jukebox are where each language left room for them, and only a disc that
+	# is there is drawn again. Slot machine and Voltorb Flip: the Italian ones
+	# have everything at the place of the original.
+	PHONE_DISCS = [[290, 2, 'A'], [272, 2, 'A'], [241, 2, 'A'], [227, 2, 'A'], [248, 2, 'A'], [310, 2, 'A'],
+		[410, 2, 'B'], [408, 2, 'B'], [384, 2, 'B'], [396, 2, 'B']]
+	JUKEBOX_DISCS = [[410, 2, 'B'], [408, 2, 'B'], [383, 2, 'B'], [396, 2, 'B']]
+	TRANSLATED = {
+		'phonebg_[a-z]+' => ->(b) { RetrodexSlotKeys.draw_top(b, PHONE_DISCS) },
+		'jukeboxbg_[a-z]+' => ->(b) { RetrodexSlotKeys.draw_top(b, JUKEBOX_DISCS) },
+		'slot_bg_it' => ->(b) { RetrodexSlotKeys.draw(b) },
+		'boardbg_it' => ->(b) { PICTURES['Voltorb Flip/boardbg'].call(b) },
+	}
 
 	# "Press Space to Continue".
 	def self.draw_title(b)
@@ -6759,6 +6778,11 @@ module RetrodexUranium
 		end
 		patch.call('FileTests v17', 'Uranium: quicker search of the pictures', FILES)
 		patch.call('DrawText', 'Uranium: words cut by letters', DRAW_TEXT)
+		$RGSS_SCRIPTS.each do |s|
+			next unless s.is_a?(Array) && s[1].to_s == 'DrawText' && (out = fix_draw_text(s[3]))
+			s[3] = out
+			RetrodexSource.log('Uranium: accented letters after an apostrophe')
+		end
 		patch.call('RGSS Linker', 'Uranium: no Windows libraries', replace: LINKER)
 		patch.call('F-mod main script', 'Uranium: sounds played by the engine', AUDIO)
 		patch.call('Klein BitmapFunctions', 'Uranium: stat arrows drawn by the engine', replace: KLEIN)
@@ -6785,6 +6809,9 @@ module RetrodexUranium
 			RetrodexControls.modify_picture(%r{(\A|[/\\])Graphics[/\\]Pictures[/\\]#{name.split('/').join('[/\\\\]')}(\.png)?\z}i, &draw)
 		end
 		RetrodexControls.modify_picture(MEGA_PICTURE) { |b| draw_mega(b) }
+		TRANSLATED.each do |name, draw|
+			RetrodexControls.modify_picture(%r{[/\\]Translations[/\\][^/\\]+[/\\]#{name}(\.png)?\z}i, &draw)
+		end
 		RetrodexControls.replace_picture(TITLE_PICTURE, 512, 38) { |b| draw_title(b) }
 		RetrodexSource.log('Uranium: phone buttons ready')
 	rescue Exception => e
@@ -10659,6 +10686,7 @@ module RetrodexKeyTexts
 		'RetrodexUranium' => [
 			[/presiona C(?= cuando el indicador)/, 'presiona A'],
 			[/\AUse the Action button on/, 'Press A on'],
+			[/\APremi il tasto Azione su/, 'Premi A su'],
 		],
 		# Turbo on L, details on Y, related entries on A.
 		'RetrodexAnil' => [
@@ -10735,15 +10763,42 @@ module RetrodexKeyTexts
 		],
 	}
 
-	def self.table
-		@table ||= begin
-			rows = COMMON.dup
-			GAMES.each do |mod, list|
-				m = Object.const_get(mod) rescue nil
-				rows.concat(list) if m && m.respond_to?(:game?) && (m.game? rescue false)
-			end
-			rows
+	# Texts found by the English words the game looks them up with, so the key's
+	# letter is right in every translation (a letter on its own is the key's),
+	# and on a PC too: there Retrodex moved some of these keys.
+	MOVED = {
+		'RetrodexUranium' => [
+			[/\AHold Z w.*Action button/m, 'B'],
+			[/To run, hold Z\./, 'B'],
+			[/pressing Z to rotate/, 'X'],
+			[/check opponent with Z/, 'X'],
+		],
+	}
+	LETTER = /(?<![A-Za-z])Z(?![A-Za-z])/
+	ACTION = /the Action button|il tasto Azione/
+
+	def self.rows(games)
+		games.each_with_object([]) do |(mod, list), rows|
+			m = Object.const_get(mod) rescue nil
+			rows.concat(list) if m && m.respond_to?(:game?) && (m.game? rescue false)
 		end
+	end
+
+	def self.table
+		@table ||= COMMON + rows(GAMES)
+	end
+
+	def self.moved
+		@moved ||= rows(MOVED)
+	end
+
+	def self.fix_moved(text, source)
+		return text unless !moved.empty? && text.is_a?(String) && source.is_a?(String) && source.include?('Z')
+		_, button = moved.find { |re, _| source.match?(re) }
+		return text unless button
+		text.gsub(LETTER) { RetrodexControls.label(button) }.gsub(ACTION) { RetrodexControls.label('A') }
+	rescue Exception
+		text
 	end
 
 	# One test for every line, so most texts cost a single match.
@@ -10763,14 +10818,35 @@ module RetrodexKeyTexts
 		text
 	end
 
+	# A translation that wraps the game's lookup in turn (alias_method, then its
+	# own) gets this one under the other name, and would call it for ever: called
+	# again from inside, it is the game's own.
 	module Lookup
-		def getFromHash(*args)
-			RetrodexKeyTexts.fix(super)
+		%i[getFromHash getFromMapHash].each do |name|
+			inside = :"retrodex_#{name}"
+			define_method(name) do |*args|
+				now = Thread.current
+				own = now[inside] && RetrodexKeyTexts.own(self, name)
+				next own.call(*args) if own
+				begin
+					before, now[inside] = now[inside], true
+					RetrodexKeyTexts.fix(RetrodexKeyTexts.fix_moved(super(*args), args.last))
+				ensure
+					now[inside] = before
+				end
+			end
 		end
+	end
 
-		def getFromMapHash(*args)
-			RetrodexKeyTexts.fix(super)
-		end
+	def self.own(mod, name)
+		@own && @own[[mod, name]]
+	end
+
+	def self.hook(mod)
+		return if mod.singleton_class.ancestors.include?(Lookup)
+		@own ||= {}
+		%i[getFromHash getFromMapHash].each { |name| @own[[mod, name]] = mod.method(name) if mod.respond_to?(name) }
+		mod.singleton_class.prepend(Lookup)
 	end
 
 	# MessageTypes is defined by the game's scripts: hooked when it is.
@@ -10778,7 +10854,7 @@ module RetrodexKeyTexts
 		@tp = TracePoint.new(:end) do |tp|
 			mod = tp.self
 			next unless mod.is_a?(Module) && mod.name == 'MessageTypes'
-			mod.singleton_class.prepend(Lookup) unless mod.singleton_class.ancestors.include?(Lookup)
+			hook(mod)
 			@tp.disable
 		end
 		@tp.enable
@@ -10823,7 +10899,7 @@ end
 # takes a pair as its item.
 module RetrodexItemPairs
 	module Choose
-		def pbChooseItem(*args)
+		def pbChooseItem(*args, **more)
 			item = super
 			item.is_a?(Array) ? item[0] : item
 		end
@@ -10843,8 +10919,10 @@ module RetrodexItemPairs
 		@wrapping = true
 		Object.class_eval do
 			alias_method :retrodex_item_name, :getItemName
-			def getItemName(item, *rest)
-				retrodex_item_name(item.is_a?(Array) ? item[0] : item, *rest)
+			# Rejuvenation names some of its values (useunit:, plural:): without **more
+			# every item picked up stopped its event with an error.
+			def getItemName(item, *rest, **more)
+				retrodex_item_name(item.is_a?(Array) ? item[0] : item, *rest, **more)
 			end
 			private :getItemName, :retrodex_item_name
 		end

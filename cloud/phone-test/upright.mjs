@@ -23,7 +23,7 @@ const GAMES = `${FILES}/games`;
 const NO_JIT = " --es variables 'melonds_jit_enable=disabled'";
 const RPG = ['+', 'A', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START', 'SPEED'];
 const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
-const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
+const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', 'MENU', 'SAVE', 'LOAD', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
 // What a player had saved sideways before this version: it must not change.
 const SIDEWAYS = { rpg: 'A:1:1:40:60:120', gba: 'B:1:1:50:40:110' };
 
