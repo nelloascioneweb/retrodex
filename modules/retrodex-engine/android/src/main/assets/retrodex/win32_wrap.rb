@@ -6515,7 +6515,7 @@ end
 module RetrodexRejuvBars
 	# Rows of a letter, one figure each in base 32; the first one is its width.
 	BAR = { 'A' => '4f9f99', 'B' => '4e9e9e', 'C' => '4f888f', 'D' => '4e999e', 'E' => '4f8e8f', 'G' => '4f8b9f', 'I' => '111111', 'L' => '48888f',
-		'M' => '5rllhh', 'N' => '5hpljh', 'O' => '4f999f', 'P' => '4f9f88', 'R' => '4f9ea9', 'S' => '4f8f1f', 'T' => '5v4444', 'X' => '5ha4ah' }.freeze
+		'M' => '5rllhh', 'N' => '5hpljh', 'O' => '4f999f', 'P' => '4f9f88', 'R' => '4f9ea9', 'S' => '4f8f1f', 'T' => '5v4444', 'V' => '5hhha4', 'X' => '5ha4ah' }.freeze
 	TINY = { 'A' => '3755755', 'B' => '3656556', 'C' => '3744447', 'D' => '3655556', 'E' => '3744647', 'F' => '3744644', 'G' => '3744557', 'H' => '3555755',
 		'I' => '1111111', 'L' => '3444447', 'M' => '3577555', 'N' => '3755555', 'O' => '3755557', 'P' => '3755744', 'Q' => '3755571', 'R' => '3755665', 'S' => '3744316',
 		'T' => '3722222', 'U' => '3555557', 'V' => '3555552', 'X' => '3552255', 'Y' => '3555222', 'Z' => '3711247', ':' => '1010010', '.' => '1000001', '-' => '3000700',
@@ -6812,7 +6812,24 @@ module RetrodexRejuvBars
 		write(b, 'CREDITI', 58, 10, Color.new(248, 208, 24), :tall, shade: Color.new(48, 48, 40), bold: true, align: 1)
 	end
 
+	# The words that blink under the title, each row of its own grey.
+	def self.start(b)
+		return unless at?(b, 168, 0, ['######..######', '##...##.##...##'])
+		return unless RetrodexRejuv.italian? || !RetrodexControls.keyboard?
+		word = RetrodexRejuv.italian? ? "PREMI #{RetrodexControls.keyboard? ? 'INVIO' : 'A'}" : 'PRESS A'
+		greys = 5.times.map { |j| b.get_pixel(170, j * 2) }
+		b.fill_rect(b.rect, b.get_pixel(0, 0))
+		x = 256 - word.each_char.sum { |c| c == ' ' ? 8 : (rows(c, :bar)[0].length + 1) * 4 } / 2 + 2
+		word.each_char do |c|
+			next x += 8 if c == ' '
+			lines = rows(c, :bar)
+			lines.each_with_index { |row, j| row.each_char.with_index { |p, i| b.fill_rect(x + i * 4, j * 2, 4, 2, greys[j]) if p == '#' } }
+			x += (lines[0].length + 1) * 4
+		end
+	end
+
 	OWN = {
+		'titles/start' => ->(b) { start(b) },
 		'storage/boxsides' => ->(b) { boxes(b) }, 'storage/boxpartytab' => ->(b) { party(b) }, 'summary/summaryability' => ->(b) { ability(b) },
 		'slot machine/bg' => ->(b) { slots(b) }, 'slot machine/insert' => ->(b) { lights(b, 'PUNTA', 16, 28, :short, gap: 2) },
 		'slot machine/lose' => ->(b) { lights(b, 'PERSO', 22, 52, :tall) }, 'slot machine/win' => ->(b) { lights(b, 'VINTO', 40, 46, :tall) },
@@ -6834,7 +6851,7 @@ module RetrodexRejuvBars
 		OWN[name] ? OWN[name].call(b) : known(b, name)
 	end
 
-	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
+	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Titles[/\\]start|Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
 
 	def self.run
 		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\', '/')) }
@@ -8481,6 +8498,7 @@ TEXT
 1slhij7vb89su 0ygmjlw5p649p {2} di {1} ha bloccato il calo di statistiche!
 33z441jtrrsyp 08axv6l16gx2a {2} di {1} sta reagendo a {4} di {3}!
 1zkgako1q9v3v 3biwh50too20o Con {1}, {3} di {2} si attiva e aumenta {4}!
+1iu9fcww0g5sj 2mqihusc3tdbi Salvataggio {1}
 TEXT
 	# Letters of another alphabet that look the same, but not in every font.
 	ALIKE = ["\u0430\u0435\u043e\u0440\u0441\u0445", 'aeopcx'].freeze

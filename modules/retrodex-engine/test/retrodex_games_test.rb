@@ -1613,6 +1613,9 @@ class RetrodexGamesTest < Minitest::Test
       assert "Graphics/Pictures/#{name}" =~ bars::PICTURES, name
     end
     assert bars.wide("PUNTA", :short, gap: 2) * 6 <= 144 && %w[PERSO VINTO].all? { |word| bars.wide(word, :tall) * 6 <= 144 }
+    assert "Graphics/Titles/start" =~ bars::PICTURES && bars::OWN[$1.downcase]
+    "PREMIINVIOPRESSA".each_char { |letter| assert_equal 5, bars.rows(letter, :bar).length, letter }
+    assert_equal ["#...#", "#...#", "#...#", ".#.#.", "..#.."], bars.rows("V", :bar)
     assert bars.wide("SQUADRA", :tall, bold: true) <= 70 && bars.wide("CREDITI", :tall, bold: true) <= 48
   end
 
