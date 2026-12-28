@@ -14848,6 +14848,17 @@ module RetrodexEssentialsFixes
 		src.gsub(ZERO_DEFENSE) { "#{$1}[defense, 1].max" }
 	end
 
+	# The Lure Ball asks how the Pokemon was met. A battle that starts another way
+	# (a Max Raid, an event) has no answer, and the throw ended in an error (Fire Ash
+	# report 236; the same line in This Gym of Mine RankUp). It is not fishing
+	# then: the later Essentials check it with these same words.
+	LURE_BALL = /\bif (GameData::EncounterType\.get\((\$(?:PokemonTemp\.encounterType|game_temp\.encounter_type))\)\.type == :fishing)/
+
+	def self.fix_lure_ball(src)
+		return nil unless src.is_a?(String) && src =~ LURE_BALL
+		src.gsub(LURE_BALL) { "if #{$2} && #{$1}" }
+	end
+
 	def self.fix_battle_shadow(src)
 		RetrodexLeanShadow.fix(src)
 	end
@@ -14913,6 +14924,7 @@ module RetrodexEssentialsFixes
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
+		[:fix_lure_ball, 'Lure Ball in a battle met another way'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
 		[:fix_voltorb, 'Voltorb Flip notes on X/START'],
 		[:fix_delete_combo, 'delete save data with Down + B + L'],

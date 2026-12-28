@@ -1825,6 +1825,26 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil RetrodexEssentialsFixes.fix_zero_defense("x = atk / defense.to_f")
   end
 
+  # Report 236: the Lure Ball in a battle that was not met in the grass or by fishing.
+  def test_lure_ball_without_an_encounter
+    ["$PokemonTemp.encounterType", "$game_temp.encounter_type"].each do |type|
+      line = "  catchRate *= multiplier if GameData::EncounterType.get(#{type}).type == :fishing\r\n"
+      out = RetrodexEssentialsFixes.fix_lure_ball(line)
+      assert_equal "  catchRate *= multiplier if #{type} && GameData::EncounterType.get(#{type}).type == :fishing\r\n", out
+      assert_nil RetrodexEssentialsFixes.fix_lure_ball(out)
+      kinds = Struct.new(:type)
+      run = lambda do |met|
+        code = out.gsub(type, "met").gsub("GameData::EncounterType.get(met)", "(met ? kinds.new(met) : raise(ArgumentError))")
+        catchRate = 10
+        multiplier = 3
+        eval(code)
+        catchRate
+      end
+      assert_equal [10, 30, 10], [nil, :fishing, :land].map(&run)
+    end
+    assert_nil RetrodexEssentialsFixes.fix_lure_ball("  if GameData::EncounterType.get($PokemonTemp.encounterType).type != :land ||")
+  end
+
   def test_item_storage_pairs
     scene = Class.new { def pbChooseItem; [:POTION, 1]; end }
     scene.prepend(RetrodexItemPairs::Choose)
