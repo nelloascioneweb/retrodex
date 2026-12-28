@@ -828,6 +828,56 @@ class Win32API
 	end
 end
 
+# >>> retrodex-win32-kept (tested by modules/retrodex-engine/test/retrodex_win32_kept_test.rb)
+# Essentials 16-17 make two Win32API objects for every key it reads, at every
+# frame (pbSameThread: 35 a frame in Sevii), and others one a frame for the
+# battery. Away from Windows each is an answer of ours that keeps nothing: the
+# same object serves for the same library, function and arguments. One that
+# keeps something of its own, a function of Windows itself, or a class of the
+# game's made from Win32API, is made each time as before.
+module RetrodexWin32Kept
+	LIMIT = 300
+
+	module New
+		def new(*args, &block)
+			return super unless equal?(::Win32API) && !block
+			key = RetrodexWin32Kept.key(args) or return super
+			kept = RetrodexWin32Kept.kept[key]
+			return kept if kept
+			made = super
+			RetrodexWin32Kept.keep(key, made)
+			made
+		end
+	end
+
+	def self.kept
+		@kept ||= {}
+	end
+
+	def self.key(args)
+		return nil unless args.all? { |a| a.is_a?(String) || a.is_a?(Symbol) || a.is_a?(Integer) || (a.is_a?(Array) && a.all? { |b| b.is_a?(String) || b.is_a?(Symbol) }) }
+		args.inspect
+	rescue StandardError
+		nil
+	end
+
+	def self.keep(key, made)
+		impl = made.instance_variable_get(:@mkxp_wrap_impl)
+		return unless impl && impl.instance_variables.empty?
+		return if (made.instance_variables - %i[@dll @func @called @mkxp_wrap_impl]).any?
+		kept.clear if kept.size >= LIMIT
+		kept[key] = made
+	end
+
+	def self.run
+		::Win32API.singleton_class.prepend(New) if defined?(::Win32API) && !::Win32API.singleton_class.include?(New)
+	rescue StandardError => e
+		System.puts("[Retrodex] Win32API made each time: #{e.class}: #{e.message}") rescue nil
+	end
+end
+RetrodexWin32Kept.run
+# <<< retrodex-win32-kept
+
 # Retrodex: write every Ruby exception raised by the game to the Android log
 # (logcat, tag "mkxp"), so errors that the game only saves to a file in the
 # app's private storage (e.g. traceback.log) can still be read over USB.
