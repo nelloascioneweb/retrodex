@@ -180,6 +180,47 @@ test('old copies sent by an older app are not a different save', async () => {
   assert.equal(pc.content(c, copy), 'before');
 });
 
+test('two playthroughs, a cloud filled by the older app, then one device goes on: no question, nothing lost', async () => {
+  const pc = await device('copies-update', 'PC');
+  const phone = await device('copies-update', 'Phone');
+  const c = pc.install('Update', '1');
+  const p = phone.install('Update', '1');
+  const old = (slot, n) => `${slot} - ${n} - Ann - 1h ${n}m - 2 badges - Town.rxdata`;
+  pc.write(c, 'one');
+  pc.write(c, 'two', 'Game_2.rxdata');
+  assert.equal(await pc.sync.send(c), 'sent');
+  // What the older app had sent and written down: the old copies too.
+  for (const [file, text] of [[old('Game', 1), 'before one'], [old('Game_2', 1), 'before two']]) pc.write(c, text, file);
+  const e = (await pc.sync.known())[0];
+  const files = [...e.files];
+  for (const name of [old('Game', 1), old('Game_2', 1)]) {
+    const text = pc.content(c, name);
+    await pc.api.put(sha(text), Buffer.from(text).toString('base64'));
+    files.push({ name, size: text.length, sha: sha(text) });
+  }
+  const { game, title, fp, label, system, savedAt, playMs } = e;
+  const r = await pc.api.commit(e.slot, { base: e.rev, files, game, title, fp, label, system, savedAt, playMs });
+  const m = JSON.parse(pc.memory.text);
+  m.games[c.path].base = {
+    rev: r.current.rev, savedAt, playMs, matches: [],
+    hash: files.map((f) => `${f.name}:${f.sha}`).sort().join('|'),
+  };
+  pc.memory.text = JSON.stringify(m);
+
+  // The phone, already updated, takes everything and goes on.
+  assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
+  phone.write(p, 'one, later');
+  assert.equal(await phone.sync.send(p), 'sent');
+
+  // The PC is updated now.
+  pc.restart();
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  assert.equal(pc.content(c), 'one, later');
+  assert.equal(pc.content(c, 'Game_2.rxdata'), 'two');
+  assert.equal(pc.content(c, old('Game', 1)), 'before one');
+  assert.equal(pc.content(c, old('Game_2', 1)), 'before two');
+});
+
 test('phone → PC → phone, without questions', async () => {
   const phone = await device('a', 'Phone');
   const pc = await device('a', 'PC');
