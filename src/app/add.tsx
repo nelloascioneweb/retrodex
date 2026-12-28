@@ -119,8 +119,9 @@ export default function AddGameScreen() {
     // as an unexpected error: the same plain message as ERR_FILE_ACCESS.
     const lostAccess = /SecurityException|Permission Denial/.test(raw);
     // Android refuses a file that is still downloading or sits in the trash
-    // ("Only owner is able to interact with pending/trashed item").
-    const pending = /pending\/trashed item/.test(raw);
+    // ("Only owner is able to interact with pending/trashed item"; up to
+    // Android 10 it says "pending media" and there is no trash).
+    const pending = /Only owner is able to interact with (pending|trashed)/.test(raw);
     const code = pending
       ? 'ERR_FILE_PENDING'
       : lostAccess
