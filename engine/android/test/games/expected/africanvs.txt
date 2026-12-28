@@ -27,6 +27,7 @@
 = fix: Africanvs: R changes who follows: changed
 = fix: Africanvs: X/START close the menu: changed
 = fix: Africanvs: one picture of the turbo: changed
+= fix: Africanvs: saved map with the tileset of today: changed
 = fix: Africanvs: errors of pantalla de titulo luka: changed
 = fix: Africanvs: errors of Random pokes: changed
 = fix: Africanvs: errors of Ruby Utilities: changed
