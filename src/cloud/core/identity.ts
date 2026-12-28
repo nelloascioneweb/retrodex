@@ -70,7 +70,7 @@ function words(name: string): string[] {
     .replace(/pok.?mon/g, ' ')
     .replace(LANGUAGE_WORDS, ' ')
     .split(/[^a-z]+/)
-    .filter((w) => w.length > 3 && !/^(versione?|game|patch(ed)?|xdelta)$/.test(w));
+    .filter((w) => w.length > 3 && !/^(versione?|game|patch(ed)?|xdelta|beta|alpha)$/.test(w));
 }
 
 function slug(text: string): string {
