@@ -137,7 +137,7 @@
     "warnTitle": "Avant de l’activer",
     "warnText": "Un cheat change ta partie, et un mauvais code peut l’abîmer. Retrodex fait maintenant une copie de la sauvegarde : tu la retrouves dans « Copies de sécurité ».",
     "warnHack": "Si le jeu est un hack, les codes du jeu original peuvent ne pas marcher.",
-    "warnGo": "Faire la copie et l’activer"
+    "warnGo": "Copier et activer"
   },
   "add": {
     "title": "Ajouter un jeu",

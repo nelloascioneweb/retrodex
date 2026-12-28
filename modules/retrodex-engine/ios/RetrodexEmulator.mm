@@ -2763,6 +2763,30 @@ static RetrodexPadEditor *PageIn(UIView *view)
       }];
     });
   }
+  if (double cheats = [env[@"RETRODEX_TEST_EMU_CHEATS"] doubleValue]) {
+    // The list, the warning, the first cheat on, back to the game: 4 seconds each, for the pictures.
+    __block int step = 0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(cheats * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      if (ReadCheats().on()) return; // the second start: it is on already
+      [NSTimer scheduledTimerWithTimeInterval:4 repeats:YES block:^(NSTimer *t) {
+        RetrodexEmuViewController *me = weak;
+        if (!me) { [t invalidate]; return; }
+        const int now = step++;
+        if (now == 0) {
+          me->_menuOpen = YES;
+          [me setGamePaused:YES];
+          [me showCheats];
+          return;
+        }
+        if (now == 3) [t invalidate];
+        [me dismissViewControllerAnimated:NO completion:^{
+          if (now == 1) [me warnCheats:0];
+          else if (now == 2) [me turnCheat:0 copyFirst:YES];
+          else [me closeMenu];
+        }];
+      }];
+    });
+  }
   if (exitAfter > 0) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(exitAfter * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       [weak exitGame];

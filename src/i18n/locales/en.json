@@ -134,7 +134,7 @@
     "warnTitle": "Before you turn it on",
     "warnText": "A cheat changes your game, and a wrong code can ruin it. Retrodex now makes a copy of your save: you find it in “Safety copies”.",
     "warnHack": "If the game is a hack, codes for the original game may not work.",
-    "warnGo": "Make the copy and turn it on"
+    "warnGo": "Copy and turn on"
   },
   "add": {
     "title": "Add game",

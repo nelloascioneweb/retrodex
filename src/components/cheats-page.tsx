@@ -197,8 +197,8 @@ export function CheatsPage({ game, onClose }: Props) {
                     accessibilityLabel={cheat.name}
                     value={cheat.on}
                     onValueChange={(on) => turn(index, on)}
-                    trackColor={{ false: Colors.border, true: Colors.primary }}
-                    thumbColor={cheat.on ? Colors.accent : Colors.textSecondary}
+                    trackColor={{ true: Colors.accent, false: Colors.border }}
+                    thumbColor={Colors.text}
                   />
                 </View>
               ))}

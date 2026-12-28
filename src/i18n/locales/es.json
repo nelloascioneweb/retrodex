@@ -137,7 +137,7 @@
     "warnTitle": "Antes de activarlo",
     "warnText": "Un truco cambia la partida, y un código equivocado puede estropearla. Retrodex hace ahora una copia de la partida: la encuentras en «Copias de seguridad».",
     "warnHack": "Si el juego es un hack, los códigos del juego original pueden no funcionar.",
-    "warnGo": "Hacer la copia y activarlo"
+    "warnGo": "Copiar y activar"
   },
   "add": {
     "title": "Añadir juego",

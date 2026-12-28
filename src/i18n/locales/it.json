@@ -134,7 +134,7 @@
     "warnTitle": "Prima di accendere",
     "warnText": "Un cheat cambia la partita, e un codice sbagliato può rovinarla. Retrodex fa adesso una copia del salvataggio: la ritrovi in «Copie di sicurezza».",
     "warnHack": "Se il gioco è una hack, i codici del gioco originale possono non funzionare.",
-    "warnGo": "Fai la copia e accendi"
+    "warnGo": "Copia e accendi"
   },
   "add": {
     "title": "Aggiungi gioco",
