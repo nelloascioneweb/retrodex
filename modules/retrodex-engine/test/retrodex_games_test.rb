@@ -1766,6 +1766,38 @@ class RetrodexGamesTest < Minitest::Test
     refute RetrodexAnil.game?
   end
 
+  # Report 227: the lines of the Italian version around the fossil's choice.
+  ANIL_WIDE = <<~'RUBY'
+    [:pbChooseItem, :pbChooseFossil].each do |m|
+      next if !Object.private_method_defined?(m) && !Object.method_defined?(m)
+      Object.send(:alias_method, :"anil_wide_#{m}", m)
+      Object.send(:define_method, m) do |*args, &block|
+        AnilWide.narrow_while { send(:"anil_wide_#{m}", *args, &block) }
+      end
+      Object.send(:private, m)
+    end
+  RUBY
+  ANIL_GAME = <<~'RUBY'
+    module AnilWide; def self.narrow_while; yield; end; end
+    def pbChooseItem(var = 0, *args) = [var, args]
+    def pbChooseFossil(var: 0, exclude: []) = [var, exclude]
+  RUBY
+
+  def test_anil_fossil_keeps_its_named_arguments
+    require "zlib"
+    run = lambda do |src|
+      calls = "p((pbChooseFossil(var: 9, exclude: [:OLDAMBER]) rescue $!.message), pbChooseFossil, pbChooseItem(3, 4))"
+      IO.popen([RbConfig.ruby, "-"], "r+") { |io| io.write(ANIL_GAME + src + calls); io.close_write; io.read }
+    end
+    assert_includes run.(ANIL_WIDE), "wrong number of arguments (given 1, expected 0)"
+    ["\n", "\r\n"].each do |eol|
+      data = [["[ANIL IT] Atmosfera", {}, [["005_Wide.rb", Zlib::Deflate.deflate(ANIL_WIDE.gsub("\n", eol))]]]]
+      RetrodexSource.patch_plugins(data, RetrodexAnil::PLUGINS)
+      out = Zlib::Inflate.inflate(data[0][2][0][1]).force_encoding("UTF-8")
+      assert_equal "[9, [:OLDAMBER]]\n[0, []]\n[3, [4]]\n", run.(out)
+    end
+  end
+
   def test_anil_events
     cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
     page = Struct.new(:list); ev = Struct.new(:pages); map = Struct.new(:events)

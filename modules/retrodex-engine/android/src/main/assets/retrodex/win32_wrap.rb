@@ -6892,6 +6892,12 @@ module RetrodexAnil
 	TEXT_ENTRY = [["  if ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n", "  if RetrodexControls.keyboard? && ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n"]]
 
 	PLUGINS = [
+		# The Italian version opens some screens through a method of its own that
+		# lost their named arguments: the museum's fossils stopped the event.
+		['Anil: the choice of the fossil in the Italian version', [
+			["Object.send(:define_method, m) do |*args, &block|\n", "Object.send(:define_method, m) do |*args, **named, &block|\n"],
+			["AnilWide.narrow_while { send(:\"anil_wide_\#{m}\", *args, &block) }", "AnilWide.narrow_while { send(:\"anil_wide_\#{m}\", *args, **named, &block) }"],
+		]],
 		# It looked for the network at four addresses before the title's menu, for
 		# an update that the app cannot do.
 		['Anil: no search for updates', [["\tdef check_for_updates(from_update_button=false)\n", "\tdef check_for_updates(from_update_button=false)\n\t\treturn\n"]]],
