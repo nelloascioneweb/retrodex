@@ -213,9 +213,13 @@ export function patchRoot(names: string[], game: string): string {
   let best = '';
   let score = -Infinity;
   for (const p of prefixes) {
-    const hits = names.filter((n) => n.startsWith(p) && top.has(n.slice(p.length).split('/')[0].toLowerCase())).length;
-    if (hits * 1000 - p.length > score) {
-      score = hits * 1000 - p.length;
+    const here = names.filter((n) => n.startsWith(p) && top.has(n.slice(p.length).split('/')[0].toLowerCase())).map((n) => n.slice(p.length));
+    // The game's archive says where the game folder is, also when a folder of the
+    // patch beside it ("Italiano/Graphics") holds more pictures than "Graphics".
+    const archive = here.some((n) => /^[^/]+\.rgss(ad|2a|3a)$/i.test(n)) ? names.length * 1000 : 0;
+    const points = here.length * 1000 + archive - p.length;
+    if (points > score) {
+      score = points;
       best = p;
     }
   }

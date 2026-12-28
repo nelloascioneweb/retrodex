@@ -213,11 +213,15 @@ enum RetrodexImport {
       for i in 0...parts.count { prefixes.insert(parts.prefix(i).map { $0 + "/" }.joined()) }
     }
     func score(_ p: String) -> Int {
-      names.filter { n in
-        guard n.hasPrefix(p) else { return false }
-        let rest = String(n.dropFirst(p.count))
-        return top.contains((rest.split(separator: "/").first.map(String.init) ?? rest).lowercased())
-      }.count * 1000 - p.count
+      let here = names.filter { $0.hasPrefix(p) }.map { String($0.dropFirst(p.count)) }.filter { rest in
+        top.contains((rest.split(separator: "/").first.map(String.init) ?? rest).lowercased())
+      }
+      // The game's archive says where the game folder is, also when a folder of the
+      // patch beside it ("Italiano/Graphics") holds more pictures than "Graphics".
+      let archive = here.contains { rest in
+        !rest.contains("/") && ["rgssad", "rgss2a", "rgss3a"].contains((rest as NSString).pathExtension.lowercased())
+      }
+      return here.count * 1000 + (archive ? names.count * 1000 : 0) - p.count
     }
     return prefixes.max { score($0) < score($1) } ?? ""
   }

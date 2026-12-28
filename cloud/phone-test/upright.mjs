@@ -63,6 +63,7 @@ const turn = async (r) => {
   await wait(4000);
 };
 const rpg = (folder, upright) => async () => {
+  sh('logcat -c');
   sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath ${GAMES}/${folder}${upright ? ' --ez upright true' : ''}`);
   await wait(25_000);
   // The page of the controls, at the first start.
@@ -71,6 +72,18 @@ const rpg = (folder, upright) => async () => {
     sh(`input swipe ${w / 2} ${h * 0.3} ${w / 2} ${h * 0.3} 200`);
     await wait(3000);
   }
+};
+/** The sizes the picture had since the game was started, as SDL wrote them. */
+const sizes = () => adb('logcat', '-d', '-s', 'SDL').split('\n').map((l) => /Window size: (\d+x\d+)/.exec(l)?.[1]).filter(Boolean);
+/**
+ * A 4:3 game has its place before SDL makes its window: whole screen first and
+ * the place after, the change could be lost and the game was cut.
+ */
+const oneSize = (p, what) => {
+  const all = sizes();
+  console.log('sizes:', all.join(' '));
+  const right = (v) => near(Number(v.split('x')[0]), p.w) && near(Number(v.split('x')[1]), p.h);
+  check(all.length > 0 && all.every(right), `${what}: the picture has its size from the first moment`);
 };
 const rom = (folder, file, system, upright) => async () => {
   sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath ${GAMES}/${folder} --es rom ${GAMES}/${folder}/${file} --es system ${system} --es title Test${upright ? ' --ez upright true' : ''}${system === 'nds' ? NO_JIT : ''}`);
@@ -136,6 +149,7 @@ try {
   console.log('picture:', text(at), 'on', `${w}x${h}`);
   check(near(at.x, 0) && near(at.w, w), 'the picture is as wide as the phone');
   check(near(at.h, (w * 3) / 4, 6), 'the picture has the shape of the game (4:3)');
+  oneSize(at, 'upright');
   check(at.y + at.h <= home.L.y - home.L.h / 2 + 2, 'the picture is above the buttons');
   check(Object.values(home).every((b) => b.y > at.y + at.h), 'every button is under the picture');
   await press(home.A);
@@ -188,6 +202,7 @@ try {
   await rpg('PadTest', true)();
   await settled(RPG, 10);
   const again = picture();
+  oneSize(again, 'moved');
   check(near(again.x, moved.x) && near(again.y, moved.y) && near(again.w, moved.w), 'the picture is still there after a new start');
 
   await menu(words.pad_screens_restore_menu, true);
@@ -236,6 +251,7 @@ try {
     const p = picture();
     console.log(name, 'picture:', text(p), 'on', `${sw}x${sh2}`);
     check(p.w > sw * 0.5 && near(p.h, (p.w * 3) / 4, 8) && p.x >= -1 && p.x + p.w <= sw + 1 && p.y >= -1, `${name}: the picture is whole`);
+    oneSize(p, name);
     await kill();
     sh('wm size reset; wm density reset');
     await wait(4000);
