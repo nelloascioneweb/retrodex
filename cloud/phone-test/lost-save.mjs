@@ -116,7 +116,7 @@ try {
   // tidy up: what was on the storage is all there is. Three times, on nothing and
   // then over a save.
   sh(`am force-stop ${APP}`);
-  sh(`rm -f ${SAVES}/*`);
+  sh(`rm -f ${SAVES}/game.sav* ${SAVES}/resume.state*`);
   for (let i = 1; i <= 3; i++) {
     const wanted = leave('game.sav.cloudpart', 524288);
     const before = on('game.sav');
