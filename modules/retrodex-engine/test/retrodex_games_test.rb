@@ -1463,7 +1463,7 @@ class RetrodexGamesTest < Minitest::Test
   # The Italian patch: Italian for who starts now, never for who already plays.
   def test_rejuv_first_language
     Dir.mktmpdir do |dir|
-      rtp = Module.new { define_singleton_method(:getSaveFolder) { dir } }
+      rtp = Module.new { define_singleton_method(:getSaveFolder) { dir }; define_singleton_method(:getSaveFileName) { |n| File.join(dir, n) } }
       settings = Struct.new(:language)
       consts = { RTP: rtp, LANGUAGES: { "English" => nil, "Italiano" => "it.dat" } }
       consts.each { |k, v| Object.const_set(k, v) }
@@ -1481,6 +1481,16 @@ class RetrodexGamesTest < Minitest::Test
       File.write(File.join(dir, "Game_2.rxdata"), "")
       RetrodexRejuv.first_language
       assert_equal 0, $Settings.language, "a game already begun"
+      $Unidata = {}
+      RetrodexRejuv.look_for_settings
+      RetrodexRejuv.first_language
+      assert_equal 1, $Settings.language, "a save brought here without settings"
+      $Settings.language = 0
+      $Unidata = {}
+      File.write(File.join(dir, "Settings.dat"), "")
+      RetrodexRejuv.look_for_settings
+      RetrodexRejuv.first_language
+      assert_equal 0, $Settings.language, "a game begun here in English"
       File.delete(File.join(dir, "Game_2.rxdata"))
       LANGUAGES.delete("Italiano")
       $Unidata = {}
@@ -1488,6 +1498,7 @@ class RetrodexGamesTest < Minitest::Test
       assert_equal 0, $Settings.language
       refute $Unidata[:retrodex_language], "the patch may come later"
     ensure
+      RetrodexRejuv.instance_variable_set(:@no_settings, nil)
       consts.each_key { |k| Object.send(:remove_const, k) }
       %i[saveSettings saveClientData].each { |m| Object.send(:remove_method, m) }
     end

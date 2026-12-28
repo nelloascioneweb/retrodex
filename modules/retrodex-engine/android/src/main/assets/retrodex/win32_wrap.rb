@@ -5825,7 +5825,8 @@ module RetrodexRejuv
 		["        $Settings.language = pbChooseLanguage\n        saveSettings\n",
 		 "        $Settings.language = pbChooseLanguage\n        RetrodexRejuv.language_chosen\n        saveSettings\n"],
 	]
-	CLIENT = [["  loadSettings\n  Graphics.frameskip", "  loadSettings\n  RetrodexRejuv.first_language\n  Graphics.frameskip"]]
+	CLIENT = [["  loadSettings\n  Graphics.frameskip", "  loadSettings\n  RetrodexRejuv.first_language\n  Graphics.frameskip"],
+		["  System.set_window_title(GAME_TITLE)\n", "  System.set_window_title(GAME_TITLE)\n  RetrodexRejuv.look_for_settings\n"]]
 	# "Portable Mode" moves the saves into the game's folder: they would seem gone.
 	OPTIONS = [["    unless RTP.isAlwaysPortable # JoiPlay version is always in Portable mode\n", "    if false\n"]]
 	OPTIONS_RUN = [["    optionList.push EnumOption.new(\n      _INTL(\"Autorunning\"),", "    EnumOption.new(\n      _INTL(\"Autorunning\"),"]]
@@ -6049,13 +6050,14 @@ module RetrodexRejuv
 
 	# The Italian patch adds its language next to English, and the game starts
 	# in English until the title menu's Language. Who has no saved game and never
-	# chose a language starts in Italian; a choice, or a game already begun,
-	# is never touched.
+	# chose a language starts in Italian; a choice, or a game already begun here,
+	# is never touched. A saved game without the settings beside it was brought
+	# from elsewhere (the save of the PC game, another device): Italian too.
 	def self.first_language
 		return if $Unidata[:retrodex_language] || LANGUAGES.length < 2
 		index = LANGUAGES.keys.index { |name| name =~ /\Aital/i }
 		return unless index
-		unless Dir.children(RTP.getSaveFolder).any? { |f| f =~ /\AGame(_\d+)?\.rxdata\z/i }
+		if @no_settings || Dir.children(RTP.getSaveFolder).none? { |f| f =~ /\AGame(_\d+)?\.rxdata\z/i }
 			$Settings.language = index
 			saveSettings
 			RetrodexSource.log('Rejuvenation: first start in Italian')
@@ -6063,6 +6065,13 @@ module RetrodexRejuv
 		language_chosen
 	rescue StandardError => e
 		RetrodexSource.log("Rejuvenation: language not set: #{e.class}: #{e.message}")
+	end
+
+	# Before the game writes its first settings.
+	def self.look_for_settings
+		@no_settings = !File.exist?(RTP.getSaveFileName('Settings.dat'))
+	rescue StandardError
+		@no_settings = false
 	end
 
 	def self.language_chosen
