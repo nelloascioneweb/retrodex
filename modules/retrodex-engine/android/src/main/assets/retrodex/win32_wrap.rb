@@ -9515,6 +9515,254 @@ A 33 284 200 14 9 e3125f l 14 b|STATO ATTUALE:
 = nophoto
 rows 338 154 138 60 340
 A 338 171 138 60 15 1c1c1c c 27 b|FOTO~0aMANCANTE
+= quest#01 5kbqb1
+card clock|POK~c9MON RUBATO!|Stavo passeggiando con il mio Starly dalle parti di Oceana Pier quando un tizio me l'ha rubato all'improvviso!~0aPer favore, qualcuno lo recuperi! Non ho altri Pok~e9mon per farlo da me.
+= quest#02 ddve90
+card clock|MADRE SCOMPARSA|Ciao, sono Sasha del Petal Salon. Mia madre Rosa ~e8 uscita per un appuntamento dal parrucchiere, ma... non ~e8 ancora tornata e sono passati giorni... Vi prego con tutto il cuore! Aiutatemi!
+rows 116 330 100 15 114
+rows 116 345 100 14 114
+A 122 343 86 14 14 ffffff c 14 s=00000078|Taglio
+= quest#03 1wop0cv
+card clock|LA BIBLIOTECA NASCOSTA|La leggenda narra di una biblioteca segreta nascosta da qualche parte sotto East Gearen City.~0a~0aCerco qualcuno che voglia aiutarmi a trovare questo luogo antico e affascinante!
+= quest#04 1imt9ne
+card clock|LETTERA D'AMORE|Parto tra poco e ho una faccenda in sospeso per cui potrebbe servirmi una mano.
+= quest#05 9h9sj1
+card clock|POK~c9MON PERICOLOSI|Aspettavo l'arrivo della mia nave quando uno strano gruppo di Pok~e9mon ~e8 comparso all'improvviso e mi ha attaccato!~0aErano fortissimi! Qualcuno se ne occupi, per favore!
+= quest#06 1859md4
+card clock|RICHIESTA DI LOTTA!|Ciao! Cerco un Allenatore con cui lottare. Mi serve il tuo aiuto! Solo Allenatori seri.~0a~0aNon andarci piano con me. Sar~f2 sul tetto del Chrisola Hotel.
+= quest#07 n0bmv5
+card clock|MUSICA MALEDETTA!|Di notte dal seminterrato del nostro hotel arriva una musica strana e fortissima.~0aD~e0 fastidio a clienti e visitatori! Per i dettagli chiedete di me alla reception del Chrisola Hotel.
+= quest#08 1gb4i29
+card clock|LA BIBLIOTECA NASCOSTA 2|Credo di sapere dove si trova la Biblioteca Nascosta! Mi serve qualcuno che mi aiuti.~0a~0aSiamo quasi alla fine!
+= quest#09 5id16p
+card no|MERCE RUBATA|Dei teppisti hanno rubato la nostra merce e stanno cercando di scappare!~0a~0aInseguiteli, per favore!
+= quest#10 qlkpqp
+card no|TAGLIA?|Non alleno Pok~e9mon, ma sul Percorso 2 ce n'~e8 uno carinissimo e lo voglio! Me lo prenderesti?~0a~0aTi aspetto all'Arena di Sheridan!
+= quest#11 l8vazk
+card clock|RECUPERA UNO STRUMENTO|Sul Percorso 2 vendono uno strumento, ma non posso andarci. Qualcuno pu~f2 andare a prendermelo, per favore?~0a~0aGrazie. :)
+= quest#12 12qzwda
+card no|RICHIESTA DI LOTTA 2|Cerco un altro Allenatore con cui lottare. ~c8 molto importante per me. Solo Allenatori seri!~0aDi notte mi trovi fuori dal Cherry Blossom Inn.
+= quest#13 rqj4k1
+card no|IL SEGRETO DEI FRAMMENTI NERI|Stiamo indagando sui Frammenti Neri al Sito di Scavo di Terajuma. Se sei un Allenatore che vuole saperne di pi~f9 sui Frammenti Neri, vieni a trovarci!
+= quest#14 14ea7na
+card clock|FENOMENO ANOMALO|Lavoro come scienziato all'Istituto Meteorologico sul Monte Terajuma. Da un po' strani fenomeni disturbano i nostri radar!~0aAiutateci a indagare su questi problemi!
+cover 336 292 128 54
+A 336 305 130 60 14 ffffff c 24 s=00000078|Istituto~0aMeteorologico
+= quest#15 111vlkc
+card no|COSTRUIRE PONTI|La mia impresa edile ha contribuito a costruire ponti in tutta la Giungla di Terajuma. Da un po' i miei operai (dei Pok~e9mon) si rifiutano di lavorare! Mi aiuti a rimetterli in riga?
+= quest#16 1q6zedr
+card clock|PERSONA SOSPETTA!|C'~e8 una persona misteriosa che si aggira per Helojak Island ora che il Team Xen se n'~e8 andato.~0a~0aDate un'occhiata per me. :)
+= quest#17 9l6giv
+card clock|RICHIESTA DI LOTTA 3|Cerco un Allenatore serio di Terajuma con cui lottare. ~c8 davvero importante, quindi, di nuovo: solo Allenatori seri, per favore!
+= quest#18 12fam8m
+card no|L'ENIGMA DEL FARO|I fari intorno a Terajuma sono spenti da un po' di tempo. Mi serve qualcuno che indaghi.~0a~0aGrazie!
+= quest#19 1b9r2qi
+card clock|~c8 L'ORA DEL QUIZ!|Ho preparato un quiz per chiunque voglia provarlo!~0aSe tu o qualcuno che conosci volete fare il mio quiz, venite a trovarmi a casa mia a Kristiline Town.
+= questneo1 1sew527
+card no|L'ENIGMA DELLA POK~c9 BALL|Pare che i gestori dell'Emporio Pok~e9 Ball abbiano strani problemi di scorte. Cerco un Allenatore onesto che vada a vedere se pu~f2 dare loro una mano.
+= questneo2 a7nnr1
+card no|RIPRISTINO DELLA FORESTA|La Foresta di Goldenwood ~e8 in rovina dall'attacco del Team Xen. Colgo l'occasione per riportarla com'era, o magari anche meglio. Sar~e0 un lavoraccio, ma ne varr~e0 la pena.
+= questneo3 1ddk5fm
+card no|OPPORTUNIT~c0 AL CENTRO COMMERCIALE|Nel nuovo Everglade Mall ci sono due spazi liberi in affitto. Pare che uno sia gi~e0 stato prenotato da Witch, una dipendente del Laboratorio di Gearen. Puoi metterti d'accordo con lei? Ok ciao.
+= questneo4 1twx716
+card no|RECUPERO DEL NAUFRAGIO|Il relitto della S.S. Oceana ~e8 ancora sul fondale e temiamo che danneggi l'ecosistema marino. Ci serve l'aiuto di un Allenatore che sappia usare Sub!
+= questsashila1 kved4w
+card no|LEGGENDA DEL VUOTO|Studio le origini e i misteri del Voidal Chasm. Mi serve solo qualcuno disposto a fare indagini, sopralluoghi e ricerche con me!
+= questsashila2 1uuoaey
+card no|DELINQUENTI DELLE TERRE DESOLATE|Un gruppo di ladri si ~e8 rintanato a Fort Rystrine. Pensateci voi.
+= questsashila3 kfgwdd
+card no|MIA SORELLA ~c8 CADUTA!|Io e mia sorella giocavamo nel deserto anche se la mamma non voleva. Ci siamo allontanati troppo, ~e8 arrivata una tempesta di sabbia... E cercando riparo mia sorella ~e8 caduta in una grossa buca e ora non c'~e8 pi~f9!
+= questsashila4 147lwjj
+card no|DEVO DIVENTARE PI~d9 FORTE!|Ho viaggiato in lungo e in largo, ma non ho mai trovato un Allenatore alla mia altezza. O almeno, non da... allora.~0aHo un disperato bisogno di diventare pi~f9 forte. Qualcuno lotti con me, per favore.
+= questwg1 y3p6ny
+card no|PROBLEMI AL GENERATORE|Ho urgente bisogno di un Allenatore capace per risolvere un fenomeno recente che potrebbe segnare la fine di West Gearen. Non posso dire altro. Accetta e ti dar~f2 i dettagli!
+= questwg2 1x3x00f
+card no|CASA IN CUSTODIA|Devo andare fuori citt~e0 per qualche ora e mi serve qualcuno che badi alla casa di Saki Blakeory. Semplice, no? Ho molti soldi, quindi la paga sar~e0 buona.
+= questwg3 1x4bdd8
+card clock|LA BIBLIOTECA NASCOSTA 3|File audio allegato.
+= questlegend qhsqzn
+rows 28 36 452 32 27
+A 37 50 440 24 19 ffbf5e l 24 b|LEGENDA DELLE MISSIONI
+rows 28 124 456 62 27
+A 36 140 446 54 15 ffffff,ffbf5e l 27|^A ^TEMPO: la missione pu~f2 scadere dopo un po'. Falla in fretta!
+rows 28 234 456 84 27
+A 36 248 446 82 15 ffffff,ffbf5e l 27|^PI~d9 ^STRADE: la missione pu~f2 cambiare in base alle tue scelte. Anche le ricompense possono variare.
+= questbuildingbridges sbfvsm
+fill 100 160 312 40
+E 60 180 392 30 27 f8f8f8 c 27|La mia diagnosi ~e8...
+= questbuildingbridges_1 1ajzy30
+fill 60 110 392 130
+N 60 180 392 60 64 f8f8f8 c 60|Tristezza
+= completed! zpzq5h
+ink 84 142 370 54 w225
+A 90 173 350 46 32 ffffff c 46 b|COMPLETATA!
+= tutorial_ruthless 1p8h600
+fill 160 52 200 50 256 108
+A 100 80 312 36 24 8c8a72 c 36 b|Rapporto 2
+fill 20 116 374 60 60 110
+E 25 132 372 56 27 8c8a72 l 26|I Pok~e9mon Prisma sono Pok~e9mon aggressivi che si trovano allo stato brado.
+fill 18 188 474 76 60 110
+E 22 202 470 76 27 8c8a72 l 26|Si riconoscono dalla loro aura colorata.~0aSe ne trovi uno, NON AVVICINARTI senza essere pronto! Sono tipi tosti!
+= tutorial_ruthless1 zr1r6b
+fill 160 52 200 50 256 108
+A 100 80 312 36 24 8c8a72 c 36 b|Rapporto 2
+fill 40 106 444 202 256 104
+E 45 121 436 200 27 8c8a72 l 26|In lotta questi Pok~e9mon attivano l'aura che li circonda e le loro statistiche aumentano.~0a~0aStranamente, quando vengono catturati, possono avere con s~e9 un oggetto chiamato "Prisma Nero".~0a~0aC'~e8 forse un legame?
+= tutorial_ruthless2 xns4m
+fill 160 52 200 50 256 108
+A 100 80 312 36 24 8c8a72 c 36 b|Rapporto 1
+fill 14 116 476 140 256 110
+E 17 131 472 134 27 8c8a72 l 26.5|I Pok~e9mon Spietati sono tali di nome e di fatto! Sono aggressivi e pi~f9 forti dei Pok~e9mon normali!~0aCi sono un paio di cose da tenere a mente quando ne incontri uno...
+= tutorial_ruthless3 163tnyk
+fill 160 52 184 50 256 102
+A 100 73 280 36 24 8c8a72 c 36 b|Rapporto 1
+fill 8 118 352 120 340 90
+fill 344 97 107 19 340 90
+E 317 107 160 20 27 8c8a72 c 20|Scudo attivo
+fill 450 118 55 38 340 90
+A 452 127 54 40 9 8c8a72 l 19|Non~0aattivo
+fill 405 207 52 22 340 90
+E 407 217 90 20 27 8c8a72 l 20|Tipi
+E 13 126 356 100 27 8c8a72 l 31|Scudi: quando i PS scendono a 0, uno scudo si rompe. Rotti tutti gli scudi, puoi mandarlo KO per sempre!
+fill 8 238 480 36 340 90
+fill 28 274 451 24 340 90
+E 24 251 470 62 27 8c8a72 l 30|Ma attenzione! Quando uno scudo si rompe possono esserci strani effetti! Come un cambio di tipo!
+= tutorial_ruthless4 kj79i6
+fill 160 52 200 50 256 108
+A 100 73 312 36 24 8c8a72 c 36 b|Rapporto 1
+fill 14 104 476 154 256 100
+E 25 121 460 150 27 8c8a72 l 30|Fenomeni segnalati alla rottura dello scudo:~0aalterazioni del Campo,~0aalterazioni di Abilit~e0 e mosse,~0arichieste di aiuto dei Pok~e9mon Spietati,~0aa volte cambiamenti del meteo e altro!
+= tutorial_fields 1y2ihzn
+fill 180 62 160 26 256 58
+E 100 74 312 26 27 a8a690 c 26|Gli effetti dei Campi!
+fill 30 92 446 176 256 58
+E 36 106 444 160 27 a8a690 l 30|Gli Allenatori di Aevium sono abituati a sfruttare l'ambiente a loro vantaggio! I Campi possono potenziare (o indebolire) certe mosse e abilit~e0.~0aI Campi si annunciano con un messaggio all'inizio della lotta.
+ink 40 294 250 32 d125
+E 50 309 420 26 27 50505c l 26|Le strade sono affollate...
+at 512 0
+fill 44 76 440 148 256 58
+fill 484 138 14 26 256 58
+E 44 88 442 130 27 a8a690 l 30|Ti sei perso il messaggio? Niente paura!~0aPremendo {L} o {R} puoi controllare su quale Campo ti trovi.~0aPuoi anche aprire il registro della lotta con {Y}.
+ink 30 234 360 24 l110
+E 37 247 450 26 27 f8f8f8 l 26|Delle macchine ronzano sullo sfondo.
+fill 28 304 456 28 256 58
+E 30 316 452 26 27 a8a690 c 26|Sfruttare i Campi ~e8 la chiave del successo!
+at 1024 0
+fill 60 64 380 26 256 58
+E 50 76 412 26 27 a8a690 c 26|Vuoi sapere cosa fa un Campo?
+fill 44 96 430 118 256 58
+fill 44 212 266 28 256 58
+E 48 108 426 92 27 a8a690 l 30|Trovando in giro per il mondo i dati sui Campi puoi ottenere una guida completa e dettagliata! Tieni d'occhio i digipad dorati.
+E 48 226 258 26 27 a8a690 r 26|Sono fatti cos~ec!
+at 0 384
+fill 150 62 200 26 256 58
+E 100 74 312 26 27 a8a690 c 26|Cambiare il Campo!
+fill 24 94 456 178 256 58
+E 26 108 452 154 27 a8a690 l 30|I Campi non restano sempre uguali! A seconda del Campo e della mossa usata, il Campo pu~f2 cambiare!~0aPu~f2 cambiare perfino il mondo intorno a te: te ne accorgi da un messaggio quando entri nel luogo.
+fill 94 292 300 30 94 290
+E 100 306 300 26 27 f8f8f8 l 26|Il pavimento ~e8 elettrico!
+at 512 384
+fill 120 62 260 28 256 58
+E 60 76 392 26 27 a8a690 c 26|Attenzione ai pericoli!
+fill 28 104 456 246 256 58
+E 35 118 446 224 27 a8a690,d83838 l 30|In alcuni luoghi ci sono dei pericoli: se li tocchi, subisci ^danni. Qui, per esempio, ci sono pannelli elettrificati che ti feriscono se li lasci accesi.~0aI pannelli si possono disattivare! Per farlo, basta cambiare il Campo di questa stanza... Come? Forse qui vicino c'~e8 qualche informazione su questo Campo...
+= tutorial_zygarde m4mz1v
+at 0 0
+fill 28 84 272 84 256 62
+fill 28 188 302 78 256 62
+fill 330 210 8 26 256 62
+E 32 96 272 64 27 a8a690 l 26|Zygarde si ~e8 risvegliato in una nuova forma che solo tu puoi usare!
+E 32 200 286 64 27 a8a690 l 26|L'Opportunit~e0 raccolta si ~e8 unita in qualcosa che pu~f2 cambiare il destino.
+at 512 0
+fill 64 74 400 84 256 62
+fill 40 214 440 54 256 62
+E 66 86 396 64 27 a8a690 l 26|Con gli Z-Splicer puoi trasformare qualsiasi tuo Pok~e9mon nella nuova forma Fenice di Zygarde.
+E 40 228 432 54 27 a8a690 c 26|"La vera morte dell'Opportunit~e0 ~e8 rifiutarne l'invito."
+at 1024 0
+fill 8 16 218 214 256 62
+fill 8 270 268 82 256 62
+fill 288 270 200 82 256 62
+E 12 28 214 86 27 a8a690 l 26|Statistiche e abilit~e0 di Zygarde dipendono dalle capacit~e0 di chi lo ospita.
+E 12 142 214 80 27 a8a690 l 26|Ha un Nucleo in pi~f9 nella statistica base pi~f9 alta di chi lo ospita.
+E 12 284 262 60 27 a8a690 l 26|Puoi aumentare una statistica inserendovi altri Nuclei di Zygarde.
+E 292 284 196 60 27 a8a690 l 26|L'aumento per~f2 dipende dall'abilit~e0!
+fill 240 54 93 26 238 67
+E 243 67 90 26 27 f8f8f8 l 26 s=707070|PS
+fill 240 86 93 26 238 99
+E 243 99 90 26 27 f8f8f8 l 26 s=707070|Attacco
+fill 240 118 93 26 238 131
+E 243 131 90 26 27 f8f8f8 l 26 s=707070|Difesa
+fill 240 151 93 26 238 164
+E 243 164 90 26 27 f8f8f8 l 26 s=707070|Att. Sp.
+fill 240 183 93 26 238 196
+E 243 196 90 26 27 f8f8f8 l 26 s=707070|Dif. Sp.
+fill 240 215 93 26 238 228
+E 243 228 90 26 27 f8f8f8 l 26 s=707070|Velocit~e0
+at 1536 0
+fill 40 62 254 104 256 62
+fill 40 180 434 78 256 62
+fill 40 258 268 28 256 62
+E 45 75 262 90 27 a8a690 l 26|I tipi di Zygarde possono essere qualsiasi combinazione tra quelli dei due ospiti, uno per ciascuno.
+E 45 193 428 78 27 a8a690 l 26|Di base ha l'abilit~e0 Frangiaura, ma si pu~f2 cambiare. Ricorda: l'aumento totale delle sue statistiche dipende dall'abilit~e0!
+at 0 384
+fill 48 82 240 52 256 62
+fill 48 160 230 130 256 62
+E 53 94 250 52 27 a0a0b0 l 26|Zygarde si ~e8 piegato alla tua volont~e0.
+E 53 172 250 130 27 a0a0b0 l 26|Divora Maria.~0a~0aDivora M2.~0a~0aDivora l'eccesso.
+at 512 384
+fill 64 70 400 84 256 62
+fill 80 204 360 52 256 62
+E 66 82 396 64 27 a0a0b0 l 26|Con gli Z-Splicer puoi trasformare qualsiasi tuo Pok~e9mon nella nuova forma Segugio Infernale di Zygarde.
+E 40 216 432 54 27 a0a0b0 c 26|"Lasciati divorare.~0aLa tua Opportunit~e0 diventer~e0 la loro."
+at 1024 384
+fill 8 16 218 214 256 62
+fill 8 270 268 82 256 62
+fill 288 270 200 82 256 62
+E 12 28 214 86 27 a0a0b0 l 26|Statistiche e abilit~e0 di Zygarde dipendono dalle capacit~e0 di chi lo ospita.
+E 12 142 214 80 27 a0a0b0 l 26|Ha un Nucleo in pi~f9 nella statistica base pi~f9 alta di chi lo ospita.
+E 12 284 262 60 27 a0a0b0 l 26|Puoi aumentare una statistica inserendovi altri Nuclei di Zygarde.
+E 292 284 196 60 27 a0a0b0 l 26|L'aumento per~f2 dipende dall'abilit~e0!
+fill 240 51 93 26 238 64
+E 243 64 90 26 27 f8f8f8 l 26 s=707070|PS
+fill 240 83 93 26 238 96
+E 243 96 90 26 27 f8f8f8 l 26 s=707070|Attacco
+fill 240 115 93 26 238 128
+E 243 128 90 26 27 f8f8f8 l 26 s=707070|Difesa
+fill 240 148 93 26 238 161
+E 243 161 90 26 27 f8f8f8 l 26 s=707070|Att. Sp.
+fill 240 180 93 26 238 193
+E 243 193 90 26 27 f8f8f8 l 26 s=707070|Dif. Sp.
+fill 240 212 93 26 238 225
+E 243 225 90 26 27 f8f8f8 l 26 s=707070|Velocit~e0
+at 1536 384
+fill 40 62 254 104 256 62
+fill 40 180 434 78 256 62
+fill 40 258 268 28 256 62
+E 45 75 262 90 27 a0a0b0 l 26|I tipi di Zygarde possono essere qualsiasi combinazione tra quelli dei due ospiti, uno per ciascuno.
+E 45 193 428 78 27 a0a0b0 l 26|Di base ha l'abilit~e0 Frangiaura, ma si pu~f2 cambiare. Ricorda: l'aumento totale delle sue statistiche dipende dall'abilit~e0!
+= nymvitfight 1xqklp0
+fill 71 332 41 20
+E 72 342 60 20 27 d1d5dc l 20|PAUSA
+= nymvitfight_1 1hu3d49
+fill 22 288 48 20
+E 22 298 60 20 27 d1d5dc l 20|Attacco
+fill 103 288 41 20
+E 104 298 60 20 27 d1d5dc l 20|PAUSA
+fill 22 310 50 20
+E 22 320 60 20 27 d1d5dc l 20|Difesa
+fill 22 332 63 20
+E 22 342 62 20 27 d1d5dc l 20|Finale
+= nymvitfight_2 1f3a8lt
+fill 22 288 105 20
+E 22 298 146 20 27 d1d5dc l 20|Distruggi-Unown
+fill 22 310 113 20
+E 22 320 146 20 27 d1d5dc l 20|Fiamme Infernali
+fill 22 332 119 20
+E 22 342 146 20 27 d1d5dc l 20|Spaccadominio
+fill 22 354 105 20
+E 22 364 146 20 27 d1d5dc l 20|Allievo Modello
+fill 193 288 62 20
+E 194 298 62 20 27 d8b8f0 l 20|Finale
 TEXT
 end
 # <<< retrodex-rejuv

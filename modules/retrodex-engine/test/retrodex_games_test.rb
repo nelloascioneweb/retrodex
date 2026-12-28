@@ -11,6 +11,7 @@ require "minitest/autorun"
 require "minitest/mock"
 require "tmpdir"
 require "fileutils"
+require "zlib"
 
 module System
   LOG = []
