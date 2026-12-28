@@ -70,6 +70,8 @@ async function trial(kind, order, count, open) {
   shot(`${kind}-playing`);
   return { home, now };
 }
+/** The two buttons of the quick state mirror each other, as L and R do. */
+const mirrored = (b, how) => check(near(b.SAVE.y, b.LOAD.y, 2) && near(b.SAVE.w, b.LOAD.w, 2) && near(b.SAVE.x + b.LOAD.x, b.L.x + b.R.x, 3), `${how}: save and load mirror each other`);
 const press = async (b, name) => {
   sh(`input motionevent DOWN ${Math.round(b.x)} ${Math.round(b.y)}`);
   await wait(1200);
@@ -209,6 +211,7 @@ try {
 
   // ------------------------------------------------------------------ GBA
   t = await trial('gba', GBA, 11, rom('PadGba', 'game.gba', 'gba'));
+  mirrored(t.home, 'gba');
   await faster('gba', t.now.SPEED, true);
   await quick('gba', t.now);
   await settled(GBA, 9);
@@ -224,10 +227,12 @@ try {
   };
   await turn(0);
   t = await trial('ds-portrait', DS_UP, 13, rom('PadDs', 'game.nds', 'nds'));
+  mirrored(t.home, 'ds-portrait');
   await press(t.now.A, 'ds-portrait-press');
   // This computer imitates an ARM phone, without the JIT: how fast a DS game goes here says nothing.
   await faster('ds-portrait', t.now.SPEED, false);
   const side = await trial('ds-landscape', DS_SIDE, 14, () => turn(1));
+  mirrored(side.home, 'ds-landscape');
   await press(side.now.A, 'ds-landscape-press');
 
   // Turned with the page open: each way up keeps what was moved, and one "Save" saves both.
@@ -262,13 +267,14 @@ try {
   await turn(0);
   await turn(1);
   const short = await settled(DS_SIDE, 14);
+  mirrored(short, 'ds-landscape 16:9');
   shot('ds-landscape-16-9');
   check(short.SWAP.y - short.SWAP.h / 2 >= short.SELECT.y + short.SELECT.h / 2, 'on a 16:9 screen nothing is over SELECT');
   await turn(0);
   sh('wm size 1600x2560; wm density 320');
   await wait(4000);
   await turn(1);
-  await settled(DS_SIDE, 14);
+  mirrored(await settled(DS_SIDE, 14), 'ds-landscape tablet');
   shot('ds-landscape-tablet');
   sh('wm size reset; wm density reset');
   console.log('The buttons can be moved in every type of game.');
