@@ -12,6 +12,7 @@ on:
       - "engine/handheld/**"
       - "emulators/versions.env"
       - "emulators/patches/mgba/**"
+      - "emulators/patches/melondsds/**"
       - "emulators/xdelta/**"
       - "modules/retrodex-engine/ios/RetrodexRomPatch.*"
       - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
