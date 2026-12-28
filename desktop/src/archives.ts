@@ -160,10 +160,28 @@ export function classify(names: string[]): Kind {
   const archive = bases.some((n) => /^game\.(rgssad|rgss2a|rgss3a)$/.test(n));
   if ((bases.includes('game.ini') && (scripts || archive)) || otherNames(names)) return 'game';
   if (dataPrefix(names) !== null) return 'files';
-  const installer = bases.some((n) => /\.(bat|ps1|cmd|exe)$/.test(n));
+  return onlyInstaller(names) && ownPatchFolder(names) === null ? 'installer' : 'files';
+}
+
+/** A Windows installer without the usual game folders beside it. */
+function onlyInstaller(names: string[]): boolean {
+  const lower = names.map((n) => n.toLowerCase());
   const top = new Set(['data', 'graphics', 'audio', 'fonts', 'plugins']);
-  const folders = lower.some((n) => n.split('/').slice(0, -1).some((p) => top.has(p)));
-  return installer && !folders ? 'installer' : 'files';
+  return lower.some((n) => /\.(bat|ps1|cmd|exe)$/.test(n)) && !lower.some((n) => n.split('/').slice(0, -1).some((p) => top.has(p)));
+}
+
+/**
+ * Some games (Reborn, Rejuvenation) load the Ruby files of their own "patch"
+ * folder, from "Init" and "Mods". A translation made for it comes with an
+ * installer that only copies that folder: this is the folder it is in ('' = top),
+ * null when the archive is anything else.
+ */
+export function ownPatchFolder(names: string[]): string | null {
+  if (!onlyInstaller(names)) return null;
+  const folders = names
+    .filter((n) => !isJunk(n))
+    .flatMap((n) => /^((?:.*\/)?)patch\/(?:init|mods)\/[^/]+\.rb$/i.exec(n)?.[1] ?? []);
+  return folders.sort((a, b) => a.length - b.length)[0] ?? null;
 }
 
 const EXTRAS = new Set('txt md url nfo htm html pdf rtf jpg jpeg png gif webp lnk db'.split(' '));

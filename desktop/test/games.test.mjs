@@ -133,3 +133,33 @@ test('a patch replaces files whatever their letter case', async () => {
   const out = zip(join(app.dir, 'out.zip'), [['../../Data/Scripts.rxdata', 'x']]);
   await assert.rejects(app.engine.applyPatch(out, 'out.zip', 0, game), { code: 'ERR_ZIP_INCOMPLETE' });
 });
+
+test("a translation for the game's own patch folder, with its installer beside it", async () => {
+  const app = make();
+  const own = [['patch/words.dat', 'words'], ['patch/Init/words.rb', 'init'], ['patch/Mods/words.rb', 'mods']];
+  const papers = [['install.ps1', 'x'], ['README.md', 'x'], ['LICENSE', 'x'], ['docs/HOW.md', 'x']];
+  for (const [i, top] of ['', 'A translation/'].entries()) {
+    // With the empty "patch" folder of the game (that also has a README) and without it.
+    const files = i ? GAME() : [...GAME(), ['README.md', 'of the game'], ['patch/keep.txt', 'kept']];
+    const game = await install(app, files, `Own ${i}.zip`);
+    const before = readdirSync(game);
+    const z = zip(join(app.dir, `own${i}.zip`), [...papers, ...own].map(([n, d]) => [top + n, d]));
+    assert.equal((await app.engine.inspectZip(z, 'Words ITA.zip')).kind, 'files');
+    assert.equal(await app.engine.applyPatch(z, 'Words ITA.zip', 0, game), 3);
+    for (const [n, d] of own) assert.equal(readFileSync(join(game, n), 'utf8'), d);
+    assert.deepEqual(readdirSync(game).sort(), [...new Set([...before, 'patch'])].sort());
+    if (!i) {
+      assert.equal(readFileSync(join(game, 'README.md'), 'utf8'), 'of the game');
+      assert.equal(readFileSync(join(game, 'patch/keep.txt'), 'utf8'), 'kept');
+    }
+    // Only the installer, or a "patch" folder the game would not read: refused as before.
+    for (const only of [papers, [...papers, ['patch/words.dat', 'words']]]) {
+      const bad = zip(join(app.dir, 'only.zip'), only.map(([n, d]) => [top + n, d]));
+      assert.equal((await app.engine.inspectZip(bad, 'only.zip')).kind, 'installer');
+      await assert.rejects(app.engine.applyPatch(bad, 'only.zip', 0, game), { code: 'ERR_PATCH_INSTALLER' });
+    }
+    // A whole game with its own "patch" folder is still a game.
+    const whole = zip(join(app.dir, 'whole.zip'), [...GAME(top), ...own.map(([n, d]) => [top + n, d]), [top + 'Game.exe', 'x']]);
+    assert.equal((await app.engine.inspectZip(whole, 'whole.zip')).kind, 'game');
+  }
+});
