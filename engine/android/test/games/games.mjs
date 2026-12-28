@@ -16,6 +16,7 @@ const GAMES = {
   gadir: { own: ['gadir.rb'] },
   copper: { own: ['copper.rb'] },
   sevii: { own: ['sevii.rb'] },
+  rejuvenation: { own: ['rejuvenation.rb'] },
   oneshot: { parts: [['maps', 15], ['play', 25], ['gsave', 10], ['gsave2', 10]] },
   // The sixth entry of Void's menu closes the game.
   'pokemon-void': { name: 'void', bmap: 2, more: 'wild: %i[TERRADUA CORELET], mn: 5,', own: ['void.rb'] },
