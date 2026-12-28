@@ -86,6 +86,15 @@ static bool writeFile(const string &path, const void *data, size_t size) {
   ok = ok && MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 #else
   ok = ok && rename(part.c_str(), path.c_str()) == 0;
+  if (ok) {
+    // Without this a computer that loses power can come back with the old file.
+    const size_t slash = path.rfind('/');
+    const int dir = open(slash == string::npos ? "." : path.substr(0, slash + 1).c_str(), O_RDONLY);
+    if (dir >= 0) {
+      fsync(dir);
+      close(dir);
+    }
+  }
 #endif
   if (!ok) unlink(part.c_str());
   return ok;
