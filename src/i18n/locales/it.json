@@ -552,6 +552,7 @@
   },
   "pc": {
     "library": {
+      "deleteBody": "Il gioco viene tolto da questo computer. Una copia dei salvataggi resta: se lo riaggiungi, ti chiedo se vuoi continuare da lì.",
       "coverPick": "Scegli copertina dal PC"
     },
     "add": {

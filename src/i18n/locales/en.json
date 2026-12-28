@@ -552,6 +552,7 @@
   },
   "pc": {
     "library": {
+      "deleteBody": "The game is removed from this computer. A copy of its saves stays: if you add it again, I will ask if you want to go on from there.",
       "coverPick": "Choose cover from PC"
     },
     "add": {
