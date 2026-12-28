@@ -70,6 +70,14 @@ export function setHash(files: CloudFile[]): string {
     .join('|');
 }
 
+/** The same of a hash made by [setHash]: names have no "|", what follows the last ":" is the text. */
+function withoutOldCopies(hash: string): string {
+  const files = hash.split('|').map((text) => ({ name: text.slice(0, text.lastIndexOf(':')), text }));
+  return inUse(files)
+    .map((f) => f.text)
+    .join('|');
+}
+
 function matchesOf(files: CloudFile[]): string[] {
   return [...new Set(inUse(files).flatMap((f) => (f.match ? [f.match] : [])))].sort();
 }
@@ -111,7 +119,10 @@ export class Sync {
 
   private ready(): Promise<void> {
     return (this.loaded ??= this.store.load().then((m) => {
-      if (m) this.memory = m;
+      if (!m) return;
+      this.memory = m;
+      // Written down by an older app, that counted the game's old copies too.
+      for (const { base } of Object.values(m.games)) if (base) base.hash = withoutOldCopies(base.hash);
     }));
   }
 
