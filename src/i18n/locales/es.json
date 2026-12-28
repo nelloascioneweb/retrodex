@@ -560,6 +560,7 @@
   },
   "pc": {
     "library": {
+      "deleteBody": "El juego se quita de este ordenador. Queda una copia de las partidas guardadas: si lo vuelves a añadir, te pregunto si quieres seguir desde ahí.",
       "coverPick": "Elegir portada del PC"
     },
     "add": {

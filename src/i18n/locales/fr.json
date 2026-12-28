@@ -560,6 +560,7 @@
   },
   "pc": {
     "library": {
+      "deleteBody": "Le jeu est retiré de cet ordinateur. Une copie des sauvegardes reste : si tu l’ajoutes à nouveau, je te demande si tu veux continuer à partir de là.",
       "coverPick": "Choisir une jaquette sur le PC"
     },
     "add": {

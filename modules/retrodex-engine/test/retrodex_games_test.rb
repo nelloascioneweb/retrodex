@@ -1608,6 +1608,15 @@ class RetrodexGamesTest < Minitest::Test
       assert_equal name, $1
     end
     assert_nil "Graphics/Pictures/Bag/bag1" =~ bars::PICTURES
+    bars::SIGNS.each_key do |name|
+      assert bars::OWN[name], name
+      assert "Graphics/Pictures/#{name}" =~ bars::PICTURES, name
+    end
+    assert bars.wide("PUNTA", :short, gap: 2) * 6 <= 144 && %w[PERSO VINTO].all? { |word| bars.wide(word, :tall) * 6 <= 144 }
+    assert "Graphics/Titles/start" =~ bars::PICTURES && bars::OWN[$1.downcase]
+    "PREMIINVIOPRESSA".each_char { |letter| assert_equal 5, bars.rows(letter, :bar).length, letter }
+    assert_equal ["#...#", "#...#", "#...#", ".#.#.", "..#.."], bars.rows("V", :bar)
+    assert bars.wide("SQUADRA", :tall, bold: true) <= 70 && bars.wide("CREDITI", :tall, bold: true) <= 48
   end
 
   # An achievement reached: three lines, numbers kept.
@@ -1857,6 +1866,51 @@ class RetrodexGamesTest < Minitest::Test
     line = "        messagetext = _INTL(message, pbThis, statstring, statdirection, harsh)\n"
     out = RetrodexSource.apply(line, RetrodexRejuv::STATS, "test")
     assert_includes out, 'RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL('
+  end
+
+  # Why a stat changes, and names with their article after another word.
+  def test_rejuv_battle_words
+    who = Struct.new(:pbThis, :getFieldAbilityFlavorString).new('Il Pippo nemico', 'fumo')
+    RetrodexRejuv.stub(:italian?, true) do
+      say = ->(why, drop, much, count) { RetrodexRejuv.joined(RetrodexRejuv.stat_cause(who, why, 'Attacco', drop, much, count, who)) }
+      assert_equal 'Il Pippo nemico: Attacco diminuisce per i fischi della folla!', say[:CrowdBoo, true, 1, 1]
+      assert_equal "Il Pippo nemico: Attacco diminuisce di molto per l'aura frantumante del Pippo nemico!", say[:bossShieldOpp, true, 2, 1]
+      assert_equal 'Il Pippo nemico: Attacco aumenta con fumo!', say[:FieldAbility, false, 1, 1]
+      assert_equal 'Il Pippo nemico guadagna slancio sul ghiaccio!', say[:IcySpeed, false, 1, 1]
+      assert_nil RetrodexRejuv.stat_cause(who, nil, 'Attacco', true, 1, 1, nil)
+      assert_nil RetrodexRejuv.stat_cause(who, :Other, 'Attacco', true, 1, 1, nil)
+      { 'La coda di Il Pippo selvatico cade!' => 'La coda del Pippo selvatico cade!',
+        "Un dono a il Gran Pippo nemico!" => 'Un dono al Gran Pippo nemico!',
+        'Nina guarda Il Pippo alleato!' => 'Nina guarda il Pippo alleato!',
+        'Colpo! Il Pippo nemico cade!' => 'Colpo! Il Pippo nemico cade!',
+        'Il Pippo nemico cade!' => 'Il Pippo nemico cade!',
+        'La casa di Ilario!' => 'La casa di Ilario!' }.each { |was, now| assert_equal now, RetrodexRejuv.joined(was) }
+    end
+    RetrodexRejuv.stub(:italian?, false) do
+      assert_nil RetrodexRejuv.stat_cause(who, :CrowdBoo, 'Attack', true, 1, 1, nil)
+      assert_equal 'di Il Pippo nemico', RetrodexRejuv.joined('di Il Pippo nemico')
+    end
+    out = RetrodexSource.apply("  def pbHandleMessage(msg, color, log)\n    x\n", RetrodexRejuv::MESSAGE, 'test')
+    assert_includes out, 'msg = RetrodexRejuv.joined(msg)'
+  end
+
+  # A sentence of the patch is put right only when it is the one we know.
+  def test_rejuv_right
+    words = RetrodexRejuvWords
+    words::FIXES.each_value { |was, now| assert_match(/\A[0-9a-z]{13}\z/, was); assert_includes now, '{1}' }
+    fixes = { words.code('{1} and {2}') => [words.code('{1} con {2}'), '{2} ~e8 con {1}'] }
+    before = words::FIXES
+    words.send(:remove_const, :FIXES)
+    words.const_set(:FIXES, fixes)
+    RetrodexRejuv.stub(:italian?, true) do
+      assert_equal "{2} \u00e8 con {1}", words.right('{1} and {2}', '{1} con {2}')
+      assert_equal '{1} insieme a {2}', words.right('{1} and {2}', '{1} insieme a {2}')
+      assert_equal 'casa', words.right('home', "c\u0430sa")
+    end
+    RetrodexRejuv.stub(:italian?, false) { assert_equal '{1} con {2}', words.right('{1} and {2}', '{1} con {2}') }
+  ensure
+    words.send(:remove_const, :FIXES)
+    words.const_set(:FIXES, before)
   end
 
   # The documents in Italian: each page has the code of its pictures and only
@@ -2202,6 +2256,34 @@ class RetrodexGamesTest < Minitest::Test
   ensure
     $RETRODEX_DESKTOP = nil
     RetrodexKeyTexts.instance_variable_set(:@moved, nil)
+  end
+
+  # The key to run was Shift, and Retrodex runs with B on a PC too.
+  def test_rejuv_keys_on_phone_and_pc
+    sign = "Press the [Shift] button to run!"
+    texts = { sign => "Premi il tasto [Shift] per correre!" }
+    mt = Module.new
+    mt.define_singleton_method(:getFromMapHash) { |_, s| texts.fetch(s, s) }
+    mt.singleton_class.prepend(RetrodexKeyTexts::Lookup)
+    assert_equal texts[sign], mt.getFromMapHash(0, sign), "other games: nothing changes"
+    RetrodexKeyTexts.instance_variable_set(:@any, nil)
+    RetrodexKeyTexts.instance_variable_set(:@table, RetrodexKeyTexts::GAMES["RetrodexRejuv"])
+    RetrodexKeyTexts.instance_variable_set(:@moved, RetrodexKeyTexts::MOVED["RetrodexRejuv"])
+    assert_equal "Premi il tasto [B] per correre!", mt.getFromMapHash(0, sign)
+    assert_equal "Shift is not a button here.", mt.getFromMapHash(0, "Shift is not a button here.")
+    f = ->(t) { RetrodexKeyTexts.fix(t) }
+    assert_equal "Look at any time from the menu.", f.("Look at any time by pressing F11.")
+    assert_equal "Guarda in qualsiasi momento dal menu.", f.("Guarda in qualsiasi momento premendo F11.")
+    assert_equal "Press B to cancel, or A to confirm.", f.("Press ESC to cancel, or ENTER to confirm.")
+    assert_equal "Premi B per annullare, o A per confermare.", f.("Premi ESC per annullare, o ENTER per confermare.")
+    texts.clear
+    assert_equal "Press the [B] button to run!", mt.getFromMapHash(0, sign), "the original"
+    $RETRODEX_DESKTOP = true
+    assert_equal "Press the [#{RetrodexControls.label("B")}] button to run!", mt.getFromMapHash(0, sign), "a keyboard"
+    assert_equal "Look at any time by pressing F11.", f.("Look at any time by pressing F11."), "a keyboard has it"
+  ensure
+    $RETRODEX_DESKTOP = nil
+    %i[@moved @table @any].each { |v| RetrodexKeyTexts.instance_variable_set(v, nil) }
   end
 
   def test_uranium_translated_pictures
