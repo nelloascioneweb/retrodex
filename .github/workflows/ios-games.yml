@@ -194,6 +194,14 @@ jobs:
           # Never keep the game files.
           rm -rf games enc key*.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          # Pictures of emu_play.sh, closed with the key of the games.
+          name: ios-games-closed-${{ strategy.job-index }}
+          path: out/*/play/pictures.enc
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always() && inputs.pictures
         with:
           # Screenshots of the games: only when asked, as a short-lived artifact.
