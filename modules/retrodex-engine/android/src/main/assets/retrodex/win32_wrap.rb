@@ -5615,6 +5615,401 @@ module RetrodexDesolation
 end
 # <<< retrodex-desolation
 
+# >>> retrodex-rejuv (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Rejuvenation 14.0 (Reborn's framework, its scripts in Scripts/*.rb
+# and Scripts/Rejuv). Phone buttons like the other games. The PC keys of the
+# game with no phone button of their own: S (Input::Y: registered items, message log,
+# sorting), D (Input::Z: quick save, Field Notes, summary), Shift (running,
+# blessings), M/Tab (turbo).
+module RetrodexRejuv
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: dettagli mossa, Ball'],
+			['Y', 'Turbo. Tienilo premuto: registro dei messaggi'],
+			['L', 'Salvataggio rapido. In lotta: ispeziona i tuoi'],
+			['R', "Strumenti registrati. In lotta: ispeziona l'avversario"],
+			['SELECT', 'Gruppo. In lotta: Note campo, Megaevoluzione, mosse Z'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). Battle: move details, Ball'],
+			['Y', 'Turbo. Hold it: message log'],
+			['L', 'Quick save. In battle: inspect yours'],
+			['R', 'Registered items. In battle: inspect the foe'],
+			['SELECT', 'Group Talk. Battle: Field Notes, Mega Evolution, Z-Moves'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: detalles, Ball"],
+			['Y', 'Turbo. Mantenlo pulsado: registro de mensajes'],
+			['L', "Guardado r\u00e1pido. En combate: inspecciona los tuyos"],
+			['R', 'Objetos registrados. En combate: inspecciona al rival'],
+			['SELECT', "Grupo. Combate: notas de campo, Megaevoluci\u00f3n, mov. Z"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). Combat : d\u00e9tails, Ball"],
+			['Y', 'Turbo. Maintiens-le : journal des messages'],
+			['L', 'Sauvegarde rapide. En combat : inspecte les tiens'],
+			['R', "Objets enregistr\u00e9s. En combat : inspecte l'adversaire"],
+			['SELECT', "Groupe. Combat : notes de terrain, M\u00e9ga, capacit\u00e9s Z"],
+		],
+	}
+	HOLD = 0.5
+	# A key that is never pressed: for functions moved to another button.
+	NONE = :retrodex_none
+
+	SCENE_MAP = [
+		["    # Pause Menu\n    if Input.trigger?(Input::B)\n",
+		 "    # Pause Menu\n    if Input.trigger?(Input::A)\n"],
+		# Input::A: released it switched the automatic run, held it flew. It is
+		# the menu now; flying is in the ready menu (R).
+		["    @smartTravel = false if Input.time?(Input::A) == 0.0 && !Input.release?(Input::A)\n    if Input.time?(Input::A) >= 0.5\n",
+		 "    @smartTravel = false\n    if false\n"],
+		["    elsif Input.release?(Input::A) && !Input.press?(Input::A)\n      if @smartTravel\n",
+		 "    elsif false\n      if @smartTravel\n"],
+		# Quick save on L (was Z released; held, the coordinates).
+		["    @quickSave = false if Input.time?(Input::Z) == 0.0 && !Input.release?(Input::Z)\n    if Input.time?(Input::Z) >= 0.5\n",
+		 "    @quickSave = false\n    if false\n"],
+		["    elsif Input.release?(Input::Z) && !Input.press?(Input::Z)\n      if @quickSave || ",
+		 "    elsif Input.trigger?(Input::L)\n      if @quickSave || "],
+		# Registered items on R; the message log with Y held (or R, or a PC's S).
+		["    @textLog = false if Input.time?(Input::Y) == 0.0 && !Input.release?(Input::Y)\n    if Input.time?(Input::Y) >= 0.5\n",
+		 "    @textLog = false if Input.time?(Input::R) == 0.0 && !Input.release?(Input::R)\n    if Input.time?(Input::R) >= 0.5 || RetrodexRejuv.log_held?\n"],
+		["    elsif Input.release?(Input::Y) && !Input.press?(Input::Y)\n      if @textLog\n",
+		 "    elsif Input.release?(Input::R) && !Input.press?(Input::R)\n      if @textLog\n"],
+	]
+	# Hold B to run (was Shift, which switched the automatic run off).
+	RUN = [
+		["    autorunning = $Settings.autorunning == 0 ? true : false\n", "    autorunning = false\n"],
+		["    if Input.shiftKeyPressed?\n      autorunning = !autorunning\n", "    if Input.press?(Input::B)\n      autorunning = !autorunning\n"],
+	]
+	NOTES_OLD = "      holdZ = false if Input.time?(Input::Z) == 0.0 && !Input.release?(Input::Z)\n      if Input.time?(Input::Z) >= 0.5\n"
+	NOTES_OLD2 = "      elsif Input.release?(Input::Z) && !Input.press?(Input::Z)\n        if holdZ\n"
+	# What to do: Field Notes (held: Rift Notes) on SELECT. Choosing a move,
+	# SELECT is Mega Evolution: the notes are one B away.
+	NOTES = [
+		[NOTES_OLD, NOTES_OLD.gsub('Input::Z', 'Input::X')],
+		[NOTES_OLD2, NOTES_OLD2.gsub('Input::Z', 'Input::X')],
+		[NOTES_OLD, NOTES_OLD.gsub('Input::Z', 'RetrodexRejuv::NONE')],
+		[NOTES_OLD2, NOTES_OLD2.gsub('Input::Z', 'RetrodexRejuv::NONE')],
+	]
+	BATTLE_LOG = [
+		["      elsif Input.trigger?(Input::Y) # Battle log\n        showBattleLog\n",
+		 "      elsif RetrodexRejuv.log? # Battle log\n        showBattleLog\n"],
+		["      elsif Input.trigger?(Input::Y) # Battle log\n        pbDisposeMoveDetails\n",
+		 "      elsif RetrodexRejuv.log? # Battle log\n        pbDisposeMoveDetails\n"],
+		["      if Input.trigger?(Input::Y)\n        showBattleLog(cw)\n", "      if RetrodexRejuv.log?\n        showBattleLog(cw)\n"],
+		["      elsif Input.trigger?(Input::Y)\n        showBattleLog(dw)\n", "      elsif RetrodexRejuv.log?\n        showBattleLog(dw)\n"],
+	]
+	INSPECT = [
+		["    holdZ = false if Input.time?(Input::Z) == 0.0 && !Input.release?(Input::Z)\n    if Input.time?(Input::Z) >= 0.5\n",
+		 "    holdZ = false if Input.time?(Input::X) == 0.0 && !Input.release?(Input::X)\n    if Input.time?(Input::X) >= 0.5\n"],
+		["    elsif Input.release?(Input::Z) && !Input.press?(Input::Z)\n      if holdZ\n",
+		 "    elsif Input.release?(Input::X) && !Input.press?(Input::X)\n      if holdZ\n"],
+		["    elsif Input.trigger?(Input::Y)\n      ret = :BattleLog\n", "    elsif RetrodexRejuv.log?\n      ret = :BattleLog\n"],
+	]
+	# Xen Tower: the blessings were on Shift. X/START where it does not throw a Ball.
+	SHIFT = "    if Input.shiftKeyTriggered? && !Input.isComboKeyPressed?\n"
+	BLESSINGS = [
+		[SHIFT, "    if Input.trigger?(Input::A) || (Input.shiftKeyTriggered? && !Input.isComboKeyPressed?)\n"],
+	]
+	# The log in the four windows with a message.
+	MESSAGES = [
+		["    elsif Input.trigger?(Input::Y)\n      TextLog.show(msgwindow)\n", "    elsif RetrodexRejuv.log?\n      TextLog.show(msgwindow)\n"],
+		["      if Input.trigger?(Input::Y)\n        TextLog.show(msgwindow)\n", "      if RetrodexRejuv.log?\n        TextLog.show(msgwindow)\n"],
+		["      if Input.trigger?(Input::Y)\n        TextLog.show(msgwindow)\n", "      if RetrodexRejuv.log?\n        TextLog.show(msgwindow)\n"],
+		["    if Input.trigger?(Input::Y)\n      TextLog.show(msgwindow)\n", "    if RetrodexRejuv.log?\n      TextLog.show(msgwindow)\n"],
+	]
+	# Bag: Y moves an item (S on a PC); favourites are in the item's menu. In
+	# the pocket sorted by number SELECT goes from names to numbers and back.
+	BAG = [
+		["        sortBy = :name if Input.trigger?(Input::X)\n",
+		 "        sortBy = (numSort && (@retrodex_by_name = !@retrodex_by_name) == false ? :number : :name) if Input.trigger?(Input::X)\n"],
+		["        if Input.trigger?(Input::Z) && itemwindow.index < thispocket.length\n",
+		 "        if Input.trigger?(RetrodexRejuv::NONE) && itemwindow.index < thispocket.length\n"],
+	]
+	# Party: Y is the summary (held: the full one), so S's own use stays on a PC.
+	PARTY = [
+		["        if Input.trigger?(Input::Y) && canswitch == 0 && @activecmd < 6 && !pkmn.isEgg?\n",
+		 "        if RetrodexRejuv.s_key? && canswitch == 0 && @activecmd < 6 && !pkmn.isEgg?\n"],
+	]
+	# The game's own updater unpacks over the game's folder with no copy of the
+	# old files (stopped halfway, the game is broken) and also downloads another
+	# engine. Off, with or without network.
+	UPDATER = [["    return GAME_VERSION != 'dev' && @@server\n", "    return false\n"]]
+	# With a language loaded the game looks for the translation of a missing
+	# text too, and closes: the second page of the quests without a reward.
+	# What is not a text comes back as it is, like in English.
+	TEXT_KEY = [["  def self.stringToKey(str)\n    if str[", "  def self.stringToKey(str)\n    return str unless str.is_a?(String)\n    if str["]]
+	# Quests: missing data is shown as the game meant ("???", "Never!"), and what
+	# it wrote without looking for a translation is in Italian too.
+	QUEST_WORDS = {
+		'Active' => 'Missioni attive', 'Completed' => 'Missioni completate', 'Expired' => 'Missioni scadute',
+		'ARROWS:' => 'FRECCE:', 'Navigate' => 'Scorri', 'Jump Down/Up' => "Salta gi\u00f9/su", 'New Activity:' => "Novit\u00e0:",
+		'Overview:' => 'Riepilogo:', 'Task:' => 'Compito:', 'Location:' => 'Luogo:', 'Stage %d/%d' => 'Fase %d/%d',
+		'Quest received from:' => 'Affidata da:', 'Quest expiration point:' => 'Scadenza:', 'Never!' => 'Mai!', 'Reward: ' => 'Ricompensa: ',
+		'Quest discovered in:' => 'Scoperta a:', 'Quest discovered on:' => 'Scoperta sul:',
+	}
+	say = ->(word) { "\#{RetrodexRejuv.say('#{word}')}" }
+	QUESTS = [
+		['"<c2=#{col}>#{name}</c2>", base, shadow)', '"<c2=#{col}>#{RetrodexRejuv.one_line(self.contents, name, rect.width - rect.x - 20)}</c2>", base, shadow)'],
+		['_INTL("{1} tasks", @quests_text[@current_quest])', 'RetrodexRejuv.quest_title(@quests_text[@current_quest])'],
+		['_INTL("{1} tasks", @quests_text[@current_quest])', 'RetrodexRejuv.quest_title(@quests_text[@current_quest])'],
+		['>ARROWS:</c2>', ">#{say['ARROWS:']}</c2>"], ['>Navigate</c2>', ">#{say['Navigate']}</c2>"],
+		['>A/S:</c2>', ">\#{RetrodexControls.label('R')}/\#{RetrodexControls.label('L')}:</c2>"], ['>Jump Down/Up</c2>', ">#{say['Jump Down/Up']}</c2>"],
+		['>New Activity:</c2>', ">#{say['New Activity:']}</c2>"], ['>Overview:</c2>', ">#{say['Overview:']}</c2>"],
+		["    questName = $quest_data.getName(quest.id)\n", "    questName = $quest_data.getName(quest.id)\n    RetrodexRejuv.fit_title(@sprites[\"overlay2\"].bitmap, questName, 424)\n"],
+		['if questStageLocation == "nil" ||', 'if questStageLocation.nil? || questStageLocation == "nil" ||'],
+		['>Task:</c2>', ">#{say['Task:']}</c2>"], ['>Location:</c2>', ">#{say['Location:']}</c2>"],
+		['if questGiver == "nil" ||', 'if questGiver.nil? || questGiver == "nil" ||'],
+		['if questReward == "nil" ||', 'if questReward.nil? || questReward == "nil" ||'],
+		['sprintf("Stage %d/%d",', "sprintf(RetrodexRejuv.say('Stage %d/%d'),"],
+		['expiration = "Never!" if expiration == "nil"', "expiration = RetrodexRejuv.say('Never!') if expiration.nil? || expiration == \"nil\""],
+		['>Quest received from:</c2>', ">#{say['Quest received from:']}</c2>"],
+		['>Quest discovered #{loc}:</c2>', ">\#{RetrodexRejuv.say(\"Quest discovered \#{loc}:\")}</c2>"],
+		['>Quest expiration point:</c2>', ">#{say['Quest expiration point:']}</c2>"], ['>Reward: </c2>', ">#{say['Reward: ']}</c2>"],
+	]
+	# "Save Directory" opens the PC's file manager.
+	LOAD = [
+		["    addCommand.call(:SaveDir, _INTL(\"Save Directory\"))\n", ''],
+		["        $Settings.language = pbChooseLanguage\n        saveSettings\n",
+		 "        $Settings.language = pbChooseLanguage\n        RetrodexRejuv.language_chosen\n        saveSettings\n"],
+	]
+	CLIENT = [["  loadSettings\n  Graphics.frameskip", "  loadSettings\n  RetrodexRejuv.first_language\n  Graphics.frameskip"]]
+	# "Portable Mode" moves the saves into the game's folder: they would seem gone.
+	OPTIONS = [["    unless RTP.isAlwaysPortable # JoiPlay version is always in Portable mode\n", "    if false\n"]]
+	OPTIONS_RUN = [["    optionList.push EnumOption.new(\n      _INTL(\"Autorunning\"),", "    EnumOption.new(\n      _INTL(\"Autorunning\"),"]]
+	OPTIONS_UPDATES = [["    optionList.push EnumOption.new(\n      _INTL(\"Update Prompts\"),", "    EnumOption.new(\n      _INTL(\"Update Prompts\"),"]]
+	CONTROLS = <<~'RUBY'
+		# Retrodex: one page with the phone buttons.
+		class DefaultControlsScene
+			def pbRender; RetrodexRejuv.controls_page; end
+		end
+		def controlsDialogue
+			pbFadeOutIn(99999) { RetrodexRejuv.controls_page }
+		end
+	RUBY
+	PC_CHOICES = ['Keyboard Controls', 'Gamepad Controls', 'No info needed']
+
+	def self.game?
+		File.file?('Scripts/Rejuv/Bootstrap.rb') && File.file?('Scripts/Controls.rb')
+	end
+
+	# Phone Y sends Input::Z. Pressed and let go it is the turbo (Input::E),
+	# held the message log. A menu that asks for the game's Y or Z key (sorting,
+	# moving, summary) has it for that instead: the turbo waits.
+	module Buttons
+		def trigger?(b, *rest)
+			return false if b == NONE
+			return super || RetrodexRejuv.turbo_key?(super(Input::Z, *rest), time?(Input::Z, asked: false), release?(Input::Z, asked: false)) if b == Input::E
+			RetrodexRejuv.asked if b == Input::Z || b == Input::Y
+			super || (b == Input::Y && super(Input::Z, *rest))
+		end
+
+		%i[press? repeat? release?].each do |m|
+			define_method(m) do |b, *rest, asked: true|
+				next false if b == NONE
+				RetrodexRejuv.asked if asked && b == Input::Z
+				super(b, *rest)
+			end
+		end
+
+		def time?(b, *rest, asked: true)
+			return 0.0 if b == NONE
+			RetrodexRejuv.asked if asked && b == Input::Z
+			super(b, *rest)
+		end
+	end
+	RAW = %i[trigger? time?].map { |n| [n, Input.method(n)] }.to_h
+
+	# The game is being played in the Italian of a patch (not the app's language).
+	def self.italian?
+		LANGUAGES.keys[$Settings.language || 0] =~ /\Aital/i ? true : false
+	rescue StandardError
+		false
+	end
+
+	def self.say(word)
+		italian? ? QUEST_WORDS.fetch(word, word) : word
+	end
+
+	# A title longer than its row went on over the next one: thinner letters
+	# first, then smaller ones, until it is one line.
+	def self.one_line(bitmap, name, width)
+		wide = ->(t) { (getFormattedText(bitmap, 0, 0, 4000, -1, t, 32).map { |c| c[1] + c[3] }.max || 0) > width }
+		return name unless wide[name]
+		name = name.sub(/\A<b>(.*)<\/b>\z/m, '\1')
+		size = bitmap.font.size
+		small = name
+		small = "<fs=#{size -= 1}>#{name}</fs>" while size > 16 && wide[small]
+		small
+	rescue StandardError
+		name
+	end
+
+	# The same on the page of a quest, where the page marks are on the right.
+	def self.fit_title(bitmap, name, width)
+		@title_size ||= bitmap.font.size
+		size = bitmap.font.size = @title_size
+		bitmap.font.size = (size -= 1) while size > 16 && bitmap.text_size(name).width > width
+	end
+
+	def self.quest_title(kind)
+		italian? ? QUEST_WORDS.fetch(kind, kind) : _INTL("{1} tasks", kind)
+	end
+
+	def self.asked
+		@asked = 2
+	end
+
+	# Called by the game once a frame, in its Input.update.
+	def self.turbo_key?(pressed, time, released)
+		menu = @asked.to_i > 0
+		@asked = @asked.to_i - 1
+		@hold = false
+		if pressed
+			@since = 0
+			@used = menu
+		elsif time > 0
+			@since = time
+			@used = true if menu
+			@hold = !@used && time >= HOLD
+			@used = true if @hold
+		end
+		tap = released && !@used && !menu
+		@used = true if released
+		tap
+	end
+
+	# The game's S key itself (a PC's keyboard).
+	def self.s_key?
+		RAW[:trigger?].call(Input::Y)
+	end
+
+	# Message log: phone Y held, or S.
+	def self.log?
+		s_key? || (@hold && !(@hold = false))
+	end
+
+	def self.log_held?
+		(@hold && !(@hold = false)) || RAW[:time?].call(Input::Y) >= HOLD
+	end
+
+	def self.controls_page
+		viewport = Viewport.new(0, 0, Graphics.width, Graphics.height)
+		viewport.z = 99999
+		sprite = Sprite.new(viewport)
+		sprite.bitmap = Bitmap.new(512, 384)
+		RetrodexControls.draw_page(sprite.bitmap, RetrodexControls.pick(ROWS), :back)
+		sprite.x = (Graphics.width - 512) / 2
+		sprite.y = (Graphics.height - 384) / 2
+		loop do
+			Graphics.update
+			Input.update
+			break if Input.trigger?(Input::B) || Input.trigger?(Input::C)
+		end
+		Input.update
+		sprite.bitmap.dispose
+		sprite.dispose
+		viewport.dispose
+	end
+
+	# The Italian patch adds its language next to English, and the game starts
+	# in English until the title menu's Language. Who has no saved game and never
+	# chose a language starts in Italian; a choice, or a game already begun,
+	# is never touched.
+	def self.first_language
+		return if $Unidata[:retrodex_language] || LANGUAGES.length < 2
+		index = LANGUAGES.keys.index { |name| name =~ /\Aital/i }
+		return unless index
+		unless Dir.children(RTP.getSaveFolder).any? { |f| f =~ /\AGame(_\d+)?\.rxdata\z/i }
+			$Settings.language = index
+			saveSettings
+			RetrodexSource.log('Rejuvenation: first start in Italian')
+		end
+		language_chosen
+	rescue StandardError => e
+		RetrodexSource.log("Rejuvenation: language not set: #{e.class}: #{e.message}")
+	end
+
+	def self.language_chosen
+		$Unidata[:retrodex_language] = true
+		saveClientData
+	end
+
+	# Data/Map001.rxdata, event 1: "Keyboard Controls / Gamepad Controls / No
+	# info needed" becomes "Phone controls / No info needed".
+	def self.fix_intro(map)
+		list = map.events[1].pages[0].list
+		i = list.index { |c| c.code == 102 && c.parameters[0] == PC_CHOICES }
+		return false unless i
+		pad = (i...list.length).find { |k| list[k].code == 402 && list[k].indent == list[i].indent && list[k].parameters[0] == 1 }
+		none = (i...list.length).find { |k| list[k].code == 402 && list[k].indent == list[i].indent && list[k].parameters[0] == 2 }
+		return false unless pad && none && pad < none
+		list[i].parameters = [[RetrodexControls.pick(RetrodexReborn::CHOICE), PC_CHOICES[2]], 2]
+		list[none].parameters = [1, PC_CHOICES[2]]
+		list.slice!(pad...none)
+		true
+	rescue NoMethodError
+		false
+	end
+
+	# Data/Map535.rxdata: a number written 08 (not a number in Ruby) stopped the
+	# dive back up.
+	def self.fix_octal(map)
+		count = 0
+		RetrodexSource.each_list(map) do |list|
+			list.each do |c|
+				next unless c.code == 355 && c.parameters[0] =~ /\ApbTransferUnderwater\(\d+,\d+,0\d\)/
+				c.parameters[0] = c.parameters[0].sub(/,0(\d\))/, ',\1')
+				count += 1
+			end
+		end
+		count
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		{
+			'Updater.rb' => [['no update of its own', UPDATER]],
+			'PBIntl.rb' => [['no translation of a missing text', TEXT_KEY]],
+			'UI.rb' => [['quests', QUESTS]],
+			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
+			'Walk_Run.rb' => [['hold B to run', RUN]],
+			'Overrides.rb' => [['hold B to run (speed)', RUN]],
+			'Battle_Scene.rb' => [['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
+			'Battle_Inspect.rb' => [['Field Notes on SELECT, log with Y held (inspect)', INSPECT]],
+			'BlessingsOverlay.rb' => [['blessings on X/START in battle', BLESSINGS]],
+			'Messages.rb' => [['message log with Y held', MESSAGES]],
+			'Bag.rb' => [['Y moves, SELECT sorts', BAG]],
+			'Party.rb' => [['Y summary', PARTY]],
+			'Load.rb' => [['title menu', LOAD]],
+			'ClientData.rb' => [['language at the first start', CLIENT]],
+			'Options.rb' => [['no Portable Mode', OPTIONS], ['no Autorunning', OPTIONS_RUN], ['no Update Prompts', OPTIONS_UPDATES]],
+		}.each { |file, groups| groups.each { |what, changes| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes) } }
+		RetrodexSource.patch_file('Controls.rb', 'Rejuvenation: phone controls page', [], CONTROLS)
+		RetrodexSource.on_load_data(/Map001\.rxdata\z/i) do |map|
+			RetrodexSource.log(fix_intro(map) ? 'Rejuvenation: opening choice is now Phone controls' : 'Rejuvenation: opening choice differs, left as it is')
+		end
+		RetrodexSource.on_load_data(/Map535\.rxdata\z/i) { |map| fix_octal(map) }
+		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
+	rescue Exception => e
+		RetrodexSource.log("Rejuvenation controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-rejuv
+
 # >>> retrodex-gsvitro
 # Pokemon GS Vitro (Essentials BES-T for RPG Maker XP on a Ruby 1.8 mkxp-z,
 # scripts in Data/Scripts.rxdata). Phone buttons like the other games: X/START
@@ -10694,6 +11089,30 @@ module RetrodexKeyTexts
 			[/Press Z(?= to toggle between)/, 'Press X'],
 			[/'Z' - rotate; arrows - move around; 'Enter' - lock onto tile\/finish; 'Esc' - give up\./, 'X - rotate; arrows - move around; A - lock onto tile/finish; B - give up.'],
 		],
+		# The game's A is SELECT, C is A, S (the log) Y held, D and Shift have
+		# no button; the same in the Italian patch.
+		'RetrodexRejuv' => [
+			[/the Q and W keys/, 'L and R'], [/\bi tasti Q e W\b/, 'L e R'],
+			[/(?<=Press |press )C(?= to )/, 'A'], [/(?<=Premi )C(?= per )/, 'A'],
+			[/press the C key\./, 'press A.'], [/premi il tasto C\./, 'premi A.'],
+			[/Press A(?= to toggle Z-Moves| to switch to )/, 'Press SELECT'], [/Premi A(?= per (?:attivare\/disattivare|passare a) )/, 'Premi SELECT'],
+			[/Press A(?= for hints)/, 'Press X'], [/Premi A(?= per gli indizi)/, 'Premi X'],
+			[/\(Press W(?= to edit)/, '(Press R'], [/\(Premi W(?= per modificare)/, '(Premi R'],
+			[/press S during any dialogue or in battle, or hold S anywhere in the overworld/, 'hold Y'],
+			[/premi S durante qualsiasi dialogo o in battaglia, oppure tieni premuto S in qualsiasi punto della mappa/, 'tieni premuto Y'],
+			[/Push S while any dialogue box is open, or hold S in(\s+)the overworld to open the log/, 'Hold Y at any time, even during a dialogue,\1to open the log'],
+			[/Premi S mentre \u00e8 aperta una finestra di dialogo, oppure tieni premuto S nella mappa/, 'Tieni premuto Y in qualsiasi momento, anche durante un dialogo,'],
+			[/at any time by pressing\s+F2, and can be reconfigured by pressing F1\./, "at any time\nfrom the menu."],
+			[/premendo F2, e possono essere riconfigurati premendo F1\./, 'dal menu.'],
+			[/(?<=press )the "A" key(?: on your keyboard)?/, 'SELECT'], [/(?<=premi |premere )il tasto "A"(?: sulla tua tastiera)?/, 'SELECT'],
+			[/\busando il tasto "A"/, 'con SELECT'], [/using the "A"(\s+)keyboard key/, 'with the\1SELECT button'],
+			[/press "A"/, 'press SELECT'], [/premi "A"/, 'premi SELECT'],
+			[/\[A\] key/, '[SELECT] button'], [/il tasto \[A\]/, 'il tasto [SELECT]'], [/(?<=to press |di premere )\[A\]/, '[SELECT]'],
+			[/Press the Enter button/, 'Press A'], [/Premi il tasto Invio/, 'Premi A'],
+			[/the \[X\] button on(\s+)the keyboard/, 'the\1[B] button'], [/il tasto \[X\] sulla tastiera/, 'il tasto [B]'],
+			[/the "Shift" key in battle/, 'X in battle'], [/il tasto "Shift" in combattimento/, 'X in combattimento'],
+			[/when pressing the "F2" button \("F11" on JoiPlay\)/, 'in the menu, under Controls'], [/premendo il tasto "F2" \("F11" su JoiPlay\)/, 'nel menu'],
+		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
 		],
@@ -10727,14 +11146,35 @@ module RetrodexKeyTexts
 		text
 	end
 
+	# A translation that wraps the game's lookup in turn (alias_method, then its
+	# own) gets this one under the other name, and would call it for ever: called
+	# again from inside, it is the game's own.
 	module Lookup
-		def getFromHash(*args)
-			RetrodexKeyTexts.fix(super)
+		%i[getFromHash getFromMapHash].each do |name|
+			inside = :"retrodex_#{name}"
+			define_method(name) do |*args|
+				now = Thread.current
+				own = now[inside] && RetrodexKeyTexts.own(self, name)
+				next own.call(*args) if own
+				begin
+					before, now[inside] = now[inside], true
+					RetrodexKeyTexts.fix(super(*args))
+				ensure
+					now[inside] = before
+				end
+			end
 		end
+	end
 
-		def getFromMapHash(*args)
-			RetrodexKeyTexts.fix(super)
-		end
+	def self.own(mod, name)
+		@own && @own[[mod, name]]
+	end
+
+	def self.hook(mod)
+		return if mod.singleton_class.ancestors.include?(Lookup)
+		@own ||= {}
+		%i[getFromHash getFromMapHash].each { |name| @own[[mod, name]] = mod.method(name) if mod.respond_to?(name) }
+		mod.singleton_class.prepend(Lookup)
 	end
 
 	# MessageTypes is defined by the game's scripts: hooked when it is.
@@ -10742,7 +11182,7 @@ module RetrodexKeyTexts
 		@tp = TracePoint.new(:end) do |tp|
 			mod = tp.self
 			next unless mod.is_a?(Module) && mod.name == 'MessageTypes'
-			mod.singleton_class.prepend(Lookup) unless mod.singleton_class.ancestors.include?(Lookup)
+			hook(mod)
 			@tp.disable
 		end
 		@tp.enable
@@ -10931,6 +11371,11 @@ module RetrodexSpeed
 		end,
 		# On or off, apart in battle and outside, and the left trigger of a controller.
 		'RetrodexReborn' => lambda do
+			%i[@@battleTurbo @@overworldTurbo].each { |v| Graphics.class_variable_set(v, false) if Graphics.class_variable_defined?(v) }
+			$speed_up = false
+			rate(40)
+		end,
+		'RetrodexRejuv' => lambda do
 			%i[@@battleTurbo @@overworldTurbo].each { |v| Graphics.class_variable_set(v, false) if Graphics.class_variable_defined?(v) }
 			$speed_up = false
 			rate(40)
@@ -11328,7 +11773,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexOneShot]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexOneShot, RetrodexRejuv]
 	end
 
 	def self.rows
@@ -12147,6 +12592,7 @@ RetrodexUT.run
 RetrodexXeno.run
 RetrodexPokeZ.run
 RetrodexDesolation.run
+RetrodexRejuv.run
 RetrodexGSVitro.run
 RetrodexTGOM.run
 RetrodexTGOMRankUp.run

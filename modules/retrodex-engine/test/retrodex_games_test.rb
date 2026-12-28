@@ -2,7 +2,7 @@
 # (modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb,
 # sections retrodex-controls, retrodex-source, retrodex-snapshot, retrodex-reborn,
 # retrodex-fireash, retrodex-ut, retrodex-xeno, retrodex-silent-midi, retrodex-pokez,
-# retrodex-desolation, retrodex-gsvitro, retrodex-tgom, retrodex-reunion, retrodex-insurgence, retrodex-delta). The script lines below are the few lines
+# retrodex-desolation, retrodex-rejuv, retrodex-gsvitro, retrodex-tgom, retrodex-reunion, retrodex-insurgence, retrodex-delta). The script lines below are the few lines
 # of each game that the preload expects, as they are in Reborn 19.5.0, Fire Ash 3.7.1,
 # Pokemon Z 2.13, Pokemon Desolation 6.0.0, Pokemon GS Vitro 2.0.3 and
 # Pokemon This Gym of Mine 4.2.3.
@@ -70,7 +70,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-badge retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-badge retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1322,6 +1322,215 @@ class RetrodexGamesTest < Minitest::Test
   ensure
     RetrodexKeyTexts.instance_variable_set(:@table, nil)
     RetrodexKeyTexts.instance_variable_set(:@any, nil)
+  end
+
+  # Pokemon Rejuvenation 14.0 (Scripts/*.rb and Scripts/Rejuv).
+  def test_rejuv_map_keys
+    src = "    # Pause Menu\n    if Input.trigger?(Input::B)\n      menu\n    end\n" \
+          "    @smartTravel = false if Input.time?(Input::A) == 0.0 && !Input.release?(Input::A)\n    if Input.time?(Input::A) >= 0.5\n      fly\n" \
+          "    elsif Input.release?(Input::A) && !Input.press?(Input::A)\n      if @smartTravel\n        fly\n      end\n    end\n" \
+          "    @quickSave = false if Input.time?(Input::Z) == 0.0 && !Input.release?(Input::Z)\n    if Input.time?(Input::Z) >= 0.5\n      place\n" \
+          "    elsif Input.release?(Input::Z) && !Input.press?(Input::Z)\n      if @quickSave || true\n        save\n      end\n    end\n" \
+          "    @textLog = false if Input.time?(Input::Y) == 0.0 && !Input.release?(Input::Y)\n    if Input.time?(Input::Y) >= 0.5\n      log\n" \
+          "    elsif Input.release?(Input::Y) && !Input.press?(Input::Y)\n      if @textLog\n        log\n      end\n    end\n"
+    out = RetrodexSource.apply(src, RetrodexRejuv::SCENE_MAP, "test")
+    refute_nil out
+    assert_includes out, "# Pause Menu\n    if Input.trigger?(Input::A)\n"
+    assert_includes out, "elsif Input.trigger?(Input::L)\n      if @quickSave"
+    refute_match(/Input::[BZY]\b/, out)
+    RubyVM::AbstractSyntaxTree.parse(out)
+    run = "    autorunning = $Settings.autorunning == 0 ? true : false\n\n    if Input.shiftKeyPressed?\n      autorunning = !autorunning\n    end\n"
+    assert_equal "    autorunning = false\n\n    if Input.press?(Input::B)\n      autorunning = !autorunning\n    end\n", RetrodexSource.apply(run, RetrodexRejuv::RUN, "test")
+  end
+
+  # Choosing what to do the notes are on SELECT; choosing a move SELECT is Mega Evolution.
+  def test_rejuv_field_notes
+    one = RetrodexRejuv::NOTES_OLD + "        a\n" + RetrodexRejuv::NOTES_OLD2 + "          b\n        end\n      end\n"
+    out = RetrodexSource.apply(one + "    menu = 2\n" + one, RetrodexRejuv::NOTES, "test")
+    first, second = out.split("    menu = 2\n")
+    assert_equal 5, first.scan("Input::X").length
+    assert_equal 5, second.scan("RetrodexRejuv::NONE").length
+    refute_includes out, "Input::Z"
+  end
+
+  # One keyboard frame at a time, as the game asks: E in its Input.update.
+  def rejuv_keys
+    mod = Module.new do
+      class << self
+        attr_accessor :now, :before, :secs
+        def trigger?(b) now.include?(b) && !before.include?(b) end
+        def press?(b) now.include?(b) end
+        def repeat?(b) trigger?(b) end
+        def release?(b) before.include?(b) && !now.include?(b) end
+        def time?(b) now.include?(b) ? secs : 0.0 end
+      end
+    end
+    mod.before = []
+    mod.now = []
+    mod.singleton_class.prepend(RetrodexRejuv::Buttons)
+    %i[@asked @hold @used @since].each { |v| RetrodexRejuv.instance_variable_set(v, nil) }
+    lambda do |secs, asks = nil|
+      mod.before = mod.now
+      mod.now = secs ? [Input::Z] : []
+      mod.secs = secs || 0.0
+      turbo = mod.trigger?(Input::E)
+      [turbo, RetrodexRejuv.log?, asks && mod.trigger?(asks)]
+    end
+  end
+
+  def test_rejuv_y_is_turbo_and_held_the_log
+    frame = rejuv_keys
+    assert_equal [false, false, nil], frame.call(0.0)
+    assert_equal [false, false, nil], frame.call(0.2)
+    assert_equal [true, false, nil], frame.call(nil), "let go: turbo"
+    assert_equal [false, false, nil], frame.call(nil)
+    frame.call(0.0)
+    assert_equal [false, true, nil], frame.call(0.5), "held: the log, once"
+    assert_equal [false, false, nil], frame.call(0.6)
+    assert_equal [false, false, nil], frame.call(nil), "and no turbo after it"
+  end
+
+  # A menu that asks for S or D has phone Y for them, and no turbo.
+  def test_rejuv_y_in_a_menu
+    [Input::Y, Input::Z].each do |key|
+      frame = rejuv_keys
+      frame.call(nil, key)
+      assert_equal [false, false, true], frame.call(0.0, key)
+      assert_equal [false, false, false], frame.call(0.5, key)
+      assert_equal [false, false, false], frame.call(nil, key)
+      frame.call(nil)
+      frame.call(nil)
+      frame.call(0.0)
+      assert_equal [true, false, nil], frame.call(nil), "back on the map"
+    end
+  end
+
+  def test_rejuv_no_key
+    mod = Module.new do
+      def self.trigger?(b) raise b.inspect end
+      def self.time?(b) raise b.inspect end
+      def self.press?(b) raise b.inspect end
+      def self.release?(b) raise b.inspect end
+      def self.repeat?(b) raise b.inspect end
+    end
+    mod.singleton_class.prepend(RetrodexRejuv::Buttons)
+    %i[trigger? press? release? repeat?].each { |m| refute mod.send(m, RetrodexRejuv::NONE) }
+    assert_equal 0.0, mod.time?(RetrodexRejuv::NONE)
+  end
+
+  # The Italian patch: Italian for who starts now, never for who already plays.
+  def test_rejuv_first_language
+    Dir.mktmpdir do |dir|
+      rtp = Module.new { define_singleton_method(:getSaveFolder) { dir } }
+      settings = Struct.new(:language)
+      consts = { RTP: rtp, LANGUAGES: { "English" => nil, "Italiano" => "it.dat" } }
+      consts.each { |k, v| Object.const_set(k, v) }
+      saved = 0
+      %i[saveSettings saveClientData].each { |m| Object.define_method(m) { saved += 1 } }
+      $Unidata = {}
+      $Settings = settings.new(0)
+      RetrodexRejuv.first_language
+      assert_equal 1, $Settings.language
+      assert_operator saved, :>=, 2
+      $Settings.language = 0
+      RetrodexRejuv.first_language
+      assert_equal 0, $Settings.language, "chosen by hand"
+      $Unidata = {}
+      File.write(File.join(dir, "Game_2.rxdata"), "")
+      RetrodexRejuv.first_language
+      assert_equal 0, $Settings.language, "a game already begun"
+      File.delete(File.join(dir, "Game_2.rxdata"))
+      LANGUAGES.delete("Italiano")
+      $Unidata = {}
+      RetrodexRejuv.first_language
+      assert_equal 0, $Settings.language
+      refute $Unidata[:retrodex_language], "the patch may come later"
+    ensure
+      consts.each_key { |k| Object.send(:remove_const, k) }
+      %i[saveSettings saveClientData].each { |m| Object.send(:remove_method, m) }
+    end
+  end
+
+  def test_rejuv_opening_and_dive
+    cmd = ->(code, indent, *p) { RPG::EventCommand.new(code, indent, p) }
+    list = [cmd.(102, 0, RetrodexRejuv::PC_CHOICES.dup, 3), cmd.(402, 0, 0, 'Keyboard Controls'), cmd.(355, 1, 'page'),
+            cmd.(402, 0, 1, 'Gamepad Controls'), cmd.(355, 1, 'pad'), cmd.(402, 0, 2, 'No info needed'), cmd.(0, 1), cmd.(404, 0),
+            cmd.(355, 0, 'pbTransferUnderwater(5,7,08)')]
+    page = Struct.new(:list).new(list)
+    map = Struct.new(:events).new({ 1 => Struct.new(:pages).new([page]) })
+    assert RetrodexRejuv.fix_intro(map)
+    assert_equal [102, 402, 355, 402, 0, 404, 355], list.map(&:code)
+    assert_equal [1, 'No info needed'], list[3].parameters
+    assert_equal 2, list[0].parameters[0].length
+    refute RetrodexRejuv.fix_intro(map)
+    assert_equal 1, RetrodexRejuv.fix_octal(map)
+    assert_equal 'pbTransferUnderwater(5,7,8)', list[-1].parameters[0]
+    assert_equal 0, RetrodexRejuv.fix_octal(map)
+  end
+
+  def test_rejuv_title_menu_and_options
+    load = "    addCommand.call(:Options, 1)\n    addCommand.call(:SaveDir, _INTL(\"Save Directory\"))\n      elsif a\n        $Settings.language = pbChooseLanguage\n        saveSettings\n"
+    out = RetrodexSource.apply(load, RetrodexRejuv::LOAD, "test")
+    refute_includes out, "SaveDir"
+    assert_includes out, "pbChooseLanguage\n        RetrodexRejuv.language_chosen\n        saveSettings\n"
+    assert_equal "    return false\n", RetrodexSource.apply("    return GAME_VERSION != 'dev' && @@server\n", RetrodexRejuv::UPDATER, "test")
+  end
+
+  # A quest without a reward: looking for the translation of nil closed the game.
+  def test_rejuv_missing_texts
+    src = "class Finder\n  def self.stringToKey(str)\n    if str[/\\s{2,}/]\n      return str.squeeze(' ')\n    end\n    return str\n  end\nend\n"
+    out = RetrodexSource.apply(src, RetrodexRejuv::TEXT_KEY, "test")
+    finder = Module.new
+    finder.module_eval(out)
+    key = finder::Finder.method(:stringToKey)
+    [nil, 7, :word, [1], "", "one"].each { |v| assert_equal v, key.call(v) }
+    assert_equal "two words", key.call("two  words")
+  end
+
+  # A quest title is one line: thin letters (8 wide here, 12 the bold), then smaller.
+  def test_rejuv_quest_title_in_one_line
+    Object.define_method(:getFormattedText) do |bitmap, _x, _y, _w, _h, text, _line|
+      size = (text[/<fs=(\d+)>/, 1] || bitmap.font.size).to_i
+      each = (text.include?('<b>') ? 12 : 8) * size / 24.0
+      text.gsub(/<.*?>/, '').chars.each_with_index.map { |c, i| [c, i * each, 0, each, 32] }
+    end
+    bitmap = Struct.new(:font).new(Struct.new(:size).new(24))
+    assert_equal "<b>#{'a' * 10}</b>", RetrodexRejuv.one_line(bitmap, "<b>#{'a' * 10}</b>", 120)
+    assert_equal 'a' * 15, RetrodexRejuv.one_line(bitmap, "<b>#{'a' * 15}</b>", 120)
+    assert_equal "<fs=18>#{'a' * 20}</fs>", RetrodexRejuv.one_line(bitmap, 'a' * 20, 120)
+  ensure
+    Object.send(:remove_method, :getFormattedText)
+  end
+
+  # A translation wraps the game's lookup after ours: once each, never for ever.
+  def test_key_texts_wrapped_again
+    mt = Module.new do
+      def self.getFromHash(_type, key) "game #{key}" end
+      def self.getFromMapHash(_type, key) "map #{key}" end
+    end
+    RetrodexKeyTexts.hook(mt)
+    RetrodexKeyTexts.hook(mt)
+    mt.singleton_class.class_eval do
+      alias_method :getFromHash_before, :getFromHash
+      def getFromHash(type, key) "patch #{getFromHash_before(type, key)}" end
+    end
+    2.times { assert_equal "patch game word", mt.getFromHash(0, "word") }
+    assert_equal "map word", mt.getFromMapHash(0, "word")
+  end
+
+  def test_rejuv_quest_words
+    Object.const_set(:LANGUAGES, { "English" => nil, "Italiano" => "it.dat" })
+    settings = Struct.new(:language)
+    $Settings = settings.new(0)
+    assert_equal 'Reward: ', RetrodexRejuv.say('Reward: ')
+    $Settings = settings.new(1)
+    assert_equal 'Ricompensa: ', RetrodexRejuv.say('Reward: ')
+    assert_equal 'Missioni attive', RetrodexRejuv.quest_title('Active')
+    assert_equal 'anything', RetrodexRejuv.say('anything')
+    used = RetrodexRejuv::QUESTS.flat_map { |_, new| new.scan(/say\('(.*?)'\)/).flatten }
+    assert_empty used - RetrodexRejuv::QUEST_WORDS.keys
+  ensure
+    Object.send(:remove_const, :LANGUAGES)
   end
 
   def test_reunion_universe_map_legend

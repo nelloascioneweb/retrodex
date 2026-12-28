@@ -269,7 +269,7 @@ class SpeedTest < Minitest::Test
   end
 
   def test_the_games_that_change_the_frame_rate
-    { 'RetrodexOpalo' => 100, 'RetrodexSevii' => 200, 'RetrodexAfricanvs' => 120, 'RetrodexDesolation' => 200, 'RetrodexReborn' => 120 }.each do |name, fast|
+    { 'RetrodexOpalo' => 100, 'RetrodexSevii' => 200, 'RetrodexAfricanvs' => 120, 'RetrodexDesolation' => 200, 'RetrodexReborn' => 120, 'RetrodexRejuv' => 120 }.each do |name, fast|
       in_game(nil)
       RetrodexSpeed.speed = 1
       RetrodexSpeed.instance_variable_set(:@game, name)
@@ -280,7 +280,7 @@ class SpeedTest < Minitest::Test
       RetrodexSpeed.speed = 3
       Graphics.update
       assert_equal 40, Graphics.frame_rate, name
-      refute $speed_up, name if name =~ /Reborn|Desolation/
+      refute $speed_up, name if name =~ /Reborn|Rejuv|Desolation/
     end
   end
 
