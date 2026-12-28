@@ -2148,7 +2148,7 @@ end
 # Runs Interpreter#pbExecuteScript (Essentials' event scripts) through
 # RetrodexRuby18.fix_event_script, for the Ruby 1.8 games only.
 module RetrodexEventScript18
-	def pbExecuteScript(script, *args)
+	def pbExecuteScript(script, *args, **more)
 		fixed = RetrodexRuby18.fix_event_script(script) rescue nil
 		if fixed
 			unless (@retrodex_event18_logged ||= {})[script.hash]
@@ -2157,7 +2157,7 @@ module RetrodexEventScript18
 			end
 			script = fixed
 		end
-		super(script, *args)
+		super(script, *args, **more)
 	end
 
 	def self.watch
@@ -4214,7 +4214,7 @@ module RetrodexReborn
 	end
 
 	module Battle
-		def pbStartBattle(*args, &block)
+		def pbStartBattle(*args, **more, &block)
 			RetrodexReborn.battle_depth(1)
 			super
 		ensure
@@ -4443,7 +4443,7 @@ module RetrodexFireAsh
 				onCTrigger.set(method(:pbOnScreenEnd))
 			end
 
-			def pbOnScreenEnd(scene, *args)
+			def pbOnScreenEnd(scene, *args, **more)
 				Graphics.freeze
 				Graphics.transition(20, "fadetoblack")
 				scene.dispose
@@ -4602,7 +4602,7 @@ module RetrodexUT
 				onCTrigger.set(method(:pbOnScreenEnd))
 			end
 
-			def pbOnScreenEnd(scene, *args)
+			def pbOnScreenEnd(scene, *args, **more)
 				Graphics.freeze
 				Graphics.transition(20, "fadetoblack")
 				scene.dispose
@@ -5140,8 +5140,8 @@ module RetrodexXeno
 		end if defined?(Socket) && Socket.method_defined?(:connect) && !Socket.method_defined?(:retrodex_connect)
 		unless defined?(retrodex_http_request)
 			alias retrodex_http_request pbHttpRequest
-			def pbHttpRequest(*args)
-				retrodex_http_request(*args)
+			def pbHttpRequest(*args, **more)
+				retrodex_http_request(*args, **more)
 			rescue StandardError => e
 				System.puts("[Retrodex] Xenoverse: online request failed (#{e.class}: #{e.message})") rescue nil
 				""
@@ -5365,9 +5365,9 @@ module RetrodexPokeZ
 	end
 
 	module Texts
-		def pbMessageDisplay(msgwindow, message, *rest, &block)
+		def pbMessageDisplay(msgwindow, message, *rest, **more, &block)
 			RetrodexPokeZ::TEXTS.each { |re, to| message = message.gsub(re, RetrodexControls.keys(to)) if message.is_a?(String) && message =~ re }
-			super(msgwindow, message, *rest, &block)
+			super(msgwindow, message, *rest, **more, &block)
 		end
 	end
 
@@ -8724,7 +8724,7 @@ module RetrodexTGOM
 				onCTrigger.set(method(:pbOnScreen1))
 			end
 
-			def pbOnScreen1(scene, *args)
+			def pbOnScreen1(scene, *args, **more)
 				Graphics.freeze
 				scene.dispose
 				Graphics.transition(20)
@@ -8877,7 +8877,7 @@ module RetrodexTGOMRankUp
 				onCTrigger.set(method(:pbOnScreenEnd))
 			end
 
-			def pbOnScreenEnd(scene, *args)
+			def pbOnScreenEnd(scene, *args, **more)
 				# as the game's own last page: its "fadetoblack" needs the black viewport
 				$game_temp.background_bitmap = Graphics.snap_to_bitmap
 				Graphics.freeze
@@ -10254,8 +10254,8 @@ module RetrodexInsurgence
 		module Kernel
 			class << self
 				alias_method :retrodex_message_display, :pbMessageDisplay
-				def pbMessageDisplay(window, message, *rest, &block)
-					retrodex_message_display(window, RetrodexInsurgence.text(message), *rest, &block)
+				def pbMessageDisplay(window, message, *rest, **more, &block)
+					retrodex_message_display(window, RetrodexInsurgence.text(message), *rest, **more, &block)
 				end
 			end
 		end
@@ -13267,8 +13267,8 @@ module RetrodexOldApi
 		if Object.private_method_defined?(:pbPokemonMart) && !Object.private_method_defined?(:retrodex_mart)
 			Object.class_eval do
 				alias_method :retrodex_mart, :pbPokemonMart
-				def pbPokemonMart(stock, *args, &block)
-					retrodex_mart(RetrodexOldApi.shop_items(stock), *args, &block)
+				def pbPokemonMart(stock, *args, **more, &block)
+					retrodex_mart(RetrodexOldApi.shop_items(stock), *args, **more, &block)
 				end
 				private :pbPokemonMart, :retrodex_mart
 			end
@@ -13565,7 +13565,7 @@ end
 # nothing happens.
 module RetrodexStoreGuard
 	module Store
-		def pbStore(selected, heldpoke, *rest)
+		def pbStore(selected, heldpoke, *rest, **more)
 			if selected.is_a?(Array) && @storage.respond_to?(:[]) &&
 			   (@storage[selected[0], selected[1]] rescue :unknown).nil?
 				if heldpoke && respond_to?(:pbPlace, true)
@@ -14636,7 +14636,7 @@ module RetrodexSpeedLog
 	@parts = {}
 
 	module Battle
-		def pbStartBattle(*args)
+		def pbStartBattle(*args, **more)
 			RetrodexSpeedLog.battle = true
 			super
 		ensure

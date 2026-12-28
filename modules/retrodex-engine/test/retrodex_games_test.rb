@@ -1810,6 +1810,14 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # What stands before a method of the game passes its named values on as well:
+  # with *args alone Ruby 3 makes one more plain value of them, an error in the game.
+  def test_wrappers_of_the_games_pass_named_values
+    lines = File.readlines(File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__))
+    lost = lines.grep(/\bdef (?:self\.)?(?:pb[A-Z]|getItemName)\w*\([^)]*\*\w/).reject { |l| l.include?("**") }
+    assert_equal [], lost.map(&:strip)
+  end
+
   # Rejuvenation's getItemName takes named values: they reach it as they are.
   def test_item_name_with_named_values
     Object.class_eval { def getItemName(item, article = nil, plural: false, color: false) [item, article, plural, color] end; private :getItemName }
