@@ -269,9 +269,24 @@ public class PadEditor extends FrameLayout
             return getContext().getString(R.string.pad_cross);
         if (id.equals(PadLayout.MENU))
             return getContext().getString(R.string.pad_menu_button);
-        if (id.equals(PadLayout.SPEED))
-            return "1x";
-        return id.equals(PadLayout.SWAP) ? "⇄" : id;
+        if (id.equals(PadLayout.SAVE))
+            return getContext().getString(R.string.pad_quick_save_button);
+        if (id.equals(PadLayout.LOAD))
+            return getContext().getString(R.string.pad_quick_load_button);
+        return sign(id);
+    }
+
+    /** What is drawn on the button. */
+    private static String sign(String id)
+    {
+        switch (id) {
+            case PadLayout.SPEED: return "1x";
+            case PadLayout.SWAP: return "⇄";
+            case PadLayout.MENU: return "≡";
+            case PadLayout.SAVE: return "↓";
+            case PadLayout.LOAD: return "↺";
+            default: return id;
+        }
     }
 
     private void fill()
@@ -801,7 +816,7 @@ public class PadEditor extends FrameLayout
         c.drawPath(shape, paint);
         if (k.id.equals(PadLayout.DPAD))
             return;
-        String label = name(k.id);
+        String label = sign(k.id);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFFFFFFFF);
         paint.setTypeface(Typeface.DEFAULT_BOLD);

@@ -540,7 +540,7 @@
     "keysItem": "Objeto registrado",
     "keysHelp": "Ver los controles mientras juegas",
     "keysHelpPad": "Pulsa el stick derecho",
-    "keysHandheld": "Las teclas especiales cambian de un juego a otro: la primera vez que abres un juego ves las suyas. En los juegos de GBA y DS pulsa Esc para el menú con los estados guardados.",
+    "keysHandheld": "Las teclas especiales cambian de un juego a otro: la primera vez que abres un juego ves las suyas. En los juegos de GBA y DS pulsa Esc para el menú con los estados guardados. F5 guarda un estado rápido y F8 lo carga.",
     "languageWindows": "Igual que Windows",
     "matchText": "Son dos partidas distintas del mismo juego. ¿Cuál quieres continuar en este dispositivo?",
     "matchSafe": "La otra queda en la nube, en su sitio: puedes retomarla desde «Mis partidas en la nube».",

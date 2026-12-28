@@ -21,7 +21,7 @@ NSString *RetrodexPadText(NSString *key)
         @"title": @"Posizione dei tasti", @"restore_menu": @"Ripristina i tasti originali",
         @"restore_ask": @"Rimettere i tasti come in origine?", @"restore": @"Ripristina", @"restore_all": @"Ripristina tutto",
         @"restored": @"Tutti i tasti sono tornati come in origine", @"hint": @"Trascina i tasti. Tocca per scegliere.",
-        @"all": @"Tutti i tasti", @"cross": @"Croce", @"menu_button": @"il tasto del menu", @"smaller": @"Più piccolo",
+        @"all": @"Tutti i tasti", @"cross": @"Croce", @"menu_button": @"il tasto del menu", @"quick_save_button": @"il tasto salva stato", @"quick_load_button": @"il tasto carica stato", @"smaller": @"Più piccolo",
         @"bigger": @"Più grande", @"guides": @"Linee guida", @"snap": @"Aggancio", @"mirror": @"Specchio",
         @"group": @"%@ uniti", @"on": @"acceso", @"off": @"spento", @"undo": @"Annulla", @"quit": @"Esci", @"save": @"Salva",
         @"less": @"Riduci", @"more": @"Opzioni", @"save_ask": @"Salvare le modifiche?", @"discard": @"Non salvare",
@@ -57,7 +57,7 @@ NSString *RetrodexPadText(NSString *key)
         @"title": @"Button layout", @"restore_menu": @"Restore original buttons",
         @"restore_ask": @"Put the buttons back as they were?", @"restore": @"Restore", @"restore_all": @"Restore all",
         @"restored": @"All buttons are back in their original places", @"hint": @"Drag the buttons. Tap to select.",
-        @"all": @"All buttons", @"cross": @"D-pad", @"menu_button": @"the menu button", @"smaller": @"Smaller",
+        @"all": @"All buttons", @"cross": @"D-pad", @"menu_button": @"the menu button", @"quick_save_button": @"the save state button", @"quick_load_button": @"the load state button", @"smaller": @"Smaller",
         @"bigger": @"Bigger", @"guides": @"Guide lines", @"snap": @"Snapping", @"mirror": @"Mirror", @"group": @"%@ together",
         @"on": @"on", @"off": @"off", @"undo": @"Undo", @"quit": @"Exit", @"save": @"Save", @"less": @"Minimize",
         @"more": @"Options", @"save_ask": @"Save your changes?", @"discard": @"Don't save", @"go_on": @"Keep editing",
@@ -94,7 +94,7 @@ NSString *RetrodexPadText(NSString *key)
         @"restore_ask": @"¿Volver a dejar los botones como al principio?", @"restore": @"Restaurar",
         @"restore_all": @"Restaurar todo", @"restored": @"Todos los botones han vuelto a su sitio original",
         @"hint": @"Arrastra los botones. Toca para elegir.", @"all": @"Todos", @"cross": @"Cruceta",
-        @"menu_button": @"el botón del menú", @"smaller": @"Más pequeño", @"bigger": @"Más grande", @"guides": @"Guías",
+        @"menu_button": @"el botón del menú", @"quick_save_button": @"el botón de guardar estado", @"quick_load_button": @"el botón de cargar estado", @"smaller": @"Más pequeño", @"bigger": @"Más grande", @"guides": @"Guías",
         @"snap": @"Imán", @"mirror": @"Espejo", @"group": @"%@ juntos", @"on": @"activado", @"off": @"desactivado",
         @"undo": @"Deshacer", @"quit": @"Salir", @"save": @"Guardar", @"less": @"Reducir", @"more": @"Opciones",
         @"save_ask": @"¿Guardar los cambios?", @"discard": @"No guardar", @"go_on": @"Seguir",
@@ -130,7 +130,7 @@ NSString *RetrodexPadText(NSString *key)
         @"restore_ask": @"Remettre les boutons comme à l'origine ?", @"restore": @"Rétablir",
         @"restore_all": @"Tout rétablir", @"restored": @"Tous les boutons ont repris leur place d'origine",
         @"hint": @"Fais glisser les boutons. Touche pour choisir.", @"all": @"Tous", @"cross": @"Croix",
-        @"menu_button": @"le bouton du menu", @"smaller": @"Plus petit", @"bigger": @"Plus grand", @"guides": @"Repères",
+        @"menu_button": @"le bouton du menu", @"quick_save_button": @"le bouton de sauvegarde d'état", @"quick_load_button": @"le bouton de chargement d'état", @"smaller": @"Plus petit", @"bigger": @"Plus grand", @"guides": @"Repères",
         @"snap": @"Aimant", @"mirror": @"Miroir", @"group": @"%@ ensemble", @"on": @"activé", @"off": @"désactivé",
         @"undo": @"Annuler", @"quit": @"Quitter", @"save": @"Enregistrer", @"less": @"Réduire", @"more": @"Options",
         @"save_ask": @"Enregistrer les changements ?", @"discard": @"Ne pas enregistrer", @"go_on": @"Continuer",
@@ -471,6 +471,8 @@ static const uint32_t kBack = 0xFF1B1340, kRaised = 0xFF261B57, kBorder = 0xFF33
 {
   if (id == "+") return RetrodexPadText(@"cross");
   if (id == "MENU") return RetrodexPadText(@"menu_button");
+  if (id == "SAVE") return RetrodexPadText(@"quick_save_button");
+  if (id == "LOAD") return RetrodexPadText(@"quick_load_button");
   if (id == "SPEED") return @"1x";
   return id == "SWAP" ? @"⇄" : @(id.c_str());
 }
@@ -1017,7 +1019,7 @@ static void Line(CGFloat x1, CGFloat y1, CGFloat x2, CGFloat y2, CGFloat width, 
   [shape stroke];
   if (k.id == "+")
     return;
-  NSString *label = [self name:k.id];
+  NSString *label = k.id == "SAVE" ? @"↓" : k.id == "LOAD" ? @"↺" : [self name:k.id];
   CGFloat size = MIN(r.size.height * (k.round ? 0.42 : 0.5), r.size.width / MAX(3.0, label.length * 0.8));
   NSDictionary *attrs = @{ NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold], NSForegroundColorAttributeName: UIColor.whiteColor };
   CGSize text = [label sizeWithAttributes:attrs];

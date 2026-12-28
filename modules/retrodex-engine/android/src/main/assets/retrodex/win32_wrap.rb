@@ -12482,6 +12482,37 @@ module RetrodexOutline
 end
 # <<< retrodex-outline
 
+# >>> retrodex-saved-language (tested by modules/retrodex-engine/test/retrodex_saved_language_test.rb)
+# Essentials keeps the chosen language as a number, its place in the game's
+# LANGUAGES. A translation adds its own at the end: with the original game put
+# back in the same folder (or a translation with fewer languages), that place is
+# empty and the game closes before its title, every time ("undefined method []
+# for nil" in pbSetUpSystem, Uranium). The game's first language is used then;
+# the saved number stays, so the translation put back is found again.
+module RetrodexSavedLanguage
+	USE = /((?:\b\w+::)*\bLANGUAGES)\[\s*([$@]?\w+(?:\.\w+|\[:\w+\])*\.language)\s*\](?!\s*=[^=~>])/
+	# GS Vitro's saves: the number is put in a variable first.
+	LOAD = /^([^#\n]*\b(?:pbLoadMessages|load_message_files)\b[^\n]*?)((?:\b\w+::)*\bLANGUAGES)\[\s*([a-z_]\w*)\s*\](?=\[1\])/
+
+	def self.fix(src)
+		return nil unless src.is_a?(String) && src.include?('LANGUAGES[')
+		out = src.gsub(USE) { "RetrodexSavedLanguage.entry(#{$1}, #{$2})" }
+		out = out.gsub(LOAD) { "#{$1}RetrodexSavedLanguage.entry(#{$2}, #{$3})" }
+		out == src ? nil : out
+	end
+
+	def self.entry(list, number)
+		found = list[number]
+		return found unless found.nil?
+		unless @told
+			@told = true
+			System.puts("[Retrodex] language #{number} is not in this game (it has #{list.length}): the first one is used") rescue nil
+		end
+		list[0]
+	end
+end
+# <<< retrodex-saved-language
+
 # >>> retrodex-circle (tested by modules/retrodex-engine/test/retrodex_circle_test.rb)
 # Luka S.J.'s utilities and Elite Battle draw a filled circle one point at a
 # time: each point is a texture upload of its own on the phone. Sevii's Mega
@@ -13009,6 +13040,10 @@ module RetrodexEssentialsFixes
 		RetrodexOutline.fix(src)
 	end
 
+	def self.fix_saved_language(src)
+		RetrodexSavedLanguage.fix(src)
+	end
+
 	def self.fix_circle(src)
 		RetrodexCircle.fix(src)
 	end
@@ -13040,6 +13075,7 @@ module RetrodexEssentialsFixes
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_circle, 'circles drawn in one go'],
+		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],

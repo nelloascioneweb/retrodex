@@ -58,6 +58,10 @@ static const NSUInteger kResumeTail = 16;
 // Files of before, without it: a resume state this much older than the save still counts.
 static const NSTimeInterval kResumeSlack = 5;
 static const int kSlots = 3;
+// The states of the two buttons on the screen, as slots: 0 is the last one, which
+// the button loads, -1 and -2 the two before it. The same files as on Android.
+static const int kQuick = 0, kQuicks = 3;
+static const int kNoSlot = 99;
 static const CGFloat kButtonAlpha = 0.55;
 static const CGFloat kThumbMax = 320;
 static const NSTimeInterval kAutosave = 3;
@@ -85,8 +89,11 @@ static NSString *T(NSString *key)
         @"replaceBody": @"Il salvataggio di prima in questo slot verrà sostituito.",
         @"replace": @"Sostituisci", @"cancel": @"Annulla",
         @"startError": @"Non è stato possibile avviare questo gioco",
-        @"restart": @"Ricomincia da capo", @"restartTitle": @"Ricominciare il gioco?",
-        @"restartBody": @"Il gioco riparte dall'inizio. I salvataggi del gioco e gli slot restano come sono.",
+        @"restart": @"Riavvia il gioco", @"restartTitle": @"Riavviare il gioco?",
+        @"restartBody": @"Il gioco riparte dal titolo, come spegnere e riaccendere la console. Il salvataggio fatto nel gioco e gli slot restano. Si perde solo quello che non hai salvato.",
+        @"quickSave": @"Salva stato rapido", @"quickLoad": @"Carica stato rapido", @"quickSaved": @"Stato rapido salvato", @"quickLoaded": @"Stato rapido caricato",
+        @"quickNone": @"Nessuno stato rapido: tocca prima il tasto per salvare", @"slotQuick": @"Rapido", @"slotQuickBefore": @"Rapido −%d",
+        @"undoLoad": @"Annulla l'ultimo caricamento", @"loadUndone": @"Sei tornato a prima del caricamento", @"quickOn": @"Tasti di stato rapido: accesi", @"quickOff": @"Tasti di stato rapido: spenti",
         @"resumed": @"Ripreso da dove eri rimasto", @"finishing": @"Finisco di salvare la partita…",
         @"notSaved": @"Memoria piena: il salvataggio non è scritto. Libera spazio prima di uscire.",
         @"fullTitle": @"Il salvataggio non è ancora scritto", @"fullAgain": @"Riprova", @"fullLeave": @"Esci senza salvare",
@@ -105,8 +112,11 @@ static NSString *T(NSString *key)
         @"replaceBody": @"The state saved in this slot before will be replaced.",
         @"replace": @"Replace", @"cancel": @"Cancel",
         @"startError": @"This game could not be started",
-        @"restart": @"Start over", @"restartTitle": @"Start the game over?",
-        @"restartBody": @"The game restarts from its beginning. Your in-game saves and the slots stay as they are.",
+        @"restart": @"Restart the game", @"restartTitle": @"Restart the game?",
+        @"restartBody": @"The game goes back to its title screen, like turning the console off and on. Your in-game save and the slots stay. Only what you have not saved is lost.",
+        @"quickSave": @"Save quick state", @"quickLoad": @"Load quick state", @"quickSaved": @"Quick state saved", @"quickLoaded": @"Quick state loaded",
+        @"quickNone": @"No quick state yet: touch the save button first", @"slotQuick": @"Quick", @"slotQuickBefore": @"Quick −%d",
+        @"undoLoad": @"Undo the last load", @"loadUndone": @"Back to before the load", @"quickOn": @"Quick state buttons: on", @"quickOff": @"Quick state buttons: off",
         @"resumed": @"Back where you left off", @"finishing": @"Finishing your save…",
         @"notSaved": @"Storage full: your save is not written. Free some space before you leave.",
         @"fullTitle": @"Your save is not written yet", @"fullAgain": @"Try again", @"fullLeave": @"Leave without saving",
@@ -125,8 +135,11 @@ static NSString *T(NSString *key)
         @"replaceBody": @"Se reemplazará el estado guardado antes en esta ranura.",
         @"replace": @"Reemplazar", @"cancel": @"Cancelar",
         @"startError": @"No se pudo iniciar este juego",
-        @"restart": @"Empezar de nuevo", @"restartTitle": @"¿Empezar el juego de nuevo?",
-        @"restartBody": @"El juego vuelve a empezar desde el principio. Tus partidas guardadas y las ranuras se quedan como están.",
+        @"restart": @"Reiniciar el juego", @"restartTitle": @"¿Reiniciar el juego?",
+        @"restartBody": @"El juego vuelve a la pantalla de título, como apagar y encender la consola. Tu partida guardada y las ranuras se quedan. Solo se pierde lo que no has guardado.",
+        @"quickSave": @"Guardar estado rápido", @"quickLoad": @"Cargar estado rápido", @"quickSaved": @"Estado rápido guardado", @"quickLoaded": @"Estado rápido cargado",
+        @"quickNone": @"Aún no hay estado rápido: toca antes el botón de guardar", @"slotQuick": @"Rápido", @"slotQuickBefore": @"Rápido −%d",
+        @"undoLoad": @"Deshacer la última carga", @"loadUndone": @"Has vuelto a antes de la carga", @"quickOn": @"Botones de estado rápido: encendidos", @"quickOff": @"Botones de estado rápido: apagados",
         @"resumed": @"Has vuelto a donde lo dejaste", @"finishing": @"Terminando de guardar la partida…",
         @"notSaved": @"Memoria llena: la partida no está guardada. Libera espacio antes de salir.",
         @"fullTitle": @"La partida aún no está guardada", @"fullAgain": @"Reintentar", @"fullLeave": @"Salir sin guardar",
@@ -145,8 +158,11 @@ static NSString *T(NSString *key)
         @"replaceBody": @"L'état sauvegardé avant dans cet emplacement sera remplacé.",
         @"replace": @"Remplacer", @"cancel": @"Annuler",
         @"startError": @"Impossible de lancer ce jeu",
-        @"restart": @"Recommencer", @"restartTitle": @"Recommencer le jeu ?",
-        @"restartBody": @"Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.",
+        @"restart": @"Redémarrer le jeu", @"restartTitle": @"Redémarrer le jeu ?",
+        @"restartBody": @"Le jeu revient à l'écran titre, comme éteindre et rallumer la console. Ta sauvegarde du jeu et les emplacements restent. Seul ce que tu n'as pas sauvegardé est perdu.",
+        @"quickSave": @"Sauvegarder l'état rapide", @"quickLoad": @"Charger l'état rapide", @"quickSaved": @"État rapide sauvegardé", @"quickLoaded": @"État rapide chargé",
+        @"quickNone": @"Pas encore d'état rapide : touche d'abord le bouton de sauvegarde", @"slotQuick": @"Rapide", @"slotQuickBefore": @"Rapide −%d",
+        @"undoLoad": @"Annuler le dernier chargement", @"loadUndone": @"Tu es revenu à avant le chargement", @"quickOn": @"Boutons d'état rapide : activés", @"quickOff": @"Boutons d'état rapide : désactivés",
         @"resumed": @"De retour là où tu t'étais arrêté", @"finishing": @"Fin de la sauvegarde en cours…",
         @"notSaved": @"Mémoire pleine : sauvegarde non écrite. Libère de la place avant de quitter.",
         @"fullTitle": @"Ta sauvegarde n’est pas encore écrite", @"fullAgain": @"Réessayer", @"fullLeave": @"Quitter sans sauvegarder",
@@ -916,6 +932,7 @@ static void SaveResumeOnCore(void)
 @property (nonatomic, copy, nullable) void (^action)(void);
 @property (nonatomic) BOOL pressed;
 @property (nonatomic) BOOL lit; // the speed button while the game goes faster
+@property (nonatomic, copy, nullable) NSString *padId; // its name in the layout, when it is not its label
 @end
 
 @implementation RetrodexEmuButton
@@ -1087,19 +1104,30 @@ static void SaveResumeOnCore(void)
 @interface RetrodexEmuSlotsController : UIViewController
 @property (nonatomic) BOOL saving;
 @property (nonatomic, copy) NSString *saveDir;
-@property (nonatomic, copy) void (^picked)(int slot); // 0 = cancelled
+@property (nonatomic, copy) void (^picked)(int slot); // kNoSlot = cancelled
 @end
 
 static NSString *StatePath(NSString *dir, int slot)
 {
   // Slot 1 keeps the name of the single quick save of Android 0.2.15.
+  if (slot <= kQuick) return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"rapid-%d.state", 1 - slot]];
   return [dir stringByAppendingPathComponent:slot == 1 ? @"quick.state" : [NSString stringWithFormat:@"state-%d.state", slot]];
 }
 
 static NSString *ThumbPath(NSString *dir, int slot)
 {
+  if (slot <= kQuick) return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"rapid-%d.png", 1 - slot]];
   return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"state-%d.png", slot]];
 }
+
+static NSString *SlotName(int slot)
+{
+  if (slot == kQuick) return T(@"slotQuick");
+  return [NSString stringWithFormat:T(slot < kQuick ? @"slotQuickBefore" : @"slot"), abs(slot)];
+}
+
+// The moment before the last state was loaded, to go back to after a wrong touch. Only of this run of the game.
+static NSString *BeforeLoadPath(NSString *dir) { return [dir stringByAppendingPathComponent:@"before-load.state"]; }
 
 static NSString *SavedAt(NSDate *date)
 {
@@ -1140,12 +1168,20 @@ static NSString *SavedAt(NSDate *date)
   cards.spacing = 10;
   cards.distribution = UIStackViewDistributionFillEqually;
   NSFileManager *fm = NSFileManager.defaultManager;
-  for (int slot = 1; slot <= kSlots; slot++) {
+  // To load: also the quick states of the two buttons, when there are.
+  NSMutableArray<NSNumber *> *shown = [NSMutableArray new];
+  if (!_saving)
+    for (int q = 0; q < kQuicks; q++)
+      if ([fm fileExistsAtPath:StatePath(_saveDir, kQuick - q)]) [shown addObject:@(kQuick - q)];
+  for (int slot = 1; slot <= kSlots; slot++) [shown addObject:@(slot)];
+  BOOL many = shown.count > kSlots; // smaller, so that they all fit
+  for (NSNumber *number in shown) {
+    int slot = number.intValue;
     NSString *path = StatePath(_saveDir, slot);
     BOOL full = [fm fileExistsAtPath:path];
     BOOL enabled = _saving || full;
     UIControl *card = [UIControl new];
-    card.tag = slot;
+    card.tag = slot + 10;
     card.enabled = enabled;
     card.alpha = enabled ? 1 : 0.45;
     card.backgroundColor = enabled ? [UIColor colorWithRed:0x26 / 255.0 green:0x1B / 255.0 blue:0x57 / 255.0 alpha:1]
@@ -1163,19 +1199,23 @@ static NSString *SavedAt(NSDate *date)
     thumb.clipsToBounds = YES;
     thumb.layer.magnificationFilter = kCAFilterNearest;
     if (full) thumb.image = [UIImage imageWithContentsOfFile:ThumbPath(_saveDir, slot)];
-    CGFloat tw = landscape ? 132 : 96;
+    CGFloat tw = many ? 72 : landscape ? 132 : 96;
     [thumb.widthAnchor constraintEqualToConstant:tw].active = YES;
     [thumb.heightAnchor constraintEqualToConstant:tw * 2 / 3].active = YES;
 
     UILabel *name = [UILabel new];
-    name.text = [NSString stringWithFormat:T(@"slot"), slot];
+    name.text = SlotName(slot);
     name.textColor = UIColor.whiteColor;
-    name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    name.font = [UIFont systemFontOfSize:many && landscape ? 13 : 15 weight:UIFontWeightBold];
+    name.adjustsFontSizeToFitWidth = YES;
+    name.minimumScaleFactor = 0.7;
     UILabel *when = [UILabel new];
     NSDate *date = [[fm attributesOfItemAtPath:path error:nil] fileModificationDate];
     when.text = full && date ? SavedAt(date) : T(@"empty");
     when.textColor = [UIColor colorWithRed:0xB9 / 255.0 green:0xB0 / 255.0 blue:0xE0 / 255.0 alpha:1];
-    when.font = [UIFont systemFontOfSize:13];
+    when.font = [UIFont systemFontOfSize:many && landscape ? 11 : 13];
+    when.adjustsFontSizeToFitWidth = YES;
+    when.minimumScaleFactor = 0.7;
     UIStackView *texts = [[UIStackView alloc] initWithArrangedSubviews:@[ name, when ]];
     texts.axis = UILayoutConstraintAxisVertical;
     texts.spacing = 2;
@@ -1209,25 +1249,26 @@ static NSString *SavedAt(NSDate *date)
   stack.translatesAutoresizingMaskIntoConstraints = NO;
   [panel addSubview:stack];
   UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+  CGFloat wideAt = !landscape ? 420 : many ? 760 : 560;
   [NSLayoutConstraint activateConstraints:@[
     [panel.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
     [panel.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
     [panel.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-24],
-    [panel.widthAnchor constraintLessThanOrEqualToConstant:landscape ? 560 : 420],
+    [panel.widthAnchor constraintLessThanOrEqualToConstant:wideAt],
     [panel.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-16],
     [stack.leadingAnchor constraintEqualToAnchor:panel.leadingAnchor constant:16],
     [stack.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-16],
     [stack.topAnchor constraintEqualToAnchor:panel.topAnchor constant:16],
     [stack.bottomAnchor constraintEqualToAnchor:panel.bottomAnchor constant:-10],
   ]];
-  NSLayoutConstraint *wide = [panel.widthAnchor constraintEqualToConstant:landscape ? 560 : 420];
+  NSLayoutConstraint *wide = [panel.widthAnchor constraintEqualToConstant:wideAt];
   wide.priority = UILayoutPriorityDefaultHigh;
   wide.active = YES;
 }
 
 - (void)cardTapped:(UIControl *)card
 {
-  int slot = (int)card.tag;
+  int slot = (int)card.tag - 10;
   void (^picked)(int) = _picked;
   [self dismissViewControllerAnimated:YES completion:^{ picked(slot); }];
 }
@@ -1235,12 +1276,15 @@ static NSString *SavedAt(NSDate *date)
 - (void)cancelTapped
 {
   void (^picked)(int) = _picked;
-  [self dismissViewControllerAnimated:YES completion:^{ picked(0); }];
+  [self dismissViewControllerAnimated:YES completion:^{ picked(kNoSlot); }];
 }
 
 @end
 
 #pragma mark - The game screen
+
+static NSString *const kQuickKeysOff = @"RetrodexQuickKeysOff";
+static BOOL QuickKeys(void) { return ![NSUserDefaults.standardUserDefaults boolForKey:kQuickKeysOff]; }
 
 // GBAPortrait: a GBA or Game Boy game with the phone upright, the choice of the Settings.
 typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuModeGBAPortrait, RetrodexEmuModeDSPortrait, RetrodexEmuModeDSLandscape };
@@ -1280,6 +1324,8 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   UIButton *_menuButton;
   RetrodexEmuMode _mode;
   __weak RetrodexEmuButton *_speedButton;
+  BOOL _canUndoLoad;            // before-load.state is of this run
+  BOOL _stateBusy;              // a state is being written or read: a second touch of the quick buttons waits
   BOOL _menuOpen;
   BOOL _exiting;
   CGRect _gameRect;             // GBA: where the picture may go
@@ -1470,6 +1516,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 332 * s, 90 * s, 28 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 332 * s, 90 * s, 28 * s) round:NO];
       [self speedButton:CGRectMake(right(32, 60), oy + 60 * s, 60 * s, 26 * s)];
+      [self quickButtons:CGRectMake(ox + 14 * s, oy + 104 * s, 44 * s, 40 * s) load:CGRectMake(right(14, 44), oy + 104 * s, 44 * s, 40 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = CGRectMake(ox + w / 2 - m / 2, oy + 4 * s, m, m);
       break;
@@ -1489,6 +1536,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 132 * s, y(722), 54 * s, 24 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(ox + 194 * s, y(722), 54 * s, 24 * s) round:NO];
       [self speedButton:CGRectMake(ox + 162 * s, y(640), 56 * s, 26 * s)];
+      [self quickButtons:CGRectMake(ox + 106 * s, y(584), 40 * s, 30 * s) load:CGRectMake(right(106, 40), y(584), 40 * s, 30 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = controller ? CGRectMake(ox + w - m - 6, oy + 6, m, m)
                                      : CGRectMake(ox + w / 2 - m / 2, y(584), m, m);
@@ -1514,6 +1562,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 132 * s, y(722), 54 * s, 24 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(ox + 194 * s, y(722), 54 * s, 24 * s) round:NO];
       [self speedButton:CGRectMake(ox + 162 * s, y(640), 56 * s, 26 * s)];
+      [self quickButtons:CGRectMake(ox + 106 * s, y(584), 40 * s, 30 * s) load:CGRectMake(right(106, 40), y(584), 40 * s, 30 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = controller ? CGRectMake(ox + w - m - 6, oy + 6, m, m)
                                      : CGRectMake(ox + w / 2 - m / 2, y(584), m, m);
@@ -1548,6 +1597,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"A" key:RETRO_DEVICE_ID_JOYPAD_A frame:CGRectMake(right(8, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
       [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(52, 40), dy + 84 * s, 40 * s, 40 * s) round:YES];
       [self speedButton:CGRectMake(right(45, 60), oy + 136 * s, 60 * s, 26 * s)];
+      [self quickButtons:CGRectMake(ox + 118 * s, oy + 12 * s, 40 * s, 30 * s) load:CGRectMake(right(14, 40), oy + 84 * s, 40 * s, 30 * s)];
       CGFloat m = 30 * s;
       _menuButton.frame = CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), oy + 92 * s, m, m);
       break;
@@ -1598,7 +1648,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   for (UIView *v in views) {
     RetrodexEmuButton *b = [v isKindOfClass:RetrodexEmuButton.class] ? (RetrodexEmuButton *)v : nil;
     CGRect r = CGRectOffset(v.frame, -area.origin.x, -area.origin.y);
-    _home.add(!b ? "+" : b == _speedButton ? "SPEED" : b.retroId < 0 ? "SWAP" : b.label.UTF8String, r.origin.x, r.origin.y, r.size.width, r.size.height, b.round);
+    _home.add(!b ? "+" : b.padId ? b.padId.UTF8String : b == _speedButton ? "SPEED" : b.retroId < 0 ? "SWAP" : b.label.UTF8String, r.origin.x, r.origin.y, r.size.width, r.size.height, b.round);
   }
   // With a controller the menu button is elsewhere, and the buttons are not there.
   if (!controller) {
@@ -1615,8 +1665,15 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
     }
     // Where the player had moved another button before there was this one: the
     // menu has the speed too, and "Button layout" shows both to part them.
-    for (const std::string &pair : now.clashes())
-      if (("|" + pair + "|").find("|SPEED|") != std::string::npos) _speedButton.hidden = YES;
+    // The same for the two of the quick state, newer still.
+    for (const std::string &pair : now.clashes()) {
+      const std::string in = "|" + pair + "|";
+      if (in.find("|SPEED|") != std::string::npos) _speedButton.hidden = YES;
+      for (UIView *v in views) {
+        RetrodexEmuButton *b = [v isKindOfClass:RetrodexEmuButton.class] ? (RetrodexEmuButton *)v : nil;
+        if (b.padId && in.find("|" + std::string(b.padId.UTF8String) + "|") != std::string::npos) b.hidden = YES;
+      }
+    }
   }
   if (_editor) {
     _controls.hidden = YES;
@@ -1709,6 +1766,21 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   b.frame = frame;
   [_controls addSubview:b];
   return b;
+}
+
+// Save at the left and load at the right, at the outer edges, unless the player turned them off in the menu.
+- (void)quickButtons:(CGRect)save load:(CGRect)load
+{
+  if (!QuickKeys()) return;
+  __weak RetrodexEmuViewController *weak = self;
+  RetrodexEmuButton *s = [self button:@"↓" key:-1 frame:save round:NO];
+  s.padId = @"SAVE";
+  s.accessibilityLabel = T(@"quickSave");
+  s.action = ^{ [weak saveState:kQuick]; };
+  RetrodexEmuButton *l = [self button:@"↺" key:-1 frame:load round:NO];
+  l.padId = @"LOAD";
+  l.accessibilityLabel = T(@"quickLoad");
+  l.action = ^{ [weak loadState:kQuick]; };
 }
 
 - (void)speedButton:(CGRect)frame
@@ -1993,6 +2065,11 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [menu addAction:[UIAlertAction actionWithTitle:T(@"load") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak showSlots:NO];
   }]];
+  if (_canUndoLoad && [NSFileManager.defaultManager fileExistsAtPath:BeforeLoadPath(_saveDir)]) {
+    [menu addAction:[UIAlertAction actionWithTitle:T(@"undoLoad") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+      [weak undoLoad];
+    }]];
+  }
   [menu addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:T(@"speed"), gSpeed.load()] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak pickSpeed];
   }]];
@@ -2010,6 +2087,11 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [weak restoreButtons];
     }]];
   }
+  [menu addAction:[UIAlertAction actionWithTitle:T(QuickKeys() ? @"quickOn" : @"quickOff") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [NSUserDefaults.standardUserDefaults setBool:QuickKeys() forKey:kQuickKeysOff];
+    [weak relayout];
+    [weak closeMenu];
+  }]];
   [menu addAction:[UIAlertAction actionWithTitle:T(@"restart") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak confirmRestart];
   }]];
@@ -2054,7 +2136,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 {
   if (!saving) {
     BOOL any = NO;
-    for (int i = 1; i <= kSlots; i++) any |= [NSFileManager.defaultManager fileExistsAtPath:StatePath(_saveDir, i)];
+    for (int i = kQuick - kQuicks + 1; i <= kSlots; i++) any |= [NSFileManager.defaultManager fileExistsAtPath:StatePath(_saveDir, i)];
     if (!any) {
       [self toast:T(@"none")];
       [self closeMenu];
@@ -2070,7 +2152,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   slots.picked = ^(int slot) {
     RetrodexEmuViewController *me = weak;
     if (!me) return;
-    if (slot == 0) {
+    if (slot == kNoSlot) {
       [me showMainMenu];
     } else if (!saving) {
       [me loadState:slot];
@@ -2133,6 +2215,8 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 
 - (void)saveState:(int)slot
 {
+  if (_stateBusy || _exiting) return;
+  _stateBusy = YES;
   NSString *dir = _saveDir;
   NSData *png = [self thumbnailPNG];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -2142,14 +2226,26 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       NSMutableData *d = [NSMutableData dataWithLength:size];
       if (size && gCore.serialize(d.mutableBytes, size)) state = d;
     });
+    NSFileManager *fm = NSFileManager.defaultManager;
+    // The last quick states stay behind the new one: a touch at the wrong moment does not lose the good one.
+    if (state && slot == kQuick) {
+      for (int older = kQuick - kQuicks + 1; older < kQuick; older++) {
+        if (![fm fileExistsAtPath:StatePath(dir, older + 1)]) continue;
+        [fm removeItemAtPath:StatePath(dir, older) error:nil];
+        [fm moveItemAtPath:StatePath(dir, older + 1) toPath:StatePath(dir, older) error:nil];
+        [fm removeItemAtPath:ThumbPath(dir, older) error:nil];
+        [fm moveItemAtPath:ThumbPath(dir, older + 1) toPath:ThumbPath(dir, older) error:nil];
+      }
+    }
     BOOL ok = state != nil && [state writeToFile:StatePath(dir, slot) options:NSDataWritingAtomic error:nil];
     if (ok) {
       if (png) [png writeToFile:ThumbPath(dir, slot) options:NSDataWritingAtomic error:nil];
-      else [NSFileManager.defaultManager removeItemAtPath:ThumbPath(dir, slot) error:nil];
+      else [fm removeItemAtPath:ThumbPath(dir, slot) error:nil];
     }
     EmuLog(@"save state %d: %@ (%lu bytes)", slot, ok ? @"ok" : @"failed", (unsigned long)state.length);
     dispatch_async(dispatch_get_main_queue(), ^{
-      [self toast:ok ? [NSString stringWithFormat:T(@"saved"), slot] : T(@"error")];
+      self->_stateBusy = NO;
+      [self toast:!ok ? T(@"error") : slot == kQuick ? T(@"quickSaved") : [NSString stringWithFormat:T(@"saved"), slot]];
       [self closeMenu];
     });
   });
@@ -2157,22 +2253,47 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 
 - (void)loadState:(int)slot
 {
-  NSData *state = [NSData dataWithContentsOfFile:StatePath(_saveDir, slot)];
+  [self loadFrom:StatePath(_saveDir, slot) done:slot <= kQuick ? T(@"quickLoaded") : [NSString stringWithFormat:T(@"loaded"), slot]
+            none:T(slot == kQuick ? @"quickNone" : @"none") undo:NO];
+}
+
+// Back to the moment before the last state was loaded.
+- (void)undoLoad
+{
+  [self loadFrom:BeforeLoadPath(_saveDir) done:T(@"loadUndone") none:T(@"none") undo:YES];
+}
+
+- (void)loadFrom:(NSString *)path done:(NSString *)done none:(NSString *)none undo:(BOOL)undo
+{
+  if (_stateBusy || _exiting) return;
+  NSData *state = [NSData dataWithContentsOfFile:path];
   if (!state) {
-    [self toast:T(@"none")];
+    [self toast:none];
     [self closeMenu];
     return;
   }
+  _stateBusy = YES;
+  NSString *before = BeforeLoadPath(_saveDir);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     __block BOOL ok = NO;
+    __block NSData *now = nil;
     RunOnCore(^{
+      // An older state brings its own cartridge save with it: the one of now stays as a safety copy.
       if (!CartridgeWriting()) SaveSramOnCore();
       KeepCartridgeCopy(@(gSaveDir.c_str()));
+      // And the moment of now stays too, for "Undo the last load".
+      size_t size = undo ? 0 : gCore.serialize_size();
+      NSMutableData *d = [NSMutableData dataWithLength:size];
+      if (size && gCore.serialize(d.mutableBytes, size)) now = d;
       ok = gCore.unserialize(state.bytes, state.length);
     });
-    EmuLog(@"load state %d: %@", slot, ok ? @"ok" : @"failed");
+    // Without room the state is loaded all the same, without the way back.
+    BOOL kept = ok && now && [now writeToFile:before options:NSDataWritingAtomic error:nil];
+    EmuLog(@"load state %@: %@", path.lastPathComponent, ok ? @"ok" : @"failed");
     dispatch_async(dispatch_get_main_queue(), ^{
-      [self toast:ok ? [NSString stringWithFormat:T(@"loaded"), slot] : T(@"error")];
+      self->_stateBusy = NO;
+      if (ok) self->_canUndoLoad = !undo && kept;
+      [self toast:ok ? done : T(@"error")];
       [self closeMenu];
     });
   });
@@ -2328,6 +2449,7 @@ static void WarnNotSaved(void)
 //     turn every 2 s (gets past the title screens);
 //   RETRODEX_TEST_EMU_STATES = seconds after the start: save state 3, load it;
 //   RETRODEX_TEST_EMU_SPEED = seconds after the start: the speed button, twice (3x);
+//   RETRODEX_TEST_EMU_QUICK = seconds after the start: the quick state buttons' saves, load and undo;
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
 //   RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
 //   RETRODEX_TEST_UPRIGHT = 1: the other games with the phone upright, as chosen
@@ -2501,6 +2623,36 @@ static RetrodexPadEditor *PageIn(UIView *view)
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(states * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       [weak saveState:3];
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loadState:3]; });
+    });
+  }
+  if (double quick = [env[@"RETRODEX_TEST_EMU_QUICK"] doubleValue]) {
+    // Four quick saves keep three, a quick load keeps the moment before it, and the undo is for once.
+    __block int step = 0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(quick * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer *t) {
+        RetrodexEmuViewController *me = weak;
+        if (!me) { [t invalidate]; return; }
+        if (me->_stateBusy) return; // a DS state takes its time on a slow Mac
+        NSFileManager *fm = NSFileManager.defaultManager;
+        int n = ++step;
+        if (n <= 4) { [me saveState:kQuick]; return; }
+        if (n == 5) { [me loadState:kQuick]; return; }
+        int kept = 0;
+        for (int q = 0; q < kQuicks + 1; q++) kept += [fm fileExistsAtPath:StatePath(me->_saveDir, kQuick - q)];
+        BOOL before = [fm fileExistsAtPath:BeforeLoadPath(me->_saveDir)];
+        if (n == 6) {
+          int keys = 0;
+          for (UIView *v in me->_controls.subviews)
+            if ([v isKindOfClass:RetrodexEmuButton.class] && !v.hidden)
+              keys += [@[@"SAVE", @"LOAD"] containsObject:((RetrodexEmuButton *)v).padId ?: @""];
+          EmuLog(@"quick test: %s (states %d, before %d, undo %d, keys %d)",
+                 kept == kQuicks && before && me->_canUndoLoad && keys == 2 ? "ok" : "WRONG", kept, before, me->_canUndoLoad, keys);
+          [me undoLoad];
+          return;
+        }
+        EmuLog(@"quick test: undo %s", !me->_canUndoLoad ? "ok" : "WRONG");
+        [t invalidate];
+      }];
     });
   }
   if (exitAfter > 0) {
@@ -2729,6 +2881,8 @@ static void CoreOptions(NSString *system)
   vc.system = system;
   vc.gameTitle = title;
   vc.saveDir = saveDir;
+  // Of the run before: its way back is not offered any more.
+  [NSFileManager.defaultManager removeItemAtPath:BeforeLoadPath(saveDir) error:nil];
   [self show:vc completion:completion];
 
   // Goes on from where the player left (after a few frames: some cores
