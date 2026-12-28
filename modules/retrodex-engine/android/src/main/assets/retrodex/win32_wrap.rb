@@ -2148,7 +2148,7 @@ end
 # Runs Interpreter#pbExecuteScript (Essentials' event scripts) through
 # RetrodexRuby18.fix_event_script, for the Ruby 1.8 games only.
 module RetrodexEventScript18
-	def pbExecuteScript(script, *args)
+	def pbExecuteScript(script, *args, **more)
 		fixed = RetrodexRuby18.fix_event_script(script) rescue nil
 		if fixed
 			unless (@retrodex_event18_logged ||= {})[script.hash]
@@ -2157,7 +2157,7 @@ module RetrodexEventScript18
 			end
 			script = fixed
 		end
-		super(script, *args)
+		super(script, *args, **more)
 	end
 
 	def self.watch
@@ -2954,6 +2954,7 @@ module RetrodexControls
 	end
 
 	# Replaces a game picture (by file name) with a page that Retrodex draws.
+	# A block with two parameters also gets what the regexp's first group matched.
 	# pictures: { regexp => lambda { |bitmap| ... } } with the size to use.
 	# Wrapped the RGSS way (alias + new method), not with prepend: a game that
 	# does "alias_method :mkxp_initialize, :initialize" on Bitmap (Pokemon
@@ -2968,8 +2969,9 @@ module RetrodexControls
 				if args.length == 1 && args[0].is_a?(String)
 					RetrodexControls.pictures.each do |re, (w, h, draw)|
 						next unless args[0] =~ re
+						name = Regexp.last_match(1)
 						w ? retrodex_picture_initialize(w, h) : retrodex_picture_initialize(*args)
-						draw.call(self) rescue System.puts("[Retrodex] picture not drawn: #{$!.message}")
+						(draw.arity == 2 ? draw.call(self, name) : draw.call(self)) rescue System.puts("[Retrodex] picture not drawn: #{$!.message}")
 						return
 					end
 				end
@@ -4212,7 +4214,7 @@ module RetrodexReborn
 	end
 
 	module Battle
-		def pbStartBattle(*args, &block)
+		def pbStartBattle(*args, **more, &block)
 			RetrodexReborn.battle_depth(1)
 			super
 		ensure
@@ -4441,7 +4443,7 @@ module RetrodexFireAsh
 				onCTrigger.set(method(:pbOnScreenEnd))
 			end
 
-			def pbOnScreenEnd(scene, *args)
+			def pbOnScreenEnd(scene, *args, **more)
 				Graphics.freeze
 				Graphics.transition(20, "fadetoblack")
 				scene.dispose
@@ -4600,7 +4602,7 @@ module RetrodexUT
 				onCTrigger.set(method(:pbOnScreenEnd))
 			end
 
-			def pbOnScreenEnd(scene, *args)
+			def pbOnScreenEnd(scene, *args, **more)
 				Graphics.freeze
 				Graphics.transition(20, "fadetoblack")
 				scene.dispose
@@ -5138,8 +5140,8 @@ module RetrodexXeno
 		end if defined?(Socket) && Socket.method_defined?(:connect) && !Socket.method_defined?(:retrodex_connect)
 		unless defined?(retrodex_http_request)
 			alias retrodex_http_request pbHttpRequest
-			def pbHttpRequest(*args)
-				retrodex_http_request(*args)
+			def pbHttpRequest(*args, **more)
+				retrodex_http_request(*args, **more)
 			rescue StandardError => e
 				System.puts("[Retrodex] Xenoverse: online request failed (#{e.class}: #{e.message})") rescue nil
 				""
@@ -5363,9 +5365,9 @@ module RetrodexPokeZ
 	end
 
 	module Texts
-		def pbMessageDisplay(msgwindow, message, *rest, &block)
+		def pbMessageDisplay(msgwindow, message, *rest, **more, &block)
 			RetrodexPokeZ::TEXTS.each { |re, to| message = message.gsub(re, RetrodexControls.keys(to)) if message.is_a?(String) && message =~ re }
-			super(msgwindow, message, *rest, &block)
+			super(msgwindow, message, *rest, **more, &block)
 		end
 	end
 
@@ -5614,6 +5616,4172 @@ module RetrodexDesolation
 	end
 end
 # <<< retrodex-desolation
+
+# >>> retrodex-rejuv (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Rejuvenation 14.0 (Reborn's framework, its scripts in Scripts/*.rb
+# and Scripts/Rejuv). Phone buttons like the other games. The PC keys of the
+# game with no phone button of their own: S (Input::Y: registered items, message log,
+# sorting), D (Input::Z: quick save, Field Notes, summary), Shift (running,
+# blessings), M/Tab (turbo).
+module RetrodexRejuv
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma (anche i testi)'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). In lotta: dettagli mossa, Ball'],
+			['Y', 'Turbo. Tienilo premuto: registro dei messaggi'],
+			['L', 'Salvataggio rapido. In lotta: ispeziona i tuoi'],
+			['R', "Strumenti registrati. In lotta: ispeziona l'avversario"],
+			['SELECT', 'Gruppo. In lotta: Note campo, Megaevoluzione, mosse Z'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm (typed text too)'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). Battle: move details, Ball'],
+			['Y', 'Turbo. Hold it: message log'],
+			['L', 'Quick save. In battle: inspect yours'],
+			['R', 'Registered items. In battle: inspect the foe'],
+			['SELECT', 'Group Talk. Battle: Field Notes, Mega Evolution, Z-Moves'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma (textos tambi\u00e9n)"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Combate: detalles, Ball"],
+			['Y', 'Turbo. Mantenlo pulsado: registro de mensajes'],
+			['L', "Guardado r\u00e1pido. En combate: inspecciona los tuyos"],
+			['R', 'Objetos registrados. En combate: inspecciona al rival'],
+			['SELECT', "Grupo. Combate: notas de campo, Megaevoluci\u00f3n, mov. Z"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme (textes aussi)'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Ouvre le menu (START aussi). Combat : d\u00e9tails, Ball"],
+			['Y', 'Turbo. Maintiens-le : journal des messages'],
+			['L', 'Sauvegarde rapide. En combat : inspecte les tiens'],
+			['R', "Objets enregistr\u00e9s. En combat : inspecte l'adversaire"],
+			['SELECT', "Groupe. Combat : notes de terrain, M\u00e9ga, capacit\u00e9s Z"],
+		],
+	}
+	HOLD = 0.5
+	# A key that is never pressed: for functions moved to another button.
+	NONE = :retrodex_none
+
+	SCENE_MAP = [
+		["    # Pause Menu\n    if Input.trigger?(Input::B)\n",
+		 "    # Pause Menu\n    if Input.trigger?(Input::A)\n"],
+		# Input::A: released it switched the automatic run, held it flew. It is
+		# the menu now; flying is in the ready menu (R).
+		["    @smartTravel = false if Input.time?(Input::A) == 0.0 && !Input.release?(Input::A)\n    if Input.time?(Input::A) >= 0.5\n",
+		 "    @smartTravel = false\n    if false\n"],
+		["    elsif Input.release?(Input::A) && !Input.press?(Input::A)\n      if @smartTravel\n",
+		 "    elsif false\n      if @smartTravel\n"],
+		# Quick save on L (was Z released; held, the coordinates).
+		["    @quickSave = false if Input.time?(Input::Z) == 0.0 && !Input.release?(Input::Z)\n    if Input.time?(Input::Z) >= 0.5\n",
+		 "    @quickSave = false\n    if false\n"],
+		["    elsif Input.release?(Input::Z) && !Input.press?(Input::Z)\n      if @quickSave || ",
+		 "    elsif Input.trigger?(Input::L)\n      if @quickSave || "],
+		# Registered items on R; the message log with Y held (or R, or a PC's S).
+		["    @textLog = false if Input.time?(Input::Y) == 0.0 && !Input.release?(Input::Y)\n    if Input.time?(Input::Y) >= 0.5\n",
+		 "    @textLog = false if Input.time?(Input::R) == 0.0 && !Input.release?(Input::R)\n    if Input.time?(Input::R) >= 0.5 || RetrodexRejuv.log_held?\n"],
+		["    elsif Input.release?(Input::Y) && !Input.press?(Input::Y)\n      if @textLog\n",
+		 "    elsif Input.release?(Input::R) && !Input.press?(Input::R)\n      if @textLog\n"],
+	]
+	# Hold B to run (was Shift, which switched the automatic run off).
+	RUN = [
+		["    autorunning = $Settings.autorunning == 0 ? true : false\n", "    autorunning = false\n"],
+		["    if Input.shiftKeyPressed?\n      autorunning = !autorunning\n", "    if Input.press?(Input::B)\n      autorunning = !autorunning\n"],
+	]
+	NOTES_OLD = "      holdZ = false if Input.time?(Input::Z) == 0.0 && !Input.release?(Input::Z)\n      if Input.time?(Input::Z) >= 0.5\n"
+	NOTES_OLD2 = "      elsif Input.release?(Input::Z) && !Input.press?(Input::Z)\n        if holdZ\n"
+	# What to do: Field Notes (held: Rift Notes) on SELECT. Choosing a move,
+	# SELECT is Mega Evolution: the notes are one B away.
+	NOTES = [
+		[NOTES_OLD, NOTES_OLD.gsub('Input::Z', 'Input::X')],
+		[NOTES_OLD2, NOTES_OLD2.gsub('Input::Z', 'Input::X')],
+		[NOTES_OLD, NOTES_OLD.gsub('Input::Z', 'RetrodexRejuv::NONE')],
+		[NOTES_OLD2, NOTES_OLD2.gsub('Input::Z', 'RetrodexRejuv::NONE')],
+	]
+	BATTLE_LOG = [
+		["      elsif Input.trigger?(Input::Y) # Battle log\n        showBattleLog\n",
+		 "      elsif RetrodexRejuv.log? # Battle log\n        showBattleLog\n"],
+		["      elsif Input.trigger?(Input::Y) # Battle log\n        pbDisposeMoveDetails\n",
+		 "      elsif RetrodexRejuv.log? # Battle log\n        pbDisposeMoveDetails\n"],
+		["      if Input.trigger?(Input::Y)\n        showBattleLog(cw)\n", "      if RetrodexRejuv.log?\n        showBattleLog(cw)\n"],
+		["      elsif Input.trigger?(Input::Y)\n        showBattleLog(dw)\n", "      elsif RetrodexRejuv.log?\n        showBattleLog(dw)\n"],
+	]
+	INSPECT = [
+		["    holdZ = false if Input.time?(Input::Z) == 0.0 && !Input.release?(Input::Z)\n    if Input.time?(Input::Z) >= 0.5\n",
+		 "    holdZ = false if Input.time?(Input::X) == 0.0 && !Input.release?(Input::X)\n    if Input.time?(Input::X) >= 0.5\n"],
+		["    elsif Input.release?(Input::Z) && !Input.press?(Input::Z)\n      if holdZ\n",
+		 "    elsif Input.release?(Input::X) && !Input.press?(Input::X)\n      if holdZ\n"],
+		["    elsif Input.trigger?(Input::Y)\n      ret = :BattleLog\n", "    elsif RetrodexRejuv.log?\n      ret = :BattleLog\n"],
+	]
+	# Xen Tower: the blessings were on Shift. X/START where it does not throw a Ball.
+	SHIFT = "    if Input.shiftKeyTriggered? && !Input.isComboKeyPressed?\n"
+	BLESSINGS = [
+		[SHIFT, "    if Input.trigger?(Input::A) || (Input.shiftKeyTriggered? && !Input.isComboKeyPressed?)\n"],
+	]
+	# The log in the four windows with a message.
+	MESSAGES = [
+		["    elsif Input.trigger?(Input::Y)\n      TextLog.show(msgwindow)\n", "    elsif RetrodexRejuv.log?\n      TextLog.show(msgwindow)\n"],
+		["      if Input.trigger?(Input::Y)\n        TextLog.show(msgwindow)\n", "      if RetrodexRejuv.log?\n        TextLog.show(msgwindow)\n"],
+		["      if Input.trigger?(Input::Y)\n        TextLog.show(msgwindow)\n", "      if RetrodexRejuv.log?\n        TextLog.show(msgwindow)\n"],
+		["    if Input.trigger?(Input::Y)\n      TextLog.show(msgwindow)\n", "    if RetrodexRejuv.log?\n      TextLog.show(msgwindow)\n"],
+	]
+	# Bag: Y moves an item (S on a PC); favourites are in the item's menu. In
+	# the pocket sorted by number SELECT goes from names to numbers and back.
+	BAG = [
+		["        sortBy = :name if Input.trigger?(Input::X)\n",
+		 "        sortBy = (numSort && (@retrodex_by_name = !@retrodex_by_name) == false ? :number : :name) if Input.trigger?(Input::X)\n"],
+		["        if Input.trigger?(Input::Z) && itemwindow.index < thispocket.length\n",
+		 "        if Input.trigger?(RetrodexRejuv::NONE) && itemwindow.index < thispocket.length\n"],
+	]
+	# Party: Y is the summary (held: the full one), so S's own use stays on a PC.
+	PARTY = [
+		["        if Input.trigger?(Input::Y) && canswitch == 0 && @activecmd < 6 && !pkmn.isEgg?\n",
+		 "        if RetrodexRejuv.s_key? && canswitch == 0 && @activecmd < 6 && !pkmn.isEgg?\n"],
+	]
+	# The game's own updater unpacks over the game's folder with no copy of the
+	# old files (stopped halfway, the game is broken) and also downloads another
+	# engine. Off, with or without network.
+	UPDATER = [["    return GAME_VERSION != 'dev' && @@server\n", "    return false\n"]]
+	# With a language loaded the game looks for the translation of a missing
+	# text too, and closes: the second page of the quests without a reward.
+	# What is not a text comes back as it is, like in English.
+	TEXT_KEY = [["  def self.stringToKey(str)\n    if str[", "  def self.stringToKey(str)\n    return str unless str.is_a?(String)\n    str = str.dup if str.frozen?\n    if str["]]
+	# Quests: missing data is shown as the game meant ("???", "Never!"), and what
+	# it wrote without looking for a translation is in Italian too.
+	QUEST_WORDS = {
+		'Active' => 'Missioni attive', 'Completed' => 'Missioni completate', 'Expired' => 'Missioni scadute',
+		'ARROWS:' => 'FRECCE:', 'Navigate' => 'Scorri', 'Jump Down/Up' => "Salta gi\u00f9/su", 'New Activity:' => "Novit\u00e0:",
+		'Overview:' => 'Riepilogo:', 'Task:' => 'Compito:', 'Location:' => 'Luogo:', 'Stage %d/%d' => 'Fase %d/%d',
+		'Quest received from:' => 'Affidata da:', 'Quest expiration point:' => 'Scadenza:', 'Never!' => 'Mai!', 'Reward: ' => 'Ricompensa: ',
+		'Quest discovered in:' => 'Scoperta a:', 'Quest discovered on:' => 'Scoperta sul:',
+	}
+	say = ->(word) { "\#{RetrodexRejuv.say('#{word}')}" }
+	# What bosses and trainers say in battle was shown without looking for a
+	# translation: now it is, in the three places that all of it goes through.
+	SPEAK = %w[pbDisplay(msg,\ color:\ nil) pbDisplayPaused(msg,\ color:\ nil) pbDisplayAutoPaused(msg)].map { |d| ["  def #{d}\n", "  def #{d}\n    msg = RetrodexRejuv.speak(msg)\n"] }
+	# Where a Pokemon comes from, when the game gives it words of its own.
+	ORIGIN = [["      mapname = pkmn.obtainText\n", "      mapname = RetrodexRejuv.speak(pkmn.obtainText)\n"],
+		["highlightcolor + pokemon.naturetext + ", "highlightcolor + RetrodexRejuv.speak(pokemon.naturetext) + "]]
+	BOSS = [["  entrytext = boss.entryText\n", "  entrytext = RetrodexRejuv.speak(boss.entryText)\n"]]
+	# Choices written inside a message ("\ch[...]") were shown without looking for
+	# a translation, one by one: some are names of items, places or quests.
+	CHOICES = [["        commands.push(pbCsvField!(cmds))\n", "        commands.push(RetrodexRejuv.choice(pbCsvField!(cmds)))\n"]]
+	CHOICE_IN = %i[ScriptTexts Natures Items ItemPlurals Moves MapNames PlaceNames QuestDataMessages FormNames CurrencyNames TrainerTypes]
+	# Words drawn without looking for a translation.
+	# Achievements: names, what to do, and the words when one is reached.
+	ACHIEVEMENTS = [
+		['Kernel.pbMessage(\\"Achievement', 'Kernel.pbMessage(RetrodexRejuv.reached \\"Achievement'],
+		['LocationWindow.new(\\"Achievement', 'LocationWindow.new(RetrodexRejuv.reached \\"Achievement'],
+	]
+	ACHIEVEMENTS_MORE = <<~'RUBY'
+		# Retrodex: in Italian too.
+		alias retrodex_achievement_text achievementText
+		def achievementText
+			return retrodex_achievement_text unless RetrodexRejuv.italian?
+			$retrodex_achievements ||= retrodex_achievement_text.transform_values { |a|
+				a.merge(name: RetrodexRejuv.speak(a[:name]), description: RetrodexRejuv.speak(a[:description]))
+			}
+		end
+	RUBY
+	REGION = [' if !$cache.town_map[', ' if !@region.include?('].map { |s| ["return @defaultRegionName#{s}", "return RetrodexRejuv.speak(@defaultRegionName)#{s}"] }
+	SAVES = [['["Normal Save", ', '[RetrodexRejuv.speak("Normal Save"), '], ['["Autosave", ', '[RetrodexRejuv.speak("Autosave"), '],
+		['savename + " Auto Save"', 'savename + " " + RetrodexRejuv.speak("Auto Save")']]
+	PURIFY = [['pbConfirm("Would you like to switch sets?")', 'pbConfirm(RetrodexRejuv.speak("Would you like to switch sets?"))'],
+		['pbConfirm("Continue viewing holograms?")', 'pbConfirm(RetrodexRejuv.speak("Continue viewing holograms?"))']]
+	ICE = [['attrname: "Never Melt Ice"', 'attrname: RetrodexRejuv.speak("Never Melt Ice")']]
+	# The patch left these two sentences in English around Italian words.
+	STATS = [['messagetext = _INTL(message, pbThis, statstring, statdirection, harsh)',
+		'messagetext = RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL(message, pbThis, statstring, statdirection, harsh)']]
+	# Slips of the game: a move paid for and a field move from the quick menu
+	# closed it (names of methods that do not exist), a currency stayed in English.
+	READY = [['Kernel.pbConfirmUseHiddenMove(', 'Kernel.pbConfirmUseHiddenMove?(']]
+	TUTOR = [['Kernel.pbConfirMessagem(', 'Kernel.pbConfirmMessage(']]
+	CURRENCY = [['pbGetMessageFromHash(:CurrencyShorthand, ', 'pbGetMessageFromHash(:CurrencyShorthands, ']]
+	QUESTS = [
+		['"<c2=#{col}>#{name}</c2>", base, shadow)', '"<c2=#{col}>#{RetrodexRejuv.one_line(self.contents, name, rect.width - rect.x - 20)}</c2>", base, shadow)'],
+		['_INTL("{1} tasks", @quests_text[@current_quest])', 'RetrodexRejuv.quest_title(@quests_text[@current_quest])'],
+		['_INTL("{1} tasks", @quests_text[@current_quest])', 'RetrodexRejuv.quest_title(@quests_text[@current_quest])'],
+		['>ARROWS:</c2>', ">#{say['ARROWS:']}</c2>"], ['>Navigate</c2>', ">#{say['Navigate']}</c2>"],
+		['>A/S:</c2>', ">\#{RetrodexControls.label('R')}/\#{RetrodexControls.label('L')}:</c2>"], ['>Jump Down/Up</c2>', ">#{say['Jump Down/Up']}</c2>"],
+		['>New Activity:</c2>', ">#{say['New Activity:']}</c2>"], ['>Overview:</c2>', ">#{say['Overview:']}</c2>"],
+		["    questName = $quest_data.getName(quest.id)\n", "    questName = $quest_data.getName(quest.id)\n    RetrodexRejuv.fit_title(@sprites[\"overlay2\"].bitmap, questName, 424)\n"],
+		['if questStageLocation == "nil" ||', 'if questStageLocation.nil? || questStageLocation == "nil" ||'],
+		['>Task:</c2>', ">#{say['Task:']}</c2>"], ['>Location:</c2>', ">#{say['Location:']}</c2>"],
+		['if questGiver == "nil" ||', 'if questGiver.nil? || questGiver == "nil" ||'],
+		['if questReward == "nil" ||', 'if questReward.nil? || questReward == "nil" ||'],
+		['sprintf("Stage %d/%d",', "sprintf(RetrodexRejuv.say('Stage %d/%d'),"],
+		['expiration = "Never!" if expiration == "nil"', "expiration = RetrodexRejuv.say('Never!') if expiration.nil? || expiration == \"nil\""],
+		['>Quest received from:</c2>', ">#{say['Quest received from:']}</c2>"],
+		['>Quest discovered #{loc}:</c2>', ">\#{RetrodexRejuv.say(\"Quest discovered \#{loc}:\")}</c2>"],
+		['>Quest expiration point:</c2>', ">#{say['Quest expiration point:']}</c2>"], ['>Reward: </c2>', ">#{say['Reward: ']}</c2>"],
+	]
+	# "Save Directory" opens the PC's file manager.
+	LOAD = [
+		["    addCommand.call(:SaveDir, _INTL(\"Save Directory\"))\n", ''],
+		["        $Settings.language = pbChooseLanguage\n        saveSettings\n",
+		 "        $Settings.language = pbChooseLanguage\n        RetrodexRejuv.language_chosen\n        saveSettings\n"],
+	]
+	CLIENT = [["  loadSettings\n  Graphics.frameskip", "  loadSettings\n  RetrodexRejuv.first_language\n  Graphics.frameskip"],
+		["  System.set_window_title(GAME_TITLE)\n", "  System.set_window_title(GAME_TITLE)\n  RetrodexRejuv.look_for_settings\n"]]
+	# "Portable Mode" moves the saves into the game's folder: they would seem gone.
+	OPTIONS = [["    unless RTP.isAlwaysPortable # JoiPlay version is always in Portable mode\n", "    if false\n"]]
+	OPTIONS_RUN = [["    optionList.push EnumOption.new(\n      _INTL(\"Autorunning\"),", "    EnumOption.new(\n      _INTL(\"Autorunning\"),"]]
+	OPTIONS_UPDATES = [["    optionList.push EnumOption.new(\n      _INTL(\"Update Prompts\"),", "    EnumOption.new(\n      _INTL(\"Update Prompts\"),"]]
+	CONTROLS = <<~'RUBY'
+		# Retrodex: one page with the phone buttons.
+		class DefaultControlsScene
+			def pbRender; RetrodexRejuv.controls_page; end
+		end
+		def controlsDialogue
+			pbFadeOutIn(99999) { RetrodexRejuv.controls_page }
+		end
+	RUBY
+	PC_CHOICES = ['Keyboard Controls', 'Gamepad Controls', 'No info needed']
+
+	def self.game?
+		File.file?('Scripts/Rejuv/Bootstrap.rb') && File.file?('Scripts/Controls.rb')
+	end
+
+	# Phone Y sends Input::Z. Pressed and let go it is the turbo (Input::E),
+	# held the message log. A menu that asks for the game's Y or Z key (sorting,
+	# moving, summary) has it for that instead: the turbo waits.
+	module Buttons
+		def trigger?(b, *rest)
+			return false if b == NONE
+			return super || RetrodexRejuv.turbo_key?(super(Input::Z, *rest), time?(Input::Z, asked: false), release?(Input::Z, asked: false)) if b == Input::E
+			RetrodexRejuv.asked if b == Input::Z || b == Input::Y
+			super || (b == Input::Y && super(Input::Z, *rest))
+		end
+
+		%i[press? repeat? release?].each do |m|
+			define_method(m) do |b, *rest, asked: true|
+				next false if b == NONE
+				RetrodexRejuv.asked if asked && b == Input::Z
+				super(b, *rest) || (m == :press? && b == Input::X && RetrodexRejuv.duel? && super(Input::C, *rest))
+			end
+		end
+
+		def time?(b, *rest, asked: true)
+			return 0.0 if b == NONE
+			RetrodexRejuv.asked if asked && b == Input::Z
+			super(b, *rest)
+		end
+	end
+	# Sounds that the maps ask for with a name that no file has, while the game has
+	# that sound under a name of today: they were silent.
+	SOUNDS = {
+		'Bad Mood - Hunt Side B_1' => 'Bad Mood - Hunt Side B',
+		'Battle - Griselda ' => 'Battle - Griselda',
+		'Battle - Kneel_1' => 'Battle - Kneel',
+		'Battle - Xen Executives_1' => 'Battle - Xen Executives',
+		'Feeling - Happy' => 'Mood - Happy',
+		'Feeling - Legendary' => 'Mood - Legendary',
+		'Feeling - Rivalry' => 'Mood - Rivalry',
+		'Feeling - Technical' => 'Mood - Technical_1',
+		"Melia's Theme_2" => "Melia's Theme",
+		'Mood - Despair' => 'Feeling - Despair',
+		'Mood - Sadness' => 'Feeling - Sadness',
+		'Mood - Technical' => 'Mood - Technical_1',
+		"Amb - Night Pok\u00e9mon" => 'Amb - Night Pokemon',
+		"Pok\u00e9mon Healing" => 'Pokemon Healing',
+		'569_1Cry' => '569Cry_1',
+		'PRSFX- Power Up Punch2 (2)' => 'PRSFX- Power Up Punch2',
+		'PRSFX- Techno Blast' => 'PRSFX- Techno Blast 1',
+	}
+	%w[130 479 487 598].each { |n| SOUNDS["#{n}Cry_1"] = "#{n}Cry" }
+	%w[736 757 761].each { |n| SOUNDS[n] = "#{n}Cry" }
+	['After You', 'Barrage', 'Belch', 'Copycat', 'Leaf Tornado', 'Memento', 'Natural Gift', 'Precipice Blades'].each { |n| SOUNDS["PRSFX- #{n}"] = "PRSFX- #{n}1" }
+
+	def self.sound(what)
+		name = what.is_a?(String) ? what : (what.name if what.respond_to?(:name))
+		to = SOUNDS[name.dup.force_encoding('UTF-8')] if name.is_a?(String)
+		return what unless to
+		return to.dup if what.is_a?(String)
+		what = what.dup
+		what.name = to.dup
+		what
+	end
+
+	module Sounds
+		%i[bgm_play bgs_play me_play se_play].each do |m|
+			define_method(m) { |what, *rest, **more| super(RetrodexRejuv.sound(what), *rest, **more) }
+		end
+	end
+	GAME_SYSTEM = "\nGame_System.prepend(RetrodexRejuv::Sounds)\n"
+
+	# The duel on the map of the prologue shows an A for its last attack, which is
+	# the A of a keyboard (the game's X): on a phone that is SELECT, and the A of
+	# the phone does it too.
+	DUEL = 1793
+	def self.duel?
+		!$RETRODEX_DESKTOP && $game_switches && $game_switches[DUEL] ? true : false
+	end
+	RAW = %i[trigger? time?].map { |n| [n, Input.method(n)] }.to_h
+
+	# The game is being played in the Italian of a patch (not the app's language).
+	def self.italian?
+		LANGUAGES.keys[$Settings.language || 0] =~ /\Aital/i ? true : false
+	rescue StandardError
+		false
+	end
+
+	# The help of a text to type has room for two lines: the patch's has three.
+	TYPE_HELP = /\AInserisci il testo con la tastiera\.\s+Premi ESC per annullare, o ENTER per confermare\.\z/
+	def self.in_two_lines(text)
+		text.is_a?(String) && text.match?(TYPE_HELP) ? "Scrivi con la tastiera. INVIO per\nconfermare, ESC per annullare." : text
+	rescue ArgumentError, EncodingError
+		text
+	end
+
+	def self.say(word)
+		italian? ? QUEST_WORDS.fetch(word, word) : word
+	end
+
+	# The same words for "Attacco" and "Difesa", one or more of them.
+	def self.stat_change(who, stats, drop, much, count)
+		return unless italian?
+		verb = drop ? %w[diminuisce diminuiscono] : %w[aumenta aumentano]
+		"#{who}: #{stats} #{verb[count > 1 ? 1 : 0]}#{['', ' di molto', ' moltissimo'][much - 1]}!"
+	end
+
+	# A title longer than its row went on over the next one: thinner letters
+	# first, then smaller ones, until it is one line.
+	def self.one_line(bitmap, name, width)
+		wide = ->(t) { (getFormattedText(bitmap, 0, 0, 4000, -1, t, 32).map { |c| c[1] + c[3] }.max || 0) > width }
+		return name unless wide[name]
+		name = name.sub(/\A<b>(.*)<\/b>\z/m, '\1')
+		size = bitmap.font.size
+		small = name
+		small = "<fs=#{size -= 1}>#{name}</fs>" while size > 16 && wide[small]
+		small
+	rescue StandardError
+		name
+	end
+
+	# The same on the page of a quest, where the page marks are on the right.
+	def self.fit_title(bitmap, name, width)
+		@title_size ||= bitmap.font.size
+		size = bitmap.font.size = @title_size
+		bitmap.font.size = (size -= 1) while size > 16 && bitmap.text_size(name).width > width
+	end
+
+	def self.speak(text)
+		text.is_a?(String) && !text.empty? && italian? ? MessageTypes.getFromHash(:ScriptTexts, text) : text
+	rescue StandardError
+		text
+	end
+
+	# "Achievement ...!", its name and level, the points: line by line.
+	def self.reached(text)
+		return text unless italian?
+		text.split("\n").map { |line|
+			line =~ /\A(.*)( \(Level \d+\)|: \d+)\z/ ? speak($1) + $2.sub('Level', 'Livello') : speak(line)
+		}.join("\n")
+	end
+
+	# A choice: what follows the name (a level, a price) stays, translated apart.
+	def self.choice(text)
+		return text unless text.is_a?(String) && italian?
+		name, count, level = text.strip.match(/\A(.*?)( \((?:x[\d?]+|\d+k?)\))?(?:\s*\|\s*Rec Lv\.\s*(\d+))?\z/m).captures
+		found = nil
+		RetrodexRejuvWords.off { CHOICE_IN.find { |type| (found = MessageTypes.getFromHash(type, name)) != name } }
+		found = speak(name) if found.nil? || found == name
+		"#{found}#{count}#{" | Liv. cons. #{level}" if level}"
+	rescue StandardError
+		text
+	end
+
+	def self.quest_title(kind)
+		italian? ? QUEST_WORDS.fetch(kind, kind) : _INTL("{1} tasks", kind)
+	end
+
+	def self.asked
+		@asked = 2
+	end
+
+	# Called by the game once a frame, in its Input.update.
+	def self.turbo_key?(pressed, time, released)
+		menu = @asked.to_i > 0
+		@asked = @asked.to_i - 1
+		@hold = false
+		if pressed
+			@since = 0
+			@used = menu
+		elsif time > 0
+			@since = time
+			@used = true if menu
+			@hold = !@used && time >= HOLD
+			@used = true if @hold
+		end
+		tap = released && !@used && !menu
+		@used = true if released
+		tap
+	end
+
+	# The game's S key itself (a PC's keyboard).
+	def self.s_key?
+		RAW[:trigger?].call(Input::Y)
+	end
+
+	# Message log: phone Y held, or S.
+	def self.log?
+		s_key? || (@hold && !(@hold = false))
+	end
+
+	def self.log_held?
+		(@hold && !(@hold = false)) || RAW[:time?].call(Input::Y) >= HOLD
+	end
+
+	def self.controls_page
+		viewport = Viewport.new(0, 0, Graphics.width, Graphics.height)
+		viewport.z = 99999
+		sprite = Sprite.new(viewport)
+		sprite.bitmap = Bitmap.new(512, 384)
+		RetrodexControls.draw_page(sprite.bitmap, RetrodexControls.pick(ROWS), :back)
+		sprite.x = (Graphics.width - 512) / 2
+		sprite.y = (Graphics.height - 384) / 2
+		loop do
+			Graphics.update
+			Input.update
+			break if Input.trigger?(Input::B) || Input.trigger?(Input::C)
+		end
+		Input.update
+		sprite.bitmap.dispose
+		sprite.dispose
+		viewport.dispose
+	end
+
+	# The Italian patch adds its language next to English, and the game starts
+	# in English until the title menu's Language. Who has no saved game and never
+	# chose a language starts in Italian; a choice, or a game already begun here,
+	# is never touched. A saved game without the settings beside it was brought
+	# from elsewhere (the save of the PC game, another device): Italian too.
+	def self.first_language
+		return if $Unidata[:retrodex_language] || LANGUAGES.length < 2
+		index = LANGUAGES.keys.index { |name| name =~ /\Aital/i }
+		return unless index
+		if @no_settings || Dir.children(RTP.getSaveFolder).none? { |f| f =~ /\AGame(_\d+)?\.rxdata\z/i }
+			$Settings.language = index
+			saveSettings
+			RetrodexSource.log('Rejuvenation: first start in Italian')
+		end
+		language_chosen
+	rescue StandardError => e
+		RetrodexSource.log("Rejuvenation: language not set: #{e.class}: #{e.message}")
+	end
+
+	# Before the game writes its first settings.
+	def self.look_for_settings
+		@no_settings = !File.exist?(RTP.getSaveFileName('Settings.dat'))
+	rescue StandardError
+		@no_settings = false
+	end
+
+	def self.language_chosen
+		$Unidata[:retrodex_language] = true
+		saveClientData
+	end
+
+	# Data/Map001.rxdata, event 1: "Keyboard Controls / Gamepad Controls / No
+	# info needed" becomes "Phone controls / No info needed".
+	def self.fix_intro(map)
+		list = map.events[1].pages[0].list
+		i = list.index { |c| c.code == 102 && c.parameters[0] == PC_CHOICES }
+		return false unless i
+		pad = (i...list.length).find { |k| list[k].code == 402 && list[k].indent == list[i].indent && list[k].parameters[0] == 1 }
+		none = (i...list.length).find { |k| list[k].code == 402 && list[k].indent == list[i].indent && list[k].parameters[0] == 2 }
+		return false unless pad && none && pad < none
+		list[i].parameters = [[RetrodexControls.pick(RetrodexReborn::CHOICE), PC_CHOICES[2]], 2]
+		list[none].parameters = [1, PC_CHOICES[2]]
+		list.slice!(pad...none)
+		true
+	rescue NoMethodError
+		false
+	end
+
+	# Data/Map535.rxdata: a number written 08 (not a number in Ruby) stopped the
+	# dive back up.
+	def self.fix_octal(map)
+		count = 0
+		RetrodexSource.each_list(map) do |list|
+			list.each do |c|
+				next unless c.code == 355 && c.parameters[0] =~ /\ApbTransferUnderwater\(\d+,\d+,0\d\)/
+				c.parameters[0] = c.parameters[0].sub(/,0(\d\))/, ',\1')
+				count += 1
+			end
+		end
+		count
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		{
+			'Updater.rb' => [['no update of its own', UPDATER]],
+			'PBIntl.rb' => [['no translation of a missing text', TEXT_KEY]],
+			'UI.rb' => [['quests', QUESTS]],
+			'Summary.rb' => [['words about a Pokemon', ORIGIN]],
+			'PurifyChamber.rb' => [['words', PURIFY]],
+			'MoveTutor.rb' => [['a move to pay for', TUTOR]],
+			'DataObjects.rb' => [['name of a currency', CURRENCY]],
+			'Battle.rb' => [['words of trainers and bosses', SPEAK]],
+			'PokemonBossBattle.rb' => [['words of a boss at the start', BOSS]],
+			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
+			'Walk_Run.rb' => [['hold B to run', RUN]],
+			'Overrides.rb' => [['hold B to run (speed)', RUN]],
+			'Battle_Scene.rb' => [['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
+			'Battle_Inspect.rb' => [['Field Notes on SELECT, log with Y held (inspect)', INSPECT]],
+			'BlessingsOverlay.rb' => [['blessings on X/START in battle', BLESSINGS]],
+			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
+			'Bag.rb' => [['Y moves, SELECT sorts', BAG]],
+			'Party.rb' => [['Y summary', PARTY]],
+			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
+			'Battler.rb' => [['name of an ice', ICE]],
+			'Battle_Effects.rb' => [['a stat that goes up or down', STATS]],
+			'Achievements.rb' => [['words of the achievements', ACHIEVEMENTS, ACHIEVEMENTS_MORE]],
+			'RegionMap.rb' => [['name of the region', REGION]],
+			'ReadyMenu.rb' => [['a field move from the quick menu', READY]],
+			'ClientData.rb' => [['language at the first start', CLIENT]],
+			'Options.rb' => [['no Portable Mode', OPTIONS], ['no Autorunning', OPTIONS_RUN], ['no Update Prompts', OPTIONS_UPDATES]],
+		}.each { |file, groups| groups.each { |what, changes, more| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes, more) } }
+		RetrodexSource.patch_file('Controls.rb', 'Rejuvenation: phone controls page', [], CONTROLS)
+		RetrodexSource.patch_file('Game_System.rb', 'Rejuvenation: sounds that changed name', [], GAME_SYSTEM)
+		RetrodexSource.on_load_data(/Map001\.rxdata\z/i) do |map|
+			RetrodexSource.log(fix_intro(map) ? 'Rejuvenation: opening choice is now Phone controls' : 'Rejuvenation: opening choice differs, left as it is')
+		end
+		RetrodexSource.on_load_data(/Map535\.rxdata\z/i) { |map| fix_octal(map) }
+		RetrodexRejuvArt.run
+		RetrodexRejuvBars.run
+		RetrodexRejuvTitles.run
+		RetrodexRejuvPages.run
+		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : in_two_lines(text) }
+		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
+	rescue Exception => e
+		RetrodexSource.log("Rejuvenation controls not set: #{e.class}: #{e.message}")
+	end
+end
+# The pictures of Rejuvenation that have words in them, in Italian (only with the
+# Italian patch): the player's own picture, with the words painted over by the
+# pixels around them and written again. A picture that is not the one we know
+# (LOOK: the brightness of some of its pixels) is left as it is.
+module RetrodexRejuvArt
+	PAPER = Color.new(255, 255, 255)
+	SKY = Color.new(74, 168, 232)
+	ORANGE = Color.new(255, 145, 77)
+	LIME = Color.new(206, 252, 130)
+	AQUA = Color.new(140, 238, 234)
+	DIM_BLUE = Color.new(8, 20, 62)
+	DIM_RED = Color.new(48, 16, 16)
+	SHADE = Color.new(0, 0, 0, 110)
+	GRID = [16, 12].freeze
+	LOOK = {
+		'karrinadecision_1' => '00000000000000000000000000000000000606604b60e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'karrinadecision_2' => '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060ee0e000e600000000000000000000000000000000000000000000000000',
+		'rylanddecision_1' => '0000000000000000000989010eb04000eeeeeeeeeeeeeeee000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'rylanddecision_2' => '000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'rylanddecision_3' => '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004045400e4204b0eeeeeeeeeeeeeeee0000000000000000',
+		'v10choice' => '147144034a80aa03cc517a220baa6a04146036013de88a0578742f220f998aa00077444005e714567a608244e539366023279912501606462222fe640643333625283785306033e12222b282562233334445825634133333ffff8feafff9ff3f',
+		'v14choice_1' => '8abccddddddccba8bcd44ee5eeeeedc365a7aa5b75a5aa592aa47ac52aa37ac535a3365a35a3355abca9baccabedd3babbb78fbca8e87fffddcccadedd144acdedeeeefefeeeeefd78eeee8989eeee88bccdddddddddddcb34b77a6645b77954',
+		'v14choice2_1' => '0000000000000000000000000000000000000000000000000c4000d000f0ff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'pathways_2' => '00000000000000000fe9f0ffff0fffe00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'questcomplete_2' => '0000000000000000000000000000000000000000000000000000000000000000000000000000000000080006000b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'v13monitor3' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999999999c9ccc99c9c9994444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor4' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999999999c9ccc99c9c9994444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor5' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999949999c9ccc99c9c9494444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor6' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999999999c9ccc99c9c9994444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor7' => '44444444444444444444444444444444444444444444444444444444444444444444444444444444999999c9c99c9999999999999999999999999999999999994444444444444444444499944999444444444444444444449999999999999999',
+		'v13monitor8' => '444444444444444444444444444444444444444444444444444994444444444444444444444444444444444444444444444444444444444449999444944494444449944944444444494949444449944449994944994444449999999999999999',
+		'battle/battlecommandbuttons' => '6650ff66761411674006ff0491f41ff977476776f775177f6646666677766777000000007ff66ff700000000f00ff00f000000000aa00aa034433433a33aa33a434444334344443434000043533553355430f44346551564ec00edce43000034',
+		'battle/battlemegaevo' => '00000000000000000072755bb5502000000557c7c195300009739f71f11333300777b4b11c7a7700072775111557120000000000000000000660aaabbc84060050bca8c7b188c550668881764c988566b9bbb9b33db9bbb607777c911ac77740',
+		'battle/battlezmove' => '00000000000000000072755bb55020000005579dd795300009739fd1f11333300777b791197a7700072775757757120000000000000000000990c99ccb890900609bc88cc889b660998886ccc6688699cb99779cc77799c90666694766966650',
+		'difficulty_1' => '000000000000000000000000000000000000000000000000111122222222111111233333233321111112344444432111411112122121111111233444444332111123111241113211111111111111121122222222222222220000000000000000',
+		'difficulty_2' => '000000000000000000000000000000000000000000000000134649998896643113dafb9a889885311357899999987531411112122121111111233444444332111123111241113211111111111111121122222222222222220000000000000000',
+		'difficulty_3' => '00000000000000000000000000000000000000000000000011112222222211111123333323332111111234444443211141111212212111111346e699898f6431235678f99987653224d678869a78854222222222222222220000000000000000',
+		'contentwarning' => '0000990099090000000000999309000000c000111160c000111123333332111111231555ff51371122345c77776653215358787777765432234567777763543212e3af11f254f3d1100222111112221122222222222222220000000000000000',
+	}.freeze
+
+	# How bright some pixels are, 0 to f (0 where there is nothing).
+	def self.look(b)
+		GRID[1].times.map do |j|
+			GRID[0].times.map do |i|
+				c = b.get_pixel(b.width * (2 * i + 1) / (2 * GRID[0]), b.height * (2 * j + 1) / (2 * GRID[1]))
+				((c.red + c.green + c.blue) / 48 * c.alpha / 255).to_i.clamp(0, 15).to_s(16)
+			end.join
+		end.join
+	end
+
+	def self.known?(b, name)
+		seen = look(b)
+		seen.length == LOOK[name].to_s.length && seen.each_char.zip(LOOK[name].each_char).count { |a, z| (a.hex - z.hex).abs > 1 } <= 3
+	end
+
+	def self.draw(b, name)
+		return unless (name =~ /mega|zmove/ ? !RetrodexControls.keyboard? : RetrodexRejuv.italian?)
+		return unless known?(b, name)
+		DRAW[name].call(b)
+	end
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\\\', '/')) }
+	end
+
+	# The rows above and below the words, one fading into the other.
+	def self.cover(b, x, y, w, h)
+		above = Bitmap.new(w, 1)
+		below = Bitmap.new(w, 1)
+		above.blt(0, 0, b, Rect.new(x, y - 1, w, 1))
+		below.blt(0, 0, b, Rect.new(x, y + h, w, 1))
+		h.times do |i|
+			b.blt(x, y + i, above, above.rect)
+			b.blt(x, y + i, below, below.rect, 255 * (i + 1) / (h + 1))
+		end
+		above.dispose
+		below.dispose
+	end
+
+	# Lines of words, with clean rows of the picture between them.
+	def self.wipe(b, x, w, *rows)
+		rows.each_cons(2) { |a, z| cover(b, x, a + 1, w, z - a - 1) }
+	end
+
+	# Words in the engine's own letters, narrowed and thickened like the ones of
+	# the game's pictures: drawn twice as big, then reduced. Middle at cx, cy.
+	def self.sign(b, str, cx, cy, size, color, max: 480, shade: SHADE, narrow: 0.86, align: 1)
+		big = Bitmap.new(8, 8)
+		big.font.name = 'Arial'
+		big.font.bold = false
+		big.font.size = size * 2
+		wide = big.text_size(str).width + 12
+		font = big.font.dup
+		big.dispose
+		tall = size * 3
+		w = (wide / 2.0 * narrow).ceil
+		w = max if w > max
+		big = Bitmap.new(wide, tall)
+		big.font = font
+		clear = color.dup
+		clear.alpha = 0
+		big.fill_rect(big.rect, clear)
+		ink = ->(c, dx, dy) { big.font.color = c; [0, 1, 2].each { |k| big.draw_text(4 + k + dx, dy, wide, tall, str) } }
+		x = align == 0 ? cx : cx - w / 2
+		to = Rect.new(x, cy - tall / 4 + size / 8, w, tall / 2)
+		if shade
+			ink[shade, 1, 3]
+			b.stretch_blt(to, big, big.rect)
+			big.fill_rect(big.rect, clear)
+		end
+		ink[color, 0, 0]
+		b.stretch_blt(to, big, big.rect)
+		big.dispose
+	end
+
+	# A line in the game's letters, in pieces of different colours.
+	def self.line(b, pieces, cx, y, size, max: 480, shade: SHADE, bottom: 1000)
+		b.font.name = 'PokemonEmerald'
+		b.font.bold = false
+		b.font.size = size
+		all = pieces.map(&:first).join
+		b.font.size = (size -= 1) while size > 16 && b.text_size(all).width > max
+		x = cx - b.text_size(all).width / 2
+		done = +''
+		pieces.each do |str, color|
+			left = x + b.text_size(done).width
+			wide = b.text_size(str).width + 8
+			[[shade, size / 20, size / 12], [color, 0, 0]].each do |ink, dx, dy|
+				next unless ink
+				word = Bitmap.new(wide, 48)
+				word.font = b.font
+				word.font.color = ink
+				word.draw_text(0, 0, wide, 48, str)
+				b.blt(left + dx, y + dy, word, Rect.new(0, 0, wide, [48, bottom - y - dy].min))
+				word.dispose
+			end
+			done << str
+		end
+	end
+
+	def self.difficulty(b, chosen)
+		cover(b, 18, 16, 476, 38)
+		sign(b, "SCEGLI LA DIFFICOLT\u00c0.", 256, 34, 30, PAPER, max: 460)
+		if chosen == 2
+			cover(b, 30, 90, 452, 112)
+			sign(b, "MODALIT\u00c0 STORIA", 256, 110, 38, PAPER)
+			line(b, [["Per chi vuole godersi la storia senza troppe", PAPER]], 256, 126, 27, max: 440)
+			line(b, [["difficolt\u00e0. ", PAPER], ["Squadre pi\u00f9 facili ed effetti", LIME]], 256, 149, 27, max: 440)
+			line(b, [["dei Campi di Lotta dimezzati.", LIME]], 256, 172, 27, max: 440)
+		else
+			cover(b, 140, 128, 232, 44)
+			sign(b, "MODALIT\u00c0 STORIA", 256, 149, 31, DIM_BLUE, shade: nil)
+		end
+		if chosen == 3
+			wipe(b, 40, 432, 223, 265, 292, 313)
+			sign(b, "MODALIT\u00c0 CLASSICA", 256, 246, 38, PAPER)
+			line(b, [["L'esperienza originale di Rejuvenation!", PAPER]], 256, 263, 27, max: 440)
+			line(b, [["Squadre ed effetti dei Campi di Lotta", AQUA]], 256, 284, 27, max: 440)
+			line(b, [["a piena potenza.", AQUA]], 256, 304, 27, max: 440)
+		else
+			cover(b, 130, 243, 252, 38)
+			sign(b, "MODALIT\u00c0 CLASSICA", 256, 263, 31, DIM_RED, shade: nil)
+		end
+	end
+
+	def self.warning(b)
+		cover(b, 130, 10, 252, 48)
+		sign(b, 'ATTENZIONE!', 256, 34, 42, ORANGE)
+		cover(b, 70, 76, 372, 32)
+		sign(b, 'Questo gioco contiene:', 256, 90, 24, PAPER)
+		wipe(b, 60, 156, 131, 147, 166, 186, 203, 224)
+		sign(b, 'SPESSO:', 139, 139, 16, ORANGE)
+		['Umorismo per adulti', 'Linguaggio forte', 'Scherzi e dispetti', 'Orrore psicologico'].each_with_index { |s, i| sign(b, s, 139, 157 + 18 * i, 15, PAPER, max: 170) }
+		wipe(b, 250, 208, 120, 134, 155, 172, 189, 208, 228, 247)
+		sign(b, 'RARAMENTE:', 353, 127, 16, SKY)
+		['Lampi di luce/vista affaticata', 'Suoni e movimenti improvvisi', 'Violenza lieve', 'Sangue animato', 'Riferimenti a droghe', "Irrealt\u00e0"].each_with_index { |s, i| sign(b, s, 353, 145 + 18 * i, 15, PAPER, max: 236) }
+		wipe(b, 30, 452, 257, 283, 313, 337)
+		['Tienine conto se sei sensibile a uno di questi', "argomenti o se ti turbi facilmente. Si consiglia", "la visione a un pubblico consapevole."].each_with_index { |s, i| sign(b, s, 256, 269 + 27 * i, 22, PAPER, max: 452) }
+	end
+
+	# A choice on a picture that has nothing else but a line under it.
+	def self.choice(b, str, y, h, size)
+		b.fill_rect(0, y, 512, h, Color.new(0, 0, 0, 0))
+		line(b, [[str, Color.new(232, 232, 232)]], 256, y + h / 2 - 24, size, max: 480, shade: Color.new(144, 141, 146), bottom: y + h)
+	end
+
+	GREY = Color.new(148, 148, 148)
+	PALE = Color.new(201, 201, 201)
+
+	# The marks beside the chosen line (star and bar) stay where they are.
+	def self.monitor(b)
+		[[138, 46, 232, 38, 'Analizza paziente', 264], [84, 170, 362, 47, 'Invia la cura', 356], [104, 297, 306, 45, "Drena l'Archetipo", 302]].each do |x, y, w, h, str, max|
+			b.fill_rect(x, y, w, h, GREY)
+			line(b, [[str, PALE]], 256, y + h / 2 - 25, 44, max: max, shade: nil)
+		end
+	end
+
+	def self.drain(b)
+		b.fill_rect(0, 152, 512, 84, GREY)
+		line(b, [["DRENARE L'ARCHETIPO?", PALE]], 256, 146, 44, max: 460, shade: nil)
+		line(b, [["[L'effetto dell'Archetipo non sar\u00e0 rimosso.]", PALE]], 256, 190, 27, max: 480, shade: nil)
+		[[124, 'Conferma', 172], [286, 'Annulla', 335]].each do |x, str, cx|
+			b.fill_rect(x, 278, 98, 34, GREY)
+			line(b, [[str, PALE]], cx, 277, 27, max: 98, shade: nil)
+		end
+	end
+
+	def self.patient(b)
+		['Paziente n. 073', 'Genere: Femmina', "Et\u00e0 esistenziale: 75", "Et\u00e0 effettiva: 18", "Stato dell'anima: ERRORE",
+		 "Lettura dell'Archetipo: ERRORE", 'Diagnosi: Sindrome della Genesi rilevata.', "La paziente \u00e8 asintomatica.",
+		 "Cedimento fisico rilevato in pi\u00f9 zone.", 'Recarsi subito nella capsula di cura.'].zip([22, 50, 76, 102, 146, 178, 224, 256, 288, 320]) do |str, y|
+			cover(b, 16, y, 474, 22)
+			b.font.name = 'PokemonEmerald'
+			b.font.size = 27
+			b.font.color = GREY
+			b.draw_text(20, y - 9, 470, 48, str)
+		end
+	end
+
+	# The letters of the battle buttons, in squares of two pixels.
+	LETTERS = {
+		'A' => %w[.##. #..# #..# #### #..# #..# #..# #..#], 'B' => %w[###. #..# #..# ###. #..# #..# #..# ###.],
+		'D' => %w[###. #..# #..# #..# #..# #..# #..# ###.], 'P' => %w[###. #..# #..# ###. #... #... #... #...],
+		'.' => %w[. . . . . . . #], 'Q' => %w[.##. #..# #..# #..# #..# #..# #.## .###], 'V' => %w[#..# #..# #..# #..# #..# #..# .##. .##.], 'C' => %w[.##. #..# #... #... #... #... #..# .##.],
+		'E' => %w[#### #... #... ###. #... #... #... ####], 'F' => %w[#### #... #... ###. #... #... #... #...],
+		'G' => %w[.##. #..# #... #... #.## #..# #..# .##.], 'H' => %w[#..# #..# #..# #### #..# #..# #..# #..#],
+		'I' => %w[### .#. .#. .#. .#. .#. .#. ###], 'L' => %w[#... #... #... #... #... #... #... ####],
+		'M' => %w[#...# ##.## ##.## #.#.# #.#.# #...# #...# #...#], 'N' => %w[#..# ##.# ##.# ##.# #.## #.## #.## #..#],
+		'O' => %w[.##. #..# #..# #..# #..# #..# #..# .##.], 'R' => %w[###. #..# #..# ###. #.#. #..# #..# #..#],
+		'S' => %w[.### #... #... .##. ...# ...# ...# ###.], 'T' => %w[### .#. .#. .#. .#. .#. .#. .#.],
+		'U' => %w[#..# #..# #..# #..# #..# #..# #..# .##.], 'Z' => %w[#### ...# ..#. ..#. .#.. .#.. #... ####],
+	}.freeze
+
+	def self.squares(b, str, cx, y, ink, edge)
+		x = cx - (str.chars.sum { |c| LETTERS[c][0].length + 2 } - 2)
+		spots = []
+		str.each_char do |c|
+			LETTERS[c].each_with_index { |row, j| row.each_char.with_index { |p, i| spots << [x + i * 2, y + j * 2] if p == '#' } }
+			x += (LETTERS[c][0].length + 2) * 2
+		end
+		spots.each { |a, o| b.fill_rect(a - 2, o - 2, 6, 6, edge) }
+		spots.each { |a, o| b.fill_rect(a, o, 2, 2, ink) }
+	end
+
+	# Row of the picture => word, and how wide the word that was there is.
+	COMMANDS = { 0 => ['LOTTA', 64], 2 => ['ZAINO', 44], 3 => ['FUGA', 44], 4 => ['CHIAMA', 60], 6 => ['ROCCIA', 60],
+		7 => ['ESCA', 56], 9 => ['FUGA', 44], 10 => ['ALLEATI', 84] }.freeze
+
+	def self.commands(b)
+		COMMANDS.each do |row, (str, w)|
+			[[62, 16, Color.new(0, 0, 0)], [192, 12, Color.new(75, 4, 2)]].each do |cx, y, edge|
+				y = 16 if row == 10
+				edge = Color.new(24, 24, 32) if row == 10
+				cover(b, cx - w / 2 - 2, row * 46 + y - 3, w + 4, row == 10 ? 26 : 22)
+				squares(b, str, cx, row * 46 + y, PAPER, edge)
+			end
+		end
+	end
+
+	DRAW = {
+		'karrinadecision_1' => ->(b) { choice(b, 'Ferma Karrina', 54, 40, 44) },
+		'karrinadecision_2' => ->(b) { choice(b, 'Lascia attaccare Karrina', 246, 40, 44) },
+		'rylanddecision_1' => ->(b) { choice(b, 'Sacrificali tutti', 32, 46, 44) },
+		'rylanddecision_2' => ->(b) { choice(b, 'Salva Ryland', 166, 46, 44) },
+		'rylanddecision_3' => ->(b) { choice(b, 'Aspetta una telefonata', 290, 42, 44) },
+		'v10choice' => lambda { |b|
+			cover(b, 0, 344, 242, 29)
+			sign(b, 'Abbandonali', 121, 357, 31, PAPER, max: 232, shade: Color.new(0, 0, 0))
+			cover(b, 264, 344, 246, 29)
+			sign(b, 'Consegnalo', 387, 357, 31, PAPER, max: 240, shade: Color.new(0, 0, 0))
+		},
+		'v14choice_1' => lambda { |b|
+			clean = Bitmap.new('Graphics/Pictures/v14Choice')
+			b.blt(0, 150, clean, Rect.new(0, 150, 512, 90))
+			clean.dispose
+			sign(b, 'Lascia fare', 124, 192, 48, PAPER, max: 232, shade: Color.new(0, 0, 0, 160))
+			sign(b, 'Intercetta', 388, 192, 48, PAPER, max: 232, shade: Color.new(0, 0, 0, 160))
+		},
+		'v14choice2_1' => lambda { |b|
+			b.clear
+			sign(b, 'ARRENDITI', 125, 108, 34, PAPER, max: 220, shade: Color.new(0, 0, 0, 160))
+			sign(b, 'REAGISCI', 385, 108, 34, PAPER, max: 220, shade: Color.new(0, 0, 0, 160))
+		},
+		'pathways_2' => lambda { |b|
+			b.clear
+			[98, 258, 418].each_with_index { |x, i| sign(b, "Via #{i + 1}", x, 44, 30, PAPER, shade: Color.new(0, 0, 0, 160)) }
+		},
+		'questcomplete_2' => ->(b) { b.clear; sign(b, 'Missione completata!', 256, 166, 40, PAPER, max: 480) },
+		'v13monitor3' => ->(b) { monitor(b) },
+		'v13monitor4' => ->(b) { monitor(b) },
+		'v13monitor5' => ->(b) { monitor(b) },
+		'v13monitor6' => ->(b) { monitor(b) },
+		'v13monitor7' => ->(b) { drain(b) },
+		'v13monitor8' => ->(b) { patient(b) },
+		'battle/battlecommandbuttons' => ->(b) { commands(b) },
+		# The button of the phone in place of the key, in any language.
+		'battle/battlemegaevo' => ->(b) { RetrodexControls.pill(b, 26, 14, 44, 20, 'SELECT', 'SEL') },
+		'battle/battlezmove' => ->(b) { RetrodexControls.pill(b, 26, 14, 44, 20, 'SELECT', 'SEL') },
+		'difficulty_1' => ->(b) { difficulty(b, 1) },
+		'difficulty_2' => ->(b) { difficulty(b, 2) },
+		'difficulty_3' => ->(b) { difficulty(b, 3) },
+		'contentwarning' => ->(b) { warning(b) },
+	}.freeze
+	PICTURES = %r{\AGraphics[/\\]Pictures[/\\](#{DRAW.keys.join('|')})(?:\.png)?\z}i
+end
+
+# Pokemon Rejuvenation: the words in the bars, types and statuses of the menus,
+# all made of squares of two pixels. A word is touched only when it is seen
+# where it was in the game's own pictures.
+module RetrodexRejuvBars
+	# Rows of a letter, one figure each in base 32; the first one is its width.
+	BAR = { 'A' => '4f9f99', 'B' => '4e9e9e', 'C' => '4f888f', 'D' => '4e999e', 'E' => '4f8e8f', 'G' => '4f8b9f', 'I' => '111111', 'L' => '48888f',
+		'M' => '5rllhh', 'N' => '5hpljh', 'O' => '4f999f', 'P' => '4f9f88', 'R' => '4f9ea9', 'S' => '4f8f1f', 'T' => '5v4444', 'X' => '5ha4ah' }.freeze
+	TINY = { 'A' => '3755755', 'B' => '3656556', 'C' => '3744447', 'D' => '3655556', 'E' => '3744647', 'F' => '3744644', 'G' => '3744557', 'H' => '3555755',
+		'I' => '1111111', 'L' => '3444447', 'M' => '3577555', 'N' => '3755555', 'O' => '3755557', 'P' => '3755744', 'Q' => '3755571', 'R' => '3755665', 'S' => '3744316',
+		'T' => '3722222', 'U' => '3555557', 'V' => '3555552', 'X' => '3552255', 'Y' => '3555222', 'Z' => '3711247', ':' => '1010010', '.' => '1000001', '-' => '3000700',
+		'/' => '3112244', ' ' => '1000000' }.freeze
+	WHITE = Color.new(248, 248, 248)
+	DARK = Color.new(61, 23, 25)
+	EXIT = ['#####.#...#.#.#####', '#......#.#..#...#..'].freeze
+	BACK = ['#####...####...#####.##..##', '######.######.######.##.###'].freeze
+	HP = ['#..#.###.', '####.#..#', '#..#.####', '#..#.#...'].freeze
+	QUEUE = ['#####', '#...#', '#...#'].freeze
+	TYPES = { 'normal' => 'NORMALE', 'fighting' => 'LOTTA', 'flying' => 'VOLANTE', 'poison' => 'VELENO', 'ground' => 'TERRA', 'rock' => 'ROCCIA',
+		'bug' => 'COLEOTT.', 'ghost' => 'SPETTRO', 'steel' => 'ACCIAIO', 'fire' => 'FUOCO', 'water' => 'ACQUA', 'grass' => 'ERBA', 'electric' => 'ELETTRO',
+		'psychic' => 'PSICO', 'ice' => 'GHIACCIO', 'dragon' => 'DRAGO', 'dark' => 'BUIO', 'fairy' => 'FOLLETTO', 'shadow' => 'OMBRA' }.freeze
+	SHORT = { 'ELETTRO' => 'ELETT.', 'SPETTRO' => 'SPETT.', 'GHIACCIO' => 'GHIACC.', 'FOLLETTO' => 'FOLL.' }.freeze
+	STATUSES = { 'burn' => 'SCT', 'fainted' => 'ESA', 'frozen' => 'CGL', 'poison' => 'AVV', 'sleep' => 'SON' }.freeze
+	# The words that were on each of them (see mask).
+	SEEN = {
+		'icons/typebug' => 'qor6oi', 'icons/typedark' => '1bqgbt8', 'icons/typedragon' => 'mba0er', 'icons/typeelectric' => 'udo0rp', 'icons/typefairy' => 'is6qg5',
+		'icons/typefighting' => '12a57k7', 'icons/typefire' => '1wmdzll', 'icons/typeflying' => '1d56qnv', 'icons/typeghost' => '2vwv5f', 'icons/typegrass' => 'evo3td',
+		'icons/typeground' => '1eea5fj', 'icons/typeice' => '1xwupq9', 'icons/typenormal' => '1iks7tw', 'icons/typepoison' => 'klc6h', 'icons/typepsychic' => 'r65xkh',
+		'icons/typerock' => '71ipai', 'icons/typeshadow' => '11yc3vg', 'icons/typesteel' => '1je99in', 'icons/typewater' => '1crt7ap', 'pokedex/pokedexbug' => '7imris',
+		'pokedex/pokedexdark' => 'q2ip99', 'pokedex/pokedexdragon' => '1wuusyy', 'pokedex/pokedexelectric' => '1bjdiwi', 'pokedex/pokedexfairy' => 'v85wrv', 'pokedex/pokedexfighting' => 'okhknu',
+		'pokedex/pokedexfire' => '19y7jfe', 'pokedex/pokedexflying' => 'z9qil6', 'pokedex/pokedexghost' => '1vowcjk', 'pokedex/pokedexgrass' => '1d7dhin', 'pokedex/pokedexground' => 'qumo50',
+		'pokedex/pokedexice' => 'pel409', 'pokedex/pokedexnormal' => 'k45cfg', 'pokedex/pokedexpoison' => '13uutbx', 'pokedex/pokedexpsychic' => '1b8kd2p', 'pokedex/pokedexrock' => 'sbpm12',
+		'pokedex/pokedexshadow' => 'spj1pf', 'pokedex/pokedexsteel' => 'k8kab4', 'pokedex/pokedexwater' => '1vu7obi', 'riftdex/typedark' => 'uaiivb', 'riftdex/typedragon' => '76c7r9',
+		'riftdex/typeelectric' => '1j9c33a', 'riftdex/typefairy' => '8pggc4', 'riftdex/typefighting' => 'ungdkj', 'riftdex/typefire' => '7o7xga', 'riftdex/typeghost' => '1n2566l',
+		'riftdex/typegrass' => '1fuk4bz', 'riftdex/typeground' => 'ifvfcw', 'riftdex/typeice' => '1cv44uq', 'riftdex/typepoison' => 'g395za', 'riftdex/typepsychic' => '1f1axmy',
+		'riftdex/typerock' => '7m0og4', 'riftdex/typesteel' => '1ezjkuy', 'riftdex/typewater' => 'xlyx4p', 'party/statusburn' => 'vtvaej', 'party/statusfainted' => 'uhau7q',
+		'party/statusfrozen' => '4cwgkp', 'party/statuspoison' => 'ar6i2b', 'party/statussleep' => 'txh10p', 'battle/battlestatusesburn' => '1grq056', 'battle/battlestatusesdburn' => '67jim0',
+		'battle/battlestatusesdfrozen' => 'n1nopi', 'battle/battlestatusesdpoison' => '1xb6frg', 'battle/battlestatusesdsleep' => '1kteuzh', 'battle/battlestatusesfrozen' => '1ugfnlu', 'battle/battlestatusespoison' => '1rk75om',
+		'battle/battlestatusessleep' => 'v97nwh',
+	}.freeze
+
+	def self.rows(char, font)
+		case font
+		when :bar, :tiny, :short, :lean
+			code = (font == :bar ? BAR : TINY)[char]
+			w = code[0].to_i
+			lines = code[1..].each_char.map { |c| c.to_i(32).to_s(2).rjust(w, '0').tr('01', '.#') }
+			font == :short ? lines.values_at(0, 1, 3, 4, 5) : font == :lean ? lines.values_at(0, 1, 1, 2, 3, 4, 4, 5) : lines
+		else
+			lines = RetrodexRejuvArt::LETTERS[char]
+			font == :low ? lines.values_at(0, 1, 3, 4, 6, 7) : lines
+		end
+	end
+
+	def self.wide(str, font, gap: 1, bold: false)
+		str.each_char.sum { |c| rows(c, font)[0].length + gap + (bold ? 1 : 0) } - gap
+	end
+
+	# align: 0 from x, 1 around x, 2 up to x. shade: right and below, like the game's.
+	def self.write(b, str, x, y, ink, font, shade: nil, bold: false, gap: 1, align: 0)
+		x -= wide(str, font, gap: gap, bold: bold) * align / 2 * 2
+		spots = []
+		str.each_char do |c|
+			lines = rows(c, font)
+			lines.each_with_index { |row, j| row.each_char.with_index { |p, i| spots << [x + i * 2, y + j * 2] if p == '#' } }
+			x += (lines[0].length + gap + (bold ? 1 : 0)) * 2
+		end
+		w = bold ? 4 : 2
+		spots.each { |a, o| b.fill_rect(a, o, w + 2, 4, shade) } if shade
+		spots.each { |a, o| b.fill_rect(a, o, w, 2, ink) }
+	end
+
+	# Each row takes the colour it has at the column "from".
+	def self.rub(b, x, y, w, h, from)
+		h.times { |j| b.fill_rect(x, y + j, w, 1, b.get_pixel(from, y + j)) }
+	end
+
+	def self.lit?(b, x, y)
+		c = b.get_pixel(x, y)
+		c.alpha > 60 && c.red + c.green + c.blue > 560
+	end
+
+	def self.at?(b, x, y, lines, dark: false)
+		return false if b.width < x + lines[0].length * 2 || b.height < y + lines.length * 2
+		lines.each_with_index.all? { |row, j| row.each_char.with_index.all? { |p, i| lit?(b, x + i * 2, y + j * 2) == ((p == '#') ^ dark) } }
+	end
+
+	def self.mask(b)
+		Zlib.crc32((0...b.height / 2).map { |j| (0...b.width / 2).map { |i| c = b.get_pixel(i * 2, j * 2); c.alpha > 60 && [c.red, c.green, c.blue].min > 239 ? '#' : '.' }.join }.join).to_s(36)
+	end
+
+	def self.type(b, name, word)
+		big = name.include?('pokedex/')
+		small = name.include?('riftdex/')
+		big ? rub(b, 8, 6, 80, 20, 4) : small ? rub(b, 6, 6, 48, 14, 4) : rub(b, 2, 6, 60, 16, 0)
+		grey = small ? nil : Color.new(120, 120, 116)
+		word = SHORT.fetch(word, word) if small
+		bold = big && wide(word, :tall, bold: true) <= 42
+		font = wide(word, :tall, bold: bold) <= (big ? 42 : small ? 24 : 30) ? :tall : :lean
+		write(b, word, b.width / 2, big ? 8 : small ? 5 : 6, WHITE, font, shade: grey, bold: bold, align: 1)
+	end
+
+	def self.status(b, name, word)
+		if name.include?('battle/')
+			ink = nil
+			(0...16).step(2) { |j| (0...48).step(2) { |i| c = b.get_pixel(i, j); ink = c if c.alpha > 0 && (ink.nil? || c.alpha > ink.alpha) } }
+			return unless ink
+			b.fill_rect(b.rect, Color.new(255, 255, 255, 0))
+			write(b, word, 24, 0, ink, :tall, gap: 2, align: 1)
+		else
+			rub(b, 8, 2, 28, 12, 6)
+			write(b, word, 22, 2, WHITE, :low, align: 1)
+		end
+	end
+
+	def self.known(b, name)
+		return unless RetrodexRejuv.italian?
+		kind = name[/(?:type|pokedex|battlestatusesd?|status)([a-z]+)\z/, 1] or return
+		return unless SEEN[name] && SEEN[name] == mask(b)
+		name =~ /status/ ? status(b, name, STATUSES[kind]) : type(b, name, TYPES[kind])
+	end
+
+	# EXIT and its button, on every screen with the bar at the top.
+	def self.leave(b)
+		return unless at?(b, 424, 8, EXIT)
+		if RetrodexRejuv.italian?
+			rub(b, 420, 8, 44, 10, 418)
+			write(b, 'ESCI', 462, 8, WHITE, :bar, align: 2)
+		end
+		return if RetrodexControls.keyboard?
+		b.fill_rect(472, 6, 10, 14, b.get_pixel(476, 6))
+		write(b, 'B', 474, 8, DARK, :bar)
+	end
+
+	def self.key(b, x, y, letter, paper, ink = DARK)
+		b.fill_rect(x, y, 10, 10, paper)
+		write(b, letter, x + (BAR[letter][0] == '4' ? 2 : 0), y, ink, :bar)
+	end
+
+	# The two buttons that change map, L and R.
+	def self.sides(b, x, y)
+		return unless at?(b, x, y, QUEUE, dark: true)
+		return if RetrodexControls.keyboard?
+		ink = b.get_pixel(x, y)
+		paper = b.get_pixel(x + 10, y)
+		[['L', x], ['R', x + 36]].each { |c, at| b.fill_rect(at, y, 10, 12, paper); write(b, c, at + 2, y, ink, :bar) }
+	end
+
+	def self.maps(b, left)
+		seen = at?(b, left + 80, 8, ['##.##..###'])
+		sides(b, left + 12, 8)
+		return unless seen && RetrodexRejuv.italian?
+		rub(b, left + 80, 8, 98, 10, left + 78)
+		write(b, 'MAPPE', left + 80, 8, WHITE, :bar)
+	end
+
+	def self.dex(b)
+		return unless at?(b, 176, 338, ['###.#.###'])
+		italian = RetrodexRejuv.italian?
+		phone = !RetrodexControls.keyboard?
+		sides(b, 58, 344)
+		return unless italian || phone
+		rub(b, 172, 338, 98, 24, 170)
+		pale = Color.new(223, 224, 225)
+		write(b, "#{phone ? 'SEL' : 'A'}:A-Z", 176, 338, pale, :short)
+		write(b, "#{phone ? 'Y' : 'S'}:#{italian ? 'NUMERO' : 'NUM.'}", 176, 352, pale, :short)
+		if italian
+			rub(b, 400, 344, 72, 10, 398)
+			write(b, 'CERCA', 470, 344, pale, :bar, align: 2)
+		end
+		key(b, 486, 344, 'X', b.get_pixel(484, 350), Color.new(41, 45, 46)) if phone
+	end
+
+	# The notes of a field and of its overlay, one button to go from one to the other.
+	def self.field(b, over)
+		return unless at?(b, 396, 8, ['.....', '.###.'])
+		if over && RetrodexRejuv.italian?
+			rub(b, 336, 8, 52, 10, 330)
+			write(b, 'CAMPO', 386, 8, WHITE, :bar, align: 2)
+		end
+		key(b, 396, 8, 'X', b.get_pixel(402, 6)) unless RetrodexControls.keyboard?
+	end
+
+	def self.sort(b)
+		return unless at?(b, 4, 162, ['###.###.###.###', '#...#.#.#.#..#.'])
+		italian = RetrodexRejuv.italian?
+		phone = !RetrodexControls.keyboard?
+		return unless italian || phone
+		rub(b, 4, 160, 180, 14, 2)
+		write(b, italian ? (phone ? 'ORDINA SEL:NOME/X:TIPO' : 'A:NOME/Z:TIPO/S:NUM.') : 'SORT: SEL:NAME/X:TYPE', 4, 162, WHITE, :tiny)
+	end
+
+	def self.heal(b)
+		return unless at?(b, 14, 14, ['#..#', '####']) || at?(b, 124, 14, ['#...#'])
+		if RetrodexRejuv.italian?
+			rub(b, 14, 10, 84, 16, 12)
+			RetrodexRejuvArt.line(b, [['Autocura', WHITE]], 56, 3, 27, max: 84, shade: Color.new(20, 20, 20), bottom: 28)
+		end
+		return if RetrodexControls.keyboard?
+		b.fill_rect(118, 10, 16, 16, b.get_pixel(116, 8))
+		write(b, 'L', 122, 10, WHITE, :tall)
+	end
+
+	def self.back(b)
+		return unless at?(b, 440, 6, BACK)
+		if RetrodexRejuv.italian?
+			ink = b.get_pixel(440, 6)
+			RetrodexRejuvArt.cover(b, 438, 5, 60, 18)
+			write(b, 'ESCI', 440, 6, ink, :tall, bold: true)
+		end
+		return if RetrodexControls.keyboard?
+		b.fill_rect(414, 8, 16, 16, b.get_pixel(422, 6))
+		write(b, 'B', 418, 8, Color.new(56, 88, 152), :tall)
+	end
+
+	# HP and EXP beside a bar; paper is a place with nothing written.
+	def self.points(b, x, y, seen, word, paper)
+		return unless RetrodexRejuv.italian? && at?(b, x, y, seen)
+		ink = b.get_pixel(x, y)
+		w = seen[0].length * 2
+		b.fill_rect(x, y, w, seen.length * 2, b.get_pixel(*paper))
+		if seen.length == 4
+			['####..###', '#..#.##..', '####...##', '#....###.'].each_with_index { |row, j| row.each_char.with_index { |p, i| b.fill_rect(x + i * 2, y + j * 2, 2, 2, ink) if p == '#' } }
+		else
+			write(b, word, x + w / 2, y, ink, :bar, gap: 2, align: 1)
+		end
+	end
+
+	def self.card(b)
+		return unless RetrodexRejuv.italian? && b.get_pixel(76, 36).alpha == 0 && b.get_pixel(66, 40).alpha == 0
+		RetrodexRejuvArt.cover(b, 58, 32, 180, 28)
+		write(b, 'TESSERA', 146, 36, Color.new(0, 0, 0, 0), :tall, shade: Color.new(40, 76, 168), bold: true, gap: 2, align: 1)
+	end
+
+	OWN = {
+		'regionmap/mapoverlay' => ->(b) { maps(b, 224) }, 'regionmap/mapchangecontrols' => ->(b) { maps(b, 0) },
+		'pokedex/pokedexbg' => ->(b) { dex(b) }, 'party/autohealicon' => ->(b) { heal(b) },
+		'party/partyhp' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) }, 'party/partyhpfnt' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) },
+		'summary/summary3' => ->(b) { points(b, 332, 108, ['##.##.#####', '##.##.##.##', '#####.#####'] + ['##.##.##...'] * 2, 'PS', [344, 106]) },
+		'summary/summary1' => ->(b) { points(b, 322, 370, ['#####.##.##.#####', '##....#####.##.##'] + ['####...###..#####', '##....#####.##...', '#####.##.##.##...'], 'ESP', [316, 370]) },
+		'pokegear/barfield' => ->(b) { field(b, false) }, 'pokegear/baroverlay' => ->(b) { field(b, true) },
+		'achievements/achievementsbg' => ->(b) { back(b) }, 'trainer card/trainercard' => ->(b) { card(b) },
+	}.freeze
+
+	def self.draw(b, name)
+		leave(b) if b.width == 512
+		return sort(b) if name.start_with?('bag/')
+		OWN[name] ? OWN[name].call(b) : known(b, name)
+	end
+
+	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary[13]|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\', '/')) }
+	end
+end
+# Sentences that the Italian patch leaves in English. Each line is a code, made
+# from the original sentence, and our Italian: the patch's own translation, when
+# there is one, always comes first. Opened only by this game in Italian.
+module RetrodexRejuvWords
+	WORDS = <<'TEXT'.freeze
+37lotlg481nt0 Seeeeeeeee
+1yw14hapfgozj Mi sa che non posso fermarti.
+05sl1rreevz9t Il mio vero io va mandato in onda!
+0hh1gd5lhsrd4 Charlotte si arrabbier~e0 un sacco con me...
+3vzwe01evqrdo Ah, a proposito, questo fine settimana non ci sono.
+1fgeuqm57vao6 <char>EIZEN: Sconfitti entrambi in una sola lotta? Oh, ci sai proprio fare...
+0ek5fqb2kf16o Ahah! Una ~e8 andata, poco ma sicuro... Ma riuscirai a sopportare la sofferenza delle mie sorelle?
+2uan5pese4aft Sei proprio una gran rottura di scatole!
+1qrgj8mtnly8z Ragazzini terribili...
+20kwmgxr8mrm8 Ooh! Questa non me l'aspettavo...
+0vs36t5jpme87 Neanche con i Pok~e9mon presi in prestito dai miei amici... Non sono riuscito a cambiare niente!
+2zbbvly6snjey In effetti, credo sia meglio che non spieghi proprio niente.
+0bkszkcfzfva3 Oh...oh...
+1t4xknap8qe52 Per me ~e8 finita...
+2wwba06tgaobv ADAM MIGHT, QUANTO SEI FIGO!
+36i9d5x2yx2ws Voglio solo scivolare in bob fino alla prossima dimensione!
+3fup5554wnxm5 No... Ho perso! Mamma! Pap~e0! Aiuto!
+07zvkfq4na9b6 Come osi.
+0d1kcev12ktm5 Resistenza all'arresto?!
+2auc7axdmizoj Dannazione!
+0i0nqwhuv45vr Attenzione a non cadere nel liquido qui sotto. Sono i fluidi dello Xenpurgis...
+05n1l2yut1kq1 Ora che i miei POK~c9MON sono KO, il MOSTRO mi uccider~e0 !
+38ocdxbnxi5yj Non sono riuscito a batterti?
+1njdjsqnpch7y Evviva!
+0by433mvetfbh Affonderemo prima ancora di poter nuotare...
+1j39blzycc9hj Ho davvero perso questa lotta?
+3r2auarq1c7by Perdere davanti alle telecamere fa male in un modo tutto suo...
+00y4owpg5k19j Se smetto di nuotare vado a fondo...
+0ygj13iu4ubyv Cosa...? Com'~e8 possibile...
+0kw03timpt1k3 Le mie ali non reggono questo vento in coda...
+0qigx61fisxv5 Il male che si nasconde nel buio ~e8 ancora qui... Per~f2 vedo anche un barlume di speranza.
+3is94w34kwt3n Non ci credo... la nostra combinazione non ~e8 bastata?
+3hgejfnh1sndt Non pu~f2 essere vero!
+3dl1bgp1ysy0l IO... IL PI~d9 FROTE DEI DIPENDENTI... SONO. STATO... SCOFNITTO..
+3g5jwrwcfr3z1 Dovevo usare il mio Pelipper. Sono una frana!
+38puco54b6qdz Non ~e8 stata una lotta leale!
+0rc15z3uqfkjk Cosa? Di nuovo? La SEC perde?
+0xogxixgf9o2b Stavolta mi hai battuto...
+3021zgg3q49l8 Ti senti in gamba, eh? Idiota...
+2f3yhj3l8hp48 Oh, non fare cos~ec, tesoro.
+0r4s18x1cvwqr Oh no... Aspetta, ho perso, vero?
+0loq2ggdpclg9 ~c8 sbocciato l'amore!
+004shpt2s7e20 Credi in noi! Credi in Flora!
+1l5p5nrigw8xr Che forza...!
+25cxtjlmtayoq Come se non fosse gi~e0 tutto abbastanza faticoso!
+3kpakqgsfaf2u Beh...
+1j0w8v6op250o Mm.. Centri commerciali...
+1pfwio6i1mbns ~c8... la fine per me?
+2invme0mrxizl Sei davvero forte!
+1kyps7ibmu0uf Siamo rimasti solo noi...
+188k9dzzju2vo I nostri raccolti... Vi prego, non profanateli!
+2u48urjd4w19m In fondo sono solo uno scienziato con un titolo altisonante...
+0ag8bp1a4wihh Giusto.
+13kwoeb1hgkij Ora, se non ti dispiace, lasciami tornare al lavoro.
+28fgb1bkjgc2f Intrusi! Intrusi! Intru-- Oh.
+3d417uqw1ptnt Davvero...?
+3pog1vtekhxzj Cio~e8, sul serio? Farci pagare le Pok~e9 Ball? Non con i soldi guadagnati col sudore.
+2wacym9lmhpfq NO? ALLORA NASCONDITI!
+1afjq8t00nk2d ...Hanno lottato tutti con tanto impegno? Per me? Che cosa mi sfugge?
+10wz3f8hpkzf5 Mi fanno malissimo le gambe...
+1s902aevhyjji Dannazione! Ho perso di nuovo?! Dove sbaglio?!
+19wo0aqo0gcp1 Piccola peste...
+15clgyo2ifr1d Il mercoled~ec si brilla.
+1mrlp476k413q Mi sa che ci riuscirai davvero, ma che diamine?
+0xzhyzq49gqjr ...Va bene, ma non posso chiudere con una sconfitta. Mi sa che per ora resto cos~ec.
+3qwliz47mtz72 Non mi sono allenato abbastanza...
+2209tk271dggy Dove sono le montagne!?
+0nsvhkf8zc8f0 Non voglio catturare Pok~e9mon, voglio vincere pi~f9 lotte Pok~e9mon!
+0qz4ltym949zv Sei pi~f9 forte di quanto dicesse il Maestro Gardevoir...
+2ci8qzqvje08g Signor Neved... Non si arrabbi troppo, signore!
+025smgqmyp3jy Lo stile non mi salva dalla sconfitta, eh.
+0z9i1usqlk8yc Ops, stavolta ho combinato un bel pasticcio!
+3tvmqib2wo0zo Cos'~e8?
+0e2yeusocmfe7 P-Principessa?! Che cosa state facendo?!
+3ssq5br89rai7 Ce l'avevi un permesso per battermi ?!
+036f9bet3g2q9 Dobbiamo allenarci ancora un sacco!
+06tyi4p61p7da La mia Megapietra...
+238gd276ctg7j Voglio sentirmi di nuovo vivo.
+3ie0ny2fivjg5 No... Il nostro piano!
+1v4bxio1exems Che scoop!
+327hf66gr8bws Perch~e9 hai cos~ec tanta forza?
+3ckszztlrsltx Beh, non posso dire che non me l'aspettassi...
+31tqg3br44vlq Ryland?! I prossimi ordini, subito!
+3n7mi5rhymep7 Smettila di colpirti da solo!
+0w9m4nkisvhyd Il mio impero... La mia corruzione... Sta svanendo tutto? Dopo tutto questo? L'Interceptor... Zed?! Perch~e9? Perch~e9?!
+3ky1rgosjcj9n Che razza di accoglienza!
+0y61x7vmhz447 Il fallimento... Non ~e8 ammesso.
+263g075z7wy5j Uh. Beh, devo raccontarlo a mio fratello!
+1889e6s6143hs Ma perch~e9 mi fai questo?
+0vx2n05td981b La tua forza... ~c8 tutto ci~f2 che diceva la Strega della Fine, e anche di pi~f9...
+0hwhyqkcvrsdr Non arriverai mai in cima!
+1mocmxb4q1b6e Complimenti! Ti va un'altra lotta?
+04be6u4vukk33 Gli artigli sono affilati come sempre.
+2skkvmrfenutn C-Cosa? Volevo solo un taglio gratis!
+33o2ctbp1n4js ~c8 un osso duro... Abbiamo perso entrambi??
+0qwk15rud9hwa Dannazione! Che schifo!
+1rjzqt091g76a AUWGH! I miei sistemi non rispondono!
+2m0islgqcokvi C-Cosa? Non il mio Tuff-Puff! Tutto ma non lui...
+17zjz0wuwwo4p <char>EIZEN: Mi sono dissociato... 
+1huf9idvy3bh4 Tutto ~e8, tranne che un bel momento...
+091tjqcbvx41v Qui sto cercando di lavorare! Lasciami in pace!
+3no7347xy58mb Beh, questa ~e8...
+11dg4z5ju7ym0 ~c8 un sacco di lavoro. Davvero!
+3jhuobhzjc58l Che altro ti aspettavi?
+1ort8j2vjwjb6 Non ora! Sto guardando le mie dirette!
+0s9w7zsvui82m Le mie previsioni erano sbagliate?
+00mbi2y7xutea ~c8... Questa la mia fine?!
+2tjhy8p1ghh6k Che cos'~e8 questo? Perch~e9 lo fai?
+2nonos8t4vcdu Io non... Mi fermo... Fermo? Fermo...
+26jp8rtpqtm40 E poi voi due puzzate!
+0v6gqzsqsyrcx ~c8 una cosa... Da pazzi.
+2g93sqamo84mq Devo inventarmi trappole migliori...
+0rnmub51okpis ~c8... ~c8 inutile lottare contro di te...
+330cfgy2qtss6 E con questo ~e8 tutto... Sei in gamba.
+2tr0dux8gc435 Forse 8k? Hm... Prover~f2 qualcos'altro.
+1qi5kciouel5q Hrk... Che ostacolo...
+3evm7x6x1nkec Uffa... Eppure ce l'ho messa tutta!
+3fqizbiugw7pz La torre porta la sua responsabilit~e0...
+1q9n1l5lgl1kh Accidenti!! Ti decidi a comprare una scatola?!
+3v0rp7ksh3rws Quel che succede, succede. Sai com'~e8.
+0vmayhg6li4mx Io qui non ci volevo neanche venire.
+30278wnvlnima Non pu~f2 essere...
+1pzegawzecoif Ah... Ho perso. Che delusione.
+2u4tww03b4ytf Hihi-HuHu! Eravamo solo illusioni fin dall'inizio!
+210mwupvm8920 Che forza!
+0wz0flbgzf1jf Le mie ali... Si rifiutano di volare oltre...
+0lzcygi88k8hs Ah... Dolce liberazione.
+0738pnr1a3zm0 Il mio orgoglio di uomo ~e8 in frantumi!
+1j0pvtxprlka4 Cavolo, ma dai. Dovevo vincere io...
+1zjqwzm014kn2 No... Il mio avocato. Avvocato, scusa.
+17ps64tw0hf1l Perdere fa parte della vita di un Allenatore! Devo solo impegnarmi un po' di pi~f9.
+0kfzwdrobnjdo Ggh... Dovremmo collaborare per risolvere questa cosa!
+049sdj3qjhqzl Bladestarrrrrr!!!! ...Di nuovo.
+37bvj30ro7e5l Perch~e9 va sempre a finire cos~ec!
+3g66taa2vzk28 A forza di tenerti d'occhio abbiamo perso di vista la vittoria...
+2czybjaodw6tn ~c8 meglio cos~ec.
+0s02zr54rr3zz Louis, lascia perdere questa peste!!!
+0gwcsvpsdnl1h Ma le nostre Pok~e9 Ball? Che fine faranno?
+22086blg9p3r8 Beh, ho fatto del mio meglio. Scusa, Cassandra.
+0uws1ehnfjthf No... Non posso deludere Madame X!
+1y6iab1l183l0 Oh cielo... Le luci lampeggianti della lotta...
+3s1p7xp3jsyjt La mia forza non ~e8 bastata...?
+1of5vksveowza <char>BARTZ: Sig.na Madelis... Mi dispiace...
+1ooeqvnvaz7xx La magia... A che serve?
+3urcbzhxka1v2 Una lotta cos~ec gli sarebbe piaciuta un sacco.
+03uhupehekwxo Opsi dopsi...
+2p1tx9yokveaj PerCheSycitPARla?
+3jrqreetndxls Hai visto l'abisso? Ci~f2 che tutto divora? La Strega della Fine ~e8 misericordiosa...
+3d00hxbflc8ox Neanche la maledizione dello Xenpurgis pu~f2 fermarti?!
+105t60y94w9r5 A quanto pare ti ho giudicato male.
+2rq26qv0o2xky Rgh... Resto comunque uno splendore.
+1xwemox2vwd7b Beh, adesso faccio solo la figura dell'idiota.
+385hvs58ndoww Oh, andiamo, un po' di comprensione!
+0iczm0oi4vad9 Quando ho detto che ero in pausa, non parlavo delle mie vittorie.
+0htwztji8smlg Hhgh... Questa forza ~e8 semplicemente immensa!
+0wrq9um8edx5z Wow, niente male! Niente male davvero!
+3i4tmdggy10fz Bel lavoro.
+2u0scyli3imn4 OOOH!!! ADESSO L'HAI FATTA GROSSA!
+03mzw7kt5khu2 LA REGINA ? !
+3iaimgf8s6jr5 Non ci credo, ho perso... Non pu~f2 essere la fine?!
+2bmnw0b2qje5f Sei davvero in gamba!
+3jir06jt7yjao Ma se invece...
+098abjt7oi7uv Eh?! Ho perso?!
+03v1nrn1928qh Un momento... Questi due li ho gi~e0 visti...
+0azor93gi48yt Ah... Mi sa che va bene cos~ec.
+25jgzlzmqjkmz Mi ha rubato i soldi!
+3phri0r3x3xi5 UFFA, non doveva andare cos~ec!
+0fehqi7w62avk VOGLIO ESSERE FANTASTICA COME LEI.
+16jrywrw4bz4c MALFUNZIONAMENTO.
+01zytzckl0sno Squadra sbagliata, testone!
+2qms61qwpdary Maledizione... Maledizione!! Perch~e9?! Am###!!!
+2lcq66fp4bj6k Ho fatto di tutto per fermarti...
+3mi2a48h2hmch Questo potere...
+15bypwd36dfyb Lo Xenpurgis sta rovinando tutto!
+018owdloo3gdm <char>???: Sublime! Assolutamente sublime! Il nostro Maestro ne sar~e0 felicissimo!
+29frpc6qdachj Analisi completata!
+1b0w79q2gbsrw Ack! C'~e8 una prima volta anche per le sconfitte, immagino...
+0r7vzvx7z0p40 Iiih...
+1s5ueu91fac1n Ma la ragazza infrange il suo destino...
+0tttrv0bf2nd2 Non ti ~e8 piaciuta la mia esibizione?
+03hfye8t35pfz La Verit~e0 Ti Render~e0 Solo
+1n3lb99lwfxk4 Non... Non ho mai visto un Allenatore cos~ec forte...
+3blqta5e821wd Aspetta, ci siamo gi~e0 incontrati?
+3lal2jii9ws4l S~ec, s~ec. Ammira la gloria di... Aspetta.
+28l60jvbqeam0 Tipico.
+0s9hip3u74bf8 Pensavo che avrei avuto pi~f9 potere. . .
+3pja1pwdp55pd Non sono bastato.
+2ys9c05pbfl2g La nostra sauna dovrebbe essere il nostro baluardo di pace...
+2fpau8hkm03iv Eh?!
+1rfjayqdy8pwd ~c8 stato inutile. Non ho tempo per queste cose.
+2kbqarzvkpwni Mi hai battuto in una lotta? Ma io ti... Ma io ti!!!!!!!
+06vdvi1usvszz Com'~e8 possibile !
+3kst7ialuwjrh Dovrebbero insegnarti le buone maniere!
+2n7d9drqdbvo8 Non mi abbasseranno la paga per questo, vero? Diritti dei lavoratori!
+1w4a45n5i8wcy Elettrizzante!
+0ggdda1os2dva Che carino. Prima mi butti a terra e adesso ci derubi pure!
+0h8g4261obvxv Che forza! Quanta forza!
+38p0w1wpfpnqj Questa forza...!
+2gxl8lyhfmsx0 Non pu~f2 essere giusto...
+0p752tj4nymlv ...Interessante.
+2tdkcxbg2uzdw Va bene, me ne vado.
+0ff6vh233cb2g Credi di essere il massimo?
+0kmxxuh18xxr5 Sto studiando per l'esame della settimana prossima!
+3p5tg6k4ytq3b Forse ~e8 comunque ora di smettere di pescare...
+1m21yd2fls6u7 P-Principessa?! Da dove arrivano questi Pok~e9mon?!
+39x43nfnc9rz8 Ce l'hai fatta!
+0ihaapzi0clea S~ec, il lago ~e8 molto bello.
+2yt9vz10avtvc Eppure la giustizia della Strega ~e8 ancora pi~f9 forte.
+26dg2h04fsdxw Qui si mette male...
+30uo4jxfpvqdq Ottimo lavoro!
+33wyej03k6x8f Accidenti, spero che il mio capo non ci abbia visti lottare...
+18tmt41hw4z2a F-Faccio solo quello che mi ha detto il capo!
+3vsbicb3nfk9g Oh... Che diavolo?
+1v2zjdtukn5bf Per favore? E se dicessi per favore per favore?
+3fp48x2c3umi1 Io nOn ce la fAccio
+2tt6rcsddo276 Come ci sono finito in mezzo a tutto questo...
+36jmb9sh774ol Impossibile! Inconcepibile! Io non potevo perdere!
+1o7odmzbtlwl5 Se hai fatto tutta questa strada, allora...
+3oz6fpv99uijo D'ora in poi muoviti con cautela.
+0rs44oq98bja1 La risposta ~e8 tutta nell'Io.
+08lal9lbacf95 La verit~e0 ~e8 che questa era la mia prima lotta Pok~e9mon.
+22jcuj4xvd761 Lascia perdere...
+05ytjo02ebu37 Accidenti! Ho perso!
+2y1b00c05ubnx Non sono servito a niente...
+0hnbedlvqpx6a Dai, perch~e9 me l'hai dovuto rovinare!!
+18im35l1fhblo Allora ~e8 finita. Bella lotta!
+2et91qj6pw549 Sia lodata la EON Corp !
+135ccincl5r08 L'ho detto che non sono un Allenatore, no? Sto perdendo, ma... Mi diverto...
+3s7ewryyv2y8x <char>RAGAZZA INCAPPUCCIATA: No, basta cos~ec. Dopo questo non ne mando in campo altri.
+35yxoptopvfqm Uhm, che cosa si fa adesso...?
+0237ezp3jyh85 Forza, Saber. ~c8 la nostra prima lotta Pok~e9mon! Andiamo!
+16cj3ozuoekq7 Sai una cosa? Gi~e0 che ci siamo, ti insegno un trucco. Con i tasti {L} e {R} puoi esaminare i Pok~e9mon in campo! Provaci!
+276ag8nid630f La Regina ora ti riceve...
+222bg7uta8wq7 Non ho ancora versato una goccia di sudore!
+2vl00gpr0vaar M-Maria, stai andando benissimo! Sono cos~ec fiera di te!
+3is8a6jw4lup7 La fortuna del principiante finisce presto.
+10eg1dzompu31 Ti direi di seguire il mio esempio, ma questo non lo puoi imparare~7e!
+287n1ncym5vxm Questo... ~c8 davvero inaspettato.
+3c1mya2h4nc5s Oh? Ti difendi bene.
+0cuh3tzl71xvz Aspetta, aspetta, aspetta! Non pu~f2 essere vero, giusto?!
+1wvl9krc7huju I Pok~e9mon di Allen hanno reagito all'Archetipo! Hanno raggiunto una Velocit~e0 Accecante!
+0atp9a9mivaq9 I Pok~e9mon di M2 stanno reagendo al suo Archetipo!
+388duitlvq48c Ninetales ha reagito all'Archetipo di Allen!
+0gabntrmjo2kn Una fonte inesauribile di sarcasmo.
+3psvz1d7whrih Un dono pu~f2 essere pi~f9 sincero di chi lo porta.
+23wvcal6qyxp4 Grotta di Alfornada
+02eb1c2gqzj68 Percorso 3 di Alola
+29d050buv0sbh C'~e8 sempre stato. Stranamente protettivo con me.
+2jyvx3e3zb1ay C'~e8 sempre stato. Un tempo mi guardava con la fame negli occhi.
+0exkwgkct3r5u Antico Rifugio
+17xs5gmggmg3k Costa di Arcturus
+01597u5xm4hhh Auriga City~0aL'unico membro della mia prima famiglia arrivato fin qui con me...
+2iyicpzwl1g4k Axis High University~0aUna risposta falsa, ma un amico vero.
+051a6bwdkgnfn Landa Desolata di Byxbysion
+3diwtep2d6dwv Villa Carnelian~0aUn dono di mio padre: pensava che volessi un animaletto.
+3478h253pnun6 Villa Carnelian~0aUn tempo domestica di casa mia. Mai stata brava, purtroppo.
+336nkugvf2j49 Villa Carnelian~0aMamma adorava questo Eevee. Mi dispiace tanto...
+2h9o8dz0uxr1z Discarica di Celandine
+1cxqgj5ab8o3h Celestopoli
+35xyf15c7f4x6 Deux Finalis~0aUna pallida imitazione di ci~f2 che lei mi ha tolto.
+2ipf17lbazy2f AMARANTOPOLI
+18kwtddawhy09 Amarantopoli
+3veowj9gvxpz3 Foresta del Tempo~0a"Anomalia. Alla deriva nel tempo"? A chi lo dici.
+3nyob8v9qkjxt Quartisola
+2o4jw40qick1u Fo#e##a d# G#ld##wo##
+2bncjmogvsllw FIORDOROPOLI
+16sphsbdy6zmg Grande Sala
+3dnvtzcksvc6l Reattore Hadron
+1mrmdfpmjattu Cuoripoli
+23c5dk6o72n1o Cimelio degli Shigeru... Eppure nessuno lo usava da generazioni, prima di me.
+2qzscuq87d76s Camera Rituale Nascosta
+3sr7zt75rcpw5 Palizzate Cave
+1p26n3e7055vc Ghiaccio, fonte cristallina di vita. Preserva il mondo e chi lo abita.
+288m8cl5upxmv Motore Ligosomnia
+303kaz5i6y49s Lillica Town~0aCompagni per la vita! Era destino.
+1cqhuql6v7w54 Lillica Town~0aSi era intrufolato nel laboratorio e da allora non se n'~e8 pi~f9 andato.
+3h1dnof6xm412 Lillica Town~0aMia madre pensava che non sapessi difendermi, quindi...
+1tgtbpq02adnt Lillica Town~0aChe gioia averlo visto nascere e averlo cresciuto io...
+30wdlyrhs417i Foresta di Lillidine
+1v2ghfeh2h2qb Foresta di Lillidine~0aL'ho trovato ferito in un cespuglio e da allora l'ho tenuto con me.
+1atkbk32ezv36 Cercava il disastro e ha trovato proprio me.
+05yjiqsey60wf Boschetto Lunare
+1fsjji56brou5 Dispettoso, ma resta il mio Fan pi~f9 devoto.
+38qwubl14on31 Riva di Steamington
+1zqb9qz539awt Monte Pira
+2fulit3i9i75n BORGO FOGLIANOVA
+00dhe65usa161 OLIVINOPOLI
+1f70mmy6fu3hg Gola di Oricalco
+1m9768kgsghj7 Parte del seguito reale.
+1a7ax8e6dwi6u Distretto Peridoto
+2kc0590yv8jug Phoenix Academy~0aChi ha bisogno delle ali per volare? O almeno per sfondare un tetto con stile.
+3slz7twieejo5 PERCORSO 32
+3vjl0048yh71r PERCORSO 36
+1of0hbvbehef7 PERCORSO 39
+1gdhs898skc2k PERCORSO 44
+0m9l3g155oe4i PERCORSO 45
+2p9550x2tcvvl PERCORSO 46
+1gotuvjvvw3bd Nave dei Ranger~0aUniti dal cibo "preso in prestito": i ranger non se la presero.
+3abv9sl01gms7 Cavalcando l'onda chiamata oblio.
+0z4o9gj915ge0 Percorso 116
+1hunw1v84jx38 Percorso 12
+2028mzoj0vbf8 Percorso 4~0aIl piccoletto mi ~e8 caduto in testa da una rupe, dal nulla!
+1bidvm58p76xv TORRE SPROUT
+0o85ca709gwzm Familiarit~e0 Infranta
+059kup1vhehcj Giardino Trofeo degli Shigeru~0aUno dei miei pochi amici~0anei giorni prima di...
+0tkjdtwxg5n8w Da qualche parte, ritrovato.
+1krdsoqpa5idt Da qualche parte, perduto.
+0nd07o0iyryq2 Un luogo che conoscevamo.
+08qt1b28h20vb Base Splicer (Sud)
+20xbyb120li7n Vicolo di Spotlight~0aTestardo, sfacciato e attaccabrighe. QUESTO RATTO ~c8 UN MITO!
+3retmotebn0rv Spotlight City~0aNon smetteva di seguirmi. All'Accademia come adesso.
+1cyryp2wi9zyk Foresta Stellata~0aSempre nei guai: se la tua famiglia non ti vuole, sar~f2 io la tua.
+25cgtd18cehly Foresta Stellata~0aCavaliere come me al servizio di Lady Nymiera.~0aInvestito dalla Signora.
+221rmz20nsd5n Acciaio, forgiato Strumento dell'Uomo. Proteggi chi non pu~f2 proteggersi da s~e9.
+2z0jv527aoqwh L'albero radicato nel nucleo del pianeta.
+17y55ls41bgtf Il vero genio non merita di morire di fame per strada,~0asignor cavaliere.
+2t639mgw3gxe4 Ultramegalopoli
+1n4qdsr3y06m2 Ultraimpianto
+3u82i4k83wxqy Boschi Inesplorati
+2dlqp6xlfwgbg VIOLAPOLI
+338v6r1itjqbo Zondopoli
+0tqwtyfjb5erk Covo della Landa Desolata
+18ofxg9tdu955 Regno di Yvosa
+27laktok3yr49 <char>ANJU: Regice, io..
+0nhal6kxsu0qh <char>ANJU: Regice, a te!
+1x0vxr0m9rsza <char>ANJU: Non dovrebbe neanche essere possibile!
+2dgbp0sfcpo3n <char>BARTZ: Attivazione della Materia della Frattura! Questo cambier~e0 le sorti della lotta!
+2q9erewolikoc <char>BARTZ: Giurisdizione, attivazione!
+0ckb6emk6ltvx <char>COMET: ...Quante probabilit~e0 c'erano?!
+30kat3xh35cfg <char>COMET: Mi dispiace tanto. Farigiraf, perch~e9 ti agiti cos~ec?
+29sr5jq1an5a3 <char>COMET: Perch~e9 mi tratti con tanta gentilezza?
+10dm3x6iiw0yx <char>COMET: Perch~e9 vuoi lottare per me a ogni costo? Se solo sapessi che cosa ho fatto...
+3k0v2ey7m8hxw <char>CRESCENT: C-Cosa? Perch~e9 tu...
+2bpuyvza7fy8n <char>CRESCENT: Nessuno a parte te riesce a spingermi FINO A QUESTO punto...
+29egj37wu7npg <char>DAMIEN: Facciamoli a pezzi, Latios!
+1161fzvt5oyg5 <char>EIZEN: Non faresti mai del male alla mia tartaruga, vero?
+06ig8b3gl93pa <char>GEARA: Gengar! Prendi per te il potere della giurisdizione!
+1et3ond2f7iou <char>HAZUKI: I-Impossibile! Lo scudo di Antimateria dovrebbe essere indistruttibile!
+19c5m8z865zw9 <char>HAZUKI: Registeel! Dai, ancora un piccolo sforzo!
+0gmxcpjzgljk4 <char>HAZUKI: Registeel, proprio come in allenamento!
+0nyuxns7zo50m <char>KAINA: L'Archetipo che porto in me... Ecco come si manifester~e0. Le mie falene divorano ogni luce. La tua risplende proprio forte...
+234rd2o81lfx1 <char>KAINA: Le falene si raccolgono attorno a una fiamma. Ci sar~e0 ancora, quella fiamma, quando tutto sar~e0 finito?
+18gvijbslq8ve <char>KIERAN: Rendiamo le cose un po' pi~f9 piccanti, ti va?
+2d6vc5bd8zyfq <char>MADELIS: Bartz, caro, daresti una mano al mio adorato Houndoom?
+1drkwsv6lvmy0 <char>MADELIS: Assaggia questo!
+1nl0mnvi9zxnf <char>MADELIS: Che ne dici di cambiare scenario?
+33gudcttpnzns <char>NEVED: L'acquazzone ci deruba tutti. Della vista, della prospettiva.
+1okrlhu429xow <char>NYM: La pietra dal colore incandescente... Brucer~f2 tutto quanto!
+1psouaazqczhc <char>NYMIERA: Nulla di buono verr~e0 dalla strada che hai scelto. Far~f2 in modo che finisca qui.
+33t1s8z3dk3cl <char>NYMIERA: Xerneas... Noi siamo una cosa sola. Porta la vita in questo mondo!
+380er3hdwtvug <char>PERCIVAL: Sapevi che al gallio basta poco pi~f9 della temperatura ambiente per sciogliersi? Immagina come se la passa adesso!
+0sha1qj9gbgfj <char>PERCIVAL: Il Monte Rovina permette ai miei Pok~e9mon di superare i loro limiti naturali. Non ~e8 una meraviglia?
+2xfv7a6xwx8x8 <char>SAKI: Ehi, guarda qua!
+0clfiurih3e5q <char>SHAYDA: Ecco un ultimo assaggio del nostro lavoro!
+04w4lx98agicy <char>VITUS: Un ultimo asso nella manica. Pittoresco, non trovi?
+137oq6hnbb95x <char>VITUS: Nel gioco della vita e della morte vinco sempre io. Permettici di mostrarti perch~e9.
+3mpe1atml7oqe <char>VITUS: La pietra dal nero elettrizzante... Ridurr~f2 tutto in polvere!
+3kfn3tvkoiz4i <char>VITUS: Ancora questi trucchetti da quattro soldi? Ho ucciso centinaia di tuoi simili. Uno in pi~f9 che cosa cambia?
+1yuhtnyis350y <char>MAGO XEN: Hypno infesta i tuoi sogni?
+0tt5qn3n9dccf <char>MAGO XEN: Flygon, che la tua ira ti dia forza!
+1tz2vkir405d4 <char>MAGO XEN: Muoviti!
+2io39zljp4xpn <char>MAGO XEN: Goodra, ricevi la benedizione della Terra!
+0xy1opot8fvtg <char>MAGO XEN: Heracross, il nostro potere ~e8 tuo! 
+3vicaf0hycy1a <char>MAGO XEN: Ho la magia di potenziamento pi~f9 forte della squadra!
+1w57wkosm6g8a <char>MAGO XEN: ~c8 solo un normalissimo Krookodile!
+06s4up2dujp5i <char>MAGO XEN: Libera le ali della libert~e0 e indossa le catene d'acciaio! 
+225fqam8nczrj <char>MAGO XEN: Mettiamo su un po' di muscoli!
+03q0jysbo2mmq <char>MAGO XEN: Voliamo avanti!!
+0nyhwk83gp0r2 <char>MAGO XEN: Che il tuo corpo sia duro come l'acciaio!
+0tvpqrd5fkkcs <char>MAGO XEN: Che il tuo corpo bruci come il Fuoco!
+0eehp9vqhq2im <char>MAGO XEN: Abbandona la tua forma eterea e diventa tutt'uno con la foresta!
+3kez85czh1yoy <char>MAGO XEN: Sul serio? Datti una mossa!
+3megyo5tmf3q1 <char>MAGO XEN: La feccia come te merita di cadere!
+1u4ir901bssrc <char>MAGO XEN: La vaniglia ~e8 cos~ec sopravvalutata. Avanti con la fragola!
+1ynzriadxk4ee <char>MAGO XEN: Vikavolt! Sprigiona il potere che hai dentro e diventa il tuo drago interiore!
+2myowmlfkqtn1 <char>MAGO XEN: Attenzione, questo Audino ~e8 un assassino a sangue freddo.
+1pim1fm7dpj5m <char>MAGO XEN: Non batterai mai il mio SAMURAI D'ACCIAIO!
+1sm7titucscnz <char>MAGO XEN: Stai diventando una vera seccatura, lo sai?
+3cpp134zlo871 <char>MAGO XEN: Mi stai facendo incavolare!
+2uf84twao41b4 In alto ribolle un temporale!
+37ikmlvdq2s4e Oh... Hai paura? Fai bene. Ti mostro di che cosa ~e8 capace una Strega del Covo!
+37fdcafudny54 Lasciati consumare dall'abisso eterno...
+21x8c3cjnsmq6 Purificati con il fuoco del mio uccello! 
+13zk999cjd7en Diventa il concime che far~e0 germogliare le vite di tutto ci~f2 che hai causato!
+0x8ghb1bemclg Mordili! MORDILI!
+13ytm82sgt1uv Rinforzati!
+1b52xo4w5hujp Per grazia della Strega della Fine!
+3lgejroxwahg3 Per grazia della Strega della Fine...
+162wnhqsocfs8 DAMIEN: Abbiamo una sola possibilit~e0, Latios!
+2q171otvcyp2c Sfida le regole del tuo mondo!
+2emga8jjiqnjw Secondo te il mio Gorebyss sa leggere nel pensiero?
+2uw9movi4mbit Affoga nei tuoi peccati. Perch~e9 pesano!
+24wovqs4tshvc Beccati questo!
+2dtnq95fnfrk6 Il fiore di Glimmora ha iniziato a sbocciare come nel dipinto di Sir Simple!
+37gblxdbtklwk Hehehe... Prova a toccare questo...
+3p2yqdjjck2b8 Odio...
+34w1uqg8s59xm Il mio amico non ~e8 un vero Morbidone?
+12v70xyzvcvem Klefki si ~e8 potenziato!
+3h6e37ckjqobe Divertiamoci un po', eh?
+1qkwcm7odi0ny Milotic se la sta godendo!
+2318j7rnf07od Depotenziate questo!
+2qo9dp22abts7 La Materia della Frattura ha potenziato Houndoom!
+1njompfy47kkh La Materia della Frattura ha potenziato Mandibuzz!
+28a544fsarrpa La Materia della Frattura ha potenziato Muk!
+2bupa3ju7enrz La Materia della Frattura ha potenziato Scrafty!
+2lyw27f1su7vd La Materia della Frattura ha potenziato Spiritomb!
+35b6tx1v101ra Il ruggito di Salamence ha risollevato il morale degli alleati!
+29clopz8wmwze Sir Simple ha iniziato a dipingere...
+1p1a8cmjow7wd I dipinti di Sir Simple hanno preso vita!
+3mkv7onp8jj38 Sneasler ha imitato la posa dei dipinti di Sir Simple!
+3qzqwz48ovk48 Pi~f9 forza!
+2rvu1zwqagzoy Prendi questo!
+0g1f5k60qtgkw La corrente elettrica che scorre in ognuno di noi ti porter~e0 alla rovina.
+2u9rqbnu7dmqn La gemma sull'elmo di Madame Shogun ha iniziato a brillare intensamente!
+35ez54waopdfy Le anime nella giurisdizione hanno risposto al richiamo di Clefable!
+2wjbor45p5tmu Quanto sono dure queste rocce, eh!
+3iekte5o5yqfa Prova un po' questo!
+3n7ak7nwaijn6 Ehm... Io ci provo!
+13x1q05yagv4d Indebolisciti...
+2wgvii09ojn0s I Giustizieri Xen hanno un solo compito. Giustiziare.
+0kex457jiow0b Non hai solo tu le Benedizioni. La fortuna ~e8 anche dalla mia parte!
+0k04q63ktjzgv Le tue "Benedizioni" impallidiscono di fronte alla potenza dello Xenpurgis!
+3pgr8l70cwzj2 La tua avidit~e0 sar~e0 la tua rovina!
+2da3qgrdp2nzg <char>AMBER: LA SMETTI DI BARARE E SCEGLI UN CAMPO???
+2iphschmpkxc5 <char>SAKI: Anzi, forse ~e8 meglio questo...
+1e1dpns60q64l <char>SAKI: ECCO FATTO!
+2b2rhf5zeyosq <char>SAKI: ok mi annoio~0aAMBER: STRONZA??
+2vkz4vx023ta8 Datore di Vita,
+0emio7zgwg8bx La magia Garufan ha alterato il tipo! Bersaglio: {1}!
+3nvka638iotsq Huey ha lanciato una strana fiala! Bersaglio: {1}!
+1496qt69c4rq3 La tossicit~e0 di Samantha ha aggiunto il tipo Veleno! Bersaglio: {1}!
+11i2lbxonct2r {1} ora ~e8 di tipo Coleottero!
+3h3kdt1pdw0db {1} ora ~e8 di tipo Terra e Acqua!
+1jdlfyrhvbds2 {1} ora ~e8 di tipo Roccia/Lotta!
+06l6hbme2bw25 {1} ora ~e8 di tipo Ghiaccio/Folletto!
+0fx0axxkbwzp1 {1} ottiene un'enorme quantit~e0 di Difesa e Difesa Speciale!
+3b8edw7jpgtdd {1} ottiene un'enorme quantit~e0 di potenza e velocit~e0!
+384ia0qio8fre {1} ottiene il tipo Buio!
+2sh5bjcl3arrj {1} ottiene il tipo Drago!
+2y5v5xio0doat {1} ottiene il tipo Spettro!
+3gjp09c1wl5co {1} ottiene il tipo Normale!
+2c3kjr7ijqelt {1} ottiene il tipo Acciaio!
+0xj73p8kc9ytt {1} emana un'aura Psico!
+1ri8f4fi9xf5r {1} ha un lampo malvagio negli occhi!
+3n4db82fvk984 {1} danza tra le fiamme! Ottiene il tipo Fuoco!
+1b8hc31lthfg8 {1} ha un aspetto diabolico! Ottiene il tipo Buio!
+2sp3ux01ortx3 {1} ha un aspetto regale! Ottiene il tipo Drago!
+17pbaqjmmgokv {1} ora agisce al contrario!
+1ymbe8s1xresj {1} inizia a trasudare tossine...
+0obnx15hw49j5 {1} si riempie di potere della lotta!
+3v31t2mcu1fsq {1} si riempie di potere del fuoco!
+1hdtesulythhj {1} perde il tipo Spettro, che appassisce e lascia il posto a una flora ardente!
+3tv14sun1b6p2 {1} perde il tipo Roccia e ottiene la potenza dell'acqua! Il suo motore a vapore ~e8 in funzione! 
+37sl0mn4y9j3c {1} trasuda polvere di fata e... schegge.
+2xdfyc85a3a6y {1} irradia luce e calore.
+3558c666rvdxn {1} ora ~e8 di tipo Buio/Veleno!
+12fpld4t7xqtn {1} ora ~e8 di tipo Elettro/Volante!
+1hq99onutzok0 {1} ora ~e8 di tipo Erba/Fuoco!
+2ofcyo4b3bnp7 {1} cambia tipo e diventa Roccia/Lotta!
+3t9v993igw949 {1} ora ~e8 di tipo Acqua/Fuoco!
+2ex4r6kp6lj8i {1} ora ~e8 di tipo Acqua/Ghiaccio!
+2eeiqmsqp0kb5 {1} cambia tipo e diventa Acciaio/Folletto!
+12llym1gxe1pb {1} cambia tipo e diventa Acqua/Fuoco!
+0d1j4apes14mb <char>SAKI: Ma io sono una ragazza di citt~e0!
+3j4s8klupkxn4 <char>SAKI: ok mi annoio
+32m3ku77ouykj <char>VITUS: Una pietra dal nero elettrizzante... Ridurr~f2 tutto in polvere!
+3tc9nhwjs4bc5 L'Archetipo che porto in me... Ecco come si manifester~e0. Le mie falene divorano ogni luce. La tua risplende proprio forte...
+3q39xif6bisce {1} perde il tipo Roccia e ottiene la potenza dell'acqua!
+0g4ii5uyw5wih Il meteorite ha raggiunto il Percorso 4!
+1q4o78qkssnvx Yveltal sta consumando tutta la sua energia per tornare nel bozzolo! Chiudi in fretta la lotta!
+16xaoc3mdl5l6 Mewtwo sta caricando il suo attacco...
+1zz9ft29pqutq La corona della Regina Nihilego smette di ruotare e prende la mira.
+1r9dnsd5kdaz0 Charizard si ~e8 lanciato nella lotta!
+0x24k1hhmtcjd Il Guerriero del Tuono ha ridato energia a Charizard!
+0uwilgwhcvjvb Il richiamo di Zygarde ha fatto accorrere Yveltal!
+0kx2pirwh9su7 <char>???: Basta \PN.
+03i1hhwn4orer <char>EIZEN: Da qui in poi ci penso io.
+1xime4xgikneo <char>GEARA: Distruggili, Giratina! Mostra loro la potenza di un Pok~e9mon Leggendario!
+0aldkiqjrmy08 <char>MELIA: Oh cielo, mi dispiace tantissimo!! Buneary! Smettila!
+19k2kc0gr27e0 <char>ODESSA: Ammira la potenza dei mari!
+3leu4obdwece6 <char>PERCIVAL: Di nuovo da capo, Mewtwo. ~0aUna Palla Ombra dovrebbe bastare.
+119v3o32yf1it <char>SHAYDA: ...? mA cHi dIaVoLo ~c8 qUeSt'UoMo??!
+0fog0egcydfo5 Un'aura oscura avvolge il Daywolf!
+0amxfb5aqogno Un'aura oscura avvolge il Duskwolf!
+10b9hsy57opao Un'aura oscura avvolge il Nightwolf!
+1hutblowwk79d ~c8 apparso un Volcarona focoso!
+02al5ir2pd1p2 Una grossa zucca attacca all'improvviso!
+0pn93r0hn3tg3 Lo sguardo di Absol ti trafigge l'anima.
+27935nt9ih5fk L'Archrift Galvantula emerge dalla sua Regina...
+1qctcg8qhmbce Azelf si sta difendendo!
+2uz0qvi5w8i5l Big Betty non arretra!
+2i4u3kxrd9rdz Big Betty non arretra... di nuovo!
+0g08acacl7hrh Cadarellia ha un po' di capogiro.
+1bh95nsjo0l8o Carnivine balla la samba!
+2tgeve5mfnye8 Celebi sta provando qualcosa.
+3db81to7qx4na Celebi ti guarda con aria molto scocciata.
+0dnwu8xn032w2 Celebi sembra molto riconoscente!
+2k4eljlwl0yqr Charizard sprizza energia!
+17019olwkpocg Coalossal trabocca di potere!
+3meg66rfqyqf3 Conkeldurr ~e8 agitato!
+1q3fi5rdep82x Cresselia fissa la luna con tristezza.
+3hmtg302hyjhg Darkrai avverte l'angoscia di Cresselia...
+1hcbq1klswprq Deoxys esce dal pezzo degli scacchi!
+3lhtc1u7ktpkf Deoxys alza lo sguardo verso lo spazio... Appare qualcosa.
+1o45gf2pwqyu8 Doxie ha fame.
+306vak7zg7c4x Dragapult ti guarda con aria famelica!
+2625rx39bi3at Duraludon trabocca di potere!
+3j73i52z77d5f Entei ~e8 apparso davanti a te!
+0fx5xjmhhfm53 Il tempo instabile genera un disastro...
+1pavpw9dfskjb Gardevoir ti fissa dall'alto in basso.
+30h4cz9x7h6i2 Giratina sbarra la strada!
+2lnl6xy1xgvfz Gothitelle fa sul serio!
+3vjd3yxl2omzl Groudon attacca su comando!
+0swoala6nu849 Haru resta ben saldo!
+082hhq9i8tjoq ~c8 apparso l'Uccisore di Dei che scuote i cieli.
+2dq9jx9uu0krm Ti mangerei in un boccone <3.
+2x2kb2kptlpes I Joltik brulicano sull'uovo...
+1gdj4pagmc3h0 Kawopudunga ~e8 pronto per il banchetto!
+38ipfipk11eyv Il potere di Kyogre ~e8 travolgente!
+0w3adrm9hy26g Il lungo corpo di Meowth riempie la stanza!
+3qpx4idnyvnb2 Mesprit si sta difendendo!
+0dsxwrfw8y57u Il potere di Mewtwo sta crescendo!
+2vo5tzc16bgsl Mistral e Foehn si avvicinano!
+2xtlket3rv0b7 Mistral tiene Foehn per mano.
+1vi7499ubwcn7 Naganadel ~e8 pronto a uccidere!
+1rjskvovt5vll Campanelli eolici di un altro mondo risuonano nell'aria...
+0k16o4nvx2zg0 In guardia! Il Re dell'Acqua ti ha sfidato a un duello all'ultimo sangue!
+0n6rzr29yvc8x Raikou ~e8 apparso davanti a te!
+3r2nctlxshx7w Regirock inizia a tremare...
+0ojspdm1bhbh2 Reshiram divampa di fuoco!
+29kr14k4gy5qa Rift Aelita sta prendendo la mira...
+04mjvqfre5sur Rift Ferrothorn si prepara ad attaccare!
+01mst1ygzrr3q Rift Gyarados attacca infuriato!
+35l3sym540g3n Rift Gyarados vuole vendetta!
+0us65zzsr29kr Rift Hippowdon riempie l'arena di sabbia!
+3ipcau2rkrq5n Rift Volcanion emette un fiacco brontolio...
+25l5nh22bs2rl Ruth sembra sul punto di piangere... Ha tantissima fame.
+2m9y2t7r99bkx FERMO L~cc! Hai infranto la legge! Paga una multa alla corte o sconta la pena. La refurtiva ~e8 confiscata.
+06qztwo39cvwk Tempo Frantumato si prepara a sfondare le trame del tempo...
+3u26pollvayi1 Si va in scena! Che il pubblico osservi con attenzione!
+20uxhdo8ckl9q Spacea finisce ci~f2 che Tiempa ha iniziato!
+30aaeslu88o4g Spacea sembra pronta ad attaccare!
+3giv01of2cm9v Spidops tesse una tela con un teschio disegnato al centro!
+3bdflzsi8gsze L'elettricit~e0 statica crepita nell'aria...
+1n56sykm65wu9 Suicune ~e8 apparso davanti a te!
+0fls6foy5obbe Talon avanza barcollando verso di te...
+3n2lm8asf957c La Banda A e i suoi Pok~e9mon provano un orribile senso di inquietudine...
+1pcrl8mqjfii2 L'Angelo ~e8 allo stremo...
+3efrj303ie6be L'Angelo della Morte appare assetato di sangue...
+2vcpm2scw01mq L'Archrift Volcanion chiama la madre!
+0u4u59eabagr9 La bambola di Clefairy attacca!
+1uajdv757k213 Il Crobat attacca con furore!
+0mzsqtnjnhwis Il Dusknoir ti minaccia.
+23ut3z2mrybb6 Il Garbodor si ~e8 avvicinato!
+06qfzumhaah72 Il Guardiano osserva ogni tua mossa.
+35b4a8i9l53q8 Il Falenaferrea ~e8 pronto ad abbatterti.
+05wn2r55mcsjk Il Mecha-Aggron attacca!
+2hgzrks5bl70q Il NANO DRIVE sta analizzando...
+0la20p6bm9q5j La Sentinella si carica!
+0qj1m0h2are5h Lo Stalker non arretra!
+22nvldsrtnmnc Il Guardiano di Pietra attacca!
+0iosxcrx58o21 Il Guerriero del Tuono ~e8 pronto a fare a botte!
+0dl1u75rxg0ei L'Unown trema sul posto...
+0eo7sa8xnd7do La Strega ~e8 entrata in campo!
+2kib42rlj86j6 Il Re Lupo si avvicina...
+28bso8nmozoz4 La battaglia contro gli incubi ~e8 iniziata.
+1nm04ivc8b1t0 Il pericoloso(?) Musharna attacca(?) di nuovo!
+1rok7xcu38uey Il pericoloso(?) Musharna attacca(?)!
+1hpjltw0ayeyi L'uovo trema in modo incontrollabile...
+28ncyc0ys0s0e L'Arcanine appena evoluto attacca!
+23eoy04x5ke7b Il Pok~e9mon fuso attacca all'improvviso!
+2m6yd848a4npu Gli ingranaggi stridono!
+00ih7lmnux5j9 Il roditore grottesco attacca!
+0wbwo2l4b6ntt Il re ~e8 avvolto da un'energia draconica!
+0bupkl9ioqjbb Il minaccioso Cofagrigus attacca!
+023q8gtru0osp Il dispettoso Gothitelle ride di te!
+3ebxzx287jg5b L'incubo finir~e0 presto.
+09fwzmnl9w2ek La regina divampa di fiamme roventi!
+0cfzh73lj22wa Il Rift Garbodor infuriato attacca!
+0sn0l52oippob Il... Burattinaio? Attacca?
+12q3tywo3kzm2 Questa gemma non ha luce n~e9 splendore.
+2y1p33qj15q6t Tiempa finisce ci~f2 che Spacea ha iniziato!
+0jyammoe8k22u Tiempa sembra pronta ad attaccare!
+3mppd14s2jyrg Tornadus non ti riconosce.
+10yjmzdufo9e6 Tremate! La crosta terrestre si sta squarciando!
+04k1trbj9x938 Tyranitar trabocca di potere!
+1lj9jqw7nx18u Una magia d'ombra avvolge Gardevoir!
+0auftpup2x4h4 Una magia d'ombra avvolge Shiftry!
+2gcw4thtott0m Uxie si sta difendendo!
+1c72eu6b8j72o ATTENZIONE! ATTENZIONE! ATTENZIONE!
+1ogcatpyfub9e Lucertola Matta fissa il vuoto.
+3gvhca1iu68kf Crogiolati! Dolcezza e asprezza, che bellezza! Resta intrappolato nella linfa dei Re delle Mele!
+2k6ehrbz45knc Con o senza la mia morte, la fine del Team Xen comincia da me!
+0rzs8uyip02jv Xurkitree trabocca di potere.
+2ffy9qe3q1z1n Non riesci a distogliere lo sguardo dalla Stella...
+0p28pngqcrbhv Provi un terrore pesante e paralizzante...
+0kwhvglmg2pef Senti il tuo splendore affievolirsi e spegnersi.
+2euleep3znyv2 Yveltal incombe dall'alto.
+2c9ucgyyzuo27 L'aura oscura di Yveltal non ti scuote affatto.
+0vj0nypj812l0 Lo sguardo torvo di Yveltal ~e8 intenso.
+21rl9agomraey Zekrom crepita di elettricit~e0!
+06l6o7tg2pmit Zygarde ~e8 pronto...
+2n20t01628xdo <char>HORACE: Lo spazio-tempo in quest'area sta crollando! Dobbiamo finirla in fretta!
+0u8esipcmmfi3 Un bagliore prismatico seppellisce i dintorni!
+2usc2r5ix9fn8 Si ~e8 formata una palude di mele spappolate!
+1l6yyvcz7g60d Gli incubi di Aelita prendono forma nella realt~e0...
+110kbtlowmzkm CHE PAGLIACCIATA!
+0mbwfqrxm2k0n L'oscurit~e0 avvolge l'arena!
+11qpofrequ606 Entei ha cambiato la realt~e0 intorno a s~e9!
+1mq4lsf9aqtvn La determinazione di Goomink ha preso forma!
+3ejla9kr5mf7d Gothitelle ride della tua faccia buffa. Che cattiveria!
+1do9bv0s14hqn Il Megapotere di Mewtwo si ~e8 esaurito...
+11rzm0cnrd96w Pulse Musharna ha sparso nebbia ovunque.
+2i4y7zzq7eefc Raikou ha cambiato la realt~e0 intorno a s~e9!
+2dkf1rcgl6dxq Rift Gyarados ha incendiato l'arena!
+0c51yqhkiim24 Rift Gyarados ha trascinato la lotta nel lago!
+3e0h92dc5e84z Un vapore bollente avvolge il campo!
+2btr8k851k9nj Suicune ha cambiato la realt~e0 intorno a s~e9!
+2m422mq6tan7i Il Distruttore di Terra pesta il suolo e rende il terreno montuoso!
+366rp8m8mzsjf L'arena si ~e8 sciolta in scorie tossiche!
+0qjc2girqiz6y Il campo di lotta ~e8 stato spinto in mare aperto!
+2i4e056yhoz0f Il campo si ~e8 riempito di rocce!
+2z9nib5rh2pub Il campo brucia di angoscia!
+232oaq8mdpndu Il campo ~e8 coperto di fiori!
+35g1qjlwqjmjq Il campo risplende!
+0op8b5fovkhv2 Il campo ~e8 stato travolto da un'inondazione!
+2pr2y9utdegef Il campo si ~e8 trasformato in uno Squarcio Dimensionale!
+1mc7evtpo4fn4 La lotta ~e8 ripiombata nelle viscere!
+3kfw0t4rmk7c3 La lotta si ~e8 spostata nella sua tana tra i monti!
+2c1qmzs2fbfmg Il castello di ghiaccio si sta sgretolando!
+3kae7jb4394vn La stanza si ~e8 tinta all'improvviso di un rosso cupo...
+2p41xi06dl5yh Xurkitree cambia posizione.
+2lp8f8vsjt9ao L'esibizione di Yulia ~e8 diventata una seduta spiritica!
+078rc2l20cfsq Yveltal ha trascinato la lotta nei cieli!
+1e4qxqls500fs .... tI pREgo.... bAstA....
+37jade0h2yzah .... fErMaTi.....
+0ykqdccer4vnz <char>ACE: mI hAnNo PaGaTo!!! iL nOnNiNo ~e8 SALVO!! bAlLaTe TuTtI
+1ensspvzc0rdc <char>ACE: nOn tRoVo uNa CurA... PER~d2~d2~d2 hO tRovAto uN beL LavOro...
+2jh6aheykmp86 <char>ACE: iL nOnNiNo ~c8 mAlAtO!!!!!! dEvO tRoVaRe SuBiTo UnA cUrA!!!!!!!
+1yg21nhrcgtlc <char>ADMIN: Un altro fallimento. Devi diventare perfetta!
+3hf4ptaqx0aqg <char>ADMIN: Fa' esattamente ci~f2 che ti chiedo, bambina egoista.
+2ab2ibwt1y1ts <char>ADMIN: La nostra ultima resistenza...
+04dhqw0azifjd <char>ADMIN: Senza di te, non saremo in grado di affrontare la tempesta...
+3n5vazednhg08 <char>ADMIN: Devi proteggere la tua padrona... Se cade lei, cadrai anche tu.
+1j3nrci78qcng <char>ALICE: Soldato! Proteggi la tua Regina! Usa tutto quello che hai!
+29kbgm516wqxc <char>CRESCENT: Quei cristalli sulla sua testa stanno caricando un attacco... Non so se riusciremo a evitarlo.
+195ru11drjo8x <char>EIZEN: Quanta furia... ~c8 cos~ec che si tratta una signora?
+15vdi8dfg63iw <char>EIZEN: Credo che questa sia la parte in cui ti addormenti.
+3nlglb3v9tfxo <char>EIZEN: Se ti svegli, non ti piacer~e0 quello che vedrai...
+17w3s6g7i4pel <char>EIZEN: La mia tartaruga ti ha appena ringhiato contro.
+1t9vjo5huy6mb <char>EIZEN: Non ~e8 una fiaba, ma non ~e8 neanche la realt~e0.
+1i95fc4dihem5 <char>EIZEN: L'Angelo della Morte desidera vederti.
+21n6zbihn4wiu <char>EIZEN: A questo punto il mio Angelo dovrebbe evocare i suoi servitori. Ma forse non succeder~e0.
+2sf8apxjln7x9 <char>HORACE: Pribi sta preparando qualcosa di grosso... Se non la abbattiamo, nessuno di noi sopravvivr~e0...
+2zr9id6f8hdrp <char>KARRINA: vI vEnDiChEr~d2... vi VENDICHER~d2.. vi...
+3vec0kry4p3ec <char>KARRINA: mAmMa, SoNo A cAsA!  !!  mAmMa? cHe SuCcEdE? cHe cOsA ~c8 sUcCeSsO aLlA mIa cAsA
+1hh3d9g11nyos <char>KARRINA: cOn Me In GiRo Le StRaDe SoNo SiCuRe!!
+2sewtw6cymbu9 <char>KARRINA: lA bIbLiOtEcA nAsCoStA... ~e8 ApErTa?? pErCh~c9... MaMmA?? PaP~c0??! cHi... SiEtE... vOi...???
+3vp8xqmvfsl66 <char>KETA: Dobbiamo sconfiggerlo in fretta, altrimenti...
+34pvow93yfv7y <char>KIERAN: cLeAr, dObBiAmO tEnErE d'OcChIo eDeN. sTaNnO dIvErGeNdO.
+1luhjxtin6zyl <char>KIERAN: eDeN, lAsCiA sTaRe QuElLa RaGaZzA... PeNsA aLlA mIsSiOnE...
+0dl0ocp3irupz <char>KIERAN: eDeN... dAi... pErCh~c9 tI sEi SpInTo CoS~ec OlTrE?
+2ag1n190xpwzt <char>MADAME X: Questa ~e8 la mia ultima resistenza...
+3v8cqspex2c44 <char>NASTASIA: A Deoxys non resta molto da dare, ma possiamo ancora aiutare!
+008gx0kn4mw9n <char>ODESSA: Il Principe pu~f2 comandare i mari stessi. Come si addice a un Principe! Purificati nelle acque sacre di Kristiline!
+17n9lexk2b0ro <char>ODESSA: La coda del Principe del Mare risplende. Lasciati accecare dal suo bagliore!
+0mz782lfoik62 <char>PERCIVAL: Sono davvero io il mostro, qui...? O sei tu?
+3o7ujocrgd47z <char>PERCIVAL: Un bis non baster~e0. ~0aMewtwo, perch~e9 non usi un bell'Inibitore?
+357yrpioxt4oa <char>PERCIVAL: ~c8 chiaro che questa strategia non funziona. ~0aChe ne dici di cambiare tutto?
+1ipg6ddabpxha <char>PERCIVAL: Ma... Com'~e8 possibile? Melmetal, riprenditi! Subito!
+3mmr3a60w56mi <char>SPACEA: Basta... BA... STA!!!!!!!
+20sg8usvobw1a <char>STORM NYM: Avrei dovuto occuparmi di te prima che diventassi un problema cos~ec grosso...
+0r3pz025qhewo <char>STORM-NYM: Posso ancora vincere... Posso ancora vincere! Te la far~f2 vedere! La far~f2 vedere a te e a tutti gli altri!
+3eey2ykyu36d6 <char>STORM-NYM: Impossibile!
+0ep2pqj74jxtu <char>STORM-NYM: Regina Nihilego! Vitus! Che cosa state facendo?! Non sapete fare niente di giusto?!
+27o8niw5ndlag <char>STORM-NYM: La tua ribellione ~e8 divertente, ma inutile.
+07oxlqhkg0c43 <char>TIEMPA: Il destino si inchiner~e0 pure a te... MA IL TEMPO NO!!!
+2kcay5vwsnrna <char>TIEMPA: Basta un solo errore...
+1xzm47u09lbwr <char>TIEMPA: Stai perdendo il tuo tempo, Interceptor...
+3opoiikgnd9nc <char>V: Mi dai sui nervi. Alziamo un po' il ritmo.
+10m6rejzcdhjf <char>VIVIAN: Quel Deoxys ha evocato un altro meteorite... Dobbiamo fermarlo prima che distrugga tutto il Percorso 4!
+1jge4wl6oqxuj <char>VIVIAN: rIpArEr~d2 tUtTo CoN zYgArDe
+13l7r70ekzc6k Un senso di calore emana da Rift Chandelure...
+20e1ou99dyj46 Un nuovo mondo sorger~e0 tra cinque turni...
+1487u3cqanilo Un riparo di sabbia protegge Rift Hippowdon!
+1d9nsm9h0ddaw Un odore dolce e nauseante ti assale il naso...
+2xouni2d0ynho ADMIN ha tratto potere dalla terra...
+0gj9mohyyp7mb Alakazam sta concentrando nel suo nucleo tutta l'energia psichica!
+2u3gcopsq1roe Tutti cedono al dominio del Burattinaio...
+02xcpojosflba Un finale Aereo! Shiftry porta la lotta in alto nei cieli!
+0nz8i5xht7uja Azelf ~e8 avvolto dal fuoco infernale!
+39waght55q0xm Attenti alla maledizione del Faraone!
+3e1scjag210wk Buneary ha scosso i fianchi e messo il broncio!
+1yg6tv1lc1n4z RAFFREDDAMENTO...
+1535v4pfpl5ni Sapresti battere almeno un Pidgey? Probabilmente no.
+10g1gy40z12yz Carnivine ha ballato il jitterbug ed ~e8 diventato di tipo Coleottero!
+3l6lh825sq743 Carnivine ha ballato la robot dance ed ~e8 diventato di tipo Acciaio!
+19dcacsjr3wco Le Cellule di Zygarde iniziano a creparsi e a staccarsi...
+39akacxdkxz8g Coalossal si sta arrabbiando!!
+386d7e43qqucq Conkeldurr ha costruito una citt~e0 in miniatura per la rabbia!
+03b6ye9j1utak MODALIT~c0 DISTRUZIONE ATTIVATA!
+1iu4agilfiap2 Particelle di dati brulicano tutto intorno!
+35py8638k3gne Deoxys ha cambiato forma!
+0y11hfdb6cpz6 Non dormire... Non svegliarti...
+0omacxnug3a81 Dragapult inizia a disperarsi!
+2tdk70nzqq0lv Dufaux ha provato a ripararsi...
+38wcp0m9ty4zc Dufaux ~e8 uscito dal suo guscio!
+3enjf3jw3v1w9 Duraludon ~e8 concentrato!
+0nf85quc42lf6 Dusknoir sta per venire alle mani!
+31yzqfqqq5s4a Il Distruttore di Terra riduce il terreno a una landa desolata!
+2sbww3gnbr1g1 D i v e r t i m e n t o c o n i l b r u t t o f i n a l e d i t u t t i
+09jd8lyho7iw9 Si sono formati vortici di fiamme!
+03ow1uwqvnc41 Foehn prende Mistral per mano! Lottano insieme!
+1tspav7t3oi05 Foehn si mette davanti!
+17heh2m195ude Garbodor si ~e8 ingozzato disperatamente delle rocce vicine!
+3heexlsw8duov Garbodor si ~e8 ingozzato di bacche marce!
+32y6modsqqs0n Garbodor si ~e8 ingozzato di rottami!
+1tcsk1t2jrdkh Garbodor ha cambiato tipo!
+3chxon6tmtr23 Appaiono ingranaggi dappertutto!
+2u9alctzzmgwt Giratina ha tratto potere dal Mondo Distorto!
+0ym2czszno195 L'aura di Giratina ha avvolto il campo di lotta!
+3mzwwn7hgk3z9 L'aura spettrale di Giratina ha ridotto i valori offensivi!
+0pumam0vak6c6 Groudon ha evocato violente eruzioni!
+2el0492264uqc Stancati...
+3v6ypep7vk3kd Kawopudunga ha cambiato tipo!
+3s0nmf6lu3eaf Kyogre ha lanciato un ruggito terrificante!
+2c6y4ffgb02mb Kyogre ha evocato una tempesta e allagato l'arena!
+3mewfxranrn76 Latios si ~e8 trasformato!
+3mam4u85w7692 Lena d~e0 tutto nella sua ultima esibizione!
+3nlzcha00n3ru Lunatone ha preso il controllo!
+1ujh1jv0vlvmb Lunatone ~e8 disperato!
+15tzjd32zuzct MADAME <char>X: Vediamo quanto sai adattarti...
+29gmrv7kotpk2 MADAME <char>X: Nessun rimpianto.
+3isz5lvr8acsf sIgNoR LuCk pErCh~c9 nOn SoNo BaStAtO...? nOn vI hO dIvErTiTi?!
+1awevrqrt8gog Madame Shogun d~e0 tutto in un'ultima frenesia...
+11q2a0faomuoe Madame Shogun ha cambiato posizione!
+0b6c0b4yz761l Riaffiora il ricordo di essere bruciati vivi...
+19fiwy43hy5ul Mesprit si ~e8 circondato d'acqua!
+0hwu3zojuc3sv Mistral spinge via Foehn!
+32wtrrzl1nzdw La signora Scizor si ~e8 separata!
+0tx05j110tsd3 Incubo...
+0ov3a65g7lrxq Nihilego ha sviluppato tossine corrosive!
+1trbf6sjp3xvw Nihilego si ~e8 ricostruito!
+0tve9dpb4sqjf Nessuna fiaba...
+056rd2fiain3f Pulse Musharna ~e8 diventato tutt'uno con gli insetti...
+00v4mkuridfns Pulse Musharna se ne sta pigramente sdraiato tra i fiori...
+1mhmg6nugke27 Pulse Musharna ha dato un ordine di difesa!
+0l1v3lwokb9hj Pulse Musharna ha dato un ordine di cura!
+05xucvhavvyk1 Pulse Musharna ha dato un ordine di attacco!
+0zetd0py7dr5i Regirock ha tratto potere dalla terra...
+2nmes05qst0yc Regirock si ~e8 indurito!
+32bbjr70gnbcx Registeel si ~e8 indurito!
+2d3roef9k0z8f Rift Aelita sta armando la pistola...
+0axgwhi0kjk6a Rift Aelita ~e8 alle strette...
+10r4fjr83l43z Rift Aelita ha lanciato uno strillo lacerante!
+02syb14fgolkw Rift Ferrothorn si ~e8 liberato da ogni freno!
+1pmjlem8yk091 Rift Ferrothorn ~e8 fuori controllo!
+1jgd1udcl4rjb Rift Galvantula ~e8 uscito dall'uovo!
+0pzfbrl3fz5h6 Rift Gyarados si ~e8 messo sulla difensiva!
+17sorlwj8ovp3 Rift Gyarados ha cambiato tipo!
+2d18ynyaimf5l Rift Hippowdon ha espulso tonnellate di sabbia!
+0dureu7dzfndz Rift Hippowdon sta bruciando!
+2f904jc1585ze Rift Hippowdon ha sparato sabbia dappertutto!
+03apxbzbuzsvq Bacche marce rigurgitate sui tuoi Pok~e9mon!
+0dz5aaz4r6fbm SEQUENZA DI AUTODISTRUZIONE ATTIVATA!
+3ft0alhbrppdz La sabbia turbina tutto intorno!
+2gh1trbejwgsx Diverse teste hanno divorato delle bacche!
+3oszsufs2w1kz Il potere di Shadow Mewtwo cresce!
+3d90whvniz2xm Tempo Frantumato inizia a disperarsi...
+39s8aj3mhbf4l Shiftry perde di colpo il legame con la flora...
+3aor9cabb5mh0 Solrock guida la carica!
+2a31g5qdfur73 Spacea ha distorto lo spazio intorno al campo!
+355yt0g4njezo Tapu Koko ce la sta mettendo tutta!!
+1ef8v8w910b6o L'Angelo della Morte ha sguainato la falce.
+27h9s4ysb7l5o L'Angelo della Morte ~e8 in preda alla furia.
+17k5zdcmetghe L'Angelo della Morte sta attingendo potere.
+10xuyx6jffqw2 L'Angelo della Morte ha evocato dei servitori.
+3sn50a8g129n1 L'Archrift ha cambiato tipo!
+0eg3gs1z5smdr L'Archrift ~e8 molto motivato!
+2dz5hiv1rd8kd L'Archrift ha rinforzato le difese con una ragnatela!
+2u4ial6lwp9uh Il Distruttore di Terra mette su massa!
+3p4nuysmqs0o2 La zucca di Halloween si ~e8 accesa!
+3ob1onc6wzqf9 Il Re dell'Acqua ha tirato fuori i CANNONI!!!!!!! OH OH!!!!
+0frpj1t296wdb Il Re dell'Acqua flette la mente!
+056hybv2hi072 La Regina dei Klinklang sale di giri!
+2nc3lzlfmch9j La Mostruosit~e0 inizia a disperarsi!
+1gxpniwrkgqlf Il NANO DRIVE sta per chiudere la lotta...
+1iqkwhwy2oviw Il NANO DRIVE sta pianificando...
+352h1bduubr6f La coda luminosa del Principe inizia ad affievolirsi...
+2g4koms05q6xv La Sentinella ~e8 fuori controllo!
+3qra2j5p19s01 La Stella Cadente scintilla!
+0s5zxpv05vkpb Lo Stalker adotta una nuova strategia.
+1vkt0419rc7ch La Tempesta ~e8 cambiata! 
+2xdj5c7wig7sl La Strega ha lanciato le sue maledizioni!
+3k10sysfgwn8f La Strega ha evocato fiamme spettrali!
+3j85mp0fhhmku L'aria ~e8 fredda e umida...
+2jro23naij7g0 L'arena si surriscalda ancora di pi~f9!
+0x62eaerr90sl La nebbia aromatica ~e8 rilassante...
+3oogzoeliwz4e L'inferno di fiamme ustiona i tuoi Pok~e9mon!
+0z5lcms16a46b L'uovo ~e8 rinforzato da fili tossici...
+2v82q4s8lkddp Una sensazione di esplosione imminente ti corre lungo la schiena...
+28k2l1ku789zo L'elettricit~e0 statica si sente dappertutto...
+0r1g9lvmxlal4 L'aura draconica del re ~e8 opprimente!
+1wnp7rn4o32r2 La citt~e0 in miniatura ~e8 stata distrutta...
+2oreviiz6gwjt L'inferno di fuoco della regina ~e8 travolgente!
+01cglkq7no9w7 Il ritmo della musica ~e8 cambiato!
+1nw1meo3ta3pt La tempesta di sabbia indebolisce i tuoi Pok~e9mon!
+0qmro7r8rbswn Le sabbie ardenti hanno provocato scottature!
+0na7eph46364s Il vero incubo ha inizio.
+3vgwvk9bb7nzz Le sabbie vorticanti sono roventi!
+01k16cikuy3vs I venti ululano pi~f9 forte di prima!
+3h2pm3v60ie4z Tiempa si concentra sullo scorrere del tempo!
+1lg1q8ui728a4 Tiempa sta distorcendo il tempo intorno al campo!
+0um8emv9e8mkz Tiempa rallenta i movimenti!
+1i9rs02p79z0h La concentrazione di Tiempa ~e8 stata spezzata!
+0y2imto9544zv Brilla, brilla, stellina...
+16dat35fcojml Tyranitar non si arrender~e0 facilmente!
+29zjuofejd3a4 Uxie ha tratto potere dalla luce delle stelle!
+2q91x6i1c51b8 Volcanion sta perdendo la motivazione...
+0xk618rj0tdd1 Lucertola Matta ha cambiato tipo!
+2e566dpyrvwth Accogli la fine...
+100m9pfey1p8u Si stanno formando dei mulinelli...
+38o2dj56lyrpk I mulinelli si sono formati del tutto!
+2ni1t42rqfal3 Ti... ricorderai anche tutto questo? 
+0gu5l5n3rvgg8 Xurkitree ha preso fuoco! Ora ~e8 di tipo Elettro/Fuoco!
+2e1mhhixpuqkm Senti lo sguardo della morte in persona su di te...
+26uqt53mwrfe7 Yulia si toglie con eleganza la polvere dal vestito e ricomincia! Ascolta il suo canto del cigno!
+073gbjywsynr6 un Vir us d av  ve  ro 
+0w9el9ii7hb42 tUtTi I bAmBiNi rIdEvAnO e GiOcAvAnO cOn Me... nOn ErA aBbAsTaNzA?
+19bug3wv5ha4d tUtTiAmAnOiMiEiTrUcChItRaNnEtE........... 
+1m5jmo4sssemk oUu.... nO.....
+2y36fp7d7kdd2 Rocce fluttuanti schierate!
+1ey0o5iji2guc ADMIN si ~e8 ricostruita.
+1cqxw7y7nd1wx La Regina resta del tutto impassibile!
+08gmb5rrhyn05 La Banda dell'Immondizia si ~e8 avvicinata!
+31ryw7nrwg27q L'elettricit~e0 pervade l'area!
+1bj0la1c735e7 Il campo di lotta ~e8 stato portato in mare!
+2o58o52eup7by <char>ODESSA: Il Principe pu~f2 comandare il mare stesso. Proprio come si addice a un Principe! Purificati nelle acque sacre di Kristiline! 
+0p25p8tj61aia <char>TIEMPA: Basta... BA... STA!!!!!!!
+1khwyxabh2a5f <char>V: Tu... La nonna aveva ragione su di te. Adesso basta.
+0tz4jn81vd5mm <char>MAGO XEN: Nel tuo ultimo atto, fa' ardere il tuo odio!
+100maxt5qb6tc <char>MAGO XEN: Fa' che conoscano la paura!
+2ds7fdoazhbec Aelita ha lanciato uno strillo lacerante!
+2ij2u7e6az3p1 Belial ~e8 alla sua ultima resistenza!
+3pkhnq5xt8jza eRo CoS~ec SoLo, mA tU mI hAi SaLvAtO...
+14vcbhtatc7xs Mesprit si ~e8 immerso nell'acqua!
+19a5yr1si4crd Shiftry prepara la sua lama...
+26akng8vtlvvm L'Angelo della Morte sta evocando potere.
+2aqa1poy2lp1k Tiempa ha distorto il tempo intorno al campo!
+1oz2e9sda6v15 Il potere di Yveltal sta crescendo. Chiudi in fretta!
+2prliyv19mkwn Foresta di Goldenwood
+0rmgvklv7qazq Castello di Rudra
+2zpofmms1xjtw <char>BARTZ: Subito, signora!
+159nlnnmwuopu {2} ora resiste all'acqua e ottiene Assorbacqua!
+3a8q7y9rrqode La villa ha cambiato forma!
+0a59f4hhom4pw {2} ignora gli ordini...
+3gwgkyon2x5i2 Le Psicolame di Nim hanno disattivato gli strumenti dei tuoi Pok~e9mon!
+0wpp1op1n76dq {1} ha creato un Riflesso!
+1g0sq5qi797uq {1} ha creato uno Schermoluce!
+3vfjqsbud85dv Le dimensioni si sono distorte!
+35blbjaw3abx9 <char>ODESSA: ...~c8 questo il potere di chi ha sconfitto Angie!
+03ler06lgwymb {1} ha alzato una barriera che respinge gli attacchi fisici!
+0gv5wur4o4whv Una forte sensazione di sonnolenza...
+0y9ahhlstd5yy Delphox ha previsto un attacco di fuoco!
+0jahvwe1fpw5o Un campo elettrico si ~e8 riversato sul terreno di lotta!
+2zqkhrgb79492 {2} inizia a fluttuare nell'aria!
+3521rbcpdb5h3 NESSUNO!
+3q8hd9yf25bjz Riva Azzurra
+3uhvldirgng9h <char>SAKI: Aspetta, cavolo, non ~e8 questo!
+0u68ylmfq6he8 <char>SAKI: Forza, ~e8 il momento del D-D-Duello!
+19gvquh8rjxh2 <char>SAKI: Il preferito della nonna!
+2d7ltxq73j833 <char>SAKI: Nel dubbio, si torna al buon vecchio classico!
+390fwsew695zf <char>HAZUKI: Un cambio di scenario, un cambio di posizione.
+26npp1so35q37 Percorso 1
+2cxlzi5pbe07z Registeel ha alzato lo Scudo di Antimateria! ~0aLe mosse senza contatto sono indebolite!
+0hmem8vb6aocu Un freddo estremo ha avvolto il campo di lotta!~0aIl Ghiaccio Perenne inizia a crescere...
+1vg75pgyyka1k l'inizio di tutto.
+0sb4vm47ozrt6 Due met~e0, un solo intero.
+2gm9jrx5ka8ie Un riflettore illumina il lato sinistro!
+04jv7kkk4vj8z Margine di Seaforge
+2x531cznhh8rn Re Vitus
+0w9io6xtane0m ERRORE INTERVALLO DATI
+048hkciahgxsz Re Ieisel
+0x7sqo7f2q6nu <char>VITUS: Una pallida copia, ma dovr~e0 bastare.
+3t1dt0lfkgyej Chien-Pao ha creato una Salvaguardia!
+0gueo2vck20mq Chien-Pao ha creato una Nebbia!
+0gcthe3mbdb3q {2} ha riversato il suo rancore sul bersaglio!
+0vfw4g7dpllnl {2}: i suoi residui di sale sono balzati sul bersaglio!
+0vt2tns425nfx La tempesta ha portato un acquazzone!
+3tc1calj475zd L'acquazzone ~e8 svanito...
+1asjbmvlyrh1v Un fulmine colpisce e infligge danni pari a 1/4 dei PS.
+2sxv79yprov50 Un fulmine devastante si ~e8 abbattuto sul campo!
+3bps5p2lyxk0l <char>NEVED: Eravamo preparati a questa eventualit~e0. Manectric!
+1uu262teev2u0 Huey ha infranto una strana fiala...
+26wkml5npjlt7 {2} verr~e0 cancellato tra 2 turni...
+3ji9kvo65479m {1} si ~e8 avvolto nel Magivelo!
+3e4h1a86w7bk1 Una maledizione colpisce la squadra avversaria!
+0q6wldpi9wqae Le dimensioni sono cambiate!
+133mt9woybaj3 Fielepunte sparse sul campo!
+1b5dzjlgp8wr3 Latios si ~e8 potenziato con la sua energia draconica.
+3f8colmpkk209 Belial si ~e8 avvolto nella Salvaguardia!
+3hkcnoe9ugl7t Gusci d'uovo rotti si sono sparsi ovunque!
+0ixk2wyi2xthc Punte sparse sul campo!
+1clozyna0wy5m Gardevoir si ~e8 protetto in fretta!
+3agrc6ve2cezl Riflettori su di lei! Ammirate la sua meraviglia!
+2ehfqlwf2o65f Degli irrigatori spuntano dalle cime degli alberi! Scende la pioggia!
+3bwddyba8jaes Il vento si alza con forza!
+0cvppw2flpkwl Il sole oscuro ti brucia la pelle...
+3c1gf6872nwpa Le schegge del meteorite in arrivo si sono abbattute sul campo!
+1jjg7p6w4boys Punte nascoste sparse sul campo!
+1sqh84tnrc7xh Le tempeste di sabbia continuano a formarsi...
+0q8uyambt2eup Fielepunte schierate sul campo!
+2t0bancd6g5aw Il fuoco emette una luce intensa...
+37so71psw8tol <char>EIZEN: La mia tartaruga dice che ora avrai ancora pi~f9 incubi.
+1oxbnxwq0von6 <char>EIZEN: La mia tartaruga dice che ora avrai degli incubi.
+3osdqp8wyul01 Rift Ferrothorn ha alzato le difese!
+1j6gcqumiftiu Ora dormi, con questo trauma che ti toglier~e0 il sonno!
+1wrnu8jfukwbl La sabbia emerge dalla Tempesta!
+3uz0k7s5c95y6 Piove dal cielo?
+3utascmu9cb3g Il fuoco avvolge l'area!
+295s0g8ftq8tq La Bestia del Karma si ~e8 collegata al Nucleo!
+0i86rhqrwv41h La Bestia del Karma si ~e8 avvolta in una fitta nebbia...
+1t5d9s8833qgu \se[]\c[11]???: Eh?\1
+2iilqeoa6lp4k \se[]\c[11]???: Pensavi davvero che te l'avrei lasciato fare?\1
+1saheou0gxs5c \se[]\c[11]???: Chi credi che ti abbia dato la possibilit~e0 di <i>Ispezionare</i>, tanto per cominciare?\1
+0ipqs34u0vryu \se[]\c[11]???: Ma,\|\se[SFX - Blip] se vuoi proprio oltrepassare cos~ec i tuoi limiti,\|
+3vpzmmzg1xcfj \se[]\c[11]???: ti rimetter~f2 semplicemente nella tua gabbia.\1
+29gdt0mn0e8df \se[]\c[11]???: E poi, che cosa pu~f2 fare un uccello a cui hanno strappato le ali?\1
+1k2vis4fc296n NON SI SFUGGE A COFFEE GREGUS!
+3a5nrgtogl6sm Ti senti altamente infiammabile...
+04fabnfy69mlx La morte ~e8 imminente...
+2znse663c15cu Le abilit~e0 sono state annullate!
+0dllv11k7046n La Pioggia scende a dirotto!
+1iw4rxfz777ls Ice Soldier si ~e8 avvolto nella Salvaguardia!
+3dl89jszam6vy Uxie si ~e8 avvolto nella Salvaguardia!
+3335h9k4sa738 Mesprit si ~e8 avvolto nella Salvaguardia!
+0if69zxqdfvme Azelf si ~e8 avvolto nella Salvaguardia!
+2jf18or3xdq41 Uno strato di Punte ~e8 stato sparso sul campo!
+1rg5n50uksjms L'enorme massa del Distruttore di Terra ha trascinato la lotta al suolo!
+3htqjjweom148 L'acqua della palude avvolge i Re!
+1oues2k7miqzx I Re sono velati dalla nebbia.
+1k2bc9ayca7rv Deoxys ha creato un Riflesso!
+3uik7yr5c9kpn Deoxys ha creato uno Schermoluce!
+3cnw1iu2xcx73 Tyranitar ruggisce e solleva una tempesta di sabbia!
+0u0ts5b5otuq2 I tuoi Pok~e9mon sono diventati altamente infiammabili!
+3pdf7aml5e9jr Un acquazzone improvviso!
+32bptiwuut4ql Una luce solare intensa cade sul campo!
+186uzgl902rf4 Lo Stalker ha sparso delle Punte difensive!
+0atly1aw5sknu Lo Stalker ha disattivato tutti gli strumenti!
+1nzlvj3s8nuqb Lo Stalker ha disposto delle rocce difensive!
+1yzlmllvubzmb Le parti meccaniche di Cadarellia sembrano guaste!
+1bh1rhzjvt9df Il Mago Xen ha evocato Levitoroccia!
+0nkl0h7kst9l6 In un luogo laggi~f9, molto tempo fa.
+265o8mklfe006 Assegnato a Vitus.
+0k04dptlc5aac Yveltal ~e8 sotto tiro. Non pu~f2 evitare gli attacchi!
+18x61v5evk2bf Una bufera di neve ha avvolto l'arena!
+2d38qtdyzbuyi Una maledizione colpisce la tua squadra!
+2wro2gsqx2dyz Una luce radiosa ha avvolto l'arena!
+2vku625lk4bb9 Madame Shogun ha evocato una barriera contro le mosse di stato!
+3kxm4lvcj0yzx Madame Shogun ha preparato una trappola!
+08rcsim3g32me {1} andr~e0 KO tra 2 turni!
+0ufl0vpqngqaa Il vento si alza all'improvviso!
+2k65roa3veg6f I venti della tempesta sono piombati gi~f9 ruggendo!
+16s01z1olr77h Absol ha cantato una canzone di rovina.
+0j97micyewoy8 Lo spazio circostante si ~e8 deformato!
+3ihdkzqebyj2q Yveltal ora ~e8 di tipo Buio/Fuoco!
+324ylvgfk37il <char>SAKI: Ma questo ~e8 un classico!
+0gvc9jb6a0d4d <char>AMBER: STRONZA??
+1ibq50sr6x4w9 {2} si ~e8 avvolto nel Magivelo!
+3qlyt4wcnbc3u \PN ha trovato una Cellula di Zygarde!
+1qkvee3lwmz74 \PN ha messo la Cellula di Zygarde nel Cubo Raccoglitore!
+2zc9sgkrvmil7 Esca Standard $2.500
+39521y839etdh <i>In che epoca</i> siamo?
+3iskbxsliln9c Quello che ~e8 venuto a Reborn a cercare macchine PULSE rotte.
+2ccxt5muj1pki Qui sono tutte persone trasformate in pietra...
+2t5dhzhigbbba 2~b0 Livello
+0bkdz23opekhc E non solo: nel casin~f2 puoi trovare degli sponsor che puntano somme enormi sulle tue prestazioni.
+3uu9qvfwki1et DON CARTO: Far~f2 da sponsor alle tue lotte per guadagni x10. Va bene?
+21nyqvvtjkrrr DON CARTO: Ottimo. Buona fortuna con le tue lotte.
+32untgkfxhl03 DON CARTO: Ah, beh... Per voi due l'offerta ~e8 sempre valida.
+1bgnfrw9ojt7b DON CARTO: Capisco.
+234o6s0dar0ck DON CARTO: Accidenti! Beh, ecco la risposta!
+0exdyxpolsso8 DON CARTO: ...Capisco. Le mie scuse. Lascia che mi faccia perdonare.
+0jpun05gj2165 AELITA: Non conosciamo il codice... Qui ci conviene rinunciare.
+285cg8os3sf1o Pare inoltre che, se esposti a Erbe e Rametti dello Specchio, possano insegnare queste mosse ad altri della loro specie.
+2snd1ye9sezfm Tra due settimane da oggi avr~e0 inizio il Torneo dei Sogni.
+3ncwjxuyt7s3s Salvare sua figlia e \PN vale di certo il rischio.
+1er5dlxuma4o7 Lo voglio <i>davvero</i>.
+10sp784strab3 "Strumenti Lotta Pt. 5 | Timbri necessari: 7\nTimbri attuali: \v[348]."
+0qtxcpgkzfq26 Qui nessuno riesce a stare fermo, e c'~e8 <i>sempre</i> qualcuno che tormenta qualcun altro.
+0llcepbvqzmhg ERIN: Se ci credevi davvero, allora forse <i>c'~e8</i> ancora qualcosa che non va in te!
+1p5v2oj7fni4v \GOttimo!\nEcco il tuo Pok~e9mon.
+1w3646dpa0e01 La tua squadra ~e8 tornata in forma!
+06zbwiqy2hs5e CURA DELLA SQUADRA...
+03gh23qjh621y Gli Allenatori esploravano Terajuma e raccoglievano Reliquie come prova della loro spedizione.
+3tgfqli09a2ew Cose cos~ec le ho viste solo nei film. Speriamo che siano pi~f9 sicure di quanto sembrano...
+1bbo44okbrcue Non mi stupirei se di conseguenza considerassero \PN una minaccia.
+2p5plpu41ruhj Sto lavorando a una mia invenzione molto speciale, ma mi serve un Upgrade...
+29hmpkqgsi0z6 Se mi dai un Upgrade, ti dar~f2 la mia invenzione speciale!
+1futq2qp913nw Hm? Non mi sembra che tu abbia un Upgrade...
+18pk14tgue1hw Grazie per l'Upgrade e goditi la mia invenzione!
+00zgsx5lnpyvj Non aveva alcun legame con i crimini segnalati, quindi l'abbiamo lasciato stare.
+0wgzu42sci1wj MAYBELINE: Dopo aver sconfitto Chuck, sei riuscit\gg[o|a] a catturare un altro compagno per il tuo viaggio!
+2ubx4y9buspnd Se continui su questa strada, Terajuma cadr~e0 in rovina-- Questo ~e8 certo.
+2lrl3rpetpjdu Quante morti inutili di innocenti ci saranno, se dovesse accadere?
+1qva6ldvqq33u Prima mi mandano via, poi mi chiedono di eseguire questo stupido rituale...
+11nvznycx3ate Mi piacerebbe vedere un Pok~e9mon di tipo Lotta. Hai qualcosa del genere?
+21hmpmwyqj75h VENAM: S~ec, stavi proprio per dirci che cos'~e8 successo a Saki e agli altri. 
+0i4d4ugq1lbss C'~e8 un guaritore spirituale, da qualche parte a Grand Dream City, che potrebbe aiutare Aelita. 
+2m7pt29mxf5w2 AMBER: Abbiamo dovuto svuotare il frigo, perch~e9 saremmo state via per tantissimo tempo.
+0hcspb51fxni2 So che cosa si prova a essere soli al mondo. Mi sono trovato nella stessa situazione.
+1qnqea83jqmz9 TESLA: Mi servir~e0 una mano per montare il proiettore, quindi se voi poteste...
+3at7t9q3ques0 AELITA: Oooh, non ho mai fatto una serata film con gli amici! Che emozione!!
+19o6vdonjm228 Vorrei solo che Tapu Lele avesse guarito anche gli altri... In fondo hanno aiutato a liberarlo.
+2gn916hn8o4ng Ma abbiamo pi~f9 o meno lo stesso potere politico di un Tynamo randagio nella Cava Pietrelettrica.
+2rspptoo0n429 A questo punto credo che tu lo faccia solo per darmi sui nervi, e indovina un po'?
+0kwhn3oucnuhi O qualcuno se ne uscir~e0 con una spiegazione comoda, tipo "~c8 stato Tapu Lele".
+2ex7wxf0medpj Non serve rimuginarci sopra. Vogliamo dirvi che abbiamo recuperato la Reliquia dell'Oceano.
+2py1bhdmda3hz Se ci siamo riusciti una volta, possiamo rifarlo. Anzi, per me sarebbe la quarta...
+26se9l3lmw3kq VENAM: Se ~e8 questa la nostra stanza per i prossimi due giorni, allora ne ~e8 valsa la pena.
+376dcr760ngfu A proposito... Sono sicuro che presto farete conoscenza con Bladestar.
+39nfdh5a3bqvq Quando verrete tutti a vivere con me, le vostre azioni influiranno su come mi vedono gli altri.
+0wqed07azi506 Sentite, la chiamata sta per finire. ~c8 stato un piacere conoscervi, ma devo scappare.
+25473kb4s6ncx ~c8 con il cuore pesante che annuncio che il nostro caro Capopalestra di tipo Volante...
+0vrlvs5pidp95 MELIA: Credo che in parte sia il fatto di non sapere come stanno queste persone.
+004ewfyhicik3 ???: Mi chiamo Anju Carnelian. Sono la figlia di Angelica e Din Carnelian.
+2pwrcxm2o9ogs Sono cos~ec felice. ~c8 come una fiaba. Un giorno che non credevo sarebbe mai arrivato.
+261a30n7wko0m Hanno detto che si sarebbero separati... Non potevo lasciare che mi abbandonassero di nuovo...
+2tv6pig5ysx7o .ittepsa e idraug im ehc onuclauQ .ocilppus it ,imarebil onuclauQ\^
+006tl23ab1uwv Ma ora che siete tornati, possiamo riprenderci l'isola tutta per noi!
+0ho6kiqo8ii5g Molto meglio dei tappetini per il mouse di Castform dell'ultimo festival, non trovi?
+2lc7tougfjgpy Mi sono avvicinato ciondolando e ho toccato l'uovo. In quel momento ha iniziato a schiudersi!
+3rxudh27ec5vs Ridatemi il mio Miltank e forse prenderemo in considerazione l'idea di restituirvi le vostre preziose truppe!
+1jq58u8idvuxz MR. LUCK: Quell'affare sar~e0 pure finito prima del tempo, ma io sono ancora in gioco!
+08di1uj2sskez PATTY: S~ec~ec~ec~ec~ec~ec~ec, quindi mi sa che lavorer~f2 per questo tizio ancora per un po'!
+2vwu5v0ltm1o0 PATTY: Oh, vedila cos~ec, capo! Hai fatto una buona azione...\c[6]\ts[2]GRATIS!
+3j47oeb9e6r79 AMANDA: Oh no... Che schifo... Non pensavo che sarebbe andata cos~ec male.
+077x64xga835z KELVIN: Hrm... Per costruire questo ponte servono molti materiali specifici e speciali.
+2mlde69lbc6lh APRIL: Aspetta, Kanon... In realt~e0 c'~e8 una cosa di cui vorrei parlarti.
+2bxbn2uejx5w8 Sali le scale che portano in soffitta. Vedrai che le mie storie non mentono.
+0won5u8fwp5cv FLORIN: Oh! Uh, sono il capo della GEPA! Il Grande Ente per la Protezione dell'Ambiente.
+2lb7luxhnwouj Cura totale della squadra - 100 T
+203a859zhj1xa RHODEA: La squadra di Florin ~e8 strutturata in modo che ogni Pok~e9mon copra gli altri.
+1mnuhdiwyx93t ANJU: E ho fatto creare un cimelio su misura per me e la mia famiglia sull'Isola Kristiline.
+2f0q8jhuyj3gj HUEY: \v[12] sta bene?? Dimmi di s~ec. Mi viene da vomitare. Oddio, sto per vomitare.
+042whos1j41vw Hai pensato almeno ai tuoi cittadini?! Che cosa avremmo fatto se le cose fossero andate male?
+1dn6bdd3htlrd Ultimamente succede qualcosa di strano. Alcuni dei nostri Miltank sono spariti...
+0wmh86tsq7rut FLORA: In queste udienze sono state dette molte cose terribili su di me.
+38euw9zevtjmc Hm... Vedo che hai parecchie medaglie. Sei forse tu l'Allenatore che sto cercando?
+2fu0h3ezv3e6c Ovviamente il caso pi~f9 famoso ~e8 quello di Rune, professore alla Axis High.
+2my1lvgat1dkl Eh? Non l'hai sentito? Pare che fosse cos~ec stanca da cadere e battere la testa!
+3s05qn38cbkro Non ricordo di aver mai detto che fosse il mio nome. Solo che "Melia" andava bene.
+2pnxasfdyq2mp Questo la rende in un certo senso mia figlia? Ah, l'albero genealogico si allarga ancora.
+22zl5n8r0r1mv KANON: Eccovi, finalmente... Ero venuto a dire ad Alexandra che non vi trovavo.
+0yyekh7g7117w ALEXANDRA: \PN, credo che questa torre sia ci~f2 che Nymiera chiamava l'Obelisco.
+0481m7d0zx4ta Ora che ~e8 tutto sistemato, dovremmo tornare a casa e parlare di che cosa fare dopo.
+1q4l5svx6dziv Ho toccato il pannello solo per vedere se succedeva qualcosa, ma niente.
+19sh9lsuopa3n INFERMIERA: Sei in terapia intensiva. Sei stata vittima del fenomeno della pietra.
+3fifw99aaxzjc ~c8 stata una lunga giornata di viaggio! Mi sto solo godendo il mio frapp~e8 in santa pace.
+14xij3zbt0nx4 Pensavo che servisse a farci imparare l'individualit~e0, ma questo sembra diverso.
+1jsetmtpgzd1a ERIN: Dovremmo indagare un po', ma non abbiamo molto da cui partire...
+0nega4nc6z41g SABER: No, ~e8 solo che sembri il tipo che fa piangere gli altri bambini, tutto qui.
+2smixerdui5hs SABER: Siamo vicini di casa e amici d'infanzia, quindi ci sono abituato.
+28tjezy1vbqqs ADELINDE: Ah, quello era uno starter rimasto dal gruppo precedente.
+02l8tg6jwmuip In realt~e0 ~e8 l'unico starter rimasto con noi per pi~f9 di una stagione della Lega.
+0z4i7a9cva5pv SABER: Sicurissimo. La mia vita ~e8 stata piuttosto tranquilla fino a questa faccenda.
+2r75yqr7mwp8t ENYA: Forte, ti sei alzat\gg[o|a].\| Vuol dire che adesso puoi fare la lotta in Palestra?
+2er0t4kkbmelg E poi voi tre avete aiutato moltissimo a salvare la citt~e0, quindi il resto pu~f2 aspettare!
+0l51qzkaf0rb9 SABER: Accidenti, che spavento! Non puoi iniziare una lotta cos~ec all'improvviso!
+1794vqh2rniq1 Sono io, o il municipio ~e8 pi~f9 vuoto del solito nel giorno dell'apertura?
+1vyh4o7qqad6o DRJENKEL: Capisco........................ Io............. continuer~f2............
+217ikorohy81h Mi crederesti se ti dicessi che sono nato quaggi~f9 e non ho mai visto il sole?
+3u2gs3yvflp0c ???: Ehil~e0. Benvenut\gg[o|a] nel Sottosuolo. Una diretta estensione di The Under, a Orre.
+0vvf0iwewoqo4 PARTICIA: \PN, ti hanno trascinat\gg[o|a] nel fango perch~e9 questo stronzo si annoia.
+2nhbvllrhagzs ANA: Deve aver tolto la corrente a tutte le uscite finch~e9 la taglia non sar~e0 chiusa...
+1zn4hd32iepdl Oh, grandi Dei Minori degli inferi! Vi porto qualcuno di assai curioso!
+10excw9jspucs Come diavolo hai fatto ad averlo cos~ec in fretta? E come sei arrivat\gg[o|a] <i>qui</i> cos~ec presto?
+3ljv7sohviyep Non pu~f2 andare in giro conciata cos~ec. N~e9 qui, n~e9 in superficie.
+1zcilcv2e3w4s Allora la corona ~e8 l~ec da prendere. Sar~f2 io la Regina del Sottosuolo.
+3ds35mdfm51ow VENAM: Che succede qui?! Lasciaci andare, mostro!
+1hjdjkmjb7j02 C'~e8 un libro che sporge. La quarta di copertina dice: \n"FENOMENI DI PIETRIFICAZIONE."
+1hhjjg1lmalm7 Il fenomeno della Pietrificazione si verifica quando l'energia vitale di un soggetto viene prosciugata oltre il punto in cui il corpo ~e8 in grado di rigenerarla.
+2b3qdowucutxi L'anima ne resta danneggiata e il corpo inizia a spegnersi, mentre il suo aspetto esterno si trasforma lentamente in pietra.
+1mdg0ghbauiw4 In lotta, gli studi mostrano che un Pok~e9mon Pietrificato perde lentamente i suoi PS e non pu~f2 recuperarli in alcun modo.
+1sbend2ib8g7m Si ~e8 scoperto che alcuni Pok~e9mon, soprattutto di tipo Roccia, ma anche quelli con l'abilit~e0 Cartavetro e altre, ne sono immuni.
+1hfd3uwhhapvk Sentite, voi potete anche dimenticarvi di me.
+3l57p4kf4g062 Di recente ci arrivano dei Rametti dello Specchio. Ne hai sentito parlare?
+2rwmtmbefm4nh Sono versioni pi~f9 piccole dell'Erba Specchio di Paldea, pi~f9 facili da piantare e coltivare, e funzionano quasi allo stesso modo.
+3bneks994m754 Fuori dalla lotta, s'intende. Ho provato a usarne uno contro Keta e, beh...
+0gmr7ew4d10ja Comunque, se lo fai tenere a uno dei tuoi Pok~e9mon alla Pensione, potr~e0 insegnare una delle sue mosse a un altro!
+04he7d9ms8tn0 A patto che l'altro possa impararla, ovviamente.
+2pf7rlvybck37 Probabilmente ce n'~e8 qualcuno qui in giro. Provaci!
+250kfszfwy872 \GOttimo.\nEcco il tuo Pok~e9mon.
+1kmtt20b7si3u MATTHEW: Un Upgrade...
+376tmttvlotud Poi devo prendere l'Upgrade e usarlo l~ec... 
+3it5tzfpnziks Ricorda, ci serviranno 1 Pok~e9 Ball, un Upgrade e una Calamita. 
+0wu3fcli4glkx Non so dove potrai trovare un Upgrade, ma le Calamite le trovi sui Nosepass selvatici. 
+0f0wha2rr72rq ERIN: Adesso non ~e8 il momento...
+0abr858ljxphs MAMMA: ~df~bb-~a7~e6~df~bb-X+3~a7-~a7~e6~df~bb-~a7~e6 ~a9-X+~a74~df~bb-~a7~e6~a9-X+~a74~df~bb-~a7~e6
+2fi0nkwu0v1xy A Ana e \PN: Hola, como est~e1n~7e!
+0r462y98p9164 L'ha scritto una persona di nome...\| Sierra?
+1idoaqglcdzjp VALARIE: Scappare? Non fraintendere. Sto...\| Sto solo controllando una cosa.
+04l8mocfjxnwb Hai fatto passare l'INFERNO <i>a me</i>.
+1b43akjgvohj3 Voi non capite... Isha ha compiuto 45 anni da poco...
+1d1bd4t6csiee Lei ci fraintende, dottore. Lo capiamo benissimo!
+1ku6isbhz4h45 DAMIEN: Certo che conoscevo Adam. Era il mio migliore amico. Era.
+1zg097jqt80oz ~c8 il Cristallo Timesplicer che Venam ha frantumato con Seviper...
+1tl1jl4lb0m6n REN: ...S~ec, cio~e8. Non so che cosa rispondere.
+3q1w5txudm6op CERA: S~ec, sei sordo, stupido cotton fioc?!
+0v891f1lvwmib KANON: Hai me. Qualcuno che capisce la tua situazione.
+3m7e71y5pa0eq KAREN: Ooooh, il piccolo Damien si sta innervosendo.
+3hg7pff9wkm7e AELITA: N-Nim? Sei davvero tu?
+2cwt8fm6c6v3k Ti dispiace se gli do un'occhiata?
+1mdhw3mgrcj75 .ittag i ais inac i ais onoiccaip iM
+0nwmvh7osk9ri AELITA: Hm... Okay! Se lo dici tu.
+149tzghl786jr SAKI: Va bene, riproviamo!
+0d0py07xstzba AELITA: Di qua non serve andare!
+36c9lpgnixajo AELITA: S~ec! Lo sapevo! Entriamo!
+2yf9667g001ov AELITA: Ehi, bestione. Stai bene?
+2copc59hvrh2s RISA: S~ec, hai ragione, ragazzo Xen.
+333wu2a2mif3s REN: Finalmente, dopo tutto questo tempo!
+18sat974o1102 AELITA: Audino, che cosa c'~e8?
+03b8txt9jjxfa Stavolta starai bene?
+0up8vq8c2yqu5 Quindi dobbiamo cercare delle scale che vanno-
+2hu5thblt0xho RECLUTA: Come mi hai chiamato?!
+0jbugokslvi0g Dobbiamo... solo capire come.
+3fl2cqoze9pu8 CYRELA: Allora non te lo meriti.
+0hy1t0y6onk2c Siamo in una sala sacra, la pi~f9 sacra...
+1a0ta0vkonjku Altrimenti non funzioner~e0. Chiaro?
+386iw1mwui1oj AMANDA: Stai fermo e fai il bravo.
+39ibew0uxodb2 Questa ragazza ~e8 di un altro livello.
+2igm6vco6nlkn L'EMP di Amanda ha disattivato questo attacco!
+0so39l1eg3rxm AMANDA: Avete avuto... solo... fortuna...
+2qol6ak3pau8g AMANDA: Per voi ~e8 la fine!!!
+2ahwsuz8xanh1 MELIA: Mi... Mi dispiace tanto, Erick.
+3j0ucykwu7bq9 REN: Dov'~e8 l'acqua, Nastasia?!
+0as6e5kocgiue ERIN: L'hanno fatto... tutti per me?
+27gu940d0tjq1 Sono stata una stupida e una pessima amica.
+196p32usqwbez Quanto all'ultima... ~c8 Venam.
+25ve3o8ome0tx REN: Sono...\| tantissimi.
+09tqbbg1kd3f2 Quei Corsola hanno dei coltelli!
+0ovplqfuv6qqv \PN <i>troppo</i> forte per Goomink. Goomink non avere speranze!
+07231exq51nzs AELITA: Wow, Erin... Volendo, potresti trasformare questo posto in una bella villa sulla scogliera!
+14nlc4bqhe04o DAMIEN: Non so se possiamo abbatterlo del tutto, ma di sicuro possiamo rallentarlo eccome!
+1us93z5qp0ujf Chi ha disertato, o si ~e8 rifiutato di combattere per Madame X, ~e8 stato confinato in questa stanza.
+2e1c50n8x0l7s Non andavamo sempre d'accordo, ma avevamo <i>una forma</i> di rispetto per i nostri titoli.
+1x5jjlyvtqa38 Ora so che stavi leggendo, perch~e9 io non intendo rileggere mai pi~f9 questa voce.
+17kj9h9ndhqeb SABINE: Non vedo dove altro potrebbe essere... A meno che Celebi non abbia congelato nel tempo anche lui.
+1hajusucumirk .iriges rep itaf onos ilopecsid I .itirem it ehc ~f2ic oirporp ~c8 :MYN-MROTS\^
+121kkmle162so VENAM: Inizia davvero a darmi sui nervi... Io dico di provare ad abbatterla qui!
+2si2mxvz47rqg E per fortuna, perch~e9 appena sono tornato al ranch, KABOOOOM!!!!
+2xdzcnyhcdalf Prima ho perso contro \PN per la mia arroganza, ma ora so di non doverl\gg[o|a] sottovalutare.
+07wu02cmvaz6t AELITA: ...Se vogliamo il Gioiello della Vita, allora dovremo proprio prendercelo!
+3rk2yzdund8si L'Archetipo non ha ancora raggiunto il suo pieno potenziale, eppure ~e8 gi~e0 travolgente.
+3bbonepmted48 MADAME X: Questi sono gli alloggi di Foehn e Mistral.
+19l9fdk31lwg7 Se siete pronti, possiamo proseguire. Ma se dovete fare delle chiamate dell'ultimo minuto...
+1m9avts26h550 ANJU: Il mio ghiaccio la preserver~e0, cos~ec non si deteriorer~e0 oltre.
+0402jofzm7bed Beh, allora non facciamola aspettare, \PN. Vediamo che cosa ha in serbo per noi.
+2wavqjisueap2 VITUS: Grazie per le tue parole. Neanche nella mia rovina ci sarai a vederla.
+3kc32cj7nt894 Lady Nymiera, non sono nella posizione di chiedere qualcosa a una persona come voi.
+2nbcn656w94z5 NYMIERA: Quindi l'hai notato? Che questa stanza si sta squarciando, ma non del tutto?
+0pw0zi1aouwb6 BERTHA: Beh, non importa. Probabilmente la password ~e8 nella \c[6]Stanza di deposito.
+0spzq329xekfj Idea per una nuova invenzione! Creare una macchina che renda possibile il concetto di ovst!
+1qta7pbfnhlm8 Archivio 02:\ch[1,5,Capsule 02, Severance Pods, Project Gear, Purification Water, Close]
+1i11etbhwn5yl ERIN: Quindi, per farla semplice, il corpo di Melia non regge il potere che ha dentro?
+1kyxz7xayrvmm Vorrei dire che ~e8 stato fatto senza farci scoprire, ma sarebbe impossibile.
+0zste0hs6rypq Invece di raccontartelo e basta, perch~e9 non ti facciamo fare un giro del mondo stesso?
+0gk3erdqix24b STORM-NYM: La mia piccola "nipote" che non ha retto tutta la pressione della sua vita?
+1f0t5pyne60o1 Non serve a niente, sai? Ho gi~e0 scoperto chi sei davvero.
+0sh0lvmwhykj9 MELIA: Mio fratello e mia sorella non sono qui. Alice e Allen, li hai dimenticati?
+1f0qs5aawx6u0 Le prove e le tribolazioni fanno parte della crescita. ~c8 importante incontrare ostacoli.
+0b6xgik3xqry6 Tutto va di pari passo. Non puoi essere felice se non c'~e8 anche la tristezza, sai?
+3rx16g511kpfj Allora, che cosa vorresti sapere?\ch[2,4,Damien,Deux Finalis,Suggestions,Nothing]
+2kxkskvmxt7f8 AELITA: Allora, che cosa scegli?\ch[2,4,Damien,Deux Finalis,Suggestions,Nothing]
+2jhxnaky2ltp8 Non che abbia mai ricoperto quel ruolo. Nessuno ~e8 mai riuscito ad arrivare fin qui!
+3l98kb792gh5q Ho provato a ridurre la potenza dell'arma, ma non sapevo quanto male gli avrebbe fatto.
+15y9biez7pwds REN: Non sto battendo la fiacca... Mi diplomo letteralmente la settimana prossima.
+2jl4ocsm234dy STORM-NYM: Perch~e9 si mostrano sempre sorpresi quando arrivano a questo punto del gioco?
+11qpx27tfkqh4 STORM-NYM: Ah, povero Interceptor. Gravato dalla scelta di brevi frasi improvvisate.
+0jprdgk4a9e2n Ma per ora mi tocca sopportare i tuoi infantili tentativi di farmi arrabbiare.
+1b7jsw4brq4a0 STORM-NYM: Beh, c'~e8 un motivo se questi Interceptor perdono cos~ec spesso.
+24gz8imfdq2xi VITUS: Anju ha resistito solo quanto bastava per congelare Marianette nel suo ghiaccio di conservazione.
+1taphyq0yfasx So che non ~e8 stata colpa sua, ma non sono ancora riuscito a liberarmi del mio odio.
+2tu349vue1zvn Tutti gli Interceptor che ho rovinato... Tutte le loro speranze, i desideri e gli amori.
+1q2vxmnz4sf6p Nella prossima lotta, se ti serve il nostro aiuto, \c[6] chiamaci senza esitare.
+3qnmov552z21f Io aiuter~f2 Erin e gli altri qui fuori. Aspetteremo il vostro ritorno sani e salvi.
+0jnduvoqnw8mz Non so bene come dirlo, ma ~e8 come se avesse gi~e0 visto questo tipo di guerra.
+22h7zlawq7hvl ANASTASIA: D-Davvero?! Vuol dire che \PN ~e8 vissuto felice e contento con la sua mamma, giusto?!
+18b9rzzhz4o3h ANASTASIA: D-Davvero?! Vuol dire che \PN ~e8 vissuta felice e contenta con la sua mamma, giusto?!
+3pwgz2r3nq23x GIUSEPPE: E quella che vedi qui ~e8 l'amministrazione di sistema di questo stabilimento.
+2xz1d9p6v0nzg GIUSEPPE: Oi vey... Inviti qualcuno a casa tua ed ecco come ti trattano.
+2n1ztvtuf4ldv Quella tecnologia ~e8 stata creata da poco. Com'~e8 possibile che sia presente qui?
+0av9ctq2r54qj REN: Non ne ho idea, ma, uh... A guardarla, ~e8 tagliata in due con grande precisione.
+0n3w3buvraq56 REN: ...Non ~e8 solo lei. La maggior parte dei profili qui risulta deceduta.
+3rp49mrmbfd8r \ff[1e]Come hai fatto a scoprire dove abit-- Sai che c'~e8? Non importa...
+3v4b48rin4wgj VENAM: C'era un Cristallo Timesplicer in citt~e0, e anche nel Bosco di Kugearen, ma...
+0d8kqff00g8sq Che li prenda io o il mio Nihilego, non fa differenza. Il risultato ~e8 lo stesso.
+3lm8bnbf1gcjh Voi tutti... Credo sia ora di vivere una storia che nessuno conoscer~e0 mai.
+1kywonjji3ip9 \c[10]<i>Sarebbe</i> uno spreco cancellarti prima di potermi prendere ci~f2 che ~e8 mio.
+1vsf4os3p9o80 Se perdi contro una squadra di morti come quella ~e8 imbarazzante, e dovresti vergognarti!
+2n76rs7gka280 AMANDA: ~c8... la madre di Venam. Gi~e0. ~c8 nel Distretto della Speranza. Cercatela l~ec!
+0tevl6ad4s7cy Ed ~e8 un bene! Se vogliamo sconfiggere il Team Xen una volta per tutte, dobbiamo essere uniti!
+2fard6ub42d54 Quello che sto cercando di dire ~e8 che c'~e8 gi~e0 chi combatte per te, \PN.
+1i4d3njtzv7y6 AMBER: In due su Talonflame staremo strette, ma ce la possiamo fare.
+3r4osb2x9f9q0 KIERAN: Un'ult~a94~df cosa...
+3vru71crwy2o8 S~a9... Se tu ~a7Xtessi finire il lavoro cXmpleXXamente, sarebbe fantastico.
+3cpik4ecuy6wk ENYA: Quando uno cade, un altro sorge.
+30rrfb1hms3e1 BEATRICE: Non andrete oltre.
+3r53n5a4xnec8 ENYA: Non vincerete.
+3ourz8l2olygs em id ~f9ip otlom otussiv iah uT .ereviv imaicsaL ...opmet otnat ad iuq ogaV
+1fy1o0jmr4u5r -aidna ,~ecS :MANEV
+29guok34ivw1r !atsab e omaidna e\notsop ortla nu omailgecS :NONAK
+13vt8lfl1oa43 .olour out li adrocir ,ecilA arac aiM
+38t2a3rdcwy8h ...etnein icraf ossop non e aloppart ni onoS ?~e0retuia im onusseN\^
+3dkt2s8rtxzri ....atitnes ebberva im onuclauq ehc ovasneP\^
+0p6qfri76tfla .alos ad alecraf ossop noN\^
+2notjlea8spcn ...ituia im onuclauQ\^
+106qihby6h1oq .odnecucs ats is odnom lI\^
+0db2zfai6kzxq .inidro orol i onougese apmeiT e aecapS\^
+36xxyohpz0kg2 .etunetnoc eresse onoved orol ehcnA\^
+3qvxd0x19jo0m .iuq ~e8 odnom li otnarfni ah ehc ieloC .avresso iC\^
+3ck3maawwvr1o \cl...ituia im onuclauQ
+00tuaj2loxcsv \sign[X]?ROTPECRETNI ottaf ~e0ig omaibba'l etlov etnauQ
+0bezpj4121u26 \sign[X].atidart iah im otnup otrec nu A
+1vr3k5rnl8kvv REN: !attepsa ,atileA
+2w46n2xyk0fh8 REN: .onavni\nam ,amirp alrirpa da otavorp oH .are oL
+06nqkhctatj7v REN: .ero 3 id ~f9ip ominim emoc onnarrov iC .issasnep otnauq id oiggep ~e8 esroF ...mmmH
+06v138j0corgq REN: .atileA ,ottaf neB
+3hft4709sw7lb hahahahahahahahahahahahahahaaahH .resal nu ereva OREVVAD ierrov arO
+1376iey3jsc42 .os noN .omissinarts otnes iM ?iov E
+0kigstwzinkrp !IEIM onos itad orol I !itidnerrA\^
+09rj9texbr8u0 !erallom odnauq oirporp ias noN ...deZ ...id roma'l rep ,hO :MYN-MROTS\^
+12f0ygtw2bhin ...oiddO\^
+29vjhw128jkmu ...iats asoc ehC ?maneV-V :NER\^
+1nthghfz01pp7 ...itranicivva noN ...amreF\^
+369y9ju95239e Attacchi <icon=typeELECTRIC> <icon=fieldChange,tts="change to"> x1 contro <icon=typeGROUND> quando . . .
+2pumdqmanndkx Il Samurott di Unima ottiene lo STAB e le resistenze del tipo Lotta. Le mosse da taglio sono sempre brutti colpi.
+0qdk12gga1utx Quando l'Electrode di Kanto attacca, la Difesa del bersaglio ~e8 dimezzata. Le statistiche diverse da Attacco e Velocit~e0 aumentano del 10% della Velocit~e0.
+2f4k0tlecx66p Effetti di assorbimento e Difesa Speciale aumentati del 30%. All'entrata applica Riflettore al compagno.
+23y6lz4fvvi3r Chi la usa sprigiona l'energia del suo teratipo. Usa la statistica pi~f9 alta tra Attacco e Attacco Speciale.
+1v9wwh9z60lck Un attacco tagliente con artigli o zanne incantati. Colpisce attraverso le mosse di protezione con danni ridotti.
+35hyo7r7v4csu Potenzia le mosse che prevedono un contatto diretto...
+2kyzlmpzs3pxq Crea Velaurora per 2 turni dopo una mossa sonora.
+3o2529nfudt7n Questo Pok~e9mon passa gli aumenti di statistiche al compagno...
+0d0nqfmvkiifc Aumenta del 30% la potenza delle mosse da contatto del Pok~e9mon.
+3jlwx9mm7w50e Aumenta del 50% la potenza delle mosse da taglio del Pok~e9mon.
+18m4xmf0575p1 Dopo aver usato una mossa sonora, il Pok~e9mon evoca una brina che agisce come Velaurora. Gli alleati sono immuni alle sue mosse sonore.
+0sw3115h6g6gz Questo Pok~e9mon passa al compagno gli aumenti di statistiche che ottiene.
+19lg0n940zp41 Elettrocontagio <icon=fieldPlus> il bersaglio diventa di tipo <icon=typeELECTRIC>.
+3d9rnzx1qmkev Supplicolpo <icon=fieldPlus,tts="additionally inflicts the"> effetto di Provocazione
+3jmc7dbz3f1z6 Doppiatesta <icon=fieldPlus,tts="additionally"> <c=green>ignora</c> le protezioni...
+12bn6brgaeglu ...infliggendo il 25% dei danni.
+3nazucz2vshfe Alcune abilit~e0 <icon=fieldUp> la Velocit~e0 ogni turno . . .
+21zqvkmo80znt Fornace a Carbone <icon=fieldPlus,tts="additionally"> <icon=fieldUp> Velocit~e0 ogni turno.
+1k6pq112jtrzm ...quando si usa {movesOr}, o quando si usa due volte {movesOr}.
+09j3tgi1nhekd Ultimotocco <icon=fieldPlus> <icon=fieldPetrify> chi attacca.
+18d5zywyt6n15 Strega del Covo
+0bmy4s8ufh7qk Forma Mega Z
+07u6fadflfnm6 In quanto ad abilit~e0, chi possiede questo ~e8 tra i migliori Allenatori.~0aLo vendiamo a {3}.
+06qt7yv6tgtb3 Trova Erin.
+2j4qtsagfhxsn Pittore di Stranezze
+18dhgaxd19m35 Questo pittore sul Percorso 2 vuole che gli porti ogni genere di Pok~e9mon. Non so perch~e9, ma penso che lo aiuter~f2. Magari pu~f2 farmi un ritratto dei miei Pok~e9mon? Sarebbe fantastico.
+31bsp842lgutz Pittore
+2vpm06vjsi05l Portami un Cherrim.
+0l5dramlek2bp Portami un Camerupt.
+0vonrg9hhi61b Portami un Emolga.
+1c4gr4wovpjcw Miracolseme, Carbonella, Calamita e una MT speciale!
+0zrehnrsd3rrp Indaga su quel qualcosa di speciale.
+23gnd35a69f8p Trova (1) Pok~e9 Ball, Calamita, Upgrade.
+3ob4ptnffo3w1 Cattura Regirock.
+0l95x38g8cypa Esplora la casa di Dylan.
+39jjnxdhaquxv Porta Ana al 3~b0 Livello.
+04mlb0ofd6zby Trova Dylan.
+20mx231kmndu5 3~b0 Livello
+0vqd3a287kqd0 Parla con Dylan.
+07mg57hwtxgti Usa l'H-Disk per attivare l'ascensore.
+34596rm6ve9kq Trova Ana.
+271gl2lhis14i Colosseo Nascosto
+2jr596zpakvc6 Fai visita a Madame Peony.
+1iyla6seqebey Parla con Particia.
+1dqxidgcmj2b7 Fai di nuovo visita a Dylan.
+2lxtddyzfo80m Cattura Registeel.
+06e1ulkmrpy2o Compra un altro Medaglione dell'Incubo.
+1uv9whxuf1apb {1} soffre per il congelamento!
+0km2hn321as4g {1} si prepara ad avere l'ultima parola...
+2w8u4z3plmz9c {1}: lo scudo \#{2} ~e8 stato infranto
+36eqcxi39dwob Magnetascesa: Permanente
+1adr54u0vlkor Attratto dal Miele
+2t0f4hbargm76 Natura: {1}{2}{3}.
+3ffipylaekdxz Concesso a {1}.
+190hgb1287se0 Aggiornamenti: numero di versione non valido
+27le756rz11f3 Aggiornamenti: versione non pubblicata
+0nb68knym09q0 Aggiornamenti: stato imprevisto
+1md8y3kfdwon4 Non puoi rimandare al PC un Pok~e9mon che conosce una mossa MN.
+1z1j8a1z5cqx3 Archetipo di M2
+3lzbo5cbhiu0u CRESCENT: Ricorda, chiamaci se ti serve aiuto!
+2z12v7lsoss46 Vuoi usare un Prisma Nero?
+07l4t5zcvqkmj Il fossile di un antico Pok~e9mon che viveva nel mare in tempi remoti. Sembra essere una parte della sua vela.
+3kq9q8y31kgu7 Il terremoto ha spezzato il ghiaccio e rivelato il terreno sottostante!
+32ipiqeyidhov Pok~e9mon a terra <c=red>immuni</c> ai problemi di stato . . .
+0nz0fhk0qz64m ...e alla confusione
+2c06iw5d1kuff Max registri lotta
+0k6q9iuxlmpu1 Il numero massimo di file dei registri di lotta da conservare.
+265e8vx4oreny Attesa SOS: {1} turni
+3cay3unpnyphs ???: Dico sul serio, fate finta che io non ci sia, okay?
+3l6pt748vcunl ERIN: Quelli li prendo io.
+3cjtahfhqfjr5 STAFF: Spiacenti, al momento non ci sono ricompense disponibili per te.
+0b80obbvcth8o STAFF: Questo ~e8 lo sportello del Centro Assistenza di Kristiline.
+1jod6qcrs2l70 A quanto pare, proprio ci~f2 che cercavo di evitare era inevitabile.
+1bebdiwdbeeal Questa vasca riporta la scritta: Corsola di Johto e Relicanth.
+1lnpjfpkmhgux I treni per Grand Dream City sono al momento bloccati dopo i recenti attentati. Si prega di riprogrammare il viaggio allo sportello.
+33ap919mil4st \PNUpper: (Formiche turbate, vedo...)
+3r3jh64p7cig1 \PNUpper: Allora io vado! Ci si vede!
+2zt4a4pl79ndw \vu[12]: ...Buona fortuna.
+2c7vzge7gsdng \vu[12]: Fai attenzione, ti prego.
+3tiw9jh32u1dg \vu[12]: Fai attenzione, ti prego. Niente sciocchezze. Ti aspetto proprio qui.
+0gaz8k28hfvtg Salv. normale
+2y1t9jtosaip7 Salv. automatico
+1kdz5xgjcvs1a Ghiaccio Perenne
+15aisviim4ppc Prima dello scontro con Kaina
+238p0uv0r2wwl L'inizio di questo finale
+3ohyc5qqrtxxv La scelta finale del finale delle 24 ore
+03bmulke6g0t6 Che cosa fai?
+2mkk4k934wl2u Salta anche tu!
+3vn2e41gkri2n Vattene subito.
+2p017udo0pdea Guarda con disapprovazione.
+37ehqkg98vtxo Resto a casa a rilassarmi.
+0h3lqzcx73f42 Esco con gli amici.
+2i9l2kmcnnqjt Leggo un buon libro.
+22f9rapqlnno9 Gioco ai videogiochi!
+1rig9asswkouf Piatto vegetariano/vegano.
+2xby7anrzi9ym Mi offro!
+0f6oi7l08ntqo Mi guardo intorno con ansia...
+0fgfhrv5rtkow Faccio finta di niente.
+15zvdx3lvahv2 Lavoro comunque per conto mio.
+3p9on4p3nwz1g Mantengo il segreto!
+0ngu7twsyf5v8 Lo dico al gruppo.
+2j68l34tjz866 Lo dico a tutti!
+00mrt4vmiphsn Ignoro. ~c8 solo una voce.
+1h705dbomx0rp Lo tiro su di morale!
+14jup7qmyxeic Gli parlo.
+0sygu3sdxivf3 Tutto bene?
+1ma5ywi82yupy Fingo di non notarlo.
+0trak97t59ayx Mi nascondo dalla vergogna...
+0l78xh8835ymd Ci rido su!
+3de0ijteue0eo Piango.
+2c435q12rus9g Piango e non torno mai pi~f9.
+15jx8h0qaj3dq Lo prendo da parte e gli parlo.
+0wo660ezcfn02 Ehi. Sta' zitto.
+123d2v612nid0 Faccio ancora pi~f9 rumore.
+1uobfx443sggd Lascio la festa.
+1r1ioz2mwucpd Non mi interessa.
+14t1k2bgezmzf Accetto con umilt~e0.
+1t6kfqeush813 Accetto con sicurezza.
+2hthwx5q0ys4v Rifiuto con rispetto.
+2m36igrruoavl ~c8 stato divertente.
+10ow4gf9ncduy Mi mancherete tutti...
+0gzruyboqgaen Ci rivedremo!
+26d7pxhp57nq1 Ciao.
+3q2b0cl2wl38e Via Principale
+3rjsr4f5aeuoi Basta cos~ec
+2y2y9845mykcd Basta cos~ec
+228mtyi6s3cod Merce Rubata!
+1sso33re1ywfh Recupera uno Strumento!
+21x1bp60qhv6s Richiesta di Lotta 2
+33wdqccznnfz7 Affrontami Ancora una Volta!
+21pmwgerc6e7m No, grazie
+32bqa61gtcmo9 No, grazie.
+1yn2y6jc3eyq4 No, grazie
+03eml695rn1fb No, grazie.
+2tvzjjxtwf22h Il Segreto del Frammento Nero
+23uguvei9p2sc Ti hanno programmata per amarmi?
+3o2wparz8xmot Ti penti di avermi aiutat\gg[o|a]?
+2setq4zikhfl9 Vivere sulla S.S. Oceana con i miei amici.
+3ja1yktgzf6et Vivere sulla S.S. Oceana da sol\gg[o|a].
+1luj7dqp1e8fx Accogliere la fine con la mamma.
+3elikjmk0jfmx Il nostro obiettivo?
+22ancmgq79b0r Quanto tempo?
+0nz7c1koro8uu E se non giochiamo?
+3uugxy053x3zr Altri giocatori?
+0qifzp536hinp Perch~e9 sei qui di nuovo??
+0ri4yl2mielzo Nessun'altra domanda
+3vkga4eyqan7f Portalo a passeggio!
+2eg0wt59niexl Rilassati con lui!
+19hfr8fa09uc7 Gioca con lui!
+3d4kyrezrk94d Mangiate un dolce!
+1k6nutokb53ou Gelato al Cioccolato
+3jp7pj8fqnqei Gelato alla Fragola
+364qay7oi0fhm Non ne ho...
+088v30vevnvxy Studios\gg[o|a]
+3g517nsnf1j2t Determinat\gg[o|a]
+37pvg1bf7vxhj Stravagante
+2xx7evaw1cdag Stupid\gg[o|a]
+15bzqfziv6jv0 Biologia
+22ydx51dofuor Ingegneria
+04z1mnm0dfy5z Matematica
+3gems0ghh5y87 Inglese
+2p00nvdcd4q2u Competenza in Ingegneria
+2vvqpfcezdod1 Competenza in Matematica
+34bgqyvoiaymq Competenza in Botanica
+12kgfy38rxul9 Competenza in Inglese
+2uqqrqdyjir3h Competenza in Medicina
+21ju50cw7li8w Competenza in Teatro
+1kvfx71k8jzf9 Esperienza di tirocinio
+15tvb162yjdsj 3 anni di esperienza
+2jgh1u6jujsmq Ho abbracciato un albero
+1kp1941jrqmfs 10 o pi~f9 spettacoli
+21l4ay8uplamp Media del 10
+3exv0aq07y64c Contratto Strumenti
+17qxv1t9py3oe Contratto Ricchezza
+29206rqplp7rh Contratto Cromatico
+2i3mxmlsrzos1 Contratto Eredit~e0
+0b6ghhp5j8vdp Contratto Aevis
+0u7ql9az8cwfz Contratto Aevia
+17zpdd71wialj Contratto Axel
+1fyzt8m91mdef Contratto Ariana
+0vaz92brjx8wi Contratto Alain
+2nb1bwey5fsps Contratto Aero
+378lwl50qojsw Contratto ANA
+3ctykek6wbu9d Contratto Tecnica
+2zojitzuoqhss Nessuno.
+2k2yx1qwcscoz Cresta di Cincinno
+2cu3avivwduqj Madre Scomparsa
+2rfy85bnigaho Lettera d'Amore!
+1hwdzah190cml Pok~e9mon Pericoloso!
+1rmie8mylb37i Richiesta di Lotta!
+2uc3ozc583lm4 Nessuno
+1t8ixw0pobasl Porta a spasso Growlithe!
+18eppm1gpnoj4 Accarezza Growlithe
+1ijdiz8noq2st Gioca con Growlithe
+3eec4jsc0pmem Dai un osso a Growlithe!
+1405o82om6hqt Spacea e Tiempa
+00m77twq98fcg Da dove vieni?
+03xom4b8nptb4 Cibo preferito?
+2g2e1hxtopp01 Perch~e9 hai ingannato Ren?
+0zh23ch4akqex Hai davvero ucciso Eden?
+2kzt0ulsp5xn6 La tua arma...
+1laj6eclx1c3a La tua et~e0?
+1pqhiwzlf9ebw Gemme
+0vkj9ofgg3by4 Strumenti Lotta Pt.1
+2fxynnlcf98zc Strumenti Lotta Pt.2
+0d3g86vktwqew Strumenti Lotta Pt. 3
+23b3whq26yva4 Strumenti Lotta Pt. 4
+3vch3uctvzb5p Strumenti Lotta Pt. 5
+00p3osv1pf38l Pok~e9 Ball Speciali
+2t1iqi4mhjbg1 Pietre Evolutive
+1gw2k0ok16yvd Vitamine
+22qi79b2moj6e Vitamine e Rimedi
+2ov3rmh27q5vp Bacche da Lotta
+24kixzj7ytjey Strumenti Evolutivi
+26c50scmppwpx Semi dei Campi
+3ngqoxqjbuks9 MT 1
+1lkrk9b15wcq1 MT 2
+21odsshsi1uh4 Cristalli
+1gizwvhib2emf Caramelle Esp.
+1u3pk9ae9w3sq Basta cos~ec
+386n9bhzos42o Qui ho finito!
+390cuzphjvm31 Che cosa fai alla Axis High?
+0l36ith4njib2 Che ne pensi di Grand Dream City?
+0hotmmreboojv Come sta Saki?
+04pl9nvgvva3g (Chiedi altro)
+1pd8z9862xyzo ~c8 tutto
+141svs8p5ygp5 Com'eri da giovane?
+1yp9uaqxs13k1 Saki sta bene?
+2zxagvq26f2kl Custodia della Casa
+2ckw72aq8zsje Biblioteca Nascosta 3
+32pd0nihtvflt Pok~e9mon Rift
+0g5a9henyvfxt Madre
+1ngp3heyb0hti Stazione Grand
+25qqklt2076o2 Fatto.
+2of468j5jlpt2 Fatto
+1fen7h32aytsc ~c8 ora di far festa!
+2o7zp3ar9n4dj Tema Lotta Rivale 2
+2pv0b3l7x21ag Palestra Classica
+22iouy1mdypdf Atmosfera - Magica
+2mh1yhpmhem4x Lotta Rivale 1
+1icdtr3f9tvgz Palestra Normale
+22sm5e4hzaipv Posizione MT
+3e429wbxqni2q Posizione Pietre
+3l29nodezuqpp Voce 1
+1qsus4pdo2fj4 Voce 2
+0348e4yyexqxg Voce 3
+2db8tm6oqjj8a Voce 4
+1ft5wq7bjuuhg Voce 21
+1jlkrh0k42ztz Voce 304
+266ie3gjguf3j Voce 406
+1eck3j1gi72db Voce 2211
+2rv8kkofmie17 Voce 1 (Splendida)
+0ygdigmplc0ng Voce 2 (Stupenda!)
+3jicsghkk1n8u Voce 3 (Bollente!!)
+2st9ctp6n94km Voce 4 (Sensuale...)
+01s7wdzs25klq Voce 5 (Innocente)
+2jhhcqd75b7rp Uccidi
+3ber4immkozav Esplosioncina
+0sy5g1cdzntwg Chi sei?
+27r22pw1pwbhw Perch~e9 sei qui?
+0ldoi8hmp6s06 Questa casa?
+2sh8gcsgcwepr Tre Pok~e9mon?
+3qgkfnhan9oek Fendivento
+1apq6qs17s60h Extrarapido
+16sk5umpd29c1 Abbraccio di Luce
+0196ff0clm3lz Martello Saki
+3jsnvitj4szw3 Botta Saki
+0p5j14u6lngv8 Ribaltone Saki
+3bhr65z5u8nhu Locomotiva Saki
+3o0ece9ia5xsg Su Percival
+20tl3qh16zp68 La verit~e0 sul Team Xen?
+0qjjxjuto0bwm Lo scopo di questo nastro?
+1flc5jbd4vpxp Il tuo ruolo nel Team Xen?
+2bglo4tajdcpu Capsule del Tempo?
+1d88tw869mfvo Reclute Xen rimaste
+3nfejexmnxy88 Horace e Sabine
+17j7yuondecu3 xk~e9 sei vestito cos~ec
+22vmgyyhms91h Capsula 02
+1nehongtfgv94 Capsule di Separazione
+3o49v6z87qbff Progetto Gear
+0ea66ami3uxy8 Acqua di Purificazione
+37dmoq9j92kem Chiudi
+32efl3g7uf1j3 Cofondatore?
+0pujj9fs1ifxv Cacciatori di Tempeste
+241phdui56epe Streghe dello Spazio
+34virayh13f32 Cella
+105p25jtkgzcs Stazione 148
+13eefpv7mo7od Parco Centrale
+1n1c788x8zg10 Cattedrale
+1xciqodcteu2c Ingresso
+1kiery2oga72r Qual ~e8 il tuo piano?
+00dc9m5nkqq7k Tutto bene?
+2ov3oyatapsu8 Dov'~e8 Geara?
+1tiqb9fy4fgtl Vieni con noi...
+1x4s8111enkx0 Ci vediamo...
+2sza2x7cv1j9e Perch~e9 sei scappato da Narcissa?
+0jb9qco7xui5l Ti meriti la GALERA!
+0jpeh7sz7byy8 Niente... Ciao.
+0x7vt1ptsctl8 l'arte dell'immortaLit~e0
+1cu5bkvq0da0y l'anneXione
+2bw0vhox3b2l4 tutto finisce e L~ec inizia
+39cn2c3f4dcr0 Vincere la natura
+10br90bxd0gxi Gruppo 1 Saki-Adam-Valarie
+0t2qulu1khdxc Gruppo 2 Amber-Venam-Ren
+3tyjquuku27rf Gruppo 3 Florin-Talon-Ryland
+0wwn5ujcc8l3w Gruppo 4 Kreiss-Martin-Narcissa
+1v3c286h5fwto Gruppo 5 Damien-Allen-Erick
+13sc6d7u7jigr Gruppo 6 Aelita-Alexandra-Crawli
+1xu2m2w2hsv1s nessuno
+3jc2phwvyz7ud Dove eri?
+3mynewg357tnz Niente.
+0ffegxde30omq Davvero non hai paura di morire?
+2bwmfl7kvtu5l Ci rivedremo?
+0m1nznh2sgxlb Vuoi cambiare set?
+21uoehupadzvj Vuoi continuare a guardare gli ologrammi?
+0yhzzsfaagoc2 (automatico)
+1uh17e5nxuwk4 Piedi Stanchi
+2g09rovr7vuoq Cammina per il mondo.
+1byrc2zta2rer Prendili Tutti
+0m1a8m1azwcqx Cattura Pok~e9mon.
+2nv3ohq4s0yzu Di Corsa nell'Erba Alta
+0jzuomkxv8smw Incontra Pok~e9mon.
+2pspblif72atz Una Lotta al Giorno
+1qq7fk9413xon Affronta lotte con Allenatori.
+1nycvear2bsno Gli Strumenti Servono
+29yit983b67b1 Usa strumenti.
+27c1k9iba2ljq Fare Provviste
+04t7ocddo7cx4 Compra strumenti.
+3ucmqkj6uo3yf Venditore
+3ruaerwujj3hz Vendi strumenti.
+1t719cuk7wi87 Cacciatore di Tesori
+05mcbixe0rjd8 Trova strumenti nelle Ball a terra.
+3n7kngvyujigw Lotta Feroce
+04aeysrjsdm2w Usa mosse in lotta.
+2cs7cd0n2j1ms Manutenzione in Lotta
+059uk2umrd8qe Usa strumenti in lotta.
+1ig9u6r7e8uy8 Istinto da Cacciatore
+02tlgcz0u0cwd Cattura Pok~e9mon cromatici.
+057uu8owo3b6r Baby Boom
+0cvtytnrfazzo Fai schiudere uova.
+1wbkark7tc54l Sforzi Fruttuosi
+2yjr7svmzhib9 Fai evolvere Pok~e9mon.
+1aaoolp5859ta ~c8 una pietra, Luigi
+1eqo4ccgj7krj Fai evolvere Pok~e9mon con una pietra evolutiva.
+3bdv6mb8gdr2d Spazzino
+27gjdu7mhg2dh Raccogli strumenti con Raccolta.
+2x8nmrthr63bd L'Amicizia ~e8 Magica
+1ljsu5h977cd4 Raggiungi l'amicizia massima (255) con Pok~e9mon.
+2pqjzifvh57oi Obiettivo raggiunto!
+2bc801b7esudx PA ottenuti
+1iib4gijaws7t Regione di Aevium
+01cyxq25n4t33 Regione di Aevium (Passato)
+3pqumjxzhfrim Nessun Segnale
+3m6ilbg1gctb5 Banda della Spazzatura
+2995xdgy778wm Meccanismi
+22cdtndverrqq Striscia Dorata
+0bqd9w2nnzrb7 Striscia Viola
+2fncky6ferx56 Striscia Verde
+1rtdg6utg0kkx Studente Qualunque
+0yyi98hi0qll5 Principe Allen
+1pb1chtfppasm Principessa Alice
+05bjwdyvhgcav Squadra 01
+277oy8cor7mhw Squadra 02
+3iupgzztu07ju Squadra 03
+3uk5tguvo83nb Cofagrigus Dominante
+0xu7iv8b1612r Eli e Sharon
+1ixu94qfk4f4r Sam e Kat
+064zqbsux0c62 Drake e Sherry
+0dwkre6np306i Vitus e Nym
+TEXT
+	def self.code(text)
+		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')
+		((Zlib.crc32(bytes) << 32) | Zlib.crc32(bytes.reverse)).to_s(36).rjust(13, '0')
+	end
+
+	# Not translated: the game gives the text back, at times with other spaces.
+	def self.same?(key, text)
+		key == text || (key.is_a?(String) && text.is_a?(String) && key.gsub(/\s+/, '') == text.gsub(/\s+/, ''))
+	end
+
+	# Only the patch's own translations inside the block.
+	def self.off
+		before, @off = @off, true
+		yield
+	ensure
+		@off = before
+	end
+
+	def self.table
+		@table ||= WORDS.each_line(chomp: true).to_h { |line| line.split(' ', 2) }
+	end
+
+	# ~e8 is a letter by its number (this file is ASCII); {L} and {R} are the
+	# buttons, by the name they have on this device.
+	def self.find(text)
+		return if @off || !text.is_a?(String)
+		found = table[code(text)] or return
+		found = found.gsub(/~(?:u(\h{4})|(\h\h))/) { (Regexp.last_match(1) || Regexp.last_match(2)).hex.chr('UTF-8') }
+		found = found.gsub(/\{([LR])\}/) { RetrodexControls.label(Regexp.last_match(1)) }
+		found = MessageTypes.espandiGenere(found) if defined?(MessageTypes) && MessageTypes.respond_to?(:espandiGenere)
+		found
+	end
+end
+
+# Pokemon Rejuvenation: the titles of the chapters in Italian. The game has the
+# same picture with and without the words (_2 and _1): where they differ there
+# are words, so the picture under them comes back whole, also under the shapes
+# drawn on the third one. The sixteenth chapter has all its pictures in one sheet.
+module RetrodexRejuvTitles
+	WHITE = [255, 255, 255, 255].freeze
+	BLACK = [22, 12, 10, 235].freeze
+	ROSE = [196, 150, 168, 255].freeze
+	C = 'CAPITOLO '
+	END_OF = "FINE DELL'ATTO "
+	# words, side they start from, middle of that side, height of a capital, slope, widest
+	WORDS = {
+		1 => [[C + '1', :l, 14, 318, 24, 14.5, 230], ['IL CROCEVIA', :r, 496, 45, 14, 14.5, 160], ['DEL DESTINO', :r, 490, 69, 21, 14.5, 170]],
+		2 => [[C + '2', :l, 8, 21, 29, 0, 260], ['REDENZIONE', :r, 504, 364, 28, 0, 300]],
+		3 => [['LUCE CORROTTA', :c, 27, 189, 36, 90, 368], [C + '3', :r, 506, 358, 38, 0, 330]],
+		4 => [[C + '4', :c, 63, 142, 32, -71.5, 282], ['ISOLAMENTO', :c, 445, 244, 33, -71.5, 300]],
+		5 => [[C + '5', :c, 256, 24, 23, 0, 300], ['IMPRIGIONATI', :c, 257, 360, 23, 0, 300]],
+		6 => [[C + '6', :l, 10, 27, 25, 0, 230], ['UN IMPICCIO NIMPOSSIBILE', :r, 502, 367, 17, 0, 336]],
+		7 => [[C + '7', :l, 6, 19, 25, 0, 230], ['UN TEILA DI FUOCO E GHIACCIO', :r, 502, 364, 23, 0, 490]],
+		8 => [[C + '8', :c, 256, 32, 43, 0, 400], ['QUELLI CHE PERDIAMO', :c, 254, 362, 23, 0, 400]],
+		9 => [[C + '9', :r, 492, 72, 34, 10.8, 300], ["NON C'\u00c8 PI\u00d9 TEMPO DA PERDERE", :l, 9, 301, 20, 10.8, 362]],
+		10 => [[C + '10', :r, 498, 24, 30, 0, 300], ['FERMI SUI NOSTRI PASSI', :r, 506, 363, 28, 0, 494]],
+		11 => [[C + '11', :l, 4, 74, 36, -11, 300], ['ATTRAVERSO LA MASCHERA RIFLESSA', :r, 506, 311, 17, -8.8, 400]],
+		12 => [[C + '12', :l, 10, 27, 25, 0, 240], ['RICORDA, TI AMO', :r, 504, 358, 27, 0, 440]],
+		13 => [[C + '13', :r, 496, 54, 30, 6.3, 300], ['UNA RIUNIONE CONFLITTUALE', :l, 13, 323, 21, 6.5, 460]],
+		14 => [[C + '14', :l, 8, 22, 23, 0, 230], ['MORTE DI UNO, NASCITA DI UN ALTRO', :r, 500, 364, 20, 0, 488]],
+		15 => [[C + '15', :c, 255, 24, 23, 0, 300], ['VAGA CHIAREZZA', :c, 256, 355, 25, 0, 400]],
+	}.freeze
+	LAST = [['PARTE 1', 'TRA IL PARADISO', "E L'INFERNO"], ['PARTE 2', 'TUTTO INVANO'], ['PARTE 3', 'ULTIMA MOSSA'],
+		['PARTE 1', 'SOPRA IL PARADISO', "E L'INFERNO"], ['PARTE 2', 'CORRUZIONE DEL NUCLEO'], ['PARTE 3', 'BANCHETTO FINALE']].freeze
+	# What the game's own pictures look like (see code).
+	SEEN = { 1 => '3vzn1l', 2 => '1vudrid', 3 => '19cck7o', 4 => '1t7u8lz', 5 => '3fj1uk', 6 => 'w3anz1', 7 => 'oae4h2', 8 => '1mt3aa', 9 => '1ykwsm6', 10 => '1k6ie8', 11 => 'iiv5vo', 12 => '1ukewyx', 13 => 'mar10y', 14 => 'zxu96t', 15 => 'n7fsuq', 16 => 'n3304w' }.freeze
+
+	# A short number for what is seen in a picture.
+	def self.code(b)
+		seen = +''
+		(b.height / 16).times { |j| (b.width / 16).times { |i| c = b.get_pixel(i * 16 + 8, j * 16 + 8); seen << ((c.red + c.green + c.blue) * c.alpha / 6144).to_i.chr } }
+		Zlib.crc32(seen).to_s(36)
+	end
+
+	def self.known?(b, name)
+		SEEN[name] == code(b)
+	end
+
+	# Words drawn at any slope. They are written big and then every dot looks
+	# for its own place in them, four times.
+	def self.tilt(b, str, side, x, y, tall, slope, max, ink = WHITE)
+		if @kept && (left, top, word = @kept[[str, y, ink]])
+			return b.blt(left, top, word, word.rect)
+		end
+		big = Bitmap.new(8, 8)
+		big.font.name = 'Arial'
+		big.font.size = [tall * 3, 90].min
+		w = big.text_size(str).width + 16
+		font = big.font.dup
+		big.dispose
+		h = font.size * 2
+		big = Bitmap.new(w, h)
+		big.font = font
+		big.font.color = Color.new(255, 255, 255)
+		3.times { |i| big.draw_text(6 + i, 0, w, h, str) }
+		dots = big.raw_data
+		big.clear
+		big.draw_text(6, 0, w, h, 'H')
+		capital = big.raw_data
+		big.dispose
+		full = (0...h).select { |j| (0...[w, 80].min).any? { |i| capital.getbyte((j * w + i) * 4 + 3) > 127 } }
+		return if full.empty?
+		grow = full.length / tall.to_f
+		middle = (full.first + full.last + 1) / 2.0
+		wide = [(w - 14) / grow * 0.86, max.to_f].min
+		stretch = (w - 14) / wide
+		turn = slope * Math::PI / 180
+		cos = Math.cos(turn)
+		sin = Math.sin(turn)
+		away = side == :l ? wide / 2 : side == :r ? -wide / 2 : 0
+		cx = x + away * cos
+		cy = y + away * sin
+		half = tall * 0.85
+		rw = (wide / 2 * cos.abs + half * sin.abs).ceil + 1
+		rh = (wide / 2 * sin.abs + half * cos.abs).ceil + 1
+		left = cx.floor - rw
+		top = cy.floor - rh
+		paper = ink.first(3).pack('C3') << 0.chr
+		out = paper * (4 * rw * rh)
+		# Fixed point: the place in the big words of each dot and its three neighbours.
+		one = 65536
+		ax = (cos * stretch * one).round
+		bx = (sin * stretch * one).round
+		ay = (-sin * grow * one).round
+		by = (cos * grow * one).round
+		x0 = ((wide / 2 + (left + 0.25 - cx) * cos + (top + 0.25 - cy) * sin) * stretch * one).round + 7 * one
+		y0 = (((top + 0.25 - cy) * cos - (left + 0.25 - cx) * sin) * grow * one + middle * one).round
+		last_x = w * one - ax.abs - bx.abs
+		last_y = h * one - ay.abs - by.abs
+		low = ax.abs + bx.abs
+		high = ay.abs + by.abs
+		hx, kx, hy, ky = [ax, bx, ay, by].map { |n| n / 2 }
+		at = 3
+		(2 * rh).times do |j|
+			p = x0 + bx * j
+			q = y0 + by * j
+			(2 * rw).times do
+				if p >= low && p < last_x && q >= high && q < last_y
+					sum = dots.getbyte(((q >> 16) * w + (p >> 16)) * 4 + 3) + dots.getbyte(((q + hy >> 16) * w + (p + hx >> 16)) * 4 + 3) +
+						dots.getbyte(((q + ky >> 16) * w + (p + kx >> 16)) * 4 + 3) + dots.getbyte(((q + hy + ky >> 16) * w + (p + hx + kx >> 16)) * 4 + 3)
+					out.setbyte(at, sum * ink[3] / 1020) if sum > 0
+				end
+				p += ax
+				q += ay
+				at += 4
+			end
+		end
+		word = Bitmap.new(2 * rw, 2 * rh)
+		word.raw_data = out
+		b.blt(left, top, word, word.rect)
+		return word.dispose unless @kept
+		@kept[[str, y, ink]] = [left, top, word]
+	end
+
+	# Where the words were, the picture that has none.
+	def self.clean(b, bare, worded)
+		return b.blt(0, 0, bare, bare.rect) if b.equal?(worded)
+		a, w, now = [bare, worded, b].map { |m| m.raw_data.unpack('L*') }
+		now.each_index { |i| now[i] = a[i] if a[i] != w[i] }
+		b.raw_data = now.pack('L*')
+	end
+
+	def self.chapter(b, number, layer)
+		path = format('Graphics/Pictures/Chapter%02d_', number)
+		bare = Bitmap.new(path + '1')
+		@reading = true
+		worded = layer == 3 ? Bitmap.new(path + '2') : b
+		@reading = false
+		if [bare, worded, b].all? { |m| m.width == 512 && m.height == 384 } && known?(worded, number)
+			clean(b, bare, worded)
+			WORDS[number].each { |word| tilt(b, *word) }
+			if number == 8 && layer == 3
+				b.blt(165, 67, bare, Rect.new(165, 67, 180, 26))
+				tilt(b, END_OF + '1', :c, 254, 80, 19, 0, 200, BLACK)
+			end
+		end
+		bare.dispose
+		worded.dispose if layer == 3
+	ensure
+		@reading = false
+	end
+
+	# The sheet: a bare picture, one with its bars, then the three parts twice,
+	# the second time redder.
+	def self.last(b)
+		return unless b.width == 1536 && b.height == 1152 && known?(b, 16)
+		bare = Bitmap.new(512, 384)
+		bare.blt(0, 0, b, Rect.new(512, 0, 512, 384))
+		a = bare.raw_data.unpack('L*')
+		bare.dispose
+		part = Bitmap.new(512, 384)
+		@kept = {}
+		LAST.each_with_index do |(title, *names), i|
+			x = (i + 2) % 3 * 512
+			y = (i + 2) / 3 * 384
+			part.clear
+			part.blt(0, 0, b, Rect.new(x, y, 512, 384))
+			now = part.raw_data.unpack('L*')
+			512.times do |k|
+				up = (k * 0.153).to_i
+				# the title, the end of the act, the name of the part
+				[[50, 98, 0, 350], [322, 365, 290, 504], [366, 461, 200, 511]].each_with_index do |(from, to, x1, x2), kind|
+					next if k < x1 || k > x2
+					([from - up, 0].max..[to - up, 383].min).each do |j|
+						at = j * 512 + k
+						c = a[at]
+						r = c & 255
+						g = c >> 8 & 255
+						u = c >> 16 & 255
+						r, g, u = [r + 14, 255].min, g * 6 / 10, u * 6 / 10 if i > 2
+						r, g, u = [r, g, u].map { |n| n / 6 + 11 } if i == 2 && kind == 1 || kind == 2 && r + g + u > 150
+						next if kind != 1 && (now[at] >> 8 & 255) <= g + 8
+						now[at] = r | g << 8 | u << 16 | 0xff000000
+					end
+				end
+			end
+			part.raw_data = now.pack('L*')
+			tilt(part, C + '16 | ' + title, :l, 11, 72, 24, -8.7, 372)
+			tilt(part, END_OF + '2', :r, 488, 270, 19, -8.7, 230, i == 2 ? ROSE : BLACK)
+			if names.length == 2
+				tilt(part, names[0], :r, 497, 311, 20, -8.7, 300)
+				tilt(part, names[1], :r, 502, 345, 20, -8.7, 300)
+			else
+				tilt(part, names[0], :r, 502, 320, 24, -8.7, 330)
+			end
+			b.fill_rect(x, y, 512, 384, Color.new(0, 0, 0, 0))
+			b.blt(x, y, part, part.rect)
+		end
+		part.dispose
+		@kept.each_value { |_x, _y, word| word.dispose }
+	ensure
+		@kept = nil
+	end
+
+	def self.draw(b, name)
+		return unless !@reading && RetrodexRejuv.italian? && name =~ /(\d\d)_(\d)/
+		$1 == '16' ? last(b) : chapter(b, $1.to_i, $2.to_i)
+	end
+
+	PICTURES = %r{\AGraphics[/\\]Pictures[/\\](Chapter(?:0[1-9]_[23]|1[0-5]_[23]|16_0))(?:\.png)?\z}i
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name) }
+	end
+end
+
+# Pokemon Rejuvenation: the cards, letters and documents in Italian. Each one is
+# a list of small steps kept with the translations and read only when that
+# picture is shown: rub the words out, then write.
+module RetrodexRejuvPages
+	FONTS = { 'A' => 'Arial', 'E' => 'PokemonEmerald', 'N' => 'Cute Notes' }.freeze
+
+	def self.color(hex)
+		n = hex.to_i(16)
+		hex.length > 6 ? Color.new(n >> 24 & 255, n >> 16 & 255, n >> 8 & 255, n & 255) : Color.new(n >> 16 & 255, n >> 8 & 255, n & 255)
+	end
+
+	# How tall a capital of a font is, and how far its middle is from the line's.
+	def self.metric(name)
+		(@metrics ||= {})[name] ||= begin
+			b = Bitmap.new(80, 120)
+			b.font.name = name
+			b.font.size = 60
+			b.font.color = Color.new(255, 255, 255)
+			b.draw_text(0, 0, 80, 120, 'H')
+			dots = b.raw_data
+			b.dispose
+			rows = (0...120).select { |j| (0...80).any? { |i| dots.getbyte((j * 80 + i) * 4 + 3) > 127 } }
+			rows.empty? ? [0.7, 0] : [rows.length / 60.0, ((rows.first + rows.last + 1) / 2.0 - 60) / 60]
+		end
+	end
+
+	# One way of writing: font, height of a capital (size, for the game's own
+	# letters), colours.
+	class Pen
+		attr_reader :lead, :size
+
+		def initialize(font, size, bold)
+			@name = FONTS[font]
+			@bold = bold
+			@smooth = font == 'A'
+			@gap = font == 'E' ? '  ' : ' '
+			resize(size)
+		end
+
+		def resize(size)
+			@size = size
+			ratio, middle = RetrodexRejuvPages.metric(@name)
+			px = size
+			if @smooth
+				px = size / ratio
+			end
+			@px = [px.round, 96].min
+			@middle = middle * @px
+			@probe ||= Bitmap.new(8, 8)
+			@probe.font.name = @name
+			@probe.font.bold = false
+			@probe.font.size = @px
+			@wide = {}
+		end
+
+		# The spaces of the game's own letters are too thin to read.
+		def width(str)
+			@wide[str] ||= @probe.text_size(str.gsub(' ', @gap)).width
+		end
+
+		# Left end and middle of the line.
+		def write(b, str, x, y, ink, shade = nil, edge = nil)
+			str = str.gsub(' ', @gap)
+			w = @probe.text_size(str).width + 10
+			h = @px * 2
+			big = Bitmap.new(w, h)
+			big.font = @probe.font.dup
+			left = (x - 2).round
+			top = (y - h / 2.0 - @middle).round
+			pass = lambda do |c, spots|
+				clear = c.dup
+				clear.alpha = 0
+				big.fill_rect(big.rect, clear)
+				big.font.color = c
+				(@bold ? [2, 3] : [2]).each { |i| big.draw_text(i, 0, w, h, str) }
+				spots.each { |dx, dy| b.blt(left + dx, top + dy, big, big.rect) }
+			end
+			pass[edge, [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [-2, 0], [2, 0], [0, -2], [0, 2]]] if edge
+			pass[shade, [[1, 2]]] if shade
+			pass[ink, [[0, 0]]]
+			big.dispose
+		end
+
+		def dispose
+			@probe.dispose
+		end
+	end
+
+	# The lines of a text as wide as w; a word after ^ is in the second colour.
+	def self.wrap(pen, text, w)
+		text.split("\n", -1).flat_map do |part|
+			lines = [[]]
+			part.split(' ').each do |word|
+				lines << [] if !lines.last.empty? && pen.width((lines.last + [word]).join(' ').delete('^')) > w
+				lines.last << word
+			end
+			lines
+		end
+	end
+
+	# x y w: the box; y is the middle of the first line, h the room for all lines.
+	def self.write(b, font, args, text)
+		x, y, w, h, size = args.first(5).map(&:to_f)
+		inks = args[5].split(',').map { |c| color(c) }
+		side = args[6]
+		lead = args[7].to_f
+		more = args[8..-1].to_a
+		pen = Pen.new(font, size, more.include?('b'))
+		shade = more.grep(/\As=/).map { |c| color(c[2..-1]) }.first
+		edge = more.grep(/\Ao=/).map { |c| color(c[2..-1]) }.first
+		small = 1.0
+		lines = wrap(pen, text, w)
+		while (lines.length * lead * small > h + 1 || lines.any? { |l| pen.width(l.join(' ').delete('^')) > w }) && small > 0.6
+			small -= 0.04
+			pen.resize(font == 'A' ? size * small : (size * small).round)
+			lines = wrap(pen, text, w)
+		end
+		lines.each_with_index do |line, i|
+			str = line.join(' ').delete('^')
+			next if str.empty?
+			wide = [pen.width(str), w].min
+			left = side == 'c' ? x + (w - wide) / 2 : side == 'r' ? x + w - wide : x
+			middle = y + i * lead * small
+			if line.none? { |word| word.start_with?('^') }
+				pen.write(b, str, left, middle, inks[0], shade, edge)
+			else
+				line.chunk_while { |a, z| a.start_with?('^') == z.start_with?('^') }.inject('') do |done, words|
+					pen.write(b, words.join(' ').delete('^'), left + (done.empty? ? 0 : pen.width(done)), middle, inks[words[0].start_with?('^') ? 1 : 0], shade, edge)
+					done + words.join(' ').delete('^') + ' '
+				end
+			end
+		end
+		pen.dispose
+	end
+
+	# Is this dot part of a word? d: darker than, l: lighter than, w: whiter than,
+	# c: more coloured than, r: redder than, b: blue or white, g: greener than red,
+	# a: every dot but the first and the last.
+	def self.word?(mode)
+		n = mode[1..-1].to_i
+		case mode[0]
+		when 'd' then ->(r, g, u) { r * 3 + g * 6 + u < n * 10 }
+		when 'l' then ->(r, g, u) { r * 3 + g * 6 + u > n * 10 }
+		when 'w' then ->(r, g, u) { r > n && g > n && u > n }
+		when 'c' then ->(r, g, u) { [r, g, u].max - [r, g, u].min > n }
+		when 'r' then ->(r, g, u) { r - g > n && r - u > n }
+		when 'g' then ->(r, g, _) { g - r > n }
+		when 'a' then ->(*) { true }
+		when 'b' then ->(r, g, u) { u - r > n && g > r || r > 170 && g > 170 }
+		end
+	end
+
+	# The dots of the words, and those around them, take the colours at their two
+	# ends in the row. A row of dots is one number: a bit for each, 1 for a word.
+	def self.ink(b, x, y, w, h, mode, slope = 0)
+		test = word?(mode)
+		seen = Hash.new { |all, c| all[c] = c >> 24 > 0 && test[c & 255, c >> 8 & 255, c >> 16 & 255] ? '1' : '0' }
+		part = Bitmap.new(w, h)
+		part.blt(0, 0, b, Rect.new(x, y, w, h))
+		dots = part.raw_data.unpack('L*')
+		edges = mode[0] == 'a' ? (1 << w - 1) - 2 : (1 << w) - 1
+		rows = Array.new(h) { |j| seen.values_at(*dots[j * w, w]).join.to_i(2) & edges & inside(j, w, h, slope) }
+		h.times do |j|
+			near = ([j - 2, 0].max..[j + 2, h - 1].min).inject(0) { |sum, k| sum | rows[k] }
+			next if near == 0
+			near |= near << 1 | near >> 1 | near << 2 | near >> 2
+			near &= edges
+			line = (near & ((1 << w) - 1)).to_s(2).rjust(w, '0')
+			at = j * w
+			from = 0
+			while (from = line.index('1', from))
+				to = line.index('0', from) || w
+				a = from > 0 ? dots[at + from - 1] : nil
+				z = to < w ? dots[at + to] : a
+				a ||= z
+				break unless a
+				n = to - from + 1
+				if a == z
+					dots.fill(a, at + from, to - from)
+				else
+					(1...n).each do |t|
+						dots[at + from + t - 1] = [0, 8, 16, 24].inject(0) { |sum, s| sum | ((a >> s & 255) * (n - t) + (z >> s & 255) * t) / n << s }
+					end
+				end
+				from = to
+			end
+		end
+		part.raw_data = dots.pack('L*')
+		b.fill_rect(x, y, w, h, Color.new(0, 0, 0, 0))
+		b.blt(x, y, part, part.rect)
+		part.dispose
+	end
+
+	# The dots of a row that are in a box going down to the right: its corners
+	# are left alone.
+	def self.inside(j, w, h, slope)
+		return (1 << w) - 1 if slope == 0
+		down = slope.abs * w
+		from, to = slope > 0 ? [(j - h + down) / slope, j / slope] : [(down - j) / -slope, (h - j) / -slope]
+		from = [[from.ceil, 0].max, w].min
+		to = [[to.floor, from].max, w].min
+		((1 << to - from) - 1) << w - to
+	end
+
+	# A box takes the colours above and below it, softened along the row.
+	def self.melt(b, x, y, w, h)
+		part = Bitmap.new(w, h + 2)
+		part.blt(0, 0, b, Rect.new(x, y - 1, w, h + 2))
+		dots = part.raw_data.unpack('L*')
+		top, low = [0, h + 1].map do |j|
+			row = dots[j * w, w]
+			sums = [0, 8, 16, 24].map { |s| row.each_with_object([0]) { |c, all| all << all.last + (c >> s & 255) } }
+			Array.new(w) do |i|
+				from = [i - 14, 0].max
+				to = [i + 15, w].min
+				sums.map { |all| (all[to] - all[from]) / (to - from) }
+			end
+		end
+		rows = (1..h).flat_map { |j| top.zip(low).map { |a, z| 4.times.inject(0) { |sum, k| sum | (a[k] * (h + 1 - j) + z[k] * j) / (h + 1) << k * 8 } } }
+		part.raw_data = (dots.first(w) + rows + dots.last(w)).pack('L*')
+		b.fill_rect(x, y - 1, w, h + 2, Color.new(0, 0, 0, 0))
+		b.blt(x, y - 1, part, part.rect)
+		part.dispose
+	end
+
+	# A row or a column of the picture, repeated over a box.
+	def self.spread(b, x, y, w, h, from, across)
+		line = across ? Bitmap.new(w, 1) : Bitmap.new(1, h)
+		line.blt(0, 0, b, across ? Rect.new(x, from, w, 1) : Rect.new(from, y, 1, h))
+		b.fill_rect(x, y, w, h, Color.new(0, 0, 0, 0))
+		across ? h.times { |i| b.blt(x, y + i, line, line.rect) } : w.times { |i| b.blt(x + i, y, line, line.rect) }
+		line.dispose
+	end
+
+	# The cards of the help requests.
+	def self.card(b, title, body, clock)
+		spread(b, 28, 28, clock ? 408 : 452, 40, 27, false)
+		spread(b, 28, 92, 456, 162, 27, false)
+		spread(b, 80, 254, 200, 28, 27, false)
+		spread(b, 330, 254, 150, 28, 27, false)
+		b.raw_data = b.raw_data
+		black = 's=00000078'
+		write(b, 'A', ['37', '50', clock ? '398' : '444', '24', '19', 'ffffff', 'l', '24', 'b', black], title)
+		write(b, 'A', ['36', '109', '446', '142', '15', 'ffffff', 'l', '27', black], body)
+		write(b, 'A', ['80', '267', '192', '24', '16', 'ffffff', 'c', '20', black], 'RICOMPENSE')
+		write(b, 'A', ['330', '267', '140', '24', '16', 'ffffff', 'c', '20', black], 'CLIENTE')
+	end
+
+	def self.step(b, line, ox, oy)
+		head, text = line.split('|', 2)
+		kind, *args = head.split(' ')
+		n = args.map(&:to_i)
+		n[0] = n[0].to_i + ox
+		n[1] = n[1].to_i + oy
+		case kind
+		when 'ink' then ink(b, *n.first(4), args[4], args[5].to_f)
+		when 'fill' then b.fill_rect(*n.first(4), args[4] ? b.get_pixel(n[4] + ox, n[5] + oy) : Color.new(0, 0, 0, 0))
+		when 'paint' then b.fill_rect(*n.first(4), color(args[4]))
+		when 'rows' then spread(b, *n.first(4), n[4] + ox, false)
+		when 'cols' then spread(b, *n.first(4), n[4] + oy, true)
+		when 'melt' then melt(b, *n.first(4))
+		when 'cover' then RetrodexRejuvArt.cover(b, *n.first(4))
+		when 'base'
+			blank = Bitmap.new('Graphics/Pictures/' + args[0])
+			b.stretch_blt(b.rect, blank, blank.rect)
+			blank.dispose
+		when 'card' then card(b, *text.split('|'), args[0] == 'clock')
+		when 'tilt' then RetrodexRejuvTitles.tilt(b, text, args[0].to_sym, args[1].to_f, args[2].to_f, args[3].to_f, args[4].to_f, args[5].to_f, color(args[6]).yield_self { |c| [c.red.to_i, c.green.to_i, c.blue.to_i, 255] })
+		else
+			write(b, kind, n.first(2) + args[2..-1], text) if FONTS[kind]
+		end
+	end
+
+	# name => [codes of the pictures it is for, its steps]
+	def self.pages
+		@pages ||= RetrodexRejuvWords::PAGES.split("\n= ").each_with_object({}) do |page, all|
+			head, *steps = page.sub(/\A= /, '').split("\n")
+			names, codes = head.split(' ')
+			names.split(',').each { |name| all[name] = [codes.to_s.split(','), steps] }
+		end
+	end
+
+	def self.draw(b, name)
+		return unless RetrodexRejuv.italian?
+		codes, steps = pages[name]
+		return unless steps && codes.include?(RetrodexRejuvTitles.code(b))
+		ox = oy = 0
+		rubbed = false
+		steps = steps.flat_map { |line| line =~ /\Ause (\w+)/ ? pages[$1][1] : [line] }
+		steps.each do |line|
+			line = line.gsub(/~(\h\h)/) { [$1.hex].pack('U') }.gsub(/\{([LRY])\}/) { KEYS[$1][RetrodexControls.keyboard? ? 1 : 0] }
+			if line =~ /\Aat (\d+) (\d+)/
+				ox = $1.to_i
+				oy = $2.to_i
+				next
+			end
+			# The engine copies letters without blending them near what was
+			# cleared: writing all the dots back tells it nothing is empty.
+			letters = line.match?(/\A[AENt]/)
+			b.raw_data = b.raw_data if letters && rubbed
+			rubbed = !letters
+			step(b, line, ox, oy)
+		end
+	end
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr(' ', '_')) }
+	end
+
+	# The button of the phone, the key of the PC.
+	KEYS = { 'L' => %w[L [Q]], 'R' => %w[R [W]], 'Y' => ['Y (tenendolo premuto)', '[S]'] }.freeze
+
+	PICTURES = %r{\AGraphics[/\\]Pictures[/\\]((?:13-5|Blackst|Blakeory|clapboard|Completed|Countd|enemy_|FloorP|Karma|Lavender|M2|Melia|Missing|Motiv|nymvitfight|Obelisk|pathways2|player_|Project|Prologue|Quest|Records|RiftFl|Rorim|Saki|TeraRe|Terajuma|tutorial|v13|v135|v14Vitus|wave_|XenT)[^/\\]*?)(?:\.png)?\z}i
+end
+
+module RetrodexRejuvWords
+	PAGES = <<'TEXT'.freeze
+= karmafiles1 1bxaw8g
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|LINEE DI LEY
+A 19 71 471 296 12 949490 l 22.8|Il Nucleo contiene gallerie invisibili che avvolgono il pianeta e trasportano le informazioni necessarie a tutta la vita sulla terra.~0a~0aLa posizione di certe persone, bestie e ambienti naturali ~e8 legata direttamente alle Linee di Ley.~0a~0aPur essendo intangibili e invisibili a occhio nudo, le Linee di Ley possono essere perforate. Uno squarcio emette materia fisica che contiene dati corrotti sulla vita stessa.~0a~0aIl contatto fisico con i dati corrotti pu~f2 corrompere aspetto e DNA.
+= karmafiles1_1 190dat
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|LINEE DI LEY
+A 19 71 471 296 12 949490 l 22.8|Se il Nucleo viene spento, le Linee di Ley smettono di funzionare. I dati che sostengono la vita, presente e futura, non saranno pi~f9 possibili.~0a~0aDopo circa 20 anni, il processo di Morte del Pianeta raggiunger~e0 il culmine.~0a~0aCirca 20 anni dopo il culmine, la terra comincer~e0 a sgretolarsi nell'oceano e gli strati inizieranno a cedere.~0a~0aLa riattivazione richiede la presenza dell'Archetipo.
+= karmafiles2 p8t4kf
+ink 14 58 484 20 l105
+ink 14 80 122 24 l105
+ink 200 80 298 24 l105
+ink 14 106 484 262 l105
+paint 260 20 111 32 000000
+A 268 36 96 24 17 d8281e c 24 b|MANCA
+paint 137 82 60 16 000000
+A 141 89 52 16 10 d8281e c 16 b|MANCA
+A 19 67 471 22 12 949490 l 22|Durante il ripristino del mondo, Nymiera.EXE,
+A 16 90 116 22 12 949490 r 22|Vitus.EXE e poi
+A 203 90 288 22 12 949490 l 22|.EXE saranno eseguiti subito.
+A 19 135 471 230 12 949490 l 22.8|I seguenti programmi avranno il compito di mantenere rispettivamente l'ordine di Vita, Morte ed Equilibrio.~0a~0aOgni eseguibile ~e8 stato dotato di un'anima, fornita da tre volontari di un progetto pi~f9 piccolo, separato dal progetto dei Supervisori.
+= karmafiles2_1 1c2o62i
+ink 14 22 484 32 l105
+ink 14 100 484 70 l105
+ink 14 246 484 70 l105
+paint 282 69 86 26 000000
+A 285 81 80 24 15 d8281e c 24 b|MANCA
+A 19 37 470 24 18 949490 l 24 b|VOLONTARI
+A 20 110 240 70 12 949490 l 23|ET~c0: 32~0aSESSO: Femmina~0aSTATO: Ospite di Xerneas
+A 281 110 210 70 12 949490 l 23|ET~c0: 25~0aSESSO: N/D~0aSTATO: Ospite di Zygarde
+A 20 256 300 70 12 949490 l 23|ET~c0: 36~0aSESSO: Maschio~0aSTATO: Ospite di Yveltal
+= karmafiles3 pynkr8
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|SQUARCI GLITCH
+A 19 70 471 296 11.5 949490 l 21|La ricostruzione di TUTTI gli esseri viventi non ~e8 un processo perfetto. Umani e Pok~e9mon sono soggetti alla corruzione dei dati.~0a~0aIl contatto con la materia corrotta delle Linee di Ley trasforma la vittima in uno stato mostruoso, che dipende dall'individuo e ha tratti diversi a seconda della specie.~0a~0aTuttavia, un tratto comune a entrambi ~e8 la presenza di tipi che si pensava appartenessero soprattutto ai Pok~e9mon.~0a~0aForse persone e Pok~e9mon non sono cos~ec diversi come si credeva.
+= karmafiles4 1xap5ci
+ink 14 58 484 310 l105
+A 19 71 471 296 12 949490 l 22.8|Karma ~e8 un'IA che impara da sola, creata dalla responsabile del progetto, Variya.~0a~0aKarma ha il compito di produrre mondi diversi, per trovare quello con il miglior finale possibile.~0a~0aKarma decide se un mondo ~e8 idoneo alla "Fioritura" o se ~e8 destinato all'"Appassimento".~0a~0aKarma ~e8 il Monarca del Nucleo e gestisce il destino di ogni singolo essere vivente.
+= karmafiles4_1 1gmyfxp
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|APPASSIMENTO
+A 19 71 471 92 12 949490 l 22.8|Mondi ritenuti irrecuperabili. In questo caso Karma abbandona il mondo e il Nucleo viene spento. I mondi in questo stato si deteriorano fino a dissolversi del tutto.
+A 19 204 470 24 18 949490 l 24 b|FIORITURA
+A 19 238 471 122 12 949490 l 22.8|Mondi ritenuti un successo. In questo caso Karma libera il mondo dal controllo del Nucleo, che si dissolve del tutto, e il vero libero arbitrio ~e8 ripristinato. Da quel momento gli umani scelgono la propria strada.
+= karmafiles4_2 1fj62mg
+ink 14 70 484 298 l105
+A 19 91 471 260 12 949490 l 22.8|Ogni personalit~e0, stirpe, passato, presente e futuro ~e8 stato deciso da Karma fin dall'inizio di ciascun mondo.~0a~0aAnche se questo elimina l'individualit~e0 in ogni mondo, ci si aspetta che Karma "liberi" i mondi durante il processo di "Fioritura".~0a~0aLa presenza di Karma nel sistema ~e8 indicata dal simbolo di un occhio umano.
+= karmafiles5 16g2nrq
+ink 14 22 484 346 l105
+A 19 37 470 24 18 949490 l 24 b|L'INTERCETTORE
+A 19 71 471 290 12 949490 l 22.8|Variya ha creato un modo per dare alle persone la possibilit~e0 di decidere il proprio destino: l'Intercettore.~0a~0aPer come ~e8 programmato, Karma DEVE avere un Intercettore attivo in ogni momento.~0a~0aQuesto utente ha la capacit~e0 di sfidare il destino assegnato da Karma.~0a~0aTuttavia, Karma pu~f2 manipolare e guidare l'Intercettore, se necessario.
+= karmafiles5_1 wfy9g2
+ink 14 80 484 288 l105
+A 19 102 471 250 12 949490 l 22.8|Tuttavia l'Intercettore ha dei "benefici", ignoti anche a Karma, per mantenere l'equilibrio.~0a~0aQuesti "benefici" sono custoditi nel profondo di Zeight: la capacit~e0 di accedere a innumerevoli versioni di s~e9 e ai loro dati.~0a~0aSono noti come Vantaggi dell'Intercettore. Questi "vantaggi" non possono essere modificati n~e9 rimossi da Karma.
+= karmafiles6 12suueg
+ink 50 66 416 90 l88
+ink 100 174 316 24 l100
+ink 140 218 240 26 l100
+N 50 94 412 80 40 8c8c88 c 36|Sei tra gli invitati~0anel Giardino d'Ossidiana.
+A 60 188 392 22 12 949490 c 22|Vieni, fai il salto e trovami.
+A 60 231 392 22 12 949490 c 22|Ti aspetter~f2.
+= lavenderletter_1 11oaqee
+ink 48 64 424 206 w150
+ink 150 312 200 24 w150
+A 60 72 392 16 10 f8f8f8 c 16|Carissima Lavender,
+A 60 88 414 180 10 f8f8f8 l 15.9|io e tua madre sentiamo tanto la tua mancanza. Perci~f2 abbiamo deciso che non possiamo pi~f9 vivere lontano da te, a Hoenn.~0a~0aVedi, carissima Lavender, ci hai coperto di vergogna nel peggiore dei modi. Non te ne sei neanche accorta, vero?~0a~0aLa stanza in cui leggi questa lettera? ~c8 tutta finta.~0aNon vedi la verit~e0? Mi fai pena.~0aHuey ~e8 con noi nel Vicolo. Tu non c'eri per lui.~0aTi osserviamo. Fai un rumore e il suo cesser~e0.~0aNon portare nessuno. Ricorda: ~e8 tutta colpa tua.
+A 60 324 392 16 10 f8f8f8 c 16|Con affetto, mamma e pap~e0
+= m2list,m2list_1,m2list_2 sj3z52,8sxv7d,15s1qtb
+ink 140 10 290 38 d215
+A 140 29 290 30 22 f25f83 c 30 b|LISTA NERA DI M2
+ink 247 251 34 26 d215
+A 250 264 36 16 11 f25f83 l 16|tu
+= v13talks gripfs
+fill 6 66 130 62 300 60
+fill 338 92 170 36 300 60
+fill 18 284 180 48 250 300
+fill 346 262 142 76 250 300
+E 10 80 150 60 30 f8f8f8 l 26 o=303030|Come sto?
+E 330 107 176 30 30 f8f8f8 r 26 o=303030|Bene, grazie
+E 24 300 176 30 30 f8f8f8 l 26 o=303030|Bene, grazie
+E 340 280 150 30 30 f8f8f8 r 26 o=303030|Come sto?
+= floorplans lbfehg
+fill 140 8 270 30 300 5
+A 100 23 320 24 15 4a3f37 c 24|Biblioteca Blacksteeple V13
+fill 212 44 112 20 330 50
+A 213 55 200 20 14 4a3f37 l 20|Libreria
+fill 280 107 176 23 470 110
+A 281 119 200 20 14 4a3f37 l 20|Area inferiore V9.5
+fill 280 151 206 21 470 110
+A 281 162 206 20 14 4a3f37 l 20|Sotterraneo inf. (2)
+fill 182 197 130 24 330 200
+A 183 210 200 20 14 4a3f37 l 20|Scala (1)
+fill 20 240 262 28 330 260
+A 21 253 330 20 14 4a3f37 l 20|Area inferiore opposta (2)
+= projectrapture_1 f4clks
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 284 220 d110
+A 41 126 284 212 11.5 1e1c1c l 19.3|Le informazioni di questo file non vanno rivelate a nessuno Storm Chaser tranne Jenner e Karrina.~0a~0aIl Progetto Rapture ~e8 il piano per ingannare Melia e farla unire agli Storm Chasers. Jenner ricever~e0 la Macchina Cattura da [CENSURATO]. Poi avviser~e0 il Team Xen della presenza di Melia nella Foresta di Goldenwood.
+ink 230 342 96 24 a0
+A 200 355 118 18 11.5 f9a72b r 18 b|AVANTI >
+= projectrapture_2 1f8ur5z
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 290 220 d110
+A 41 126 284 212 11.5 1e1c1c l 19.3|A quel punto Melia dovr~e0 fuggire dalla Foresta di Goldenwood e tornare al Laboratorio di East Gearen.~0a~0aJenner la mander~e0 poi sul Percorso 2, dove le appariranno Spacea e Tiempa. Saranno loro a farle l'offerta.
+ink 34 342 292 24 a0
+A 41 355 140 18 11.5 f9a72b l 18 b|< INDIETRO
+A 200 355 118 18 11.5 f9a72b r 18 b|AVANTI >
+= projectrapture_3 xh2n80
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 290 220 d110
+A 41 126 284 212 11.5 1e1c1c l 19.3|Il ruolo di Karrina ~e8 distrarre chi accompagna Melia. Chiunque decida di aiutarla sar~e0 allontanato dal percorso principale. Proprio per questo le abbiamo affidato la MT Frantumaroccia.
+ink 34 342 292 24 a0
+A 41 355 140 18 11.5 f9a72b l 18 b|< INDIETRO
+A 200 355 118 18 11.5 f9a72b r 18 b|AVANTI >
+= projectrapture_4 3xlczu
+ink 38 12 324 47 d110
+A 45 38 400 36 26 141414 l 36|Progetto Rapture
+ink 36 72 288 26 a0
+A 41 84 290 18 11.5 f9a72b l 18 b|RISERVATEZZA: LIVELLO 5
+ink 330 86 134 24 d110
+A 334 98 126 18 13 1e1c1c c 18|PARTECIPANTI
+paint 334 107 124 1 1e1c1c
+ink 36 112 294 44 c50
+ink 36 112 294 220 d110
+A 41 126 286 38 11.5 8c2020 l 19.3|NON RIVELARE A JENNER LE INFORMAZIONI CHE SEGUONO
+A 41 184 284 150 11.5 1e1c1c l 19.3|Al termine del Progetto Rapture si proceder~e0 a eliminare la carica di Jenner. Maggiori informazioni saranno riportate nel file "Progetto Eradicazione".
+ink 34 342 150 24 a0
+A 41 355 140 18 11.5 f9a72b l 18 b|< INDIETRO
+= records_1 328wyl
+use records
+A 33 134 134 20 12 141414 l 20|Risa
+A 176 134 140 20 12 141414 l 20|Elizabeth Raider
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|19 giugno
+A 33 238 134 20 12 141414 l 20|Gearen City
+A 176 238 140 20 12 141414 l 20|18
+paint 34 293 330 18 ffffff
+A 33 302 220 20 12 141414 l 20|Malattia terminale, diagnosi:
+paint 33 302 226 2 141414
+paint 259 294 113 16 000000
+cols 32 312 200 22 336
+A 33 323 440 20 12 141414 l 20|Guarita
+= records_2 1iadx8
+use records
+use nophoto
+A 33 134 134 20 12 141414 l 20|Mosely
+A 176 134 140 20 12 141414 l 20|Carmicle
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|7 marzo
+A 33 238 134 20 12 141414 l 20|District of Hope
+A 176 238 140 20 12 141414 l 20|8 (all'ultimo avvistamento)
+cols 32 293 300 20 336
+A 33 302 440 20 12 141414 l 20|Scomparsa
+= records_3 12z3ruv
+use records
+A 33 134 134 20 12 141414 l 20|Lavender
+A 176 134 140 20 12 141414 l 20|Bloom
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|20 aprile
+A 33 238 134 20 12 141414 l 20|Dream District
+A 176 238 140 20 12 141414 l 20|16
+cols 32 293 300 20 336
+A 33 302 440 20 12 141414 l 20|Ricoverata
+= records_4 piryce
+use records
+A 33 134 134 20 12 141414 l 20|Veronica
+A 176 134 140 20 12 141414 l 20|Vasile
+A 33 186 134 20 12 141414 l 20|Femmina
+A 176 186 140 20 12 141414 l 20|26 marzo
+A 33 238 134 20 12 141414 l 20|Gearen City
+A 176 238 140 20 12 141414 l 20|17
+cols 32 293 300 42 336
+A 33 302 440 42 12 141414 l 21|Ricoverata, trasformata in pietra.~0aNessuna cura trovata finora.
+= records_5 11gfvu3
+use records
+use nophoto
+A 33 134 134 20 12 141414 l 20|Talon
+A 176 134 140 20 12 141414 l 20|Atriedes
+A 33 186 134 20 12 141414 l 20|Maschio
+A 176 186 140 20 12 141414 l 20|18 gennaio
+A 33 238 134 20 12 141414 l 20|Akuwa Town
+A 176 238 140 20 12 141414 l 20|45
+cols 32 293 300 42 336
+A 33 302 440 42 12 141414 l 21|Ricoverato, trasformato in pietra.~0aNessuna cura trovata finora.
+= records_6 1qb03y4
+use records
+use nophoto
+A 33 134 134 20 12 141414 l 20|???
+A 176 134 140 20 12 141414 l 20|???
+A 33 186 134 20 12 141414 l 20|Maschio
+A 176 186 140 20 12 141414 l 20|???
+A 33 238 134 20 12 141414 l 20|Kanto (Isole)
+A 176 238 140 20 12 141414 l 20|Circa 53
+cols 32 293 300 20 336
+A 33 302 440 20 12 141414 l 20|Curato e dimesso
+= records_7 waf2zo
+cols 14 28 286 25 26
+A 19 40 280 22 17 0a0a0a l 22 b|OSPEDALE DELLA SPERANZA
+cols 14 57 150 20 78
+A 19 67 160 18 13 141414 l 18|Archivio
+paint 14 100 480 260 ffffff
+A 21 115 472 236 12 141414 l 20.2|Isiah Halvard, eccellente neurochirurgo e medico vissuto ad Aevium prima della calamit~e0. Era famoso per l'incredibile 99% di successo dei suoi interventi.~0a~0aEra un grande, ma purtroppo la sua storia fin~ec in tragedia. Emersero prove innegabili di abusi e negligenze mediche ai danni del suo unico figlio. Fu incarcerato per le sue azioni, ma poco dopo evase, prese suo figlio e scomparve. Settimane dopo fu trovato morto in casa, e del figlio non c'era traccia.~0a~0aMor~ec poco prima del suo 48~b0 compleanno.
+= records_9 1ghx7m
+cols 12 28 288 31 82
+A 19 43 286 26 18 1c1c1c l 26|Ospedale di Hiyoshi
+cols 12 63 220 17 82
+A 19 71 240 16 10 1c1c1c l 16 b|CARTELLE DEI PAZIENTI
+cols 31 105 137 14 154
+cols 174 105 138 14 154
+cols 31 157 137 45 206
+cols 174 157 138 14 206
+cols 31 209 137 14 257
+cols 174 209 138 45 257
+cols 31 275 200 12 355
+A 33 113 134 14 9 3f7a2c l 14 b|NOME
+A 176 113 134 14 9 3f7a2c l 14 b|COGNOME
+A 33 165 134 14 9 3f7a2c l 14 b|SESSO
+A 176 165 134 14 9 3f7a2c l 14 b|ALTEZZA
+A 33 217 134 14 9 3f7a2c l 14 b|RESIDENZA
+A 176 217 134 14 9 3f7a2c l 14 b|ET~c0
+A 33 281 200 14 9 3f7a2c l 14 b|DESCRIZIONE
+A 33 188 134 20 13 1c1c1c l 20|Femmina
+A 176 241 134 20 13 1c1c1c l 20|Vicina ai 40
+cols 31 290 446 46 355
+A 33 302 440 44 12 1c1c1c l 20|Lunghi capelli neri, cicatrice a forma di chiave sulla nuca. Sposata con Vitus Theolia. Madre di 4 figli.
+= v135card 196dicx
+ink 30 62 400 206 d165
+A 36 72 440 16 10 4a5fa8 c 16|A chi di competenza
+A 36 88 440 190 10 4a5fa8 l 15.9|A nome di Lady Angie, io, Cera, esigo varie cose dagli abitanti del Villaggio di Sashila.~0aEcco l'elenco:~0aIl necessario per cucinare~0aUna GROSSA nave~0aBiancheria da letto pulita~0a3 uova / 10 galloni di latte~0aSe le nostre richieste non saranno soddisfatte, il Villaggio di Sashila diventer~e0 una landa ghiacciata.~0aPortatemi queste cose al fortino brutto proprio vicino a Zorrialyn Coast.
+= v13card_1 o7tnqc
+base V13Card
+A 36 72 440 200 10 6f8086 l 15.9|Mi chiamo Lunala e vengo dal 3~b0 distretto di Bridgeport. Oggi mi sono sottoposta all'Archetipo per la prima volta. Mi ha rifiutata.~0a~0aLe forze mi abbandonano... Il mio corpo non ha retto il suo immenso potere.~0a~0aChiedo scusa a mia madre. Non sono riuscita ad avere successo. Dite a Leo che mi mancher~e0. Per me ~e8 la fine.~0a~0aPer la vita. Lunga vita alla Garufa Incorporated.
+A 60 325 392 16 10 6f8086 c 16|Lunala
+= v13card_2 19tjkmz
+base V13Card
+A 36 72 440 206 10 6f8086 l 15.9|Mi chiamo Azar. Ho accolto in me il potere dell'Archetipo. Anche se sono riuscito a tenerlo dentro di me... non avevo l'attitudine per manifestarlo...~0a~0aNel farlo, i miei occhi sono andati distrutti. Senza la tecnologia della Garufa non potrei scrivere... i miei ultimi pensieri.~0aMalgrado le cure immediate che ho ricevuto, pare che l'Archetipo stesso stia spegnendo il mio corpo.~0aMarcy... Mia cara Marcy... Non ho potuto salvarti.
+A 60 323 392 16 10 6f8086 c 16|Azar
+= v13card_3 1g3pq4w
+base V13Card
+A 36 72 440 200 10 6f8086 c 15.9|Mi chiamo... Jessica. Io... riesco appena a parlare...~0a~0aLa prova della mitragliatrice... Io... non ho potuto... manifestarlo...~0a~0aCos~ec... tanti... proiettili...~0a~0a~0a~0aViva... la Garufa Incorporated...~0a~0a~0aMamma... ti voglio... bene...
+A 60 325 392 16 10 6f8086 c 16|Jessica
+= v13card_4 jmw0wg
+base V13Card
+A 36 72 440 200 10 6f8086 l 15.9|Mi chiamo Hannah. Mi sono sottoposta al potere dell'Archetipo. Non mi ha rifiutata, per~f2...~0a~0aPer la mia inettitudine, mi ~e8 stata diagnosticata la Sindrome della Genesi.~0aLa Sindrome della Genesi compare quando il corpo non ha la forza di sostenere il potere dell'Archetipo.~0aPer questo agisce come un parassita e prosciuga la vita di chi lo ospita.~0aAnche se l'Archetipo fosse rimosso ora, il mio corpo quasi certamente non sopravviverebbe. Addio.
+A 60 324 392 16 10 6f8086 c 16|Hannah
+= v13card_5 1uzgjc6
+base V13Card
+A 36 72 440 200 10 6f8086 l 15.9|Mi chiamo Gillian. Oggi mi sono sottoposta al potere dell'Archetipo.~0aPurtroppo mi hanno diagnosticato la Sindrome della Genesi. Ho perso del tutto la parola e credo che anche la vista stia svanendo.~0a~0aTutta... tutta la vita sulla Terra perir~e0?~0aPerch~e9 non sappiamo gestire il potere di Dio?~0a~0aEcco cosa ci meritiamo noi umani per la nostra arroganza.~0a~0aLa Garufa Incorporated ci salver~e0 tutti. Deve farlo.
+A 60 324 392 16 10 6f8086 c 16|Gillian
+= v13card_6 1fownul
+base V13Card
+A 36 72 440 206 10 6f8086 l 15.9|Mi chiamo Emma. Oggi mi sono sottoposta al potere dell'Archetipo ed ~e8 stato un totale fallimento.~0aNon sono riuscita a manifestarlo e sono stata ferita a morte durante una prova. Pensavo di avere del potenziale... E invece no.~0aI medici dicono che non mi resta molto. ~c8 crudele, vero? La vita ~e8 cos~ec crudele.~0aMa ~e8 la strada che io e gli altri volontari abbiamo scelto. All'umanit~e0 restiamo solo noi.~0a...Ne vale la pena, alla fine? Per che cosa vogliamo sopravvivere? ...Comunque, sto perdendo le forze.~0aLa Garufa Incorporated ~e8 la nostra ultima speranza. Vi prego, salvateci.
+A 60 326 392 16 10 6f8086 c 16|Emma
+= v13advertisement rbvma
+ink 40 30 440 138 d150
+A 50 48 420 36 23 0e0f22 c 36 b|CERCHIAMO PERSONALE!
+A 60 87 400 72 15 27449a c 31.5 b|Cerchiamo studenti laboriosi, disposti a impegnarsi!
+ink 38 166 200 28 d150
+A 43 181 200 24 17 0e0f22 l 24 b|Requisiti:
+ink 38 202 330 124 d150
+A 43 216 330 100 15 27449a l 31.5 b|- Determinazione~0a- Bravura in matematica~0a- Ampie conoscenze mediche~0a- Esperienza di tirocinio
+= v13advertisement_1 1lt4eas
+ink 30 24 450 134 d175
+A 40 47 430 36 23 3d0f38 c 36 b|CERCHIAMO GENTE!!!
+A 40 84 430 80 14 c4558c c 27.5 b|S~cc~cc~cc, CERCHIAMO STUDENTI CHE SIANO... BOH, BRAVI A RECITARE O COSE COS~cc! FATECI RIDERE! STRAPPATE PARRUCCHE! FATE QUALCOSA!
+ink 38 168 200 27 d175
+A 41 181 200 24 16 3d0f38 l 24 b|REQUISITI:
+ink 36 202 370 122 d175
+A 41 216 370 96 14 c4558c l 30 b|- STUDIOSI~0a- BRAVI IN INGLESE~0a- GRANDI ESPERTI DI DRAMMI (E GOSSIP)~0a- ALMENO 10 ESPERIENZE SUL PALCO
+= v13advertisement_2 1qwz92f
+ink 40 24 440 138 d190
+A 40 49 432 36 24 4b52b8 c 36 b|Cerchiamo personale. Ora.
+A 44 87 424 72 14 e8962c c 27.5|NOI DI DISTRICT ELECTRICIANS CERCHIAMO STUDENTI CHE ECCELLANO IN INGEGNERIA ELETTRICA.
+ink 40 166 200 28 d185
+A 43 181 200 24 16 4b52b8 l 24|REQUISITI:
+ink 40 202 300 122 d185
+A 43 216 330 96 14 e8962c l 30|- STUDIOSI~0a- BRAVI IN INGEGNERIA~0a- BRAVI IN INGEGNERIA~0a- 3 ANNI DI ESPERIENZA
+= v13advertisement_3 1fdtui1
+ink 40 24 440 160 d185
+N 40 49 432 36 48 16473c c 36|Cerchiamo personale!!
+A 44 97 424 80 14 74ac34 c 29|Cerchiamo studenti che amino l'aria aperta e tutto ci~f2 che ~e8 botanica! Abbracciate un albero!
+ink 38 172 200 24 d185
+A 41 186 200 22 15 16473c l 22|Requisiti:
+ink 38 204 320 118 d185
+A 41 217 320 84 13 74ac34 l 26.5|- Fantasiosi~0a- Bravi in botanica~0a- Un po' di esperienza botanica~0a- Aver abbracciato almeno un albero
+= v13paper 4pruz6
+fill 100 40 320 26 60 50
+E 60 53 392 28 27 f01818 c 28|SALDO IN SOSPESO!!
+fill 14 74 478 94 20 180
+E 17 90 476 92 27 f0ecec l 30|Con la presente si ricorda a RISA BURNETT che ha un debito in sospeso con l'Ospedale della Speranza. Una nota dei nostri medici:
+fill 38 200 436 82 36 197
+E 41 212 432 82 27 f8f8f8 l 30|Dov'~e8 il manager di Risa?? Ha dimenticato il debito che ha con me? Pagate subito o la sua malattia diventer~e0 pubblica.
+fill 188 326 142 24 184 330
+E 190 338 138 22 27 f0ecec r 22|Da pagare:
+= v13paper_1 14w95o3
+fill 64 36 422 60 60 100
+E 40 49 432 30 27 f8f8f8 c 32|I LIMITI DEL BURATTINAIO
+paint 106 60 300 2 f8f8f8
+E 40 81 432 30 27 f8f8f8 c 32|E LE SUE GLORIOSE REGOLE~7e!
+paint 106 92 300 2 f8f8f8
+fill 24 98 466 234 60 97
+fill 24 332 412 26 60 97
+E 35 115 454 236 27 f8f8f8 l 30.5|1.) Il Burattinaio non pu~f2 manipolare il mondo reale!~0a2.) ~c8 impossibile distruggere il Burattinaio dal suo mondo!~0a3.) Il Burattinaio dice sempre la verit~e0, anche se ~e8 una bugia.~0a4.) Il Burattinaio non far~e0 mai del male a nulla che non sia un oggetto.
+= v13paper_2 eta75q
+fill 64 36 422 30 60 70
+E 40 52 432 30 27 d8b8c0 c 30|Motore Ligosomnia
+paint 160 63 192 2 d8b8c0
+fill 20 68 470 262 60 67
+fill 20 330 428 28 60 67
+E 24 84 466 236 27 d8b8c0 l 29.5|Presentato da Xara e Jean come progetto dell'ultimo anno. Lo scopo era portare avanti le ricerche di Zania di Unima. Il motore proietta i sogni degli umani (non dei Pok~e9mon) in un piano digitale. Cos~ec si potrebbe entrare nel subconscio di qualcuno ed esaminare le possibili cause delle sue ansie.
+E 24 342 416 26 27 d8b8c0 c 28|"I sogni cedono il passo al subconscio"
+= v13paper_3 m06pax
+fill 64 36 422 30 60 70
+E 40 52 432 30 27 d8b8c0 c 30|Motore Ligosomnia
+paint 160 63 192 2 d8b8c0
+fill 18 68 478 230 60 67
+E 24 84 460 236 27 d8b8c0 l 29.5|Il Motore Ligosomnia partecip~f2 anche al concorso per la borsa di studio Top-Notch Student, ma alla fine perse contro il Sakitron, creato da Saki Blakeory.~0aDopo la sconfitta, Xara e Jean abbandonarono ogni lavoro sul motore.~0a~0aO almeno, cos~ec credevano tutti.
+= v13xenpurgisproposal 1k7oxyw
+fill 50 10 414 36 300 6
+A 60 30 392 28 19 e8e8e8 c 28|Proposta Xenpurgis
+fill 50 58 414 290 300 56
+A 54 72 408 240 13 e8e8e8 l 25.8|Lo Xenpurgis ~e8 stato progettato per essere lo Squarcio Dimensionale pi~f9 potente mai creato.~0aGrazie all'enorme quantit~e0 di energia ottenuta dal Laboratorio dei Pok~e9mon Ombra e da altre fonti, abbiamo reso possibile l'impossibile. Liberare lo Xenpurgis a Grand Dream City garantir~e0 il successo del Progetto Renovar~e9.
+A 96 310 360 40 13 c02828 l 26|Proposta approvata da~0aMadame X
+= v13xenpurgisproposal2 xeiwr1
+fill 47 6 421 208 300 4
+fill 100 214 360 34 300 4
+A 51 21 412 224 13 e8e8e8,d83030 l 25.8|Dopo molte prove, abbiamo trovato un modo per rendere lo Xenpurgis assolutamente ^imbattibile. Perch~e9 sia possibile, dobbiamo collocare quattro punti di energia in determinate aree (indicate nel rapporto precedente). L'importanza dei punti sar~e0 spiegata meglio in un prossimo rapporto.
+= v13xenpurgisproposal3 16dr5mo
+fill 47 4 418 262 300 2
+A 51 20 412 250 13 e8e8e8 l 25.8|Di solito uno Squarcio Dimensionale ~e8 composto da una sola anima. Io sto provando a usarne pi~f9 di una. Il problema ~e8 che, per quanto mi sforzi, non riesco a fondere tutte le anime in un unico essere, come una chimera. Posso per~f2 collegarle come nodi: tutte separate, eppure connesse nello stesso momento.~0aDevo fare altre prove.
+= v13warning 1y6mdzq
+fill 118 22 276 42 110 10
+E 122 44 268 44 60 f83030 c 44|ATTENZIONE!
+= v13warning_1 hzjd4a
+fill 118 22 276 42 110 10
+E 122 44 268 44 60 f83030 c 44|ATTENZIONE!
+fill 4 100 504 200 300 340
+A 11 112 492 184 12 f83030 l 24|ALLERTA: tornado nella zona di Spotlight City!~0aALLERTA: grandine tra Kugearen e Amberette Town!~0aALLERTA: forti temporali nella zona del Percorso 4!~0aALLERTA: grandine nella zona di Sheridan Village!~0aALLERTA: grandine nella zona di Hiyoshi City!~0aALLERTA: forti temporali nella zona di Hiyoshi City!~0aALLERTA: venti forti nella zona di Hiyoshi City!~0aALLERTA: tornado nella zona di Hiyoshi City!
+= xentransmission_2 hmqsb4
+rows 126 334 262 30 110
+E 60 349 392 26 27 f8e8e8 c 26|Trasmissione in arrivo...
+= xentransmission_3,xentransmission_4,xentransmission_5,xentransmission_6,xentransmission_7,xentransmission_8,xentransmission_9,xentransmission_10,xentransmission_11,xentransmission_12,xentransmission_13,xentransmission_14,xentransmission_15,xentransmission_16 10nwjri,8s59tt,1awi1f1,vvmpqg,7non5m,bh4es7,dt1gsq,bonvjq,1muit2c,14x5nmc,5w7qi3,1kyllad,qw0puh,13k6wpv
+fill 186 64 136 31
+E 156 80 192 30 27 a8d0dc c 30 o=284858|Priorit~e0 alta
+fill 186 192 136 31
+E 156 208 192 30 27 a8d0dc c 30 o=284858|Priorit~e0 bassa
+= 13-5calendar,terajuma_calender 198molt,tw8ow1
+fill 8 38 497 24 250 34
+A 6 49 60 20 14 d8f0f0 c 20|Lun
+A 65 49 60 20 14 d8f0f0 c 20|Mar
+A 128 49 62 20 14 d8f0f0 c 20|Mer
+A 191 49 62 20 14 d8f0f0 c 20|Gio
+A 254 49 62 20 14 d8f0f0 c 20|Ven
+A 318 49 62 20 14 d8f0f0 c 20|Sab
+A 385 49 62 20 14 d8f0f0 c 20|Dom
+A 448 49 54 20 14 d8f0f0 c 20|Sett.
+= countdowngo 12tdae8
+fill 100 120 330 140
+A 100 193 330 100 84 4a78ac c 100 b|VIA!
+= blacksteepleflshbck 1evimw8
+fill 181 132 78 20 179 142
+A 178 142 84 18 10 5a4038 c 18|Eh?
+= blacksteepleflshbck_1 1jnx9g
+fill 202 184 80 18 206 185
+A 200 193 82 18 10 5a4038 c 18|Che c'~e8?
+= blacksteepleflshbck_3 n4xozq
+fill 173 187 78 18 172 196
+A 170 196 84 18 10 5a4038 c 18|A-Aspetta!
+= missingposter opspig
+ink 110 0 260 50 a0
+ink 110 36 270 54 a0 0.06
+ink 36 296 434 110 a0 0.053
+tilt c 263 31 34 4 250 c01f2d|SCOMPARSA
+tilt c 260 69 14 4 250 181414|HAI VISTO QUESTA RAGAZZA?
+tilt c 246 317 13 3.8 370 b52838|ET~c0: 18 | SESSO: FEMMINA | ALTEZZA: 170 CM
+tilt c 246 340 13 3.8 385 b52838|PESO: 61 KG | OCCHI: BLU | CAPELLI: ROSSI
+tilt c 243 359 10 3.8 350 2a2020|VISTA L'ULTIMA VOLTA CON UNA MAGLIETTA BIANCA
+tilt c 243 375 10 3.8 350 2a2020|E UNA GIACCA NERA CON LE MANICHE A TRE QUARTI
+= meliaaudition 16eljxa
+paint 0 152 512 88 000000
+E 10 171 492 40 54 e8a828 c 38|PROVINO DI MELIA
+E 10 208 492 40 54 e8a828 c 38|(CASSETTA)
+= motivationbar5 1w9s99g
+fill 20 26 480 40
+A 20 47 472 34 24 ea3535 c 34 b|MOTIVAZIONE AL MASSIMO!!!
+= obeliskformat_2 1w7w3cu
+ink 136 168 240 54 l118
+A 100 195 312 60 34 949490 c 60|BENVENUTI
+= rorimaction oz8k7l
+fill 4 133 90 29 440 120
+A 6 146 84 22 16 f8f8f8 l 22 b|SCENA
+fill 102 122 380 33 440 118
+N 110 140 380 34 36 f8f8f8 l 34|LOTTA N. 1
+fill 4 171 182 29 440 164
+A 6 185 178 22 16 f8f8f8 l 22 b|PRODUZIONE
+fill 4 213 146 29 440 204
+A 6 225 142 22 16 f8f8f8 l 22 b|REGISTA
+= rorimaction2 1fokwkc
+fill 4 133 90 29 440 120
+A 6 146 84 22 16 f8f8f8 l 22 b|SCENA
+fill 102 122 380 33 440 118
+N 110 140 380 34 36 f8f8f8 l 34|LOTTA N. 2
+fill 4 171 182 29 440 164
+A 6 185 178 22 16 f8f8f8 l 22 b|PRODUZIONE
+fill 4 213 146 29 440 204
+A 6 225 142 22 16 f8f8f8 l 22 b|REGISTA
+= clapboard1,clapboard2,clapboard3 1rsef23,1wmo805,1ucaciz
+fill 10 226 120 20 200 236
+A 14 236 160 18 12 f8f8f8 l 18|N. PROD.
+fill 66 256 90 20 60 262
+A 68 266 90 18 12 f8f8f8 c 18|SCENA
+fill 218 256 80 20 210 262
+A 218 266 80 18 12 f8f8f8 c 18|CIAK
+fill 360 256 80 20 350 262
+A 360 266 80 18 12 f8f8f8 c 18|RULLO
+fill 8 364 56 20 6 362
+A 11 374 54 18 12 f8f8f8 l 18|DATA
+fill 340 364 92 20 337 362
+A 346 374 92 18 12 f8f8f8 l 18|AUDIO
+fill 8 402 110 20 6 400
+A 9 412 110 18 12 f8f8f8 l 18|PRODUZ.
+fill 8 442 110 21 6 440
+A 9 453 106 18 12 f8f8f8 l 18|REGISTA
+= clapboardaction y5csel
+fill 100 276 320 106
+A 90 332 330 90 60 ffffff c 90 b o=000000|AZIONE!
+= sakistream 10yarbe
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 404 118 74 20 470 111
+A 405 128 72 16 8 f8f8f8 l 16|Omd Saki!
+fill 393 160 85 18 470 111
+A 394 168 82 16 8 f8f8f8 l 16|Saki? Puoi
+fill 326 178 152 18 470 111
+A 327 185 150 16 8 f8f8f8 l 16|rispondermi ai DM?
+fill 424 196 54 17 470 111
+A 425 204 52 16 8 f8f8f8 l 16|Ritira
+fill 326 213 152 49 470 111
+A 327 221 150 48 8 f8f8f8 l 16|subito quello che hai detto sui tipi Erba.
+= sakistream_1,sakistream_2 1301f08,cktfua
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 404 118 74 20 470 111
+A 405 128 72 16 8 f8f8f8 l 16|Omd Saki!
+fill 393 160 85 18 470 111
+A 394 168 82 16 8 f8f8f8 l 16|Saki? Puoi
+fill 326 178 152 18 470 111
+A 327 185 150 16 8 f8f8f8 l 16|rispondermi ai DM?
+fill 424 196 54 17 470 111
+A 425 204 52 16 8 f8f8f8 l 16|Ritira
+fill 326 213 152 49 470 111
+A 327 221 150 48 8 f8f8f8 l 16|subito quello che hai detto sui tipi Erba.
+fill 326 279 152 66 470 111
+A 327 287 150 66 8 f8f8f8 l 16|Dove sei finita? ~c8 da un sacco che cerco di contattarti!!!
+= sakistream_3 1h5msp
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 340 115 130 20 470 111
+A 326 125 152 16 8 f8f8f8 c 16|Connessione...
+= sakistream_4 1skh50u
+fill 36 230 280 18 200 300
+A 37 239 280 16 10 f0f0f0 l 16|Esploriamo l'ignoto!! Pazzesco!!!!
+fill 63 251 200 17 200 300
+A 64 260 240 16 10 f0f0f0 l 16|Categoria: Vita reale
+fill 326 129 152 36 470 111
+A 327 137 150 34 8 f8f8f8 l 16|Cavolo, ~e8 caduta la connessione...
+= teraresultsscreen 1no38fg
+fill 180 8 150 26
+A 100 20 312 22 13 ffffff c 22|S~ec, sono morti!
+fill 20 90 240 22 14 84
+A 24 101 240 20 12 ffffff l 20|Ricompense
+fill 48 114 190 22 14 84
+A 51 125 190 20 12 ffffff l 20|Nucleo di Diamante
+fill 48 139 190 22 14 84
+A 51 149 190 20 12 ffffff l 20|Nucleo di Perla
+fill 48 163 190 22 14 84
+A 51 173 190 20 12 ffffff l 20|Piumpotenza
+fill 48 188 190 22 14 84
+A 51 198 190 20 12 ffffff l 20|Caram. Esp. XL
+fill 48 216 160 22 14 84
+A 51 227 170 20 12 ffffff l 20|Caram. Esp. L
+fill 48 245 160 22 14 84
+A 51 256 170 20 12 ffffff l 20|Caram. Esp. XL
+fill 48 273 150 22 14 84
+A 51 284 150 20 12 ffffff l 20|Caram. Esp. L
+= v13hueyreward,v13hueyreward_1,v13hueyreward_2 eranr3,cofbe,1nyta2l
+fill 28 38 138 24 100 37
+A 29 50 134 22 14 555555 l 22|NOME
+fill 172 37 60 26 200 37
+A 174 50 56 22 13 555555 c 22|MEDIA
+fill 270 38 152 24 340 37
+A 271 50 150 22 14 555555 l 22|NOME
+fill 428 37 60 26 460 37
+A 430 50 56 22 13 555555 c 22|MEDIA
+= pathways2 1hct5ni
+ink 106 26 116 36 w170
+ink 288 26 120 36 w170
+A 100 43 124 30 20 ffffff c 30 b s=00000090|Via 1
+A 288 43 124 30 20 ffffff c 30 b s=00000090|Via 2
+= m2party rq12ab
+ink 90 292 340 33 g10
+A 90 308 332 26 17 3ff0a0 c 26|Central Building, 99~b0 piano!
+ink 160 328 190 33 w165
+A 130 344 252 26 16 f8d8f0 c 26|QUANDO: 16 DIC
+ink 124 70 282 142 b0
+cols 154 70 200 140 226
+A 100 109 316 74 40 3fa4ff c 74 b|SERATA
+A 100 178 316 74 40 ffffff c 74 b|FESTA!
+= enemy_phase_s 13ld3c5
+melt 46 112 454 52
+A 60 138 436 50 34 f0a030 c 50 b o=8c1c20|FASE NEMICA
+= player_phase_s 1i6z0gw
+melt 36 112 480 52
+A 60 138 436 50 34 f0a030 c 50 b o=8c1c20|FASE ALLEATA
+= wave_clear_s 19873xx
+melt 36 112 480 52
+A 60 138 436 50 34 f0a030 c 50 b o=8c1c20|ONDATA VINTA!
+= blakeoryatheneumsearch g5waln
+ink 78 106 220 29 a0
+A 82 121 300 20 14 9090a8 l 20|Cerca...
+ink 40 148 200 28 d95
+A 42 162 330 24 16 14142a l 24|RISULTATI
+= blakeoryatheneumsearch_1 15lqpbd
+ink 40 148 200 28 d95
+A 42 162 330 24 16 14142a l 24|RISULTATI
+= blakeoryatheneumsearch_5 1h12x3i
+ink 40 148 200 28 d95
+A 42 162 330 24 16 14142a l 24|RISULTATI
+ink 78 106 220 29 a0
+A 82 121 300 20 14 14141f l 20|Intercettore
+= blakeoryatheneumsearch_2 667her
+ink 40 148 350 28 d95
+A 42 162 370 24 16 14142a l 24|RISULTATI - 24 TROVATI
+ink 40 184 420 143 d120
+A 42 194 420 118 12 23233c l 19.2|Madame X [Criminale]~0aMadame Ex [Programma TV]~0aMadame Hex [Personaggio TV]~0aMadame Dex [Personaggio di Internet]~0aMadame Blissey [Veterana di guerra]~0aMadame Nurse [Programma TV]~0aMadame Aroma [Comitato esecutivo del carnevale]
+ink 40 330 100 20 d100
+A 42 340 140 18 11 14142a l 18|[MOSTRA ALTRO]
+= blakeoryatheneumsearch_3 6kvdfo
+ink 78 106 220 29 a0
+A 82 121 300 20 14 14141f l 20|Intercettore
+ink 40 148 326 28 d95
+A 42 162 322 24 16 14142a l 24|RISULTATI - 1 TROVATO
+ink 40 184 420 26 d120
+A 42 194 420 18 12 23233c l 19.2|L'Intercettore [INFORMAZIONI RISERVATE]
+= blakeoryatheneumwebpage_1 19qajxd
+ink 38 92 270 220 d110
+A 42 104 262 212 12 23233c l 19.2|Madame X ~e8 a capo dell'organizzazione criminale Team Xen.~0a~0aSi fanno molte ipotesi su dove si trovi e quali siano i suoi obiettivi, ma nulla ~e8 confermato. Altre informazioni sul suo conto scarseggiano.~0a~0aMadame X ~e8 ancora latitante.
+= riftflashback_1 u04mtp
+fill 60 168 400 40
+E 60 190 392 30 27 f8f8f8 c 28|Perch~e9 mi sento cos~ec?
+= riftflashback_2 hi70aj
+fill 60 168 400 40
+E 60 190 392 30 27 f8f8f8 c 28|C'~e8 qualcosa di reale?
+= riftflashback_3 1sm9fht
+fill 40 168 440 40
+E 40 190 432 30 27 f8f8f8 c 28|Mi manchi... Ma so che non ~e8 reale...
+= riftflashback_4 1sgpa72
+fill 60 168 400 40
+E 60 190 392 30 27 f8f8f8 c 28|Che calore...
+= prologuesong 4ubp88
+fill 0 0 1536 1152
+at 0 0
+E 0 84 512 90 27 5cc85c c 30 b o=102010|Oh, per colui~0ache canta~0adi tempi migliori...
+at 512 0
+E 0 114 512 30 27 5cc85c c 30 b o=102010|Scaccia la tua tristezza!
+at 1024 0
+E 0 114 512 30 27 5cc85c c 30 b o=102010|Immergiti nella luce...
+at 0 384
+E 0 84 512 60 27 5cc85c c 30 b o=102010|Oh, per colui~0ache cerca la luce che guida...
+at 512 384
+E 0 112 512 30 27 5cc85c c 30 b o=102010|L'era dell'odio sta svanendo!
+at 1024 384
+E 0 18 512 60 27 5cc85c c 30 b o=102010|Addio, addio...~0aGli Angeli canteranno...
+at 0 768
+E 0 36 512 30 27 5cc85c c 30 b o=102010|"Bagnati nella nostra luce!"
+at 512 768
+E 0 18 512 60 27 5cc85c c 30 b o=102010|Addio, addio...~0aAlle nostre pene e al dolore...
+at 1024 768
+E 0 30 512 30 27 5cc85c c 30 b o=102010|E tutti ci bagneremo nella luce di Dio!
+= v14vitusstorm 1c8rgo9
+at 512 384
+cols 10 96 492 34 94
+A 20 111 472 30 19 f8f8f8 c 30|D E A   D E L L A   L U N A
+= records
+cols 14 28 286 25 26
+A 19 40 280 22 17 0a0a0a l 22 b|OSPEDALE DELLA SPERANZA
+cols 14 57 150 20 78
+A 19 67 160 18 13 141414 l 18|Cartelle dei pazienti
+cols 31 106 137 48 153
+cols 174 106 139 48 153
+cols 31 158 137 48 204
+cols 174 158 139 48 204
+cols 31 210 137 47 255
+cols 174 210 139 47 255
+cols 32 277 200 15 336
+A 33 115 134 14 9 e3125f l 14 b|NOME
+A 176 115 134 14 9 e3125f l 14 b|COGNOME
+A 33 168 134 14 9 e3125f l 14 b|SESSO
+A 176 168 134 14 9 e3125f l 14 b|DATA DI NASCITA
+A 33 220 134 14 9 e3125f l 14 b|LUOGO DI RESIDENZA
+A 176 220 134 14 9 e3125f l 14 b|ET~c0
+A 33 284 200 14 9 e3125f l 14 b|STATO ATTUALE:
+= nophoto
+rows 338 154 138 60 340
+A 338 171 138 60 15 1c1c1c c 27 b|FOTO~0aMANCANTE
+= quest#01 5kbqb1
+card clock|POK~c9MON RUBATO!|Stavo passeggiando con il mio Starly dalle parti di Oceana Pier quando un tizio me l'ha rubato all'improvviso!~0aPer favore, qualcuno lo recuperi! Non ho altri Pok~e9mon per farlo da me.
+= quest#02 ddve90
+card clock|MADRE SCOMPARSA|Ciao, sono Sasha del Petal Salon. Mia madre Rosa ~e8 uscita per un appuntamento dal parrucchiere, ma... non ~e8 ancora tornata e sono passati giorni... Vi prego con tutto il cuore! Aiutatemi!
+rows 116 330 100 15 114
+rows 116 345 100 14 114
+A 122 343 86 14 14 ffffff c 14 s=00000078|Taglio
+= quest#03 1wop0cv
+card clock|LA BIBLIOTECA NASCOSTA|La leggenda narra di una biblioteca segreta nascosta da qualche parte sotto East Gearen City.~0a~0aCerco qualcuno che voglia aiutarmi a trovare questo luogo antico e affascinante!
+= quest#04 1imt9ne
+card clock|LETTERA D'AMORE|Parto tra poco e ho una faccenda in sospeso per cui potrebbe servirmi una mano.
+= quest#05 9h9sj1
+card clock|POK~c9MON PERICOLOSI|Aspettavo l'arrivo della mia nave quando uno strano gruppo di Pok~e9mon ~e8 comparso all'improvviso e mi ha attaccato!~0aErano fortissimi! Qualcuno se ne occupi, per favore!
+= quest#06 1859md4
+card clock|RICHIESTA DI LOTTA!|Ciao! Cerco un Allenatore con cui lottare. Mi serve il tuo aiuto! Solo Allenatori seri.~0a~0aNon andarci piano con me. Sar~f2 sul tetto del Chrisola Hotel.
+= quest#07 n0bmv5
+card clock|MUSICA MALEDETTA!|Di notte dal seminterrato del nostro hotel arriva una musica strana e fortissima.~0aD~e0 fastidio a clienti e visitatori! Per i dettagli chiedete di me alla reception del Chrisola Hotel.
+= quest#08 1gb4i29
+card clock|LA BIBLIOTECA NASCOSTA 2|Credo di sapere dove si trova la Biblioteca Nascosta! Mi serve qualcuno che mi aiuti.~0a~0aSiamo quasi alla fine!
+= quest#09 5id16p
+card no|MERCE RUBATA|Dei teppisti hanno rubato la nostra merce e stanno cercando di scappare!~0a~0aInseguiteli, per favore!
+= quest#10 qlkpqp
+card no|TAGLIA?|Non alleno Pok~e9mon, ma sul Percorso 2 ce n'~e8 uno carinissimo e lo voglio! Me lo prenderesti?~0a~0aTi aspetto all'Arena di Sheridan!
+= quest#11 l8vazk
+card clock|RECUPERA UNO STRUMENTO|Sul Percorso 2 vendono uno strumento, ma non posso andarci. Qualcuno pu~f2 andare a prendermelo, per favore?~0a~0aGrazie. :)
+= quest#12 12qzwda
+card no|RICHIESTA DI LOTTA 2|Cerco un altro Allenatore con cui lottare. ~c8 molto importante per me. Solo Allenatori seri!~0aDi notte mi trovi fuori dal Cherry Blossom Inn.
+= quest#13 rqj4k1
+card no|IL SEGRETO DEI FRAMMENTI NERI|Stiamo indagando sui Frammenti Neri al Sito di Scavo di Terajuma. Se sei un Allenatore che vuole saperne di pi~f9 sui Frammenti Neri, vieni a trovarci!
+= quest#14 14ea7na
+card clock|FENOMENO ANOMALO|Lavoro come scienziato all'Istituto Meteorologico sul Monte Terajuma. Da un po' strani fenomeni disturbano i nostri radar!~0aAiutateci a indagare su questi problemi!
+cover 336 292 128 54
+A 336 305 130 60 14 ffffff c 24 s=00000078|Istituto~0aMeteorologico
+= quest#15 111vlkc
+card no|COSTRUIRE PONTI|La mia impresa edile ha contribuito a costruire ponti in tutta la Giungla di Terajuma. Da un po' i miei operai (dei Pok~e9mon) si rifiutano di lavorare! Mi aiuti a rimetterli in riga?
+= quest#16 1q6zedr
+card clock|PERSONA SOSPETTA!|C'~e8 una persona misteriosa che si aggira per Helojak Island ora che il Team Xen se n'~e8 andato.~0a~0aDate un'occhiata per me. :)
+= quest#17 9l6giv
+card clock|RICHIESTA DI LOTTA 3|Cerco un Allenatore serio di Terajuma con cui lottare. ~c8 davvero importante, quindi, di nuovo: solo Allenatori seri, per favore!
+= quest#18 12fam8m
+card no|L'ENIGMA DEL FARO|I fari intorno a Terajuma sono spenti da un po' di tempo. Mi serve qualcuno che indaghi.~0a~0aGrazie!
+= quest#19 1b9r2qi
+card clock|~c8 L'ORA DEL QUIZ!|Ho preparato un quiz per chiunque voglia provarlo!~0aSe tu o qualcuno che conosci volete fare il mio quiz, venite a trovarmi a casa mia a Kristiline Town.
+= questneo1 1sew527
+card no|L'ENIGMA DELLA POK~c9 BALL|Pare che i gestori dell'Emporio Pok~e9 Ball abbiano strani problemi di scorte. Cerco un Allenatore onesto che vada a vedere se pu~f2 dare loro una mano.
+= questneo2 a7nnr1
+card no|RIPRISTINO DELLA FORESTA|La Foresta di Goldenwood ~e8 in rovina dall'attacco del Team Xen. Colgo l'occasione per riportarla com'era, o magari anche meglio. Sar~e0 un lavoraccio, ma ne varr~e0 la pena.
+= questneo3 1ddk5fm
+card no|OPPORTUNIT~c0 AL CENTRO COMMERCIALE|Nel nuovo Everglade Mall ci sono due spazi liberi in affitto. Pare che uno sia gi~e0 stato prenotato da Witch, una dipendente del Laboratorio di Gearen. Puoi metterti d'accordo con lei? Ok ciao.
+= questneo4 1twx716
+card no|RECUPERO DEL NAUFRAGIO|Il relitto della S.S. Oceana ~e8 ancora sul fondale e temiamo che danneggi l'ecosistema marino. Ci serve l'aiuto di un Allenatore che sappia usare Sub!
+= questsashila1 kved4w
+card no|LEGGENDA DEL VUOTO|Studio le origini e i misteri del Voidal Chasm. Mi serve solo qualcuno disposto a fare indagini, sopralluoghi e ricerche con me!
+= questsashila2 1uuoaey
+card no|DELINQUENTI DELLE TERRE DESOLATE|Un gruppo di ladri si ~e8 rintanato a Fort Rystrine. Pensateci voi.
+= questsashila3 kfgwdd
+card no|MIA SORELLA ~c8 CADUTA!|Io e mia sorella giocavamo nel deserto anche se la mamma non voleva. Ci siamo allontanati troppo, ~e8 arrivata una tempesta di sabbia... E cercando riparo mia sorella ~e8 caduta in una grossa buca e ora non c'~e8 pi~f9!
+= questsashila4 147lwjj
+card no|DEVO DIVENTARE PI~d9 FORTE!|Ho viaggiato in lungo e in largo, ma non ho mai trovato un Allenatore alla mia altezza. O almeno, non da... allora.~0aHo un disperato bisogno di diventare pi~f9 forte. Qualcuno lotti con me, per favore.
+= questwg1 y3p6ny
+card no|PROBLEMI AL GENERATORE|Ho urgente bisogno di un Allenatore capace per risolvere un fenomeno recente che potrebbe segnare la fine di West Gearen. Non posso dire altro. Accetta e ti dar~f2 i dettagli!
+= questwg2 1x3x00f
+card no|CASA IN CUSTODIA|Devo andare fuori citt~e0 per qualche ora e mi serve qualcuno che badi alla casa di Saki Blakeory. Semplice, no? Ho molti soldi, quindi la paga sar~e0 buona.
+= questwg3 1x4bdd8
+card clock|LA BIBLIOTECA NASCOSTA 3|File audio allegato.
+= questlegend qhsqzn
+rows 28 36 452 32 27
+A 37 50 440 24 19 ffbf5e l 24 b|LEGENDA DELLE MISSIONI
+rows 28 124 456 62 27
+A 36 140 446 54 15 ffffff,ffbf5e l 27|^A ^TEMPO: la missione pu~f2 scadere dopo un po'. Falla in fretta!
+rows 28 234 456 84 27
+A 36 248 446 82 15 ffffff,ffbf5e l 27|^PI~d9 ^STRADE: la missione pu~f2 cambiare in base alle tue scelte. Anche le ricompense possono variare.
+= questbuildingbridges sbfvsm
+fill 100 160 312 40
+E 60 180 392 30 27 f8f8f8 c 27|La mia diagnosi ~e8...
+= questbuildingbridges_1 1ajzy30
+fill 60 110 392 130
+N 60 180 392 60 64 f8f8f8 c 60|Tristezza
+= completed! zpzq5h
+ink 84 142 370 54 w225
+A 90 173 350 46 32 ffffff c 46 b|COMPLETATA!
+= tutorial_ruthless 1p8h600
+fill 160 52 200 50 256 108
+A 100 80 312 36 24 8c8a72 c 36 b|Rapporto 2
+fill 20 116 374 60 60 110
+E 25 132 372 56 27 8c8a72 l 26|I Pok~e9mon Prisma sono Pok~e9mon aggressivi che si trovano allo stato brado.
+fill 18 188 474 76 60 110
+E 22 202 470 76 27 8c8a72 l 26|Si riconoscono dalla loro aura colorata.~0aSe ne trovi uno, NON AVVICINARTI senza essere pronto! Sono tipi tosti!
+= tutorial_ruthless1 zr1r6b
+fill 160 52 200 50 256 108
+A 100 80 312 36 24 8c8a72 c 36 b|Rapporto 2
+fill 40 106 444 202 256 104
+E 45 121 436 200 27 8c8a72 l 26|In lotta questi Pok~e9mon attivano l'aura che li circonda e le loro statistiche aumentano.~0a~0aStranamente, quando vengono catturati, possono avere con s~e9 un oggetto chiamato "Prisma Nero".~0a~0aC'~e8 forse un legame?
+= tutorial_ruthless2 xns4m
+fill 160 52 200 50 256 108
+A 100 80 312 36 24 8c8a72 c 36 b|Rapporto 1
+fill 14 116 476 140 256 110
+E 17 131 472 134 27 8c8a72 l 26.5|I Pok~e9mon Spietati sono tali di nome e di fatto! Sono aggressivi e pi~f9 forti dei Pok~e9mon normali!~0aCi sono un paio di cose da tenere a mente quando ne incontri uno...
+= tutorial_ruthless3 163tnyk
+fill 160 52 184 50 256 102
+A 100 73 280 36 24 8c8a72 c 36 b|Rapporto 1
+fill 8 118 352 120 340 90
+fill 344 97 107 19 340 90
+E 317 107 160 20 27 8c8a72 c 20|Scudo attivo
+fill 450 118 55 38 340 90
+A 452 127 54 40 9 8c8a72 l 19|Non~0aattivo
+fill 405 207 52 22 340 90
+E 407 217 90 20 27 8c8a72 l 20|Tipi
+E 13 126 356 100 27 8c8a72 l 31|Scudi: quando i PS scendono a 0, uno scudo si rompe. Rotti tutti gli scudi, puoi mandarlo KO per sempre!
+fill 8 238 480 36 340 90
+fill 28 274 451 24 340 90
+E 24 251 470 62 27 8c8a72 l 30|Ma attenzione! Quando uno scudo si rompe possono esserci strani effetti! Come un cambio di tipo!
+= tutorial_ruthless4 kj79i6
+fill 160 52 200 50 256 108
+A 100 73 312 36 24 8c8a72 c 36 b|Rapporto 1
+fill 14 104 476 154 256 100
+E 25 121 460 150 27 8c8a72 l 30|Fenomeni segnalati alla rottura dello scudo:~0aalterazioni del Campo,~0aalterazioni di Abilit~e0 e mosse,~0arichieste di aiuto dei Pok~e9mon Spietati,~0aa volte cambiamenti del meteo e altro!
+= tutorial_fields 1y2ihzn
+fill 180 62 160 26 256 58
+E 100 74 312 26 27 a8a690 c 26|Gli effetti dei Campi!
+fill 30 92 446 176 256 58
+E 36 106 444 160 27 a8a690 l 30|Gli Allenatori di Aevium sono abituati a sfruttare l'ambiente a loro vantaggio! I Campi possono potenziare (o indebolire) certe mosse e abilit~e0.~0aI Campi si annunciano con un messaggio all'inizio della lotta.
+ink 40 294 250 32 d125
+E 50 309 420 26 27 50505c l 26|Le strade sono affollate...
+at 512 0
+fill 44 76 440 148 256 58
+fill 484 138 14 26 256 58
+E 44 88 442 130 27 a8a690 l 30|Ti sei perso il messaggio? Niente paura!~0aPremendo {L} o {R} puoi controllare su quale Campo ti trovi.~0aPuoi anche aprire il registro della lotta con {Y}.
+ink 30 234 360 24 l110
+E 37 247 450 26 27 f8f8f8 l 26|Delle macchine ronzano sullo sfondo.
+fill 28 304 456 28 256 58
+E 30 316 452 26 27 a8a690 c 26|Sfruttare i Campi ~e8 la chiave del successo!
+at 1024 0
+fill 60 64 380 26 256 58
+E 50 76 412 26 27 a8a690 c 26|Vuoi sapere cosa fa un Campo?
+fill 44 96 430 118 256 58
+fill 44 212 266 28 256 58
+E 48 108 426 92 27 a8a690 l 30|Trovando in giro per il mondo i dati sui Campi puoi ottenere una guida completa e dettagliata! Tieni d'occhio i digipad dorati.
+E 48 226 258 26 27 a8a690 r 26|Sono fatti cos~ec!
+at 0 384
+fill 150 62 200 26 256 58
+E 100 74 312 26 27 a8a690 c 26|Cambiare il Campo!
+fill 24 94 456 178 256 58
+E 26 108 452 154 27 a8a690 l 30|I Campi non restano sempre uguali! A seconda del Campo e della mossa usata, il Campo pu~f2 cambiare!~0aPu~f2 cambiare perfino il mondo intorno a te: te ne accorgi da un messaggio quando entri nel luogo.
+fill 94 292 300 30 94 290
+E 100 306 300 26 27 f8f8f8 l 26|Il pavimento ~e8 elettrico!
+at 512 384
+fill 120 62 260 28 256 58
+E 60 76 392 26 27 a8a690 c 26|Attenzione ai pericoli!
+fill 28 104 456 246 256 58
+E 35 118 446 224 27 a8a690,d83838 l 30|In alcuni luoghi ci sono dei pericoli: se li tocchi, subisci ^danni. Qui, per esempio, ci sono pannelli elettrificati che ti feriscono se li lasci accesi.~0aI pannelli si possono disattivare! Per farlo, basta cambiare il Campo di questa stanza... Come? Forse qui vicino c'~e8 qualche informazione su questo Campo...
+= tutorial_zygarde m4mz1v
+at 0 0
+fill 28 84 272 84 256 62
+fill 28 188 302 78 256 62
+fill 330 210 8 26 256 62
+E 32 96 272 64 27 a8a690 l 26|Zygarde si ~e8 risvegliato in una nuova forma che solo tu puoi usare!
+E 32 200 286 64 27 a8a690 l 26|L'Opportunit~e0 raccolta si ~e8 unita in qualcosa che pu~f2 cambiare il destino.
+at 512 0
+fill 64 74 400 84 256 62
+fill 40 214 440 54 256 62
+E 66 86 396 64 27 a8a690 l 26|Con gli Z-Splicer puoi trasformare qualsiasi tuo Pok~e9mon nella nuova forma Fenice di Zygarde.
+E 40 228 432 54 27 a8a690 c 26|"La vera morte dell'Opportunit~e0 ~e8 rifiutarne l'invito."
+at 1024 0
+fill 8 16 218 214 256 62
+fill 8 270 268 82 256 62
+fill 288 270 200 82 256 62
+E 12 28 214 86 27 a8a690 l 26|Statistiche e abilit~e0 di Zygarde dipendono dalle capacit~e0 di chi lo ospita.
+E 12 142 214 80 27 a8a690 l 26|Ha un Nucleo in pi~f9 nella statistica base pi~f9 alta di chi lo ospita.
+E 12 284 262 60 27 a8a690 l 26|Puoi aumentare una statistica inserendovi altri Nuclei di Zygarde.
+E 292 284 196 60 27 a8a690 l 26|L'aumento per~f2 dipende dall'abilit~e0!
+fill 240 54 93 26 238 67
+E 243 67 90 26 27 f8f8f8 l 26 s=707070|PS
+fill 240 86 93 26 238 99
+E 243 99 90 26 27 f8f8f8 l 26 s=707070|Attacco
+fill 240 118 93 26 238 131
+E 243 131 90 26 27 f8f8f8 l 26 s=707070|Difesa
+fill 240 151 93 26 238 164
+E 243 164 90 26 27 f8f8f8 l 26 s=707070|Att. Sp.
+fill 240 183 93 26 238 196
+E 243 196 90 26 27 f8f8f8 l 26 s=707070|Dif. Sp.
+fill 240 215 93 26 238 228
+E 243 228 90 26 27 f8f8f8 l 26 s=707070|Velocit~e0
+at 1536 0
+fill 40 62 254 104 256 62
+fill 40 180 434 78 256 62
+fill 40 258 268 28 256 62
+E 45 75 262 90 27 a8a690 l 26|I tipi di Zygarde possono essere qualsiasi combinazione tra quelli dei due ospiti, uno per ciascuno.
+E 45 193 428 78 27 a8a690 l 26|Di base ha l'abilit~e0 Frangiaura, ma si pu~f2 cambiare. Ricorda: l'aumento totale delle sue statistiche dipende dall'abilit~e0!
+at 0 384
+fill 48 82 240 52 256 62
+fill 48 160 230 130 256 62
+E 53 94 250 52 27 a0a0b0 l 26|Zygarde si ~e8 piegato alla tua volont~e0.
+E 53 172 250 130 27 a0a0b0 l 26|Divora Maria.~0a~0aDivora M2.~0a~0aDivora l'eccesso.
+at 512 384
+fill 64 70 400 84 256 62
+fill 80 204 360 52 256 62
+E 66 82 396 64 27 a0a0b0 l 26|Con gli Z-Splicer puoi trasformare qualsiasi tuo Pok~e9mon nella nuova forma Segugio Infernale di Zygarde.
+E 40 216 432 54 27 a0a0b0 c 26|"Lasciati divorare.~0aLa tua Opportunit~e0 diventer~e0 la loro."
+at 1024 384
+fill 8 16 218 214 256 62
+fill 8 270 268 82 256 62
+fill 288 270 200 82 256 62
+E 12 28 214 86 27 a0a0b0 l 26|Statistiche e abilit~e0 di Zygarde dipendono dalle capacit~e0 di chi lo ospita.
+E 12 142 214 80 27 a0a0b0 l 26|Ha un Nucleo in pi~f9 nella statistica base pi~f9 alta di chi lo ospita.
+E 12 284 262 60 27 a0a0b0 l 26|Puoi aumentare una statistica inserendovi altri Nuclei di Zygarde.
+E 292 284 196 60 27 a0a0b0 l 26|L'aumento per~f2 dipende dall'abilit~e0!
+fill 240 51 93 26 238 64
+E 243 64 90 26 27 f8f8f8 l 26 s=707070|PS
+fill 240 83 93 26 238 96
+E 243 96 90 26 27 f8f8f8 l 26 s=707070|Attacco
+fill 240 115 93 26 238 128
+E 243 128 90 26 27 f8f8f8 l 26 s=707070|Difesa
+fill 240 148 93 26 238 161
+E 243 161 90 26 27 f8f8f8 l 26 s=707070|Att. Sp.
+fill 240 180 93 26 238 193
+E 243 193 90 26 27 f8f8f8 l 26 s=707070|Dif. Sp.
+fill 240 212 93 26 238 225
+E 243 225 90 26 27 f8f8f8 l 26 s=707070|Velocit~e0
+at 1536 384
+fill 40 62 254 104 256 62
+fill 40 180 434 78 256 62
+fill 40 258 268 28 256 62
+E 45 75 262 90 27 a0a0b0 l 26|I tipi di Zygarde possono essere qualsiasi combinazione tra quelli dei due ospiti, uno per ciascuno.
+E 45 193 428 78 27 a0a0b0 l 26|Di base ha l'abilit~e0 Frangiaura, ma si pu~f2 cambiare. Ricorda: l'aumento totale delle sue statistiche dipende dall'abilit~e0!
+= nymvitfight 1xqklp0
+fill 71 332 41 20
+E 72 342 60 20 27 d1d5dc l 20|PAUSA
+= nymvitfight_1 1hu3d49
+fill 22 288 48 20
+E 22 298 60 20 27 d1d5dc l 20|Attacco
+fill 103 288 41 20
+E 104 298 60 20 27 d1d5dc l 20|PAUSA
+fill 22 310 50 20
+E 22 320 60 20 27 d1d5dc l 20|Difesa
+fill 22 332 63 20
+E 22 342 62 20 27 d1d5dc l 20|Finale
+= nymvitfight_2 1f3a8lt
+fill 22 288 105 20
+E 22 298 146 20 27 d1d5dc l 20|Distruggi-Unown
+fill 22 310 113 20
+E 22 320 146 20 27 d1d5dc l 20|Fiamme Infernali
+fill 22 332 119 20
+E 22 342 146 20 27 d1d5dc l 20|Spaccadominio
+fill 22 354 105 20
+E 22 364 146 20 27 d1d5dc l 20|Allievo Modello
+fill 193 288 62 20
+E 194 298 62 20 27 d8b8f0 l 20|Finale
+TEXT
+end
+# <<< retrodex-rejuv
 
 # >>> retrodex-gsvitro
 # Pokemon GS Vitro (Essentials BES-T for RPG Maker XP on a Ruby 1.8 mkxp-z,
@@ -6003,7 +10171,7 @@ module RetrodexTGOM
 				onCTrigger.set(method(:pbOnScreen1))
 			end
 
-			def pbOnScreen1(scene, *args)
+			def pbOnScreen1(scene, *args, **more)
 				Graphics.freeze
 				scene.dispose
 				Graphics.transition(20)
@@ -6156,7 +10324,7 @@ module RetrodexTGOMRankUp
 				onCTrigger.set(method(:pbOnScreenEnd))
 			end
 
-			def pbOnScreenEnd(scene, *args)
+			def pbOnScreenEnd(scene, *args, **more)
 				# as the game's own last page: its "fadetoblack" needs the black viewport
 				$game_temp.background_bitmap = Graphics.snap_to_bitmap
 				Graphics.freeze
@@ -6892,6 +11060,12 @@ module RetrodexAnil
 	TEXT_ENTRY = [["  if ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n", "  if RetrodexControls.keyboard? && ($PokemonSystem.textinput == 0 rescue false)   # Keyboard\n"]]
 
 	PLUGINS = [
+		# The Italian version opens some screens through a method of its own that
+		# lost their named arguments: the museum's fossils stopped the event.
+		['Anil: the choice of the fossil in the Italian version', [
+			["Object.send(:define_method, m) do |*args, &block|\n", "Object.send(:define_method, m) do |*args, **named, &block|\n"],
+			["AnilWide.narrow_while { send(:\"anil_wide_\#{m}\", *args, &block) }", "AnilWide.narrow_while { send(:\"anil_wide_\#{m}\", *args, **named, &block) }"],
+		]],
 		# It looked for the network at four addresses before the title's menu, for
 		# an update that the app cannot do.
 		['Anil: no search for updates', [["\tdef check_for_updates(from_update_button=false)\n", "\tdef check_for_updates(from_update_button=false)\n\t\treturn\n"]]],
@@ -7560,8 +11734,8 @@ module RetrodexInsurgence
 		module Kernel
 			class << self
 				alias_method :retrodex_message_display, :pbMessageDisplay
-				def pbMessageDisplay(window, message, *rest, &block)
-					retrodex_message_display(window, RetrodexInsurgence.text(message), *rest, &block)
+				def pbMessageDisplay(window, message, *rest, **more, &block)
+					retrodex_message_display(window, RetrodexInsurgence.text(message), *rest, **more, &block)
 				end
 			end
 		end
@@ -10443,6 +14617,10 @@ module RetrodexEssentialsFixes
 		RetrodexCircle.fix(src)
 	end
 
+	def self.fix_comment_list(src)
+		RetrodexQuietEvents.fix(src)
+	end
+
 	def self.fix_battle_waiter(src)
 		RetrodexSteadyWaiter.fix(src)
 	end
@@ -10470,6 +14648,7 @@ module RetrodexEssentialsFixes
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_circle, 'circles drawn in one go'],
+		[:fix_comment_list, 'event comments read without copying the list'],
 		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
@@ -10604,8 +14783,8 @@ module RetrodexOldApi
 		if Object.private_method_defined?(:pbPokemonMart) && !Object.private_method_defined?(:retrodex_mart)
 			Object.class_eval do
 				alias_method :retrodex_mart, :pbPokemonMart
-				def pbPokemonMart(stock, *args, &block)
-					retrodex_mart(RetrodexOldApi.shop_items(stock), *args, &block)
+				def pbPokemonMart(stock, *args, **more, &block)
+					retrodex_mart(RetrodexOldApi.shop_items(stock), *args, **more, &block)
 				end
 				private :pbPokemonMart, :retrodex_mart
 			end
@@ -10795,6 +14974,30 @@ module RetrodexKeyTexts
 			[/Press Z(?= to toggle between)/, 'Press X'],
 			[/'Z' - rotate; arrows - move around; 'Enter' - lock onto tile\/finish; 'Esc' - give up\./, 'X - rotate; arrows - move around; A - lock onto tile/finish; B - give up.'],
 		],
+		# The game's A is SELECT, C is A, S (the log) Y held, D and Shift have
+		# no button; the same in the Italian patch.
+		'RetrodexRejuv' => [
+			[/the Q and W keys/, 'L and R'], [/\bi tasti Q e W\b/, 'L e R'],
+			[/(?<=Press |press )C(?= to )/, 'A'], [/(?<=Premi )C(?= per )/, 'A'],
+			[/press the C key\./, 'press A.'], [/premi il tasto C\./, 'premi A.'],
+			[/Press A(?= to toggle Z-Moves| to switch to )/, 'Press SELECT'], [/Premi A(?= per (?:attivare\/disattivare|passare a) )/, 'Premi SELECT'],
+			[/Press A(?= for hints)/, 'Press X'], [/Premi A(?= per gli indizi)/, 'Premi X'],
+			[/\(Press W(?= to edit)/, '(Press R'], [/\(Premi W(?= per modificare)/, '(Premi R'],
+			[/press S during any dialogue or in battle, or hold S anywhere in the overworld/, 'hold Y'],
+			[/premi S durante qualsiasi dialogo o in battaglia, oppure tieni premuto S in qualsiasi punto della mappa/, 'tieni premuto Y'],
+			[/Push S while any dialogue box is open, or hold S in(\s+)the overworld to open the log/, 'Hold Y at any time, even during a dialogue,\1to open the log'],
+			[/Premi S mentre \u00e8 aperta una finestra di dialogo, oppure tieni premuto S nella mappa/, 'Tieni premuto Y in qualsiasi momento, anche durante un dialogo,'],
+			[/at any time by pressing\s+F2, and can be reconfigured by pressing F1\./, "at any time\nfrom the menu."],
+			[/premendo F2, e possono essere riconfigurati premendo F1\./, 'dal menu.'],
+			[/(?<=press )the "A" key(?: on your keyboard)?/, 'SELECT'], [/(?<=premi |premere )il tasto "A"(?: sulla tua tastiera)?/, 'SELECT'],
+			[/\busando il tasto "A"/, 'con SELECT'], [/using the "A"(\s+)keyboard key/, 'with the\1SELECT button'],
+			[/press "A"/, 'press SELECT'], [/premi "A"/, 'premi SELECT'],
+			[/\[A\] key/, '[SELECT] button'], [/il tasto \[A\]/, 'il tasto [SELECT]'], [/(?<=to press |di premere )\[A\]/, '[SELECT]'],
+			[/Press the Enter button/, 'Press A'], [/Premi il tasto Invio/, 'Premi A'],
+			[/the \[X\] button on(\s+)the keyboard/, 'the\1[B] button'], [/il tasto \[X\] sulla tastiera/, 'il tasto [B]'],
+			[/the "Shift" key in battle/, 'X in battle'], [/il tasto "Shift" in combattimento/, 'X in combattimento'],
+			[/when pressing the "F2" button \("F11" on JoiPlay\)/, 'in the menu, under Controls'], [/premendo il tasto "F2" \("F11" su JoiPlay\)/, 'nel menu'],
+		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
 		],
@@ -10867,12 +15070,20 @@ module RetrodexKeyTexts
 				next own.call(*args) if own
 				begin
 					before, now[inside] = now[inside], true
-					RetrodexKeyTexts.fix(RetrodexKeyTexts.fix_moved(super(*args), args.last))
+					text = RetrodexKeyTexts.fix_moved(super(*args), args.last)
+					text = RetrodexKeyTexts.extra.call(args.last, text) if RetrodexKeyTexts.extra
+					RetrodexKeyTexts.fix(text)
 				ensure
 					now[inside] = before
 				end
 			end
 		end
+	end
+
+	class << self
+		# What a game adds to its translation: called with the text looked for and
+		# the one found (the same when there is none).
+		attr_accessor :extra
 	end
 
 	def self.own(mod, name)
@@ -10904,7 +15115,7 @@ end
 # nothing happens.
 module RetrodexStoreGuard
 	module Store
-		def pbStore(selected, heldpoke, *rest)
+		def pbStore(selected, heldpoke, *rest, **more)
 			if selected.is_a?(Array) && @storage.respond_to?(:[]) &&
 			   (@storage[selected[0], selected[1]] rescue :unknown).nil?
 				if heldpoke && respond_to?(:pbPlace, true)
@@ -11082,6 +15293,11 @@ module RetrodexSpeed
 		end,
 		# On or off, apart in battle and outside, and the left trigger of a controller.
 		'RetrodexReborn' => lambda do
+			%i[@@battleTurbo @@overworldTurbo].each { |v| Graphics.class_variable_set(v, false) if Graphics.class_variable_defined?(v) }
+			$speed_up = false
+			rate(40)
+		end,
+		'RetrodexRejuv' => lambda do
 			%i[@@battleTurbo @@overworldTurbo].each { |v| Graphics.class_variable_set(v, false) if Graphics.class_variable_defined?(v) }
 			$speed_up = false
 			rate(40)
@@ -11479,7 +15695,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexOneShot]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexOneShot, RetrodexRejuv]
 	end
 
 	def self.rows
@@ -11970,7 +16186,7 @@ module RetrodexSpeedLog
 	@parts = {}
 
 	module Battle
-		def pbStartBattle(*args)
+		def pbStartBattle(*args, **more)
 			RetrodexSpeedLog.battle = true
 			super
 		ensure
@@ -12168,6 +16384,100 @@ module RetrodexFarSprites
 	end
 end
 # <<< retrodex-far-sprites
+# >>> retrodex-quiet-events (tested by modules/retrodex-engine/test/retrodex_quiet_events_test.rb)
+# Klein's overworld shadows and Essentials' reflections on water are updated on
+# every frame for every event of the map, also for the ones far off the screen
+# that the game itself no longer moves on the screen: on Sevii's routes (97
+# events) about a hundred of each a frame, with a copy of the event's whole list
+# of commands each time to look for a "NoShadow" comment (report 222, a slow
+# phone at 26 pictures a second while walking). A shadow or a reflection of an
+# event far off the screen now waits where nobody sees it, as the event's own
+# picture does (retrodex-far-sprites), and the comment is looked for without
+# copying the list.
+module RetrodexQuietEvents
+	# Pixels around the screen besides the size of the picture: as for the
+	# characters' own pictures.
+	MARGIN = 128
+
+	module Follow
+		def update(*args)
+			# Once more after it has left, so that it waits where nobody sees it.
+			far = RetrodexQuietEvents.far?(@rsprite, @event)
+			return if far && @retrodex_far
+			@retrodex_far = far
+			super
+		end
+	end
+
+	def self.far?(sprite, char)
+		return false if @off || !char.is_a?(Game_Event) || sprite.nil? || sprite.disposed?
+		# Events that the game moves and draws wherever they are.
+		return false if char.trigger == 3 || char.trigger == 4 || char.instance_variable_get(:@always_on_top)
+		return false if char.animation_id != 0
+		view = sprite.viewport
+		rect = sprite.src_rect
+		x = char.screen_x - (view ? view.ox : 0)
+		w = rect.width * sprite.zoom_x + MARGIN
+		return true if x < -w || x > Graphics.width + w
+		y = char.screen_y - (view ? view.oy : 0)
+		y < -MARGIN || y > Graphics.height + rect.height * sprite.zoom_y + MARGIN
+	rescue StandardError => e
+		# A game made differently: as it was, from now on.
+		@off = true
+		System.puts("[Retrodex] far shadows updated too: #{e.class}: #{e.message.to_s[0, 160]}") rescue nil
+		false
+	end
+
+	# The classes are told by their shape: the picture they follow and its event.
+	def self.follower?(klass)
+		klass.method_defined?(:update) && klass.private_method_defined?(:initialize) &&
+			klass.instance_method(:initialize).parameters[0, 2].map { |p| p[1] } == %i[sprite event]
+	end
+
+	def self.install
+		@installed = true
+		return unless defined?(Game_Event) && Game_Event.method_defined?(:screen_x)
+		%i[ShadowSprite ReflectedSprite].each do |name|
+			next unless Object.const_defined?(name)
+			klass = Object.const_get(name)
+			next unless klass.is_a?(Class) && follower?(klass) && !klass.ancestors.include?(Follow)
+			klass.prepend(Follow)
+		end
+	end
+
+	def self.frame
+		return if @installed || !defined?(Scene_Map)
+		install if $scene.is_a?(Scene_Map)
+	rescue StandardError
+		@installed = true
+	end
+
+	# Essentials' pbEventCommentInput copied the event's list (`list = *...`)
+	# on each call, many times a frame. The same list, not a copy: the same answers.
+	COMMENT = /(^def pbEventCommentInput\(\*args\)\r?\n(?:[ \t]*parameters = \[\][ \t]*\r?\n)?[ \t]*)list = \*args\[0\]\.list(?=[ \t]*(?:#[^\n]*)?\r?$)/
+
+	def self.list(owner)
+		list = owner.list
+		list.is_a?(Array) ? list : [*list]
+	end
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || !src.include?('def pbEventCommentInput')
+		out = src.sub(COMMENT) { "#{$1}list = RetrodexQuietEvents.list(args[0])" }
+		out == src ? nil : out
+	end
+
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_quiet_events, :update
+			def update(*args)
+				RetrodexQuietEvents.frame
+				retrodex_update_before_quiet_events(*args)
+			end
+		end
+	end
+end
+# <<< retrodex-quiet-events
 
 # >>> retrodex-offline (tested by modules/retrodex-engine/test/retrodex_offline_test.rb)
 # Without a network the engine's HTTPLite raises MKXPError, which is not a
@@ -12298,6 +16608,7 @@ RetrodexUT.run
 RetrodexXeno.run
 RetrodexPokeZ.run
 RetrodexDesolation.run
+RetrodexRejuv.run
 RetrodexGSVitro.run
 RetrodexTGOM.run
 RetrodexTGOMRankUp.run
@@ -12318,6 +16629,7 @@ RetrodexEssentialsFixes.run
 RetrodexSpeed.run
 RetrodexKeysPage.run
 RetrodexFarSprites.run
+RetrodexQuietEvents.run
 RetrodexSpeedLog.run
 RetrodexStalls.run
 RetrodexOffline.run

@@ -34,7 +34,7 @@ module QA
 		if defined?(Game) && Game.respond_to?(:start_new)
 			Game.start_new
 		else
-			reb = CFG[:game] == 'reborn'
+			reb = %w[reborn rejuvenation].include?(CFG[:game])
 			mk = lambda { |*names| n = names.find { |x| Object.const_defined?(x) }; n && Object.const_get(n).new }
 			$game_temp = Game_Temp.new; $PokemonTemp = mk.call(:PokemonTemp)
 			$PokemonSystem ||= mk.call(:PokemonSystem) if !reb
