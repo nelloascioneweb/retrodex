@@ -88,10 +88,36 @@ enum RetrodexImport {
     let hasArchive = base.contains { gameMarkers.contains($0) }
     if hasIni && (hasScripts || hasArchive) || RetrodexNames.find(names) != nil { return "game" }
     if adaptiveDataPrefix(names) != nil { return "files" }
-    let hasInstaller = base.contains { $0.hasSuffix(".bat") || $0.hasSuffix(".ps1") || $0.hasSuffix(".cmd") || $0.hasSuffix(".exe") }
+    return onlyInstaller(names) && ownPatchFolder(names) == nil ? "installer" : "files"
+  }
+
+  /// A Windows installer without the usual game folders beside it.
+  static func onlyInstaller(_ names: [String]) -> Bool {
+    let lower = names.map { $0.lowercased() }
+    let hasInstaller = lower.contains { $0.hasSuffix(".bat") || $0.hasSuffix(".ps1") || $0.hasSuffix(".cmd") || $0.hasSuffix(".exe") }
     let top: Set<String> = ["data", "graphics", "audio", "fonts", "plugins"]
     let hasGameFolders = lower.contains { n in n.split(separator: "/").dropLast().contains { top.contains(String($0)) } }
-    return hasInstaller && !hasGameFolders ? "installer" : "files"
+    return hasInstaller && !hasGameFolders
+  }
+
+  /// Some games (Reborn, Rejuvenation) load the Ruby files of their own "patch"
+  /// folder, from "Init" and "Mods". A translation made for it comes with an
+  /// installer that only copies that folder: this is the folder it is in ("" =
+  /// top), nil when the archive is anything else.
+  static func ownPatchFolder(_ names: [String]) -> String? {
+    if !onlyInstaller(names) { return nil }
+    var best: String?
+    for n in names {
+      let parts = n.components(separatedBy: "/")
+      guard parts.count >= 3, parts[0] != "__MACOSX", let file = parts.last?.lowercased(),
+            file.hasSuffix(".rb"), !file.hasPrefix("._"),
+            ["init", "mods"].contains(parts[parts.count - 2].lowercased()),
+            parts[parts.count - 3].lowercased() == "patch" else { continue }
+      let folder = parts.dropLast(3).map { $0 + "/" }.joined()
+      if let b = best, b.count <= folder.count { continue }
+      best = folder
+    }
+    return best
   }
 
   /// Data folder of an installer that adapts the patch to the game version.
@@ -453,12 +479,15 @@ enum RetrodexImport {
     if classify(names) == "installer" {
       throw Exception(name: "ERR_PATCH_INSTALLER", description: "The patch is a Windows installer", code: "ERR_PATCH_INSTALLER")
     }
-    let prefix = patchRoot(names, game: game)
+    let own = ownPatchFolder(names)
+    let prefix = own ?? patchRoot(names, game: game)
     let total = list.reduce(Int64(0)) { $0 + $1.size }
     var written = 0, done: Int64 = 0, last: Int64 = 0
     for e in list where e.name.hasPrefix(prefix) {
       let relative = String(e.name.dropFirst(prefix.count))
       if relative.isEmpty { continue }
+      // Not the installer and its papers.
+      if own != nil && !relative.lowercased().hasPrefix("patch/") { continue }
       let out = resolveCaseInsensitive(game, relative)
       guard isInside(out, game) else {
         throw Exception(name: "ERR_ZIP_INCOMPLETE", description: "Invalid path in archive: \(e.name)", code: "ERR_ZIP_INCOMPLETE")

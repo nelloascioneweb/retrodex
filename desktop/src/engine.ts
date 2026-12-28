@@ -36,6 +36,7 @@ import {
   guessAuthor,
   guessLanguage,
   innerArchives,
+  ownPatchFolder,
   patchRoot,
   SevenZip,
 } from './archives';
@@ -616,8 +617,13 @@ export class Engine {
           throw e;
         }
       } else {
-        const root = join(work, ...patchRoot(names, game).split('/'));
-        const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+        const own = ownPatchFolder(names);
+        const root = join(work, ...(own ?? patchRoot(names, game)).split('/'));
+        // Of a translation with its installer, not the installer and its papers.
+        const wanted = (path: string) => own === null || /^patch[\\/]/i.test(relative(root, path));
+        const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter(
+          (f) => f.isFile() && wanted(join(f.parentPath, f.name))
+        );
         const now = new Date();
         for (const f of files) {
           const from = join(f.parentPath, f.name);
