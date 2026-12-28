@@ -2,7 +2,7 @@
 # Tries the finished player with free test programs: play, save, save states,
 # going on from where the player left, touch screen, patches.
 #   try.sh PLAYER ROMS WORK
-# ROMS holds slow-save.gba (slow-save.s), flash-bank.gba (flash-bank.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
+# ROMS holds slow-save.gba (slow-save.s), flash-bank.gba (flash-bank.s), own-code.nds (own-code.s), sram.gba and hello.gba (jsmolka/gba-tests, MIT) and RetrodexDS.nds
 # (engine/ios/test/handheld/ds) with a.xdelta, which adds "hello world" to it. The pictures stay in WORK.
 set -euo pipefail
 player=$1 roms=$2 work=$3
@@ -100,6 +100,18 @@ grep -q "fps=" "$work/nds-1.log" || fail "no speed"
 ! grep -qE "undefined ARM|abort" "$work/nds-1.log" || fail "the DS emulator runs the program wrong"
 play nds-2 nds RetrodexDS.nds "wait 120;shot $work/nds-again.png;quit"
 grep -q "resume: ok" "$work/nds-2.log" || fail "DS did not go on from where it was"
+# A large DS game whose code is in no list has room for its save, and finds it again.
+s="$work/sàve ñ nds-own-code"
+play nds-own nds own-code.nds "wait 240;shot $work/nds-own.png;quit"
+rm -f "$s"/resume.*
+play nds-own-2 nds own-code.nds "wait 240;shot $work/nds-own-2.png;quit"
+python3 - "$s/game.sav" <<'PY' || fail "a DS game with a code of its own cannot save"
+import sys
+b = open(sys.argv[1], "rb").read()
+print("DS save: %d bytes, at 0x40000 %s" % (len(b), b[0x40000:0x40002].hex()))
+sys.exit(len(b) != 0x80000 or b[0x40000:0x40002] != b"\x5a\xa5")
+PY
+! cmp -s "$work/nds-own.png" "$work/nds-own-2.png" || fail "the DS game did not find its save again"
 # The console's clock is the one of now, also going on from a point left long ago.
 s="$work/sàve ñ nds-RetrodexDS"
 python3 - "$s/resume.state" old <<<"$clock" || fail "the DS clock"
