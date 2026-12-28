@@ -343,6 +343,72 @@ class RetrodexMapLayerTest < Minitest::Test
     end
   end
 
+  # Trees and roofs: a sprite a tile, showing its piece of the tileset.
+  TileSprite = Struct.new(:bitmap, :src_rect)
+  class TreeTiles
+    include RetrodexMapLayer
+    attr_accessor :tileset
+    def initialize(tileset) = (@tileset = tileset; @tileSrcWidth = @tileSrcHeight = 32)
+    def getRegularTile(sprite, id)
+      sprite.bitmap = @tileset if sprite.bitmap != @tileset
+      sprite.src_rect.set(((id - 384) & 7) * @tileSrcWidth, ((id - 384) >> 3) * @tileSrcHeight, @tileSrcWidth, @tileSrcHeight)
+    end
+    prepend RetrodexMapLayer::Tiles
+  end
+
+  def piece(sprite)
+    into = Bitmap.new(32, 32)
+    into.blt(0, 0, sprite.bitmap, sprite.src_rect)
+    into.rows
+  end
+
+  def test_trees_of_a_tall_tileset_come_from_the_sheets
+    dice = Random.new(5)
+    tall = Bitmap.new(256, 150 * 32).tap { |b| b.rows.each { |r| r.map! { dice.rand(1..99) } } }
+    tall.define_singleton_method(:mega?) { true }
+    tall.define_singleton_method(:disposed?) { false }
+    sent = Hash.new(0)
+    Bitmap.prepend(Module.new { define_method(:blt) { |x, y, from, rect, *m| sent[[rect.x, rect.y]] += 1 if from.equal?(tall); super(x, y, from, rect, *m) } })
+    trees = TreeTiles.new(tall)
+    sprites = Array.new(40) { TileSprite.new(nil, Rect.new(0, 0, 0, 0)) }
+    ids = Array.new(400) { 384 + dice.rand(1200) }
+    3.times do
+      ids.each_slice(40) do |slice|
+        sprites.zip(slice).each do |sprite, id|
+          trees.getRegularTile(sprite, id)
+          refute sprite.bitmap.equal?(tall)
+          sent_before = sent.dup
+          want = Bitmap.new(32, 32).tap { |b| b.blt(0, 0, tall, Rect.new(((id - 384) & 7) * 32, ((id - 384) >> 3) * 32, 32, 32)) }.rows
+          sent.replace(sent_before)
+          assert_equal want, piece(sprite), "tile #{id}"
+        end
+      end
+    end
+    assert_equal [1], sent.values.uniq, "each piece sent once"
+    assert_empty System::LOG
+  end
+
+  def test_trees_of_a_usual_tileset_are_left_as_they_are
+    tileset = @parts[1]
+    trees = TreeTiles.new(tileset)
+    sprite = TileSprite.new(nil, Rect.new(0, 0, 0, 0))
+    trees.getRegularTile(sprite, 384 + 9)
+    assert sprite.bitmap.equal?(tileset)
+    assert_equal [32, 32, 32, 32], [sprite.src_rect.x, sprite.src_rect.y, sprite.src_rect.width, sprite.src_rect.height]
+  end
+
+  def test_trees_left_to_the_game_after_an_error
+    tall = Bitmap.new(64, 64)
+    tall.define_singleton_method(:mega?) { true }
+    tall.define_singleton_method(:disposed?) { false }
+    trees = TreeTiles.new(tall)
+    trees.define_singleton_method(:retrodex_small) { |*| raise "no" }
+    sprite = TileSprite.new(nil, Rect.new(0, 0, 0, 0))
+    2.times { trees.getRegularTile(sprite, 384) }
+    assert sprite.bitmap.equal?(tall)
+    assert_equal ["[Retrodex] trees and roofs drawn as before: RuntimeError: no"], System::LOG
+  end
+
   def test_a_class_without_the_methods_is_left_alone
     eval(RetrodexMapLayer.fix("class CustomTilemap\n  def refreshLayer0; 1; end\nend\n"), TOPLEVEL_BINDING)
     2.times { assert_equal 1, CustomTilemap.new.refreshLayer0 }

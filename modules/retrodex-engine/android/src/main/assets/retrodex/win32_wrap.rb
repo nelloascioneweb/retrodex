@@ -3896,6 +3896,34 @@ module RetrodexMapLayer
 		end
 	end
 
+	# Trees and roofs, in front of the characters, are one sprite a tile that
+	# shows its piece of the tileset. When the tileset is taller than the
+	# graphics chip takes (Sevii: 17888), the engine sends each piece to the
+	# chip again to draw it: up to 90 a frame on Sevii's routes, and every few
+	# steps a frame waited 50 to 160 thousandths of a second on a PC. They show
+	# the same piece from the pictures of 256 tiles instead, sent once.
+	module Tiles
+		def getRegularTile(sprite, *rest)
+			done = super
+			retrodex_tile_sprite(sprite) unless @retrodex_tiles_off
+			done
+		end
+	end
+
+	def retrodex_tile_sprite(sprite)
+		tall = retrodex_tall or return
+		return unless sprite.bitmap.equal?(tall)
+		at = sprite.src_rect
+		return unless at.width == TILE && at.height == TILE
+		rect = Rect.new(at.x, at.y, TILE, TILE)
+		sheet = retrodex_small(tall, rect)
+		sprite.bitmap = sheet
+		sprite.src_rect.set(rect.x, rect.y, TILE, TILE)
+	rescue StandardError => e
+		@retrodex_tiles_off = true
+		System.puts("[Retrodex] trees and roofs drawn as before: #{e.class}: #{e.message}") rescue nil
+	end
+
 	module Start
 		def new(*args)
 			RetrodexMapLayer.start(self) unless include?(RetrodexMapLayer)
@@ -3908,6 +3936,7 @@ module RetrodexMapLayer
 		return map.include(self) && System.puts("[Retrodex] map ground left as it is: no #{missing.join(', ')}") unless missing.empty?
 		map.include(self)
 		map.prepend(Moves)
+		map.prepend(Tiles) if map.method_defined?(:getRegularTile) || map.private_method_defined?(:getRegularTile)
 		System.puts('[Retrodex] map ground drawn a row at a time')
 	rescue StandardError => e
 		System.puts("[Retrodex] map ground left as it is: #{e.class}: #{e.message}") rescue nil
