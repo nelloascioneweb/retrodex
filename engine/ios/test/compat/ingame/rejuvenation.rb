@@ -7,6 +7,18 @@ module QA
 		def setup_game
 			ThreadLoader.awaitRuntimeData if defined?(ThreadLoader) && ThreadLoader.respond_to?(:awaitRuntimeData)
 			rejuv_setup
+			# The first kind of trainer is nobody's: only a player's gets a Pokedex, and
+			# without it no battle starts and no save opens again.
+			return if $Trainer.pokedex.dexList
+			player = $cache.trainertypes.keys.find { |k| $cache.trainertypes[k].checkFlag?(:player) }
+			$Trainer = PokeBattle_Trainer.new('QA', player)
+		end
+
+		# A message closes with A, or with B held for a moment: the one that says goodbye
+		# in a mart waited for ever.
+		if method_defined?(:drive)
+			alias_method :rejuv_drive, :drive
+			def drive(tag, seq, *rest, &blk); rejuv_drive(tag, tag == 'mart' ? seq + '.C.C' : seq, *rest, &blk); end
 		end
 
 		def rejuv_save; RTP.getSaveFileName('Game.rxdata'); end
