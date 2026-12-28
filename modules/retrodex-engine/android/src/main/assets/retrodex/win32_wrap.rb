@@ -2954,6 +2954,7 @@ module RetrodexControls
 	end
 
 	# Replaces a game picture (by file name) with a page that Retrodex draws.
+	# A block with two parameters also gets what the regexp's first group matched.
 	# pictures: { regexp => lambda { |bitmap| ... } } with the size to use.
 	# Wrapped the RGSS way (alias + new method), not with prepend: a game that
 	# does "alias_method :mkxp_initialize, :initialize" on Bitmap (Pokemon
@@ -2968,8 +2969,9 @@ module RetrodexControls
 				if args.length == 1 && args[0].is_a?(String)
 					RetrodexControls.pictures.each do |re, (w, h, draw)|
 						next unless args[0] =~ re
+						name = Regexp.last_match(1)
 						w ? retrodex_picture_initialize(w, h) : retrodex_picture_initialize(*args)
-						draw.call(self) rescue System.puts("[Retrodex] picture not drawn: #{$!.message}")
+						(draw.arity == 2 ? draw.call(self, name) : draw.call(self)) rescue System.puts("[Retrodex] picture not drawn: #{$!.message}")
 						return
 					end
 				end
@@ -5761,6 +5763,10 @@ module RetrodexRejuv
 		'Quest discovered in:' => 'Scoperta a:', 'Quest discovered on:' => 'Scoperta sul:',
 	}
 	say = ->(word) { "\#{RetrodexRejuv.say('#{word}')}" }
+	# What bosses and trainers say in battle was shown without looking for a
+	# translation: now it is, in the three places that all of it goes through.
+	SPEAK = %w[pbDisplay(msg,\ color:\ nil) pbDisplayPaused(msg,\ color:\ nil) pbDisplayAutoPaused(msg)].map { |d| ["  def #{d}\n", "  def #{d}\n    msg = RetrodexRejuv.speak(msg)\n"] }
+	BOSS = [["  entrytext = boss.entryText\n", "  entrytext = RetrodexRejuv.speak(boss.entryText)\n"]]
 	QUESTS = [
 		['"<c2=#{col}>#{name}</c2>", base, shadow)', '"<c2=#{col}>#{RetrodexRejuv.one_line(self.contents, name, rect.width - rect.x - 20)}</c2>", base, shadow)'],
 		['_INTL("{1} tasks", @quests_text[@current_quest])', 'RetrodexRejuv.quest_title(@quests_text[@current_quest])'],
@@ -5862,6 +5868,12 @@ module RetrodexRejuv
 		@title_size ||= bitmap.font.size
 		size = bitmap.font.size = @title_size
 		bitmap.font.size = (size -= 1) while size > 16 && bitmap.text_size(name).width > width
+	end
+
+	def self.speak(text)
+		text.is_a?(String) && !text.empty? && italian? ? MessageTypes.getFromHash(:ScriptTexts, text) : text
+	rescue StandardError
+		text
 	end
 
 	def self.quest_title(kind)
@@ -5985,6 +5997,8 @@ module RetrodexRejuv
 			'Updater.rb' => [['no update of its own', UPDATER]],
 			'PBIntl.rb' => [['no translation of a missing text', TEXT_KEY]],
 			'UI.rb' => [['quests', QUESTS]],
+			'Battle.rb' => [['words of trainers and bosses', SPEAK]],
+			'PokemonBossBattle.rb' => [['words of a boss at the start', BOSS]],
 			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
 			'Walk_Run.rb' => [['hold B to run', RUN]],
 			'Overrides.rb' => [['hold B to run (speed)', RUN]],
@@ -6003,9 +6017,580 @@ module RetrodexRejuv
 			RetrodexSource.log(fix_intro(map) ? 'Rejuvenation: opening choice is now Phone controls' : 'Rejuvenation: opening choice differs, left as it is')
 		end
 		RetrodexSource.on_load_data(/Map535\.rxdata\z/i) { |map| fix_octal(map) }
+		RetrodexRejuvArt.run
+		RetrodexKeyTexts.extra = ->(key, text) { key == text && italian? ? RetrodexRejuvWords.find(key) || text : text }
 		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
 	rescue Exception => e
 		RetrodexSource.log("Rejuvenation controls not set: #{e.class}: #{e.message}")
+	end
+end
+# The pictures of Rejuvenation that have words in them, in Italian (only with the
+# Italian patch): the player's own picture, with the words painted over by the
+# pixels around them and written again. A picture that is not the one we know
+# (LOOK: the brightness of some of its pixels) is left as it is.
+module RetrodexRejuvArt
+	PAPER = Color.new(255, 255, 255)
+	SKY = Color.new(74, 168, 232)
+	ORANGE = Color.new(255, 145, 77)
+	LIME = Color.new(206, 252, 130)
+	AQUA = Color.new(140, 238, 234)
+	DIM_BLUE = Color.new(8, 20, 62)
+	DIM_RED = Color.new(48, 16, 16)
+	SHADE = Color.new(0, 0, 0, 110)
+	GRID = [16, 12].freeze
+	LOOK = {
+		'karrinadecision_1' => '00000000000000000000000000000000000606604b60e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'karrinadecision_2' => '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060ee0e000e600000000000000000000000000000000000000000000000000',
+		'rylanddecision_1' => '0000000000000000000989010eb04000eeeeeeeeeeeeeeee000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'rylanddecision_2' => '000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'rylanddecision_3' => '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004045400e4204b0eeeeeeeeeeeeeeee0000000000000000',
+		'v10choice' => '147144034a80aa03cc517a220baa6a04146036013de88a0578742f220f998aa00077444005e714567a608244e539366023279912501606462222fe640643333625283785306033e12222b282562233334445825634133333ffff8feafff9ff3f',
+		'v14choice_1' => '8abccddddddccba8bcd44ee5eeeeedc365a7aa5b75a5aa592aa47ac52aa37ac535a3365a35a3355abca9baccabedd3babbb78fbca8e87fffddcccadedd144acdedeeeefefeeeeefd78eeee8989eeee88bccdddddddddddcb34b77a6645b77954',
+		'v14choice2_1' => '0000000000000000000000000000000000000000000000000c4000d000f0ff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'pathways_2' => '00000000000000000fe9f0ffff0fffe00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'questcomplete_2' => '0000000000000000000000000000000000000000000000000000000000000000000000000000000000080006000b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+		'v13monitor3' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999999999c9ccc99c9c9994444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor4' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999999999c9ccc99c9c9994444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor5' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999949999c9ccc99c9c9494444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor6' => '44444444444444449999c99c999999999999c99cc99999994444444444444444444444444444444499999999c9999999999c9ccc99c9c9994444444444444444444444444444444499999c999999999999999999999c99999999999999999999',
+		'v13monitor7' => '44444444444444444444444444444444444444444444444444444444444444444444444444444444999999c9c99c9999999999999999999999999999999999994444444444444444444499944999444444444444444444449999999999999999',
+		'v13monitor8' => '444444444444444444444444444444444444444444444444444994444444444444444444444444444444444444444444444444444444444449999444944494444449944944444444494949444449944449994944994444449999999999999999',
+		'battle/battlecommandbuttons' => '6650ff66761411674006ff0491f41ff977476776f775177f6646666677766777000000007ff66ff700000000f00ff00f000000000aa00aa034433433a33aa33a434444334344443434000043533553355430f44346551564ec00edce43000034',
+		'battle/battlemegaevo' => '00000000000000000072755bb5502000000557c7c195300009739f71f11333300777b4b11c7a7700072775111557120000000000000000000660aaabbc84060050bca8c7b188c550668881764c988566b9bbb9b33db9bbb607777c911ac77740',
+		'battle/battlezmove' => '00000000000000000072755bb55020000005579dd795300009739fd1f11333300777b791197a7700072775757757120000000000000000000990c99ccb890900609bc88cc889b660998886ccc6688699cb99779cc77799c90666694766966650',
+		'difficulty_1' => '000000000000000000000000000000000000000000000000111122222222111111233333233321111112344444432111411112122121111111233444444332111123111241113211111111111111121122222222222222220000000000000000',
+		'difficulty_2' => '000000000000000000000000000000000000000000000000134649998896643113dafb9a889885311357899999987531411112122121111111233444444332111123111241113211111111111111121122222222222222220000000000000000',
+		'difficulty_3' => '00000000000000000000000000000000000000000000000011112222222211111123333323332111111234444443211141111212212111111346e699898f6431235678f99987653224d678869a78854222222222222222220000000000000000',
+		'contentwarning' => '0000990099090000000000999309000000c000111160c000111123333332111111231555ff51371122345c77776653215358787777765432234567777763543212e3af11f254f3d1100222111112221122222222222222220000000000000000',
+	}.freeze
+
+	# How bright some pixels are, 0 to f (0 where there is nothing).
+	def self.look(b)
+		GRID[1].times.map do |j|
+			GRID[0].times.map do |i|
+				c = b.get_pixel(b.width * (2 * i + 1) / (2 * GRID[0]), b.height * (2 * j + 1) / (2 * GRID[1]))
+				((c.red + c.green + c.blue) / 48 * c.alpha / 255).to_i.clamp(0, 15).to_s(16)
+			end.join
+		end.join
+	end
+
+	def self.known?(b, name)
+		seen = look(b)
+		seen.length == LOOK[name].to_s.length && seen.each_char.zip(LOOK[name].each_char).count { |a, z| (a.hex - z.hex).abs > 1 } <= 3
+	end
+
+	def self.draw(b, name)
+		return unless (name =~ /mega|zmove/ ? !RetrodexControls.keyboard? : RetrodexRejuv.italian?)
+		return unless known?(b, name)
+		DRAW[name].call(b)
+	end
+
+	def self.run
+		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\\\', '/')) }
+	end
+
+	# The rows above and below the words, one fading into the other.
+	def self.cover(b, x, y, w, h)
+		above = Bitmap.new(w, 1)
+		below = Bitmap.new(w, 1)
+		above.blt(0, 0, b, Rect.new(x, y - 1, w, 1))
+		below.blt(0, 0, b, Rect.new(x, y + h, w, 1))
+		h.times do |i|
+			b.blt(x, y + i, above, above.rect)
+			b.blt(x, y + i, below, below.rect, 255 * (i + 1) / (h + 1))
+		end
+		above.dispose
+		below.dispose
+	end
+
+	# Lines of words, with clean rows of the picture between them.
+	def self.wipe(b, x, w, *rows)
+		rows.each_cons(2) { |a, z| cover(b, x, a + 1, w, z - a - 1) }
+	end
+
+	# Words in the engine's own letters, narrowed and thickened like the ones of
+	# the game's pictures: drawn twice as big, then reduced. Middle at cx, cy.
+	def self.sign(b, str, cx, cy, size, color, max: 480, shade: SHADE, narrow: 0.86, align: 1)
+		big = Bitmap.new(8, 8)
+		big.font.name = 'Arial'
+		big.font.bold = false
+		big.font.size = size * 2
+		wide = big.text_size(str).width + 12
+		font = big.font.dup
+		big.dispose
+		tall = size * 3
+		w = (wide / 2.0 * narrow).ceil
+		w = max if w > max
+		big = Bitmap.new(wide, tall)
+		big.font = font
+		clear = color.dup
+		clear.alpha = 0
+		big.fill_rect(big.rect, clear)
+		ink = ->(c, dx, dy) { big.font.color = c; [0, 1, 2].each { |k| big.draw_text(4 + k + dx, dy, wide, tall, str) } }
+		x = align == 0 ? cx : cx - w / 2
+		to = Rect.new(x, cy - tall / 4 + size / 8, w, tall / 2)
+		if shade
+			ink[shade, 1, 3]
+			b.stretch_blt(to, big, big.rect)
+			big.fill_rect(big.rect, clear)
+		end
+		ink[color, 0, 0]
+		b.stretch_blt(to, big, big.rect)
+		big.dispose
+	end
+
+	# A line in the game's letters, in pieces of different colours.
+	def self.line(b, pieces, cx, y, size, max: 480, shade: SHADE, bottom: 1000)
+		b.font.name = 'PokemonEmerald'
+		b.font.bold = false
+		b.font.size = size
+		all = pieces.map(&:first).join
+		b.font.size = (size -= 1) while size > 16 && b.text_size(all).width > max
+		x = cx - b.text_size(all).width / 2
+		done = +''
+		pieces.each do |str, color|
+			left = x + b.text_size(done).width
+			wide = b.text_size(str).width + 8
+			[[shade, size / 20, size / 12], [color, 0, 0]].each do |ink, dx, dy|
+				next unless ink
+				word = Bitmap.new(wide, 48)
+				word.font = b.font
+				word.font.color = ink
+				word.draw_text(0, 0, wide, 48, str)
+				b.blt(left + dx, y + dy, word, Rect.new(0, 0, wide, [48, bottom - y - dy].min))
+				word.dispose
+			end
+			done << str
+		end
+	end
+
+	def self.difficulty(b, chosen)
+		cover(b, 18, 16, 476, 38)
+		sign(b, "SCEGLI LA DIFFICOLT\u00c0.", 256, 34, 30, PAPER, max: 460)
+		if chosen == 2
+			cover(b, 30, 90, 452, 112)
+			sign(b, "MODALIT\u00c0 STORIA", 256, 110, 38, PAPER)
+			line(b, [["Per chi vuole godersi la storia senza troppe", PAPER]], 256, 126, 27, max: 440)
+			line(b, [["difficolt\u00e0. ", PAPER], ["Squadre pi\u00f9 facili ed effetti", LIME]], 256, 149, 27, max: 440)
+			line(b, [["dei Campi di Lotta dimezzati.", LIME]], 256, 172, 27, max: 440)
+		else
+			cover(b, 140, 128, 232, 44)
+			sign(b, "MODALIT\u00c0 STORIA", 256, 149, 31, DIM_BLUE, shade: nil)
+		end
+		if chosen == 3
+			wipe(b, 40, 432, 223, 265, 292, 313)
+			sign(b, "MODALIT\u00c0 CLASSICA", 256, 246, 38, PAPER)
+			line(b, [["L'esperienza originale di Rejuvenation!", PAPER]], 256, 263, 27, max: 440)
+			line(b, [["Squadre ed effetti dei Campi di Lotta", AQUA]], 256, 284, 27, max: 440)
+			line(b, [["a piena potenza.", AQUA]], 256, 304, 27, max: 440)
+		else
+			cover(b, 130, 243, 252, 38)
+			sign(b, "MODALIT\u00c0 CLASSICA", 256, 263, 31, DIM_RED, shade: nil)
+		end
+	end
+
+	def self.warning(b)
+		cover(b, 130, 10, 252, 48)
+		sign(b, 'ATTENZIONE!', 256, 34, 42, ORANGE)
+		cover(b, 70, 76, 372, 32)
+		sign(b, 'Questo gioco contiene:', 256, 90, 24, PAPER)
+		wipe(b, 60, 156, 131, 147, 166, 186, 203, 224)
+		sign(b, 'SPESSO:', 139, 139, 16, ORANGE)
+		['Umorismo per adulti', 'Linguaggio forte', 'Scherzi e dispetti', 'Orrore psicologico'].each_with_index { |s, i| sign(b, s, 139, 157 + 18 * i, 15, PAPER, max: 170) }
+		wipe(b, 250, 208, 120, 134, 155, 172, 189, 208, 228, 247)
+		sign(b, 'RARAMENTE:', 353, 127, 16, SKY)
+		['Lampi di luce/vista affaticata', 'Suoni e movimenti improvvisi', 'Violenza lieve', 'Sangue animato', 'Riferimenti a droghe', "Irrealt\u00e0"].each_with_index { |s, i| sign(b, s, 353, 145 + 18 * i, 15, PAPER, max: 236) }
+		wipe(b, 30, 452, 257, 283, 313, 337)
+		['Tienine conto se sei sensibile a uno di questi', "argomenti o se ti turbi facilmente. Si consiglia", "la visione a un pubblico consapevole."].each_with_index { |s, i| sign(b, s, 256, 269 + 27 * i, 22, PAPER, max: 452) }
+	end
+
+	# A choice on a picture that has nothing else but a line under it.
+	def self.choice(b, str, y, h, size)
+		b.fill_rect(0, y, 512, h, Color.new(0, 0, 0, 0))
+		line(b, [[str, Color.new(232, 232, 232)]], 256, y + h / 2 - 24, size, max: 480, shade: Color.new(144, 141, 146), bottom: y + h)
+	end
+
+	GREY = Color.new(148, 148, 148)
+	PALE = Color.new(201, 201, 201)
+
+	# The marks beside the chosen line (star and bar) stay where they are.
+	def self.monitor(b)
+		[[138, 46, 232, 38, 'Analizza paziente', 264], [84, 170, 362, 47, 'Invia la cura', 356], [104, 297, 306, 45, "Drena l'Archetipo", 302]].each do |x, y, w, h, str, max|
+			b.fill_rect(x, y, w, h, GREY)
+			line(b, [[str, PALE]], 256, y + h / 2 - 25, 44, max: max, shade: nil)
+		end
+	end
+
+	def self.drain(b)
+		b.fill_rect(0, 152, 512, 84, GREY)
+		line(b, [["DRENARE L'ARCHETIPO?", PALE]], 256, 146, 44, max: 460, shade: nil)
+		line(b, [["[L'effetto dell'Archetipo non sar\u00e0 rimosso.]", PALE]], 256, 190, 27, max: 480, shade: nil)
+		[[124, 'Conferma', 172], [286, 'Annulla', 335]].each do |x, str, cx|
+			b.fill_rect(x, 278, 98, 34, GREY)
+			line(b, [[str, PALE]], cx, 277, 27, max: 98, shade: nil)
+		end
+	end
+
+	def self.patient(b)
+		['Paziente n. 073', 'Genere: Femmina', "Et\u00e0 esistenziale: 75", "Et\u00e0 effettiva: 18", "Stato dell'anima: ERRORE",
+		 "Lettura dell'Archetipo: ERRORE", 'Diagnosi: Sindrome della Genesi rilevata.', "La paziente \u00e8 asintomatica.",
+		 "Cedimento fisico rilevato in pi\u00f9 zone.", 'Recarsi subito nella capsula di cura.'].zip([22, 50, 76, 102, 146, 178, 224, 256, 288, 320]) do |str, y|
+			cover(b, 16, y, 474, 22)
+			b.font.name = 'PokemonEmerald'
+			b.font.size = 27
+			b.font.color = GREY
+			b.draw_text(20, y - 9, 470, 48, str)
+		end
+	end
+
+	# The letters of the battle buttons, in squares of two pixels.
+	LETTERS = {
+		'A' => %w[.##. #..# #..# #### #..# #..# #..# #..#], 'C' => %w[.##. #..# #... #... #... #... #..# .##.],
+		'E' => %w[#### #... #... ###. #... #... #... ####], 'F' => %w[#### #... #... ###. #... #... #... #...],
+		'G' => %w[.##. #..# #... #... #.## #..# #..# .##.], 'H' => %w[#..# #..# #..# #### #..# #..# #..# #..#],
+		'I' => %w[### .#. .#. .#. .#. .#. .#. ###], 'L' => %w[#... #... #... #... #... #... #... ####],
+		'M' => %w[#...# ##.## ##.## #.#.# #.#.# #...# #...# #...#], 'N' => %w[#..# ##.# ##.# ##.# #.## #.## #.## #..#],
+		'O' => %w[.##. #..# #..# #..# #..# #..# #..# .##.], 'R' => %w[###. #..# #..# ###. #.#. #..# #..# #..#],
+		'S' => %w[.### #... #... .##. ...# ...# ...# ###.], 'T' => %w[### .#. .#. .#. .#. .#. .#. .#.],
+		'U' => %w[#..# #..# #..# #..# #..# #..# #..# .##.], 'Z' => %w[#### ...# ..#. ..#. .#.. .#.. #... ####],
+	}.freeze
+
+	def self.squares(b, str, cx, y, ink, edge)
+		x = cx - (str.chars.sum { |c| LETTERS[c][0].length + 2 } - 2)
+		spots = []
+		str.each_char do |c|
+			LETTERS[c].each_with_index { |row, j| row.each_char.with_index { |p, i| spots << [x + i * 2, y + j * 2] if p == '#' } }
+			x += (LETTERS[c][0].length + 2) * 2
+		end
+		spots.each { |a, o| b.fill_rect(a - 2, o - 2, 6, 6, edge) }
+		spots.each { |a, o| b.fill_rect(a, o, 2, 2, ink) }
+	end
+
+	# Row of the picture => word, and how wide the word that was there is.
+	COMMANDS = { 0 => ['LOTTA', 64], 2 => ['ZAINO', 44], 3 => ['FUGA', 44], 4 => ['CHIAMA', 60], 6 => ['ROCCIA', 60],
+		7 => ['ESCA', 56], 9 => ['FUGA', 44], 10 => ['ALLEATI', 84] }.freeze
+
+	def self.commands(b)
+		COMMANDS.each do |row, (str, w)|
+			[[62, 16, Color.new(0, 0, 0)], [192, 12, Color.new(75, 4, 2)]].each do |cx, y, edge|
+				y = 16 if row == 10
+				edge = Color.new(24, 24, 32) if row == 10
+				cover(b, cx - w / 2 - 2, row * 46 + y - 3, w + 4, row == 10 ? 26 : 22)
+				squares(b, str, cx, row * 46 + y, PAPER, edge)
+			end
+		end
+	end
+
+	DRAW = {
+		'karrinadecision_1' => ->(b) { choice(b, 'Ferma Karrina', 54, 40, 44) },
+		'karrinadecision_2' => ->(b) { choice(b, 'Lascia attaccare Karrina', 246, 40, 44) },
+		'rylanddecision_1' => ->(b) { choice(b, 'Sacrificali tutti', 32, 46, 44) },
+		'rylanddecision_2' => ->(b) { choice(b, 'Salva Ryland', 166, 46, 44) },
+		'rylanddecision_3' => ->(b) { choice(b, 'Aspetta una telefonata', 290, 42, 44) },
+		'v10choice' => lambda { |b|
+			cover(b, 0, 344, 242, 29)
+			sign(b, 'Abbandonali', 121, 357, 31, PAPER, max: 232, shade: Color.new(0, 0, 0))
+			cover(b, 264, 344, 246, 29)
+			sign(b, 'Consegnalo', 387, 357, 31, PAPER, max: 240, shade: Color.new(0, 0, 0))
+		},
+		'v14choice_1' => lambda { |b|
+			clean = Bitmap.new('Graphics/Pictures/v14Choice')
+			b.blt(0, 150, clean, Rect.new(0, 150, 512, 90))
+			clean.dispose
+			sign(b, 'Lascia fare', 124, 192, 48, PAPER, max: 232, shade: Color.new(0, 0, 0, 160))
+			sign(b, 'Intercetta', 388, 192, 48, PAPER, max: 232, shade: Color.new(0, 0, 0, 160))
+		},
+		'v14choice2_1' => lambda { |b|
+			b.clear
+			sign(b, 'ARRENDITI', 125, 108, 34, PAPER, max: 220, shade: Color.new(0, 0, 0, 160))
+			sign(b, 'REAGISCI', 385, 108, 34, PAPER, max: 220, shade: Color.new(0, 0, 0, 160))
+		},
+		'pathways_2' => lambda { |b|
+			b.clear
+			[98, 258, 418].each_with_index { |x, i| sign(b, "Via #{i + 1}", x, 44, 30, PAPER, shade: Color.new(0, 0, 0, 160)) }
+		},
+		'questcomplete_2' => ->(b) { b.clear; sign(b, 'Missione completata!', 256, 166, 40, PAPER, max: 480) },
+		'v13monitor3' => ->(b) { monitor(b) },
+		'v13monitor4' => ->(b) { monitor(b) },
+		'v13monitor5' => ->(b) { monitor(b) },
+		'v13monitor6' => ->(b) { monitor(b) },
+		'v13monitor7' => ->(b) { drain(b) },
+		'v13monitor8' => ->(b) { patient(b) },
+		'battle/battlecommandbuttons' => ->(b) { commands(b) },
+		# The button of the phone in place of the key, in any language.
+		'battle/battlemegaevo' => ->(b) { RetrodexControls.pill(b, 26, 14, 44, 20, 'SELECT', 'SEL') },
+		'battle/battlezmove' => ->(b) { RetrodexControls.pill(b, 26, 14, 44, 20, 'SELECT', 'SEL') },
+		'difficulty_1' => ->(b) { difficulty(b, 1) },
+		'difficulty_2' => ->(b) { difficulty(b, 2) },
+		'difficulty_3' => ->(b) { difficulty(b, 3) },
+		'contentwarning' => ->(b) { warning(b) },
+	}.freeze
+	PICTURES = %r{\AGraphics[/\\]Pictures[/\\](#{DRAW.keys.join('|')})(?:\.png)?\z}i
+end
+# Sentences that the Italian patch leaves in English. Each line is a code, made
+# from the original sentence, and our Italian: the patch's own translation, when
+# there is one, always comes first. Opened only by this game in Italian.
+module RetrodexRejuvWords
+	WORDS = <<'TEXT'.freeze
+37lotlg481nt0 Seeeeeeeee
+1yw14hapfgozj Mi sa che non posso fermarti.
+05sl1rreevz9t Il mio vero io va mandato in onda!
+0hh1gd5lhsrd4 Charlotte si arrabbier~e0 un sacco con me...
+3vzwe01evqrdo Ah, a proposito, questo fine settimana non ci sono.
+1fgeuqm57vao6 <char>EIZEN: Sconfitti entrambi in una sola lotta? Oh, ci sai proprio fare...
+0ek5fqb2kf16o Ahah! Una ~e8 andata, poco ma sicuro... Ma riuscirai a sopportare la sofferenza delle mie sorelle?
+2uan5pese4aft Sei proprio una gran rottura di scatole!
+1qrgj8mtnly8z Ragazzini terribili...
+20kwmgxr8mrm8 Ooh! Questa non me l'aspettavo...
+0vs36t5jpme87 Neanche con i Pok~e9mon presi in prestito dai miei amici... Non sono riuscito a cambiare niente!
+2zbbvly6snjey In effetti, credo sia meglio che non spieghi proprio niente.
+0bkszkcfzfva3 Oh...oh...
+1t4xknap8qe52 Per me ~e8 finita...
+2wwba06tgaobv ADAM MIGHT, QUANTO SEI FIGO!
+36i9d5x2yx2ws Voglio solo scivolare in bob fino alla prossima dimensione!
+3fup5554wnxm5 No... Ho perso! Mamma! Pap~e0! Aiuto!
+07zvkfq4na9b6 Come osi.
+0d1kcev12ktm5 Resistenza all'arresto?!
+2auc7axdmizoj Dannazione!
+0i0nqwhuv45vr Attenzione a non cadere nel liquido qui sotto. Sono i fluidi dello Xenpurgis...
+05n1l2yut1kq1 Ora che i miei POK~c9MON sono KO, il MOSTRO mi uccider~e0 !
+38ocdxbnxi5yj Non sono riuscito a batterti?
+1njdjsqnpch7y Evviva!
+0by433mvetfbh Affonderemo prima ancora di poter nuotare...
+1j39blzycc9hj Ho davvero perso questa lotta?
+3r2auarq1c7by Perdere davanti alle telecamere fa male in un modo tutto suo...
+00y4owpg5k19j Se smetto di nuotare vado a fondo...
+0ygj13iu4ubyv Cosa...? Com'~e8 possibile...
+0kw03timpt1k3 Le mie ali non reggono questo vento in coda...
+0qigx61fisxv5 Il male che si nasconde nel buio ~e8 ancora qui... Per~f2 vedo anche un barlume di speranza.
+3is94w34kwt3n Non ci credo... la nostra combinazione non ~e8 bastata?
+3hgejfnh1sndt Non pu~f2 essere vero!
+3dl1bgp1ysy0l IO... IL PI~d9 FROTE DEI DIPENDENTI... SONO. STATO... SCOFNITTO..
+3g5jwrwcfr3z1 Dovevo usare il mio Pelipper. Sono una frana!
+38puco54b6qdz Non ~e8 stata una lotta leale!
+0rc15z3uqfkjk Cosa? Di nuovo? La SEC perde?
+0xogxixgf9o2b Stavolta mi hai battuto...
+3021zgg3q49l8 Ti senti in gamba, eh? Idiota...
+2f3yhj3l8hp48 Oh, non fare cos~ec, tesoro.
+0r4s18x1cvwqr Oh no... Aspetta, ho perso, vero?
+0loq2ggdpclg9 ~c8 sbocciato l'amore!
+004shpt2s7e20 Credi in noi! Credi in Flora!
+1l5p5nrigw8xr Che forza...!
+25cxtjlmtayoq Come se non fosse gi~e0 tutto abbastanza faticoso!
+3kpakqgsfaf2u Beh...
+1j0w8v6op250o Mm.. Centri commerciali...
+1pfwio6i1mbns ~c8... la fine per me?
+2invme0mrxizl Sei davvero forte!
+1kyps7ibmu0uf Siamo rimasti solo noi...
+188k9dzzju2vo I nostri raccolti... Vi prego, non profanateli!
+2u48urjd4w19m In fondo sono solo uno scienziato con un titolo altisonante...
+0ag8bp1a4wihh Giusto.
+13kwoeb1hgkij Ora, se non ti dispiace, lasciami tornare al lavoro.
+28fgb1bkjgc2f Intrusi! Intrusi! Intru-- Oh.
+3d417uqw1ptnt Davvero...?
+3pog1vtekhxzj Cio~e8, sul serio? Farci pagare le Pok~e9 Ball? Non con i soldi guadagnati col sudore.
+2wacym9lmhpfq NO? ALLORA NASCONDITI!
+1afjq8t00nk2d ...Hanno lottato tutti con tanto impegno? Per me? Che cosa mi sfugge?
+10wz3f8hpkzf5 Mi fanno malissimo le gambe...
+1s902aevhyjji Dannazione! Ho perso di nuovo?! Dove sbaglio?!
+19wo0aqo0gcp1 Piccola peste...
+15clgyo2ifr1d Il mercoled~ec si brilla.
+1mrlp476k413q Mi sa che ci riuscirai davvero, ma che diamine?
+0xzhyzq49gqjr ...Va bene, ma non posso chiudere con una sconfitta. Mi sa che per ora resto cos~ec.
+3qwliz47mtz72 Non mi sono allenato abbastanza...
+2209tk271dggy Dove sono le montagne!?
+0nsvhkf8zc8f0 Non voglio catturare Pok~e9mon, voglio vincere pi~f9 lotte Pok~e9mon!
+0qz4ltym949zv Sei pi~f9 forte di quanto dicesse il Maestro Gardevoir...
+2ci8qzqvje08g Signor Neved... Non si arrabbi troppo, signore!
+025smgqmyp3jy Lo stile non mi salva dalla sconfitta, eh.
+0z9i1usqlk8yc Ops, stavolta ho combinato un bel pasticcio!
+3tvmqib2wo0zo Cos'~e8?
+0e2yeusocmfe7 P-Principessa?! Che cosa state facendo?!
+3ssq5br89rai7 Ce l'avevi un permesso per battermi ?!
+036f9bet3g2q9 Dobbiamo allenarci ancora un sacco!
+06tyi4p61p7da La mia Megapietra...
+238gd276ctg7j Voglio sentirmi di nuovo vivo.
+3ie0ny2fivjg5 No... Il nostro piano!
+1v4bxio1exems Che scoop!
+327hf66gr8bws Perch~e9 hai cos~ec tanta forza?
+3ckszztlrsltx Beh, non posso dire che non me l'aspettassi...
+31tqg3br44vlq Ryland?! I prossimi ordini, subito!
+3n7mi5rhymep7 Smettila di colpirti da solo!
+0w9m4nkisvhyd Il mio impero... La mia corruzione... Sta svanendo tutto? Dopo tutto questo? L'Interceptor... Zed?! Perch~e9? Perch~e9?!
+3ky1rgosjcj9n Che razza di accoglienza!
+0y61x7vmhz447 Il fallimento... Non ~e8 ammesso.
+263g075z7wy5j Uh. Beh, devo raccontarlo a mio fratello!
+1889e6s6143hs Ma perch~e9 mi fai questo?
+0vx2n05td981b La tua forza... ~c8 tutto ci~f2 che diceva la Strega della Fine, e anche di pi~f9...
+0hwhyqkcvrsdr Non arriverai mai in cima!
+1mocmxb4q1b6e Complimenti! Ti va un'altra lotta?
+04be6u4vukk33 Gli artigli sono affilati come sempre.
+2skkvmrfenutn C-Cosa? Volevo solo un taglio gratis!
+33o2ctbp1n4js ~c8 un osso duro... Abbiamo perso entrambi??
+0qwk15rud9hwa Dannazione! Che schifo!
+1rjzqt091g76a AUWGH! I miei sistemi non rispondono!
+2m0islgqcokvi C-Cosa? Non il mio Tuff-Puff! Tutto ma non lui...
+17zjz0wuwwo4p <char>EIZEN: Mi sono dissociato... 
+1huf9idvy3bh4 Tutto ~e8, tranne che un bel momento...
+091tjqcbvx41v Qui sto cercando di lavorare! Lasciami in pace!
+3no7347xy58mb Beh, questa ~e8...
+11dg4z5ju7ym0 ~c8 un sacco di lavoro. Davvero!
+3jhuobhzjc58l Che altro ti aspettavi?
+1ort8j2vjwjb6 Non ora! Sto guardando le mie dirette!
+0s9w7zsvui82m Le mie previsioni erano sbagliate?
+00mbi2y7xutea ~c8... Questa la mia fine?!
+2tjhy8p1ghh6k Che cos'~e8 questo? Perch~e9 lo fai?
+2nonos8t4vcdu Io non... Mi fermo... Fermo? Fermo...
+26jp8rtpqtm40 E poi voi due puzzate!
+0v6gqzsqsyrcx ~c8 una cosa... Da pazzi.
+2g93sqamo84mq Devo inventarmi trappole migliori...
+0rnmub51okpis ~c8... ~c8 inutile lottare contro di te...
+330cfgy2qtss6 E con questo ~e8 tutto... Sei in gamba.
+2tr0dux8gc435 Forse 8k? Hm... Prover~f2 qualcos'altro.
+1qi5kciouel5q Hrk... Che ostacolo...
+3evm7x6x1nkec Uffa... Eppure ce l'ho messa tutta!
+3fqizbiugw7pz La torre porta la sua responsabilit~e0...
+1q9n1l5lgl1kh Accidenti!! Ti decidi a comprare una scatola?!
+3v0rp7ksh3rws Quel che succede, succede. Sai com'~e8.
+0vmayhg6li4mx Io qui non ci volevo neanche venire.
+30278wnvlnima Non pu~f2 essere...
+1pzegawzecoif Ah... Ho perso. Che delusione.
+2u4tww03b4ytf Hihi-HuHu! Eravamo solo illusioni fin dall'inizio!
+210mwupvm8920 Che forza!
+0wz0flbgzf1jf Le mie ali... Si rifiutano di volare oltre...
+0lzcygi88k8hs Ah... Dolce liberazione.
+0738pnr1a3zm0 Il mio orgoglio di uomo ~e8 in frantumi!
+1j0pvtxprlka4 Cavolo, ma dai. Dovevo vincere io...
+1zjqwzm014kn2 No... Il mio avocato. Avvocato, scusa.
+17ps64tw0hf1l Perdere fa parte della vita di un Allenatore! Devo solo impegnarmi un po' di pi~f9.
+0kfzwdrobnjdo Ggh... Dovremmo collaborare per risolvere questa cosa!
+049sdj3qjhqzl Bladestarrrrrr!!!! ...Di nuovo.
+37bvj30ro7e5l Perch~e9 va sempre a finire cos~ec!
+3g66taa2vzk28 A forza di tenerti d'occhio abbiamo perso di vista la vittoria...
+2czybjaodw6tn ~c8 meglio cos~ec.
+0s02zr54rr3zz Louis, lascia perdere questa peste!!!
+0gwcsvpsdnl1h Ma le nostre Pok~e9 Ball? Che fine faranno?
+22086blg9p3r8 Beh, ho fatto del mio meglio. Scusa, Cassandra.
+0uws1ehnfjthf No... Non posso deludere Madame X!
+1y6iab1l183l0 Oh cielo... Le luci lampeggianti della lotta...
+3s1p7xp3jsyjt La mia forza non ~e8 bastata...?
+1of5vksveowza <char>BARTZ: Sig.na Madelis... Mi dispiace...
+1ooeqvnvaz7xx La magia... A che serve?
+3urcbzhxka1v2 Una lotta cos~ec gli sarebbe piaciuta un sacco.
+03uhupehekwxo Opsi dopsi...
+2p1tx9yokveaj PerCheSycitPARla?
+3jrqreetndxls Hai visto l'abisso? Ci~f2 che tutto divora? La Strega della Fine ~e8 misericordiosa...
+3d00hxbflc8ox Neanche la maledizione dello Xenpurgis pu~f2 fermarti?!
+105t60y94w9r5 A quanto pare ti ho giudicato male.
+2rq26qv0o2xky Rgh... Resto comunque uno splendore.
+1xwemox2vwd7b Beh, adesso faccio solo la figura dell'idiota.
+385hvs58ndoww Oh, andiamo, un po' di comprensione!
+0iczm0oi4vad9 Quando ho detto che ero in pausa, non parlavo delle mie vittorie.
+0htwztji8smlg Hhgh... Questa forza ~e8 semplicemente immensa!
+0wrq9um8edx5z Wow, niente male! Niente male davvero!
+3i4tmdggy10fz Bel lavoro.
+2u0scyli3imn4 OOOH!!! ADESSO L'HAI FATTA GROSSA!
+03mzw7kt5khu2 LA REGINA ? !
+3iaimgf8s6jr5 Non ci credo, ho perso... Non pu~f2 essere la fine?!
+2bmnw0b2qje5f Sei davvero in gamba!
+3jir06jt7yjao Ma se invece...
+098abjt7oi7uv Eh?! Ho perso?!
+03v1nrn1928qh Un momento... Questi due li ho gi~e0 visti...
+0azor93gi48yt Ah... Mi sa che va bene cos~ec.
+25jgzlzmqjkmz Mi ha rubato i soldi!
+3phri0r3x3xi5 UFFA, non doveva andare cos~ec!
+0fehqi7w62avk VOGLIO ESSERE FANTASTICA COME LEI.
+16jrywrw4bz4c MALFUNZIONAMENTO.
+01zytzckl0sno Squadra sbagliata, testone!
+2qms61qwpdary Maledizione... Maledizione!! Perch~e9?! Am###!!!
+2lcq66fp4bj6k Ho fatto di tutto per fermarti...
+3mi2a48h2hmch Questo potere...
+15bypwd36dfyb Lo Xenpurgis sta rovinando tutto!
+018owdloo3gdm <char>???: Sublime! Assolutamente sublime! Il nostro Maestro ne sar~e0 felicissimo!
+29frpc6qdachj Analisi completata!
+1b0w79q2gbsrw Ack! C'~e8 una prima volta anche per le sconfitte, immagino...
+0r7vzvx7z0p40 Iiih...
+1s5ueu91fac1n Ma la ragazza infrange il suo destino...
+0tttrv0bf2nd2 Non ti ~e8 piaciuta la mia esibizione?
+03hfye8t35pfz La Verit~e0 Ti Render~e0 Solo
+1n3lb99lwfxk4 Non... Non ho mai visto un Allenatore cos~ec forte...
+3blqta5e821wd Aspetta, ci siamo gi~e0 incontrati?
+3lal2jii9ws4l S~ec, s~ec. Ammira la gloria di... Aspetta.
+28l60jvbqeam0 Tipico.
+0s9hip3u74bf8 Pensavo che avrei avuto pi~f9 potere. . .
+3pja1pwdp55pd Non sono bastato.
+2ys9c05pbfl2g La nostra sauna dovrebbe essere il nostro baluardo di pace...
+2fpau8hkm03iv Eh?!
+1rfjayqdy8pwd ~c8 stato inutile. Non ho tempo per queste cose.
+2kbqarzvkpwni Mi hai battuto in una lotta? Ma io ti... Ma io ti!!!!!!!
+06vdvi1usvszz Com'~e8 possibile !
+3kst7ialuwjrh Dovrebbero insegnarti le buone maniere!
+2n7d9drqdbvo8 Non mi abbasseranno la paga per questo, vero? Diritti dei lavoratori!
+1w4a45n5i8wcy Elettrizzante!
+0ggdda1os2dva Che carino. Prima mi butti a terra e adesso ci derubi pure!
+0h8g4261obvxv Che forza! Quanta forza!
+38p0w1wpfpnqj Questa forza...!
+2gxl8lyhfmsx0 Non pu~f2 essere giusto...
+0p752tj4nymlv ...Interessante.
+2tdkcxbg2uzdw Va bene, me ne vado.
+0ff6vh233cb2g Credi di essere il massimo?
+0kmxxuh18xxr5 Sto studiando per l'esame della settimana prossima!
+3p5tg6k4ytq3b Forse ~e8 comunque ora di smettere di pescare...
+1m21yd2fls6u7 P-Principessa?! Da dove arrivano questi Pok~e9mon?!
+39x43nfnc9rz8 Ce l'hai fatta!
+0ihaapzi0clea S~ec, il lago ~e8 molto bello.
+2yt9vz10avtvc Eppure la giustizia della Strega ~e8 ancora pi~f9 forte.
+26dg2h04fsdxw Qui si mette male...
+30uo4jxfpvqdq Ottimo lavoro!
+33wyej03k6x8f Accidenti, spero che il mio capo non ci abbia visti lottare...
+18tmt41hw4z2a F-Faccio solo quello che mi ha detto il capo!
+3vsbicb3nfk9g Oh... Che diavolo?
+1v2zjdtukn5bf Per favore? E se dicessi per favore per favore?
+3fp48x2c3umi1 Io nOn ce la fAccio
+2tt6rcsddo276 Come ci sono finito in mezzo a tutto questo...
+36jmb9sh774ol Impossibile! Inconcepibile! Io non potevo perdere!
+1o7odmzbtlwl5 Se hai fatto tutta questa strada, allora...
+3oz6fpv99uijo D'ora in poi muoviti con cautela.
+0rs44oq98bja1 La risposta ~e8 tutta nell'Io.
+08lal9lbacf95 La verit~e0 ~e8 che questa era la mia prima lotta Pok~e9mon.
+22jcuj4xvd761 Lascia perdere...
+05ytjo02ebu37 Accidenti! Ho perso!
+2y1b00c05ubnx Non sono servito a niente...
+0hnbedlvqpx6a Dai, perch~e9 me l'hai dovuto rovinare!!
+18im35l1fhblo Allora ~e8 finita. Bella lotta!
+2et91qj6pw549 Sia lodata la EON Corp !
+135ccincl5r08 L'ho detto che non sono un Allenatore, no? Sto perdendo, ma... Mi diverto...
+3s7ewryyv2y8x <char>RAGAZZA INCAPPUCCIATA: No, basta cos~ec. Dopo questo non ne mando in campo altri.
+35yxoptopvfqm Uhm, che cosa si fa adesso...?
+0237ezp3jyh85 Forza, Saber. ~c8 la nostra prima lotta Pok~e9mon! Andiamo!
+16cj3ozuoekq7 Sai una cosa? Gi~e0 che ci siamo, ti insegno un trucco. Con i tasti {L} e {R} puoi esaminare i Pok~e9mon in campo! Provaci!
+276ag8nid630f La Regina ora ti riceve...
+222bg7uta8wq7 Non ho ancora versato una goccia di sudore!
+2vl00gpr0vaar M-Maria, stai andando benissimo! Sono cos~ec fiera di te!
+3is8a6jw4lup7 La fortuna del principiante finisce presto.
+10eg1dzompu31 Ti direi di seguire il mio esempio, ma questo non lo puoi imparare~7e!
+287n1ncym5vxm Questo... ~c8 davvero inaspettato.
+3c1mya2h4nc5s Oh? Ti difendi bene.
+0cuh3tzl71xvz Aspetta, aspetta, aspetta! Non pu~f2 essere vero, giusto?!
+TEXT
+	def self.code(text)
+		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')
+		((Zlib.crc32(bytes) << 32) | Zlib.crc32(bytes.reverse)).to_s(36).rjust(13, '0')
+	end
+
+	def self.table
+		@table ||= WORDS.each_line(chomp: true).to_h { |line| line.split(' ', 2) }
+	end
+
+	# ~e8 is a letter by its number (this file is ASCII); {L} and {R} are the
+	# buttons, by the name they have on this device.
+	def self.find(text)
+		return unless text.is_a?(String)
+		found = table[code(text)] or return
+		found = found.gsub(/~(?:u(\h{4})|(\h\h))/) { (Regexp.last_match(1) || Regexp.last_match(2)).hex.chr('UTF-8') }
+		found = found.gsub(/\{([LR])\}/) { RetrodexControls.label(Regexp.last_match(1)) }
+		found = MessageTypes.espandiGenere(found) if defined?(MessageTypes) && MessageTypes.respond_to?(:espandiGenere)
+		found
 	end
 end
 # <<< retrodex-rejuv
@@ -11158,12 +11743,20 @@ module RetrodexKeyTexts
 				next own.call(*args) if own
 				begin
 					before, now[inside] = now[inside], true
-					RetrodexKeyTexts.fix(super(*args))
+					text = super(*args)
+					text = RetrodexKeyTexts.extra.call(args.last, text) if RetrodexKeyTexts.extra
+					RetrodexKeyTexts.fix(text)
 				ensure
 					now[inside] = before
 				end
 			end
 		end
+	end
+
+	class << self
+		# What a game adds to its translation: called with the text looked for and
+		# the one found (the same when there is none).
+		attr_accessor :extra
 	end
 
 	def self.own(mod, name)

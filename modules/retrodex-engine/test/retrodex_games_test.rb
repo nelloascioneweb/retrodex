@@ -1487,6 +1487,66 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "two words", key.call("two  words")
   end
 
+  # Our sentences: found by the code of the original, after the patch's own.
+  def test_rejuv_words
+    words = RetrodexRejuvWords
+    table = words.table
+    assert_operator table.length, :>, 200
+    assert table.all? { |code, text| code =~ /\A[0-9a-z]{13}\z/ && !text.empty? }
+    assert_equal RetrodexRejuvWords::WORDS.lines.length, table.length, "a code twice"
+    assert_equal words.code("a made up line"), words.code("  a made\r\nup   line ")
+    refute_equal words.code("a made up line"), words.code("a made up lines")
+    words.instance_variable_set(:@table, { words.code("press it") => 'Premi {L}: ~e8 la \gg[prima|seconda].' })
+    assert_nil words.find("something else")
+    assert_nil words.find(nil)
+    label = RetrodexControls.label('L')
+    assert_equal "Premi #{label}: \u00e8 la \\gg[prima|seconda].", words.find("press it")
+    mt = Module.new do
+      def self.getFromHash(_type, key) key == "known" ? "della patch" : key end
+      def self.getFromMapHash(_type, key) key end
+    end
+    RetrodexKeyTexts.hook(mt)
+    RetrodexKeyTexts.extra = ->(key, text) { key == text ? words.find(key) || text : text }
+    words.instance_variable_set(:@table, { words.code("known") => 'nostra', words.code("new") => 'nostra' })
+    assert_equal "della patch", mt.getFromHash(0, "known")
+    assert_equal "nostra", mt.getFromHash(0, "new")
+    assert_equal "nostra", mt.getFromMapHash(0, "new")
+    assert_equal "other", mt.getFromHash(0, "other")
+  ensure
+    RetrodexKeyTexts.extra = nil
+    words.instance_variable_set(:@table, nil)
+  end
+
+  # Signs the game reads in a text must be whole in ours too.
+  def test_rejuv_words_signs
+    RetrodexRejuvWords.table.each_value do |text|
+      assert_equal text.count('['), text.scan(/\\gg\[[^\[\]]*\|[^\[\]]*\]/).length + text.scan(/\[/).length - text.scan('\\gg[').length, text
+      assert_empty text.scan(/\{(?!\d+\}|[LR]\})/), text
+      assert_empty text.scan(/~(?!\h\h|u\h{4})/), text
+    end
+  end
+
+  # Only a picture that we know, only in the language or with the buttons it is for.
+  def test_rejuv_pictures
+    art = RetrodexRejuvArt
+    assert_equal art::DRAW.keys.sort, art::LOOK.keys.sort
+    assert art::LOOK.values.all? { |v| v =~ /\A\h{192}\z/ }
+    ['Graphics/Pictures/Difficulty_2', 'graphics\\pictures\\battle/battleCommandButtons.png'].each { |f| assert_match art::PICTURES, f }
+    ['Graphics/Pictures/Difficulty_20', 'Graphics/Pictures/NEW UI/battleCommandButtons'].each { |f| refute_match art::PICTURES, f }
+    picture = Class.new do
+      attr_accessor :bright
+      def width; 512 end
+      def height; 384 end
+      def get_pixel(_x, _y) Color.new(bright, bright, bright) end
+    end.new
+    picture.bright = 80
+    assert_equal '5' * 192, art.look(picture)
+    refute art.known?(picture, 'difficulty_1')
+    letters = art::LETTERS
+    art::COMMANDS.each_value { |word, _| word.each_char { |c| assert letters[c], c } }
+    assert letters.values.all? { |rows| rows.length == 8 && rows.map(&:length).uniq.length == 1 }
+  end
+
   # A quest title is one line: thin letters (8 wide here, 12 the bold), then smaller.
   def test_rejuv_quest_title_in_one_line
     Object.define_method(:getFormattedText) do |bitmap, _x, _y, _w, _h, text, _line|
