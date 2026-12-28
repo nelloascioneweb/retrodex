@@ -3,8 +3,6 @@ package io.github.nelloascioneweb.retrodex.engine;
 import android.content.Context;
 import android.util.Log;
 
-import com.mkxpz.MainActivity;
-
 import org.json.JSONObject;
 
 import java.io.File;
@@ -25,10 +23,11 @@ public final class GameSaves {
                 Log.w("Retrodex", "Could not read " + file, e);
             }
         }
+        String name = InstalledGames.saveFolders(context).of(game);
         return new CloudSaves(
             game,
-            MainActivity.saveDirFor(context, game.getAbsolutePath()),
-            new File(new File(context.getFilesDir(), "save-backups"), game.getName()),
+            new File(new File(context.getFilesDir(), "saves"), name),
+            new File(new File(context.getFilesDir(), "save-backups"), name),
             Handheld.INSTANCE.isRomSystem(meta.optString("system", null)),
             Math.max(meta.optLong("importedAt", 0), meta.optLong("patchedAt", 0)));
     }

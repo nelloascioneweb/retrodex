@@ -41,7 +41,8 @@ async function trial(kind, order, count, open) {
   // A new place for A: up and towards the middle, with a finger. Upright, the
   // letters must go all the way over L and R to have the room to grow.
   const a = home.A;
-  const to = [a.x - 0.6 * unit, a.y - (kind === 'ds-portrait' ? 4.8 : 1.1) * unit];
+  // In a GBA game the quick load button stands above A: less far up, to leave A the room to grow.
+  const to = [a.x - 0.6 * unit, a.y - (kind === 'ds-portrait' ? 4.8 : kind === 'gba' ? 0.7 : 1.1) * unit];
   const drop = await drag([a.x, a.y], to);
   await drop(`${kind}-dragging`);
   await tap(words.pad_bigger);
@@ -69,6 +70,8 @@ async function trial(kind, order, count, open) {
   shot(`${kind}-playing`);
   return { home, now };
 }
+/** The two buttons of the quick state mirror each other, as L and R do. */
+const mirrored = (b, how) => check(near(b.SAVE.y, b.LOAD.y, 2) && near(b.SAVE.w, b.LOAD.w, 2) && near(b.SAVE.x + b.LOAD.x, b.L.x + b.R.x, 3), `${how}: save and load mirror each other`);
 const press = async (b, name) => {
   sh(`input motionevent DOWN ${Math.round(b.x)} ${Math.round(b.y)}`);
   await wait(1200);
@@ -103,15 +106,56 @@ async function faster(kind, b, measure) {
   // the console's speed: what counts is that the game runs more at 3x than at 2x.
   if (measure) check(said[1][1] > said[0][1] * 1.1, '3x is faster than 2x');
 }
+/**
+ * The quick state: four touches of its save button keep the last three, the load
+ * button keeps the moment before it, and the menu (from its own button) undoes it.
+ */
+async function quick(kind, b) {
+  const files = () =>
+    sh(`find ${FILES}/saves -name 'rapid-*.state' -o -name 'before-load.state'`).trim().split('\n').filter(Boolean).map((f) => f.split('/').pop()).sort().join();
+  const touch = async (k) => {
+    sh(`input tap ${Math.round(k.x)} ${Math.round(k.y)}`);
+    await wait(3000);
+  };
+  check(files() === '', 'no quick state before the first touch');
+  await touch(b.LOAD);
+  check(files() === '', 'the load button does nothing without a quick state');
+  for (let i = 0; i < 4; i++) await touch(b.SAVE);
+  shot(`${kind}-quick-saved`);
+  check(files() === 'rapid-1.state,rapid-2.state,rapid-3.state', 'four saves keep the last three');
+  await touch(b.LOAD);
+  shot(`${kind}-quick-loaded`);
+  check(files() === 'before-load.state,rapid-1.state,rapid-2.state,rapid-3.state', 'a load keeps the moment before it');
+
+  await touch(b.MENU);
+  shot(`${kind}-menu`);
+  const list = screen().map(([t]) => t);
+  check(list.includes(words.emu_continue) && list.includes(words.emu_undo_load), 'the menu button opens the menu, with the undo');
+  await tap(words.emu_load_state);
+  await wait(1500);
+  shot(`${kind}-quick-list`);
+  const names = screen().map(([t]) => t);
+  check(names.includes(words.emu_slot_quick) && [1, 2].every((n) => names.includes(words.emu_slot_quick_before.replace('%1$d', n))), 'the three quick states are in the list');
+  await back();
+  if (screen().some(([t]) => t === words.emu_continue)) await tap(words.emu_continue);
+  await menu(words.emu_undo_load);
+  await wait(3000);
+  shot(`${kind}-undone`);
+  await touch(b.MENU);
+  check(!screen().some(([t]) => t === words.emu_undo_load), 'the undo is used once');
+  await back();
+  await menu(words.emu_quick_keys_on);
+  await wait(1500);
+}
 const kill = async () => {
   sh(`am force-stop ${APP}`);
   await wait(2500);
 };
 
 const RPG = ['+', 'A', 'B', 'X', 'Y', 'L', 'R', 'SELECT', 'START', 'SPEED'];
-const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED'];
-const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED'];
-const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
+const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
+const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
+const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', 'MENU', 'SAVE', 'LOAD', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
 
 let failed;
 try {
@@ -166,9 +210,14 @@ try {
   await kill();
 
   // ------------------------------------------------------------------ GBA
-  t = await trial('gba', GBA, 8, rom('PadGba', 'game.gba', 'gba'));
+  t = await trial('gba', GBA, 11, rom('PadGba', 'game.gba', 'gba'));
+  mirrored(t.home, 'gba');
   await faster('gba', t.now.SPEED, true);
-  await restore('gba', GBA, 8, t.home);
+  await quick('gba', t.now);
+  await settled(GBA, 9);
+  await menu(words.emu_quick_keys_off);
+  await settled(GBA, 11);
+  await restore('gba', GBA, 11, t.home);
   await kill();
 
   // ------------------------------------------------------------------- DS
@@ -177,11 +226,13 @@ try {
     await wait(4000);
   };
   await turn(0);
-  t = await trial('ds-portrait', DS_UP, 10, rom('PadDs', 'game.nds', 'nds'));
+  t = await trial('ds-portrait', DS_UP, 13, rom('PadDs', 'game.nds', 'nds'));
+  mirrored(t.home, 'ds-portrait');
   await press(t.now.A, 'ds-portrait-press');
   // This computer imitates an ARM phone, without the JIT: how fast a DS game goes here says nothing.
   await faster('ds-portrait', t.now.SPEED, false);
-  const side = await trial('ds-landscape', DS_SIDE, 11, () => turn(1));
+  const side = await trial('ds-landscape', DS_SIDE, 14, () => turn(1));
+  mirrored(side.home, 'ds-landscape');
   await press(side.now.A, 'ds-landscape-press');
 
   // Turned with the page open: each way up keeps what was moved, and one "Save" saves both.
@@ -193,7 +244,8 @@ try {
   await turn(0);
   await find(words.pad_save);
   shot('ds-turned-page');
-  hold = await drag([t.now.L.x, t.now.L.y], [t.now.L.x + 90, t.now.L.y + 5]);
+  // Upwards: at its right stands the quick save button.
+  hold = await drag([t.now.L.x, t.now.L.y], [t.now.L.x + 5, t.now.L.y - 90]);
   await hold();
   await back();
   await find(words.pad_save_ask);
@@ -202,10 +254,10 @@ try {
   await wait(1500);
   console.log('saved:', saved('ds-portrait'), '/', saved('ds-landscape'));
   check(/(^|;)L:/.test(saved('ds-portrait')) && /(^|;)B:/.test(saved('ds-landscape')), 'both ways up are saved');
-  await restore('ds-portrait', DS_UP, 10, t.home);
+  await restore('ds-portrait', DS_UP, 13, t.home);
   check(saved('ds-landscape') !== '', 'the other way up keeps its buttons');
   await turn(1);
-  await restore('ds-landscape', DS_SIDE, 11, side.home);
+  await restore('ds-landscape', DS_SIDE, 14, side.home);
 
   // A less wide screen: the swap button must not go under SELECT.
   await kill();
@@ -214,14 +266,15 @@ try {
   await rom('PadDs', 'game.nds', 'nds')();
   await turn(0);
   await turn(1);
-  const short = await settled(DS_SIDE, 11);
+  const short = await settled(DS_SIDE, 14);
+  mirrored(short, 'ds-landscape 16:9');
   shot('ds-landscape-16-9');
   check(short.SWAP.y - short.SWAP.h / 2 >= short.SELECT.y + short.SELECT.h / 2, 'on a 16:9 screen nothing is over SELECT');
   await turn(0);
   sh('wm size 1600x2560; wm density 320');
   await wait(4000);
   await turn(1);
-  await settled(DS_SIDE, 11);
+  mirrored(await settled(DS_SIDE, 14), 'ds-landscape tablet');
   shot('ds-landscape-tablet');
   sh('wm size reset; wm density reset');
   console.log('The buttons can be moved in every type of game.');

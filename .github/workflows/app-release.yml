@@ -38,6 +38,10 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           tail -n +2 docs/release.md | sed '/./,$!d' > /tmp/notes.md
           grep -q '^- ' /tmp/notes.md
+      # A correction that is on the phones and not in this code would be taken
+      # away by the new version.
+      - name: Every correction sent over the air is in this code
+        run: scripts/ota-in-main.sh HEAD
       # The app downloads it for the games that have MIDI music and no sounds.
       # A pre-release, never the "latest" one, where the app looks for updates.
       - name: Spare sound bank

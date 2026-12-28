@@ -3,7 +3,8 @@
 # player does) with a small and a big iPhone and an iPad, on every iOS version
 # of this Mac.
 #   engine/ios/test/add/run.sh <Retrodex.app> <folder for the pictures>
-# Only "Add game" and typing a name in a game, unless ADD_ALL=1: the other pages take much longer.
+# Only "Add game", typing a name in a game and playing with the phone upright,
+# unless ADD_ALL=1: the other pages take much longer.
 # ADD_ONLY="iPhone SE" tries just the devices with that in their name.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +12,9 @@ SRC=$(cd "$1" && pwd)
 mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
-TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard)
+TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard
+  -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9Fast -only-testing:AddGameTests/AddGameTests/test9PadSetup
+  -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
@@ -19,6 +22,10 @@ mkdir -p "$WORK/patch/Data" && echo "a translation" > "$WORK/patch/Data/patch-te
 (cd "$WORK" && zip -qr AddGame.zip AddGame && cd patch && zip -qr ../Patch.zip Data)
 ruby "$HERE/touch_game.rb" "$WORK/TouchTest" && (cd "$WORK" && zip -qr TouchTest.zip TouchTest)
 ruby "$HERE/touch_game.rb" "$WORK/TypeTest" type && (cd "$WORK" && zip -qr TypeTest.zip TypeTest)
+# The same two for the phone upright, with saves of their own.
+ruby "$HERE/touch_game.rb" "$WORK/UprightTouch" touch "Upright Touch" && (cd "$WORK" && zip -qr UprightTouch.zip UprightTouch)
+ruby "$HERE/touch_game.rb" "$WORK/UprightType" type "Upright Type" && (cd "$WORK" && zip -qr UprightType.zip UprightType)
+ruby "$HERE/touch_game.rb" "$WORK/FastTest" fast && (cd "$WORK" && zip -qr FastTest.zip FastTest)
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/build" ARCHS=arm64 > "$OUT/build.log" 2>&1 ||
@@ -33,6 +40,7 @@ xcrun simctl list runtimes
 for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts JSON.parse(STDIN.read)["runtimes"].select{|r| r["platform"]=="iOS"}.group_by{|r| r["version"].to_i}.values.map{|v| v.max_by{|r| Gem::Version.new(r["version"])}["identifier"]}'); do
   for TYPE in "iPhone SE (3rd generation)" "iPhone 16 Pro Max" "iPad (10th generation)"; do
     [[ $TYPE == *"${ADD_ONLY:-}"* ]] || continue
+    TRIED=1
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
@@ -43,7 +51,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
-    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$DATA/tmp/"
+    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$DATA/tmp/"
     # The first start on a new simulator can take longer than the test waits.
     xcrun simctl launch "$DEVICE" $ID >/dev/null; sleep 20; xcrun simctl terminate "$DEVICE" $ID
     # What the Files app shows as "On My iPhone".
@@ -55,6 +63,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
+    TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
     CODE=$?
@@ -73,7 +82,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
         r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
-    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-pad.png "$OUT/$NAME"-speed*.png; do
+    for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-pad.png "$OUT/$NAME"-speed*.png "$OUT/$NAME"-upright*.png; do
       [ -f "$P" ] || continue
       sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
         echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
@@ -82,19 +91,30 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     N=$(find "$GAMES" -name Game.ini | wc -l | tr -d ' '); P=$(find "$GAMES" -name patch-test.txt | wc -l | tr -d ' ')
     echo "$NAME: $N games, $P with the patch"
     [ $CODE -eq 0 ] && [ "$N" -ge 1 ] && [ "$P" -eq 1 ] || { echo "::error::$NAME: a test failed or the game was not added"; FAILED=1; }
-    TYPED=$(find "$DATA/Library/Application Support/retrodex/saves" -name typed.txt -exec cat {} + 2>/dev/null)
+    SAVES="$DATA/Library/Application Support/retrodex/saves"
+    said() { find "$SAVES" -path "*/$1/*" -name "$2" -exec cat {} + 2>/dev/null; } # game folder, file -> what the game wrote
+    TYPED=$(said TypeTest typed.txt)
     echo "$NAME: typed in the game: '$TYPED'"
     [ "$TYPED" = "ciao ciao ciao " ] || { echo "::error::$NAME: typing a name in a game does not work"; FAILED=1; }
-    if [ "${ADD_ALL:-}" = 1 ]; then
-      KEYS=$(find "$DATA/Library/Application Support/retrodex/saves" -name touches.txt -exec cat {} + | sort -u | tr '\n' ' ')
-      echo "$NAME: keys the game got: $KEYS"
-      # X and START send the same key.
-      [ "$KEYS" = "A C D DOWN LEFT Q RIGHT UP W X Z " ] || { echo "::error::$NAME: some buttons do not reach the game"; FAILED=1; }
-      SPEEDS=$(find "$DATA/Library/Application Support/retrodex/saves" -name speeds.txt -exec cat {} + | tr '\n' ' ')
-      echo "$NAME: speeds: $SPEEDS"
-      [ "$SPEEDS" = "1x 2x 3x 1x " ] || { echo "::error::$NAME: the speed button does not go 2x, 3x, 1x"; FAILED=1; }
-    fi
+    FAST=$(said FastTest fast.txt)
+    echo "$NAME: words typed fast: $(echo "$FAST" | grep -cx caprioletasdorata) of 12 right"
+    [ "$(echo "$FAST" | grep -cx caprioletasdorata)" = 12 ] || {
+      echo "::error::$NAME: letters are lost while typing fast"; FAILED=1; echo "$FAST"
+      xcrun simctl spawn "$DEVICE" log show --last 20m --style compact --predicate 'eventMessage CONTAINS "[Retrodex] typing"' 2>/dev/null | grep -o "typing .*"; }
+    TYPED=$(said UprightType typed.txt)
+    echo "$NAME: typed in the game, upright: '$TYPED'"
+    [ "$TYPED" = "ciao ciao ciao " ] || { echo "::error::$NAME: typing a name in a game played upright does not work"; FAILED=1; }
+    # X and START send the same key.
+    for GAME in UprightTouch $([ "${ADD_ALL:-}" = 1 ] && echo TouchTest); do
+      KEYS=$(said $GAME touches.txt | sort -u | tr '\n' ' ')
+      echo "$NAME: keys $GAME got: $KEYS"
+      [ "$KEYS" = "A C D DOWN LEFT Q RIGHT UP W X Z " ] || { echo "::error::$NAME: some buttons do not reach $GAME"; FAILED=1; }
+      SPEEDS=$(said $GAME speeds.txt | tr '\n' ' ')
+      echo "$NAME: speeds of $GAME: $SPEEDS"
+      [ "$SPEEDS" = "1x 2x 3x 1x " ] || { echo "::error::$NAME: the speed button does not go 2x, 3x, 1x in $GAME"; FAILED=1; }
+    done
     xcrun simctl delete "$DEVICE"
   done
 done
+[ -n "${TRIED:-}" ] || { echo "::error::no device has \"${ADD_ONLY:-}\" in its name"; exit 1; }
 [ -z "$FAILED" ]

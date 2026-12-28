@@ -13,12 +13,14 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.view.View;
 import android.view.KeyEvent;
+import android.view.PixelCopy;
 import android.view.MotionEvent;
 import android.view.ViewGroup.LayoutParams;
 import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.Toast;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -34,6 +36,7 @@ import android.util.Log;
 import android.util.TypedValue;
 import java.util.Locale;
 import io.github.nelloascioneweb.retrodex.engine.GameSaves;
+import io.github.nelloascioneweb.retrodex.engine.InstalledGames;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.File;
@@ -45,6 +48,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.libsdl.app.SDLActivity;
+import com.mkxpz.gamepad.DsScreens;
 import com.mkxpz.gamepad.Gamepad;
 import com.mkxpz.gamepad.GamepadConfig;
 import com.mkxpz.gamepad.PadEditor;
@@ -70,6 +74,8 @@ public class MainActivity extends SDLActivity
 
     /** Intent extra (String) with the absolute path of the game folder. */
     public static final String EXTRA_GAME_PATH = "gamePath";
+    /** Intent extra (boolean): the player chose to hold the phone upright (Settings, "Games screen"). */
+    public static final String EXTRA_UPRIGHT = "upright";
 
     private static final String PREFS_NAME = "mkxpz_prefs";
     private static final String PREFS_GAME_PATH = "game_path";
@@ -97,6 +103,12 @@ public class MainActivity extends SDLActivity
     private boolean mGamepadInvisible = false;
     // Open while the player moves the on-screen buttons.
     private PadEditor mPadEditor;
+
+    // Retrodex: the phone upright. The picture of the game then has a place of
+    // its own above the buttons, which the player can move (DsScreens).
+    private boolean mUpright = false;
+    /** Height of the game's picture for one of width, as the preload says it (RetrodexShape). */
+    private double mShape = 0.75;
 
     // Slide-out launcher menu
     private SideMenu mSideMenu;
@@ -169,6 +181,10 @@ public class MainActivity extends SDLActivity
     @Override
     protected void onCreate(Bundle savedInstanceState)
     {
+        // Before the window exists: it opens the way it stays.
+        mUpright = getIntent() != null && getIntent().getBooleanExtra(EXTRA_UPRIGHT, false);
+        if (mUpright)
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         super.onCreate(savedInstanceState);
         ErrorReports.captureStderr(this);
 
@@ -209,12 +225,19 @@ public class MainActivity extends SDLActivity
         // Setup in-screen gamepad
         mGamepadInvisible = (isAndroidTV() || isChromebook());
         GamepadConfig gpadConfig = new GamepadConfig();
-        mGamepad.init(gpadConfig, mGamepadInvisible);
+        mGamepad.init(gpadConfig, mGamepadInvisible, mUpright);
         mGamepad.setOnKeyDownListener(SDLActivity::onNativeKeyDown);
         mGamepad.setOnKeyUpListener(SDLActivity::onNativeKeyUp);
 
         if (mLayout != null) {
             mGamepad.attachTo(this, mLayout);
+            if (mUpright) {
+                // Without a surface until its place is known: SDL makes its window
+                // on the first one, and a change of size in that moment was lost
+                // (the game drawn for the whole screen, and cut).
+                mSurface.setVisibility(View.INVISIBLE);
+                mLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.post(this::placePicture));
+            }
         }
 
         mMainHandler.post(mReadSpeed);
@@ -277,8 +300,13 @@ public class MainActivity extends SDLActivity
         mSideMenu.setPadListener(new SideMenu.PadListener() {
             @Override public void onMoveButtons() { openPadEditor(); }
             @Override public void onRestoreButtons() { askRestoreButtons(); }
-            @Override public boolean canRestore() { return new PadStore(MainActivity.this).isChanged(PadStore.RPG); }
+            @Override public boolean canRestore()
+            {
+                PadStore store = new PadStore(MainActivity.this);
+                return store.isChanged(mGamepad.kind()) || (mUpright && store.isChanged(PadStore.screens(mGamepad.kind())));
+            }
         });
+        mSideMenu.setPadTitles(mUpright);
 
         // Briefly hint at the grab handle on first launch.
         mSideMenu.revealHandle();
@@ -300,8 +328,10 @@ public class MainActivity extends SDLActivity
             if (isFinishing())
                 return;
             // While the buttons are being moved the editor has its own picture of them.
-            if (mPadEditor == null)
+            if (mPadEditor == null) {
                 mGamepad.setSpeed(engineEnv("RETRODEX_SPEED"));
+                readShape();
+            }
             mMainHandler.postDelayed(this, 200);
         }
     };
@@ -327,6 +357,98 @@ public class MainActivity extends SDLActivity
         mMainHandler.postDelayed(() -> onNativeKeyUp(KeyEvent.KEYCODE_F1), 100);
     }
 
+    // ------------------------------------------------- the phone upright
+
+    /** SDL asks for the way its window is shaped (wide): the player's choice stays. */
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint)
+    {
+        if (mUpright)
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        else
+            super.setOrientationBis(w, h, resizable, hint);
+    }
+
+    /** Upright the picture is wider than high in a phone higher than wide. */
+    @Override
+    protected boolean surfaceHasOwnShape() { return mUpright; }
+
+    /** The size the game draws at, "512x384", once the preload has said it. */
+    private void readShape()
+    {
+        if (!mUpright)
+            return;
+        String size = engineEnv("RETRODEX_SIZE");
+        int x = size == null ? -1 : size.indexOf('x');
+        if (x <= 0)
+            return;
+        try {
+            double w = Integer.parseInt(size.substring(0, x)), h = Integer.parseInt(size.substring(x + 1));
+            // Not what no game is: a broken answer would hide the picture.
+            if (w < 160 || h < 120 || h / w < 0.3 || h / w > 2 || Math.abs(h / w - mShape) < 0.001)
+                return;
+            mShape = h / w;
+            placePicture();
+        } catch (NumberFormatException e) {
+            // as before
+        }
+    }
+
+    /** Height of the camera at the top of the screen, 0 without one. */
+    private int cameraBottom()
+    {
+        if (Build.VERSION.SDK_INT < 28 || mLayout.getRootWindowInsets() == null || mLayout.getRootWindowInsets().getDisplayCutout() == null)
+            return 0;
+        return mLayout.getRootWindowInsets().getDisplayCutout().getSafeInsetTop();
+    }
+
+    /** The picture where the app puts it on this screen; null before the first layout. */
+    private DsScreens pictureHome()
+    {
+        int w = mLayout.getWidth(), h = mLayout.getHeight();
+        return w > 0 && h > 0 ? DsScreens.upright(w, h, cameraBottom(), mShape) : null;
+    }
+
+    /** Puts the picture of the game where the app has it upright, or where the player moved it. */
+    private void placePicture()
+    {
+        DsScreens at = mUpright && mSurface != null ? pictureHome() : null;
+        if (at == null)
+            return;
+        at.load(new PadStore(this).load(PadStore.screens(mGamepad.kind())));
+        DsScreens.Rect r = at.get(DsScreens.UPPER);
+        RelativeLayout.LayoutParams now = (RelativeLayout.LayoutParams) mSurface.getLayoutParams();
+        int w = (int) Math.round(r.w), h = (int) Math.round(r.h()), x = (int) Math.round(r.x), y = (int) Math.round(r.y);
+        if (now.width != w || now.height != h || now.leftMargin != x || now.topMargin != y) {
+            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(w, h);
+            lp.leftMargin = x;
+            lp.topMargin = y;
+            mSurface.setLayoutParams(lp);
+        }
+        // Shown only once laid out there: the surface is made at once, with the size
+        // the view has in that moment. That layout calls this method again.
+        if (mSurface.getVisibility() != View.VISIBLE && !mSurface.isLayoutRequested()) {
+            mSurface.setVisibility(View.VISIBLE);
+            mSurface.requestFocus();
+        }
+    }
+
+    /** What the game shows now, for the page where the player moves it. */
+    private void takePicture(PadEditor editor)
+    {
+        if (Build.VERSION.SDK_INT < 24 || mSurface.getWidth() <= 0 || mSurface.getHeight() <= 0)
+            return;
+        try {
+            Bitmap picture = Bitmap.createBitmap(mSurface.getWidth(), mSurface.getHeight(), Bitmap.Config.ARGB_8888);
+            PixelCopy.request(mSurface, picture, result -> {
+                if (result == PixelCopy.SUCCESS && mPadEditor == editor)
+                    editor.setPicture(picture);
+            }, mMainHandler);
+        } catch (IllegalArgumentException | OutOfMemoryError e) {
+            Log.w(TAG, "No picture of the game for the layout page: " + e);
+        }
+    }
+
     private void openPadEditor()
     {
         if (mPadEditor != null || mGamepad.homeLayout() == null)
@@ -339,21 +461,29 @@ public class MainActivity extends SDLActivity
             mGamepad.update();
             mGamepad.showView();
             mGamepadInvisible = false;
+            placePicture();
         });
         mLayout.addView(mPadEditor, new RelativeLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        mPadEditor.show(PadStore.RPG, mGamepad.homeLayout(), null);
         // Another screen size (a foldable phone): the same buttons on the new one.
-        mGamepad.setOnHomeChanged(() -> mPadEditor.show(PadStore.RPG, mGamepad.homeLayout(), null));
+        Runnable show = () -> mPadEditor.show(mGamepad.kind(), mGamepad.homeLayout(), mUpright ? pictureHome() : null);
+        show.run();
+        mGamepad.setOnHomeChanged(show);
+        if (mUpright)
+            takePicture(mPadEditor);
     }
 
     private void askRestoreButtons()
     {
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(R.string.pad_restore_ask)
+            .setTitle(mUpright ? R.string.pad_screen_restore_ask : R.string.pad_restore_ask)
             .setPositiveButton(R.string.pad_restore, (d, w) -> {
-                new PadStore(this).save(PadStore.RPG, "");
+                PadStore store = new PadStore(this);
+                store.save(mGamepad.kind(), "");
+                if (mUpright)
+                    store.save(PadStore.screens(mGamepad.kind()), "");
                 mGamepad.update();
-                Toast.makeText(this, R.string.pad_restored, Toast.LENGTH_SHORT).show();
+                placePicture();
+                Toast.makeText(this, mUpright ? R.string.pad_screen_all_restored : R.string.pad_restored, Toast.LENGTH_SHORT).show();
             })
             .setNegativeButton(R.string.emu_cancel, null)
             .show();
@@ -782,13 +912,15 @@ public class MainActivity extends SDLActivity
     }
 
     /**
-     * Retrodex: each game keeps its saves in files/saves/<game folder name>/
-     * (the engine's System.data_directory). Without this every game would
-     * share the app's files folder and overwrite the others' saves.
+     * Retrodex: each game keeps its saves in a folder of its own inside
+     * files/saves/ (the engine's System.data_directory), see SaveFolders.
+     * Without this every game would share the app's files folder and
+     * overwrite the others' saves.
      */
     public static File saveDirFor(Context context, String gamePath)
     {
-        return new File(new File(context.getFilesDir(), "saves"), new File(gamePath).getName());
+        return new File(new File(context.getFilesDir(), "saves"),
+            InstalledGames.saveFolders(context).of(new File(gamePath)));
     }
 
     /**
@@ -797,8 +929,10 @@ public class MainActivity extends SDLActivity
      */
     private void installSaveDir()
     {
+        // Outside the try: with no folder of its own the game would start from
+        // zero and save elsewhere. Better that it does not start.
+        File saves = saveDirFor(this, GAME_PATH);
         try {
-            File saves = saveDirFor(this, GAME_PATH);
             if (!saves.isDirectory()) {
                 if (!saves.mkdirs())
                     throw new IOException("cannot create " + saves);

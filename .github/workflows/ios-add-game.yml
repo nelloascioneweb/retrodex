@@ -61,8 +61,11 @@ jobs:
           # Or this branch's own, when ios-check.yml has built one: for a change to the native
           # part, run this again once that build is done.
           ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-simulator-app&per_page=100" \
-            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0].id")
+            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0] | \"\(.id) \(.workflow_run.head_branch) \(.workflow_run.head_sha)\"")
+          read -r ID FROM BUILT <<< "$ID"
           [ "$ID" != null ] || { echo "::error::run ios-check.yml on main first"; exit 1; }
+          # An app built before a native part it needs hides what the tests look for.
+          echo "::notice::the native part is the one of $FROM, commit ${BUILT:0:7}"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > app.zip
           unzip -q app.zip && mv Retrodex.app.tar.gz js/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -73,6 +76,12 @@ jobs:
   simulator:
     needs: javascript
     runs-on: macos-15
+    # One Mac for each device: all of them one after another take longer than
+    # the limit, so that the check could never pass.
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(inputs.only && format('[{0}]', toJSON(inputs.only)) || '["iPhone SE", "iPhone 16", "iPad"]') }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -91,11 +100,11 @@ jobs:
       - name: Import, menus, Settings, buttons of a game
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
-          ADD_ONLY: ${{ inputs.only }}
+          ADD_ONLY: ${{ matrix.device }}
         run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ios-add-game-pictures
+          name: ios-add-game-pictures ${{ matrix.device }}
           path: pictures
           if-no-files-found: ignore

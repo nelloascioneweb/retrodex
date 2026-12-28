@@ -6,6 +6,11 @@ name: iOS simulator check
 
 on:
   workflow_dispatch:
+    inputs:
+      app_run:
+        description: "Run of this workflow whose app to use, instead of building one (only the tests changed)"
+        required: false
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -24,6 +29,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # the app of another run (input app_run)
 
 concurrency:
   group: ios-check-${{ github.ref }}
@@ -57,6 +63,7 @@ jobs:
             engine/ios/test/handheld/ds/flash-bank.gba
 
   build:
+    if: ${{ !inputs.app_run }}
     # Expo SDK 58 needs a Swift newer than the one in Xcode 26.3 (macos-15).
     # Intel: a machine is free much sooner than with an Apple chip, which only
     # the simulator needs. The app is built for Apple chips all the same.
@@ -103,7 +110,7 @@ jobs:
 
   simulator:
     needs: [ds-rom, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run) }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -111,6 +118,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ios-simulator-app
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Unpack the app
         run: |
           mkdir -p ios/build/Build/Products/Release-iphonesimulator
@@ -145,6 +154,7 @@ jobs:
           LOGPID=$!
           SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/TestGame.zip|$DATA/tmp/DosGame.zip" \
           SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
+          SIMCTL_CHILD_MallocScribble=1 SIMCTL_CHILD_MallocPreScribble=1 \
             xcrun simctl launch --stdout="$PWD/shots/engine-stdout.txt" --stderr="$PWD/shots/engine-stderr.txt" \
             "$DEVICE" io.github.nelloascioneweb.retrodex
           for i in $(seq -w 1 20); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/test-$i.png" >/dev/null 2>&1 || true; done
@@ -153,10 +163,16 @@ jobs:
           echo "--- import lines"; grep -h "import ok\|import failed" shots/engine-stdout.txt app.log 2>/dev/null | head || true; cat "$GAMES/TestGame/TestGame/retrodex.json" 2>/dev/null || true; echo
           echo "--- result"; cat "$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt" || echo "no result file"
           cp "$DATA/Library/Application Support/retrodex/saves/TestGame/"* shots/ 2>/dev/null || true
+          # Both starts must have sockets: Ruby sets the extension up only once.
+          if [ "$(grep -c '^socket ok' "$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt")" != 2 ]; then echo "::error::no sockets in both runs of the test game"; FAILED=1; fi
           echo "--- engine stdout"; tail -100 shots/engine-stdout.txt || true
           # The test game starts twice in the same Ruby: neither start may end
           # in an engine error dialog (saved as an error report).
           if grep -h "error report saved" shots/engine-stdout.txt; then echo "::error::the test game stopped with an error"; FAILED=1; fi
+          # Both starts must get to the end (freed memory is scribbled over, so
+          # using something of the first game in the second closes the app).
+          [ "$(grep -c '^frames ' "$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt")" -ge 2 ] || {
+            echo "::error::the game did not get to the end twice in the same app"; FAILED=1; }
           echo "--- engine stderr"; tail -100 shots/engine-stderr.txt || true
           echo "--- app log (filtered)"
           grep -vE "\((CoreFoundation|AudioToolbox|AudioToolboxCore|libEmbeddedSystemAUs.dylib|CoreAudio|caulk|UIKitCore|FrontBoardServices|RunningBoardServices|BaseBoard|CFNetwork|libsystem_info.dylib|Network|CoreMotion|GameController)\)" app.log | tail -150 || true
@@ -207,10 +223,10 @@ jobs:
             xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
             SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/$ROM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
             SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=8 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=12 \
-            SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=18 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=32 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
+            SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=18 SIMCTL_CHILD_RETRODEX_TEST_EMU_QUICK=24 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=46 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
               xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-$NAME.txt" --stderr="$PWD/shots/emu-$NAME-err.txt" \
               "$DEVICE" io.github.nelloascioneweb.retrodex
-            for i in $(seq -w 1 26); do sleep 3; xcrun simctl io "$DEVICE" screenshot "shots/emu-$NAME-$i.png" >/dev/null 2>&1 || true; done
+            for i in $(seq -w 1 36); do sleep 3; xcrun simctl io "$DEVICE" screenshot "shots/emu-$NAME-$i.png" >/dev/null 2>&1 || true; done
             echo "--- $ROM"; cat "shots/emu-$NAME.txt" || true; tail -30 "shots/emu-$NAME-err.txt" || true
           done
           GAMES="$DATA/Library/Application Support/retrodex"
@@ -223,6 +239,13 @@ jobs:
             echo "$1: ${FPS:-no} frames a second at 3x"
             [ "${FPS:-0}" -gt "$2" ] || { echo "::error::the 3x speed does not work"; exit 1; }
           }
+          # The quick state buttons: four saves keep three, a load keeps the moment before it, the undo is for once.
+          for LOG in shots/emu-GBATests.txt shots/emu-RetrodexDS.txt; do
+            [ -f "$LOG" ] || continue
+            grep "quick test" "$LOG" || true
+            grep -q "quick test: ok" "$LOG" && grep -q "quick test: undo ok" "$LOG" && ! grep -q "quick test.*WRONG" "$LOG" ||
+              { echo "::error::the quick state buttons, $LOG"; exit 1; }
+          done
           fast shots/emu-GBATests.txt 120
           fast shots/emu-RetrodexDS.txt 0
           # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
@@ -253,8 +276,76 @@ jobs:
           print("flash: %d bytes, first half %d changed, second half %d of 300" % (len(b), first, second))
           sys.exit(len(b) != 0x20000 or first or second != 300)
           PY
+      - name: Demo game for the App Store review
+        if: ${{ !cancelled() }}
+        run: |
+          # Three Lanterns (engine/ios/test/demo), imported and played to the end by itself.
+          ruby engine/ios/test/demo/test.rb
+          rm -rf demo && ruby engine/ios/test/demo/make.rb "demo/Three Lanterns"
+          (cd demo && zip -qr "../Three Lanterns.zip" "Three Lanterns")
+          mkdir -p shots && cp "Three Lanterns.zip" shots/
+          DATA=$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)
+          cp "Three Lanterns.zip" engine/ios/test/demo/player.rb "$DATA/tmp/"
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/Three Lanterns.zip" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
+          SIMCTL_CHILD_RETRODEX_TEST_PRELOAD="$DATA/tmp/player.rb" \
+            xcrun simctl launch --stdout="$PWD/shots/demo.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
+          for i in $(seq -w 1 30); do
+            sleep 2; xcrun simctl io "$DEVICE" screenshot "shots/demo-$i.png" >/dev/null 2>&1 || true
+            grep -q "lanterns test: .*finished" shots/demo.txt && break
+          done
+          grep "lanterns test" shots/demo.txt || true
+          find "$DATA/Library/Application Support/retrodex" -name "Lanterns*.rxdata" || true
+          grep -q "lanterns test: finished" shots/demo.txt || { echo "::error::the demo game was not played to the end"; tail -40 shots/demo.txt; exit 1; }
       - name: Moving the on-screen buttons
         run: engine/ios/test/pad.sh "$DEVICE" iphone
+      - name: Smooth movement
+        if: ${{ !cancelled() }}
+        run: |
+          # The test game runs at 40 frames per second on a 60 Hz screen: the
+          # engine draws what moves at every refresh (engine/ios/patches/0112),
+          # so more pictures than frames. It counts them once a minute. Drawn
+          # without a GPU, a picture as sharp as the phone's takes longer than a
+          # refresh (18 ms) and the engine rightly gives up: fewer points here.
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_FRAMES=3600 \
+          SIMCTL_CHILD_SDL_VIDEO_HIGHDPI_DISABLED=1 \
+            xcrun simctl launch --stdout="$PWD/shots/smooth-stdout.txt" --stderr="$PWD/shots/smooth-stderr.txt" \
+            "$DEVICE" io.github.nelloascioneweb.retrodex
+          LINE=
+          for i in $(seq 1 40); do
+            sleep 3
+            LINE=$(grep -h "\[Retrodex\] frame:" shots/smooth-stdout.txt shots/smooth-stderr.txt | tail -1 || true)
+            [ -z "$LINE" ] || break
+          done
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          echo "${LINE:-no line with the frame times}"
+          SMOOTH=$(sed -n 's/.*smooth \([0-9]*\),.*/\1/p' <<<"$LINE")
+          [ "${SMOOTH:-0}" -gt 2600 ] || { echo "::error::the movement does not follow the screen"; tail -40 shots/smooth-stdout.txt shots/smooth-stderr.txt; exit 1; }
+      - name: Pictures in between, to the pixel
+        if: ${{ !cancelled() }}
+        run: |
+          # A map as the games make it (the ground one scrolled picture, trees
+          # one sprite per tile): every picture the engine draws in between two
+          # frames has to be the whole map a few pixels back, to the pixel
+          # (engine/ios/test/make_test_game.rb, engine/ios/patches/0116). A
+          # ground left where it was shows as a line of grass through the trees
+          # on a real iPad; nothing on a simulator's screen shows it.
+          DATA=$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)
+          RESULT="$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt"
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          rm -f "$RESULT"
+          SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_FRAMES=2           SIMCTL_CHILD_RETRODEX_TEST_BETWEEN=1 SIMCTL_CHILD_SDL_VIDEO_HIGHDPI_DISABLED=1             xcrun simctl launch --stdout="$PWD/shots/between-stdout.txt" --stderr="$PWD/shots/between-stderr.txt"             "$DEVICE" io.github.nelloascioneweb.retrodex
+          for i in $(seq 1 60); do
+            sleep 3
+            grep -q "^between: " "$RESULT" 2>/dev/null && break
+          done
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          LINE=$(grep "^between: " "$RESULT" 2>/dev/null | tail -1 || true)
+          echo "${LINE:-no line from the test}"
+          grep -h "^ERROR" -A10 "$RESULT" 2>/dev/null || true
+          [[ "$LINE" =~ ^between:\ ([0-9]+)\ pictures,\ 0\ wrong,\ 0\ not\ drawn$ ]] && [ "${BASH_REMATCH[1]}" -ge 700 ] || {
+            echo "::error::a picture in between is not the map a few pixels back"; tail -30 shots/between-stdout.txt shots/between-stderr.txt; exit 1; }
       - name: iPad
         if: ${{ !cancelled() }}
         run: |

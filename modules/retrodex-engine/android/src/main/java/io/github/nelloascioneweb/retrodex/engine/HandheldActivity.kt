@@ -27,8 +27,10 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -39,6 +41,7 @@ import com.mkxpz.R
 import com.mkxpz.gamepad.GamepadButton
 import com.mkxpz.gamepad.GamepadDPad
 import com.mkxpz.gamepad.PadEditor
+import com.mkxpz.gamepad.SampleGame
 import com.mkxpz.gamepad.DsScreens
 import com.mkxpz.gamepad.PadLayout
 import com.mkxpz.gamepad.PadStore
@@ -68,7 +71,8 @@ import java.io.IOException
  * process-wide singleton, so the process ends with the game.
  *
  * On-screen buttons follow the console: GBA in landscape with the buttons in
- * the side bands; DS in portrait (two screens stacked, buttons below) or in
+ * the side bands, or upright when chosen in the Settings (the picture above,
+ * the buttons below, and never turning with the phone); DS in portrait (two screens stacked, buttons below) or in
  * landscape (one big screen, the other small, swappable), or where the player
  * puts them ([DsScreens]). Touches on the DS touch screen go to the game.
  *
@@ -83,7 +87,7 @@ import java.io.IOException
  * resume could not be written). "Start over" in the menu restarts the game.
  */
 class HandheldActivity : Activity() {
-  private enum class Mode { GBA, DS_PORTRAIT, DS_LANDSCAPE }
+  private enum class Mode { GBA, GBA_PORTRAIT, DS_PORTRAIT, DS_LANDSCAPE }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private val handler = Handler(Looper.getMainLooper())
@@ -93,9 +97,15 @@ class HandheldActivity : Activity() {
   private lateinit var system: String
   private lateinit var saveDir: File
   private var mode = Mode.GBA
-  /** Where the two DS screens are, for the size and orientation of now. */
+  /** The player chose to hold the phone upright (Settings, "Games screen"); a DS game turns with the phone anyway. */
+  private var upright = false
+  private var setupWaited = false // the turn did not come: see relayout
+  /** Where the two DS screens are, or the picture of an upright game, for the size and orientation of now. */
   private var screens: DsScreens? = null
   private var started = false
+  /** "Button and screen layout" opened from the Settings: no game, a picture in its place, and only that page. */
+  private var setup = false
+  private var sample: SampleGame? = null
   private var menuOpen = false
   private val padStore by lazy { PadStore(this) }
   /** The buttons where the app puts them, for the size and orientation of now. */
@@ -108,8 +118,23 @@ class HandheldActivity : Activity() {
   private val saveRoom get() = File(filesDir, "save-room")
   private val sramFile get() = File(saveDir, SRAM_FILE)
   /** Slot 1 keeps the name of the single quick save of 0.2.15, so it is not lost. */
-  private fun stateFile(slot: Int) = File(saveDir, if (slot == 1) "quick.state" else "state-$slot.state")
-  private fun thumbFile(slot: Int) = File(saveDir, "state-$slot.png")
+  private fun stateFile(slot: Int) = File(saveDir, when (slot) {
+    1 -> "quick.state"
+    in QUICKS -> "rapid-${1 - slot}.state"
+    else -> "state-$slot.state"
+  })
+  private fun thumbFile(slot: Int) = File(saveDir, if (slot in QUICKS) "rapid-${1 - slot}.png" else "state-$slot.png")
+  private fun slotName(slot: Int) = when (slot) {
+    QUICK -> getString(R.string.emu_slot_quick)
+    in QUICKS -> getString(R.string.emu_slot_quick_before, -slot)
+    else -> getString(R.string.emu_slot_name, slot)
+  }
+  /** The moment before the last state was loaded, to go back to after a wrong touch. Only of this run of the game. */
+  private val beforeLoadFile get() = File(saveDir, "before-load.state")
+  private var canUndoLoad = false
+  /** A state is being written or read: a second touch of the quick buttons waits for the next one. */
+  private var stateBusy = false
+  private val quickKeys get() = getSharedPreferences("handheld", MODE_PRIVATE).getBoolean("quick-keys", true)
   private val resumeFile get() = File(saveDir, RESUME_FILE)
   private var resumeChecked = false
 
@@ -202,17 +227,21 @@ class HandheldActivity : Activity() {
     val gamePath = intent.getStringExtra(EXTRA_GAME_PATH)
     val rom = intent.getStringExtra(EXTRA_ROM)
     system = intent.getStringExtra(EXTRA_SYSTEM) ?: "gba"
-    if (gamePath == null || rom == null || !File(rom).isFile) {
+    setup = intent.getBooleanExtra(EXTRA_SETUP, false)
+    if (!setup && (gamePath == null || rom == null || !File(rom).isFile)) {
       Log.e(TAG, "Missing game: $gamePath / $rom")
       finish()
       return
     }
-    saveDir = MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
+    saveDir = if (setup) cacheDir else MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
+    // Of the run before: its way back is not offered any more.
+    if (!setup) beforeLoadFile.delete()
 
-    requestedOrientation = if (system == "nds") {
-      ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-    } else {
-      ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    upright = system != "nds" && intent.getBooleanExtra(EXTRA_UPRIGHT, false)
+    requestedOrientation = when {
+      system == "nds" -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+      upright -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -242,10 +271,20 @@ class HandheldActivity : Activity() {
       v.onApplyWindowInsets(insets)
     }
 
+    if (setup) {
+      // Nothing to run: the page opens at the first layout (relayout) and closing it ends this.
+      surface.visibility = View.GONE
+      sample = (if (system == "nds") SampleGame(this, 256, 192, 2) else SampleGame(this, 240, 160, 1)).also {
+        root.addView(it, 1, FrameLayout.LayoutParams(-1, -1))
+      }
+      registerBack()
+      return
+    }
+
     val core = if (system == "nds") "libmelondsds_libretro.so" else "libmgba_libretro.so"
     val config = SessionConfig(
       coreFilePath = File(applicationInfo.nativeLibraryDir, core).absolutePath,
-      game = SessionConfig.GameSource.Path(rom),
+      game = SessionConfig.GameSource.Path(checkNotNull(rom)), // checked above: only the Settings come without one
       systemDirectory = File(filesDir, "emu/system").apply { mkdirs() }.absolutePath,
       savesDirectory = saveDir.absolutePath,
       variables = coreVariables() + trialVariables(),
@@ -341,7 +380,7 @@ class HandheldActivity : Activity() {
       .map { Variable(it.substringBefore('='), it.substringAfter('=')) }.toTypedArray()
 
   private fun currentMode(): Mode {
-    if (system != "nds") return Mode.GBA
+    if (system != "nds") return if (upright) Mode.GBA_PORTRAIT else Mode.GBA
     // The real size of the game view decides, once it is laid out: during a
     // rotation the configuration and the view size can briefly disagree.
     val w = if (::root.isInitialized) root.width else 0
@@ -362,27 +401,55 @@ class HandheldActivity : Activity() {
     val h = root.height.toFloat()
     if (w <= 0 || h <= 0) return
     mode = currentMode()
+    screens = screensHome(w, h)?.apply { load(padStore.load(PadStore.screens(padKind()))) }
     if (system == "nds") {
-      screens = dsScreens(w, h).apply { load(padStore.load(PadStore.screens(padKind()))) }
       showScreens(w, h)
     } else {
-      // GBA (3:2) centred, keeping room on both sides for the buttons.
-      val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
-      val fh = frame / (h * 3f / 2f)
-      LibretroDroidSession.viewport = RectF((1f - frame / w) / 2f, (1f - fh) / 2f, (1f + frame / w) / 2f, (1f + fh) / 2f)
+      val at = if (mode == Mode.GBA_PORTRAIT) {
+        val r = screens!!.get(DsScreens.UPPER)
+        RectF(r.x.toFloat(), r.y.toFloat(), r.right().toFloat(), r.bottom().toFloat())
+      } else {
+        // GBA (3:2) centred, keeping room on both sides for the buttons.
+        val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
+        RectF((w - frame) / 2f, (h - frame * 2f / 3f) / 2f, (w + frame) / 2f, (h + frame * 2f / 3f) / 2f)
+      }
+      sample?.put(at)
+      if (started) LibretroDroidSession.viewport = RectF(at.left / w, at.top / h, at.right / w, at.bottom / h)
     }
     if (!leaving) buildControls(w, h)
     padEditor?.let { showIn(it, w, h) }
+    // Not on the screen as it was a moment before the turn (the Settings stand): places
+    // read at that size would not be the saved ones, and the page would ask to save them.
+    // A screen that does not turn (a big tablet may refuse) gets the page all the same.
+    if (setup && padEditor == null && !isFinishing) {
+      if (system == "nds" || (h > w) == upright || setupWaited) openPadEditor()
+      else handler.postDelayed({ setupWaited = true; relayout() }, 1500)
+    }
   }
 
   /** The editor gets screens of its own: what the player moves there is not saved yet. */
   private fun showIn(editor: PadEditor, w: Float, h: Float) =
-    editor.show(padKind(), padHome, if (system == "nds") dsScreens(w, h) else null)
+    editor.show(padKind(), padHome, screensHome(w, h))
+
+  /** What the player can place besides the buttons, where the app puts it: null sideways with one picture. */
+  private fun screensHome(w: Float, h: Float): DsScreens? = when {
+    system == "nds" -> dsScreens(w, h)
+    mode == Mode.GBA_PORTRAIT -> DsScreens.upright(w.toDouble(), h.toDouble(), cutoutTop().toDouble(), pictureShape())
+    else -> null
+  }
+
+  /** Height of the picture for one of width: a Game Boy is almost square. */
+  private fun pictureShape() = if (system == "gba") 2.0 / 3 else 0.9
+
+  /** The page of the buttons places screens too. */
+  private val placesScreens get() = system == "nds" || mode == Mode.GBA_PORTRAIT
 
   private fun showScreens(w: Float, h: Float) {
     val at = screens ?: return
-    LibretroDroidSession.screens = listOf(DsScreens.UPPER, DsScreens.TOUCH).flatMap { id ->
-      val r = at.get(id)
+    val places = listOf(DsScreens.UPPER, DsScreens.TOUCH).map { at.get(it) }
+    sample?.put(*places.map { RectF(it.x.toFloat(), it.y.toFloat(), it.right().toFloat(), it.bottom().toFloat()) }.toTypedArray())
+    if (!started) return
+    LibretroDroidSession.screens = places.flatMap { r ->
       listOf((r.x / w).toFloat(), (r.y / h).toFloat(), (r.w / w).toFloat(), (r.h() / h).toFloat())
     }.toFloatArray()
   }
@@ -458,6 +525,19 @@ class HandheldActivity : Activity() {
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, left(18f), 332 * s, 90 * s, 28 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 332 * s, 90 * s, 28 * s, square = true)
       }
+      Mode.GBA_PORTRAIT -> {
+        // Under the picture, where a DS game has them upright; A and B bigger, as sideways.
+        val s = w / 380f
+        val y = { top: Float -> h - (780f - top) * s }
+        val right = { x: Float, size: Float -> w - (x + size) * s }
+        button("L", KeyEvent.KEYCODE_BUTTON_L1, 14 * s, y(DS_BUTTONS_TOP), 84 * s, 30 * s, square = true)
+        button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 84f), y(DS_BUTTONS_TOP), 84 * s, 30 * s, square = true)
+        dpad(24 * s, y(626f), 120 * s)
+        button("A", KeyEvent.KEYCODE_BUTTON_A, right(18f, 56f), y(640f), 56 * s, 56 * s)
+        button("B", KeyEvent.KEYCODE_BUTTON_B, right(70f, 56f), y(690f), 56 * s, 56 * s)
+        button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 132 * s, y(722f), 54 * s, 24 * s, square = true)
+        button("START", KeyEvent.KEYCODE_BUTTON_START, 194 * s, y(722f), 54 * s, 24 * s, square = true)
+      }
       Mode.DS_PORTRAIT -> {
         val s = w / 380f
         // y measured from the bottom of a 780 px tall screen.
@@ -487,7 +567,20 @@ class HandheldActivity : Activity() {
         button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 96f), 12 * s, 96 * s, 30 * s, square = true)
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 18 * s, 50 * s, 90 * s, 26 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 50 * s, 90 * s, 26 * s, square = true)
-        swapButton(5 * s, top + fh / 3f - 36 * s, column - 10 * s, 30 * s)
+        val row = top + fh / 3f - 36 * s
+        if (column >= DS_QUICK_COLUMN * s) {
+          // The quick state beside L and R, as far from them as the picture allows.
+          val x = (minOf(column, w - frame) - 41 * s).coerceIn(114 * s, 120 * s)
+          swapButton(5 * s, row, column - 10 * s, 30 * s)
+          menuButton(w - 90 * s, 92 * s, s)
+          quickButtons(x, w - x - 40 * s, 12 * s, 40 * s, 30 * s)
+        } else {
+          // Shorter screens (16:9, tablets) have the picture there: at the two
+          // edges, in the row of the swap button, which starts after the first.
+          swapButton(60 * s, row, maxOf(40 * s, column - 65 * s), 30 * s)
+          menuButton(w - 90 * s, row, s)
+          quickButtons(14 * s, w - 54 * s, row, 40 * s, 30 * s)
+        }
         val padTop = minOf(top + fh * 2f / 3f + 11 * s, h - 110 * s)
         dpad(22 * s, padTop, 102 * s)
         // Compact diamond (40) so it fits in the band at the right of the
@@ -502,10 +595,26 @@ class HandheldActivity : Activity() {
     // Away from the buttons pressed all the time.
     when (mode) {
       Mode.GBA -> speedButton(w - 92 * h / 380f, 60 * h / 380f, h / 380f, 60f)
-      Mode.DS_PORTRAIT -> speedButton(162 * w / 380f, h - 140 * w / 380f, w / 380f, 56f)
+      Mode.GBA_PORTRAIT, Mode.DS_PORTRAIT -> speedButton(162 * w / 380f, h - 140 * w / 380f, w / 380f, 56f)
       Mode.DS_LANDSCAPE -> speedButton(w - 105 * h / 380f, 136 * h / 380f, h / 380f, 60f)
     }
-    putButtons(w, h, if (mode == Mode.DS_PORTRAIT) w / 380f else h / 380f)
+    // The menu where the iPhone has it (the Back gesture opens it too), and the two
+    // of the quick state at the outer edges, far from the buttons pressed without looking.
+    when (mode) {
+      Mode.GBA -> {
+        val s = h / 380f
+        menuButton(w / 2 - 15 * s, 4 * s, s)
+        quickButtons(14 * s, w - 58 * s, 104 * s, 44 * s, 40 * s)
+      }
+      Mode.GBA_PORTRAIT, Mode.DS_PORTRAIT -> {
+        val s = w / 380f
+        val y = h - (780f - DS_BUTTONS_TOP) * s
+        menuButton(w / 2 - 15 * s, y, s)
+        quickButtons(106 * s, w - 146 * s, y, 40 * s, 30 * s)
+      }
+      Mode.DS_LANDSCAPE -> {} // above, with the swap button
+    }
+    putButtons(w, h, if (mode == Mode.DS_PORTRAIT || mode == Mode.GBA_PORTRAIT) w / 380f else h / 380f)
   }
 
   private class Placed(val id: String, val view: GamepadButton, val x: Float, val y: Float, val width: Float, val height: Float)
@@ -513,6 +622,7 @@ class HandheldActivity : Activity() {
 
   private fun padKind() = when (mode) {
     Mode.GBA -> PadStore.GBA
+    Mode.GBA_PORTRAIT -> PadStore.GBA_PORTRAIT
     Mode.DS_PORTRAIT -> PadStore.DS_PORTRAIT
     Mode.DS_LANDSCAPE -> PadStore.DS_LANDSCAPE
   }
@@ -521,16 +631,17 @@ class HandheldActivity : Activity() {
   private fun putButtons(w: Float, h: Float, unit: Float) {
     val home = PadLayout(w.toDouble(), h.toDouble(), unit.toDouble())
     for (b in placed) {
-      home.add(b.id, b.x.toDouble(), b.y.toDouble(), b.width.toDouble(), b.height.toDouble(), b.id.length == 1 && b.id in "ABXY")
+      home.add(b.id, b.x.toDouble(), b.y.toDouble(), b.width.toDouble(), b.height.toDouble(), b.id == PadLayout.MENU || (b.id.length == 1 && b.id in "ABXY"))
     }
     padHome = home
     val saved = padStore.load(padKind())
     home.load(saved)
     // Where the player had moved another button before there was this one: the
     // menu has the speed too, and "Button layout" shows both to part them.
-    val hidden = saved.isNotEmpty() && home.clashes().any { PadLayout.SPEED in it.split('|') }
+    // The same for the menu button and the two of the quick state, newer still.
+    val over = if (saved.isEmpty()) emptySet<String>() else home.clashes().flatMap { it.split('|') }.toSet()
     for (b in placed) {
-      if (hidden && b.id == PadLayout.SPEED) continue
+      if (b.id in ADDED && b.id in over) continue
       val k = home.key(b.id)
       if (saved.isEmpty()) {
         put(b.view, b.x, b.y, b.width, b.height)
@@ -547,18 +658,25 @@ class HandheldActivity : Activity() {
     if (padHome == null) return
     val editor = PadEditor(this) {
       padEditor = null
-      menuOpen = false
-      relayout()
-      if (!isFinishing && !leaving) {
-        setRunning(true)
-        hideSystemBars()
+      if (setup) {
+        // Back to the Settings.
+        finish()
+      } else {
+        menuOpen = false
+        relayout()
+        if (!isFinishing && !leaving) {
+          setRunning(true)
+          hideSystemBars()
+        }
       }
     }
     padEditor = editor
     overlay.visibility = View.INVISIBLE
     root.addView(editor, FrameLayout.LayoutParams(-1, -1))
     showIn(editor, root.width.toFloat(), root.height.toFloat())
-    if (system == "nds") scope.launch {
+    if (setup) {
+      editor.setPicture(sample?.picture())
+    } else if (placesScreens) scope.launch {
       try {
         editor.setPicture(LibretroDroidSession.takeScreenshot(PICTURE_MAX, PICTURE_MAX))
       } catch (e: Throwable) {
@@ -570,12 +688,12 @@ class HandheldActivity : Activity() {
   private fun askRestoreButtons() {
     show(
       AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle(if (system == "nds") R.string.pad_screens_restore_ask else R.string.pad_restore_ask)
+        .setTitle(if (system == "nds") R.string.pad_screens_restore_ask else if (placesScreens) R.string.pad_screen_restore_ask else R.string.pad_restore_ask)
         .setPositiveButton(R.string.pad_restore) { _, _ ->
           padStore.save(padKind(), "")
           padStore.save(PadStore.screens(padKind()), "")
           relayout()
-          toast(getString(if (system == "nds") R.string.pad_screens_all_restored else R.string.pad_restored))
+          toast(getString(if (system == "nds") R.string.pad_screens_all_restored else if (placesScreens) R.string.pad_screen_all_restored else R.string.pad_restored))
         }
         .setNegativeButton(R.string.emu_cancel, null),
     )
@@ -625,6 +743,29 @@ class HandheldActivity : Activity() {
     b.setOnKeyUpListener { changeSpeed(speed % MAX_SPEED + 1) }
     speedView = b
     placed.add(Placed(PadLayout.SPEED, b, x, y, width * s, 26 * s))
+  }
+
+  private fun menuButton(x: Float, y: Float, s: Float) {
+    val b = GamepadButton(this)
+    b.setBackgroundResource(R.drawable.gamepad_button_circle)
+    b.setForegroundResource(R.drawable.gamepad_menu)
+    b.contentDescription = getString(R.string.emu_menu)
+    b.setOnKeyUpListener { openMenu() }
+    placed.add(Placed(PadLayout.MENU, b, x, y, 30 * s, 30 * s))
+  }
+
+  /** Save at the left and load at the right, unless the player turned them off in the menu. */
+  private fun quickButtons(saveX: Float, loadX: Float, y: Float, width: Float, height: Float) {
+    if (!quickKeys) return
+    for ((id, x) in listOf(PadLayout.SAVE to saveX, PadLayout.LOAD to loadX)) {
+      val save = id == PadLayout.SAVE
+      val b = GamepadButton(this)
+      b.setBackgroundResource(R.drawable.gamepad_button_square)
+      b.setForegroundResource(if (save) R.drawable.gamepad_quick_save else R.drawable.gamepad_quick_load)
+      b.contentDescription = getString(if (save) R.string.emu_quick_save else R.string.emu_quick_load)
+      b.setOnKeyUpListener { if (save) saveState(QUICK) else loadState(QUICK) }
+      placed.add(Placed(id, b, x, y, width, height))
+    }
   }
 
   private fun swapScreens() {
@@ -680,7 +821,7 @@ class HandheldActivity : Activity() {
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     // A physical gamepad: its buttons go to the game.
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
-      if (!leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+      if (started && !leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
       return true
     }
     return super.onKeyDown(keyCode, event)
@@ -688,7 +829,7 @@ class HandheldActivity : Activity() {
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
-      LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, keyCode)
+      if (started) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_UP, keyCode)
       return true
     }
     return super.onKeyUp(keyCode, event)
@@ -713,17 +854,22 @@ class HandheldActivity : Activity() {
       getString(R.string.emu_continue) to { },
       getString(R.string.emu_save_state) to { showSlots(saving = true) },
       getString(R.string.emu_load_state) to {
-        if ((1..SLOTS).any { stateFile(it).isFile }) showSlots(saving = false) else toast(getString(R.string.emu_no_state))
+        if (LOADABLE.any { stateFile(it).isFile }) showSlots(saving = false) else toast(getString(R.string.emu_no_state))
       },
     )
+    if (canUndoLoad && beforeLoadFile.isFile) items.add(getString(R.string.emu_undo_load) to { undoLoad() })
     items.add(getString(R.string.emu_speed, speed) to { pickSpeed() })
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
-      val ds = system == "nds"
+      val ds = placesScreens
       items.add(getString(if (ds) R.string.pad_screens_title else R.string.pad_title) to { openPadEditor() })
       if (padStore.isChanged(padKind()) || (ds && padStore.isChanged(PadStore.screens(padKind())))) {
         items.add(getString(if (ds) R.string.pad_screens_restore_menu else R.string.pad_restore_menu) to { askRestoreButtons() })
       }
+      items.add(getString(if (quickKeys) R.string.emu_quick_keys_on else R.string.emu_quick_keys_off) to {
+        getSharedPreferences("handheld", MODE_PRIVATE).edit().putBoolean("quick-keys", !quickKeys).apply()
+        relayout()
+      })
     }
     items.add(getString(R.string.emu_restart) to { confirmRestart() })
     items.add(getString(R.string.report_problem) to { reportProblem() })
@@ -780,7 +926,11 @@ class HandheldActivity : Activity() {
       setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), 0)
     }
     lateinit var d: AlertDialog
-    for (slot in 1..SLOTS) {
+    // To load: also the quick state of the two buttons and the one before it, when there are.
+    val shown = if (saving) (1..SLOTS).toList() else QUICKS.filter { stateFile(it).isFile } + (1..SLOTS)
+    // More than fit: sideways they slide, the quick ones first; upright the list scrolls.
+    val many = shown.size > SLOTS
+    for (slot in shown) {
       val file = stateFile(slot)
       val full = file.isFile
       val enabled = saving || full
@@ -814,7 +964,7 @@ class HandheldActivity : Activity() {
         if (landscape) setPadding(0, (6 * dp).toInt(), 0, 0) else setPadding((12 * dp).toInt(), 0, 0, 0)
       }
       texts.addView(TextView(this).apply {
-        text = getString(R.string.emu_slot_name, slot)
+        text = slotName(slot)
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -833,14 +983,14 @@ class HandheldActivity : Activity() {
           else saveState(slot)
         }
       }
-      val lp = if (landscape) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
+      val lp = if (!landscape) LinearLayout.LayoutParams(-1, -2) else if (many) LinearLayout.LayoutParams(-2, -2) else LinearLayout.LayoutParams(0, -2, 1f)
       val gap = (6 * dp).toInt()
       lp.setMargins(gap, gap, gap, gap)
       row.addView(card, lp)
     }
     val builder = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
       .setTitle(getString(if (saving) R.string.emu_slot_save_title else R.string.emu_slot_load_title))
-      .setView(row)
+      .setView(if (!landscape) ScrollView(this).apply { addView(row) } else if (many) HorizontalScrollView(this).apply { addView(row) } else row)
       .setNegativeButton(R.string.emu_cancel) { _, _ -> showMainMenu() }
     d = builder.create()
     show(d)
@@ -864,6 +1014,8 @@ class HandheldActivity : Activity() {
   }
 
   private fun saveState(slot: Int) {
+    if (stateBusy || !started || leaving) return
+    stateBusy = true
     scope.launch {
       val ok = try {
         val data = LibretroDroidSession.serializeState()
@@ -874,12 +1026,21 @@ class HandheldActivity : Activity() {
           null
         }
         withContext(Dispatchers.IO) {
+          // The last quick states stay behind the new one: a touch at the wrong moment does not lose the good one.
+          if (slot == QUICK) {
+            for (older in QUICKS.reversed().dropLast(1)) {
+              val newer = older + 1
+              if (!stateFile(newer).isFile) continue
+              move(stateFile(newer), stateFile(older))
+              if (thumbFile(newer).isFile) move(thumbFile(newer), thumbFile(older)) else thumbFile(older).delete()
+            }
+          }
           CloudSaves.write(stateFile(slot), data)
           val png = thumbFile(slot)
           if (shot != null) {
             val tmp = File(png.path + ".part")
             tmp.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            if (!tmp.renameTo(png)) { png.delete(); tmp.renameTo(png) }
+            move(tmp, png)
           } else {
             png.delete()
           }
@@ -889,31 +1050,66 @@ class HandheldActivity : Activity() {
         Log.e(TAG, "Save state failed", e)
         false
       }
-      toast(if (ok) getString(R.string.emu_state_saved, slot) else getString(R.string.emu_state_error))
+      stateBusy = false
+      toast(when {
+        !ok -> getString(R.string.emu_state_error)
+        slot == QUICK -> getString(R.string.emu_quick_saved)
+        else -> getString(R.string.emu_state_saved, slot)
+      })
     }
   }
 
+  private fun move(from: File, to: File) {
+    if (!from.renameTo(to)) { to.delete(); from.renameTo(to) }
+  }
+
   private fun loadState(slot: Int) {
-    val file = stateFile(slot)
-    if (!file.isFile) {
-      toast(getString(R.string.emu_no_state))
+    if (!stateFile(slot).isFile) {
+      toast(getString(if (slot == QUICK) R.string.emu_quick_none else R.string.emu_no_state))
       return
     }
+    loadFrom(stateFile(slot), when (slot) {
+      in QUICKS -> getString(R.string.emu_quick_loaded)
+      else -> getString(R.string.emu_state_loaded, slot)
+    })
+  }
+
+  /** Back to the moment before the last state was loaded. */
+  private fun undoLoad() = loadFrom(beforeLoadFile, getString(R.string.emu_load_undone), undo = true)
+
+  private fun loadFrom(file: File, done: String, undo: Boolean = false) {
+    if (stateBusy || !started || leaving) return
+    stateBusy = true
     scope.launch {
       val ok = try {
         // An older state brings its own cartridge save with it: the one of now stays as a safety copy.
         val sram = LibretroDroidSession.serializeSRAM()
+        // And the moment of now stays too, for "Undo the last load".
+        val now = if (undo) null else LibretroDroidSession.serializeState()
         val data = withContext(Dispatchers.IO) {
           if (sram.isNotEmpty() && !isWriting(sram)) writeIfChanged(sramFile, sram)
           GameSaves.of(this@HandheldActivity, File(intent.getStringExtra(EXTRA_GAME_PATH)!!)).snapshot()
-          file.readBytes()
+          val data = file.readBytes()
+          if (now != null && now.isNotEmpty()) {
+            canUndoLoad = try {
+              CloudSaves.write(beforeLoadFile, now)
+              true
+            } catch (e: IOException) {
+              // No room: the state is loaded all the same, without the way back.
+              Log.w(TAG, "The moment before the load is not kept", e)
+              false
+            }
+          }
+          data
         }
         LibretroDroidSession.unserializeState(data)
       } catch (e: Throwable) {
         Log.e(TAG, "Load state failed", e)
         false
       }
-      toast(if (ok) getString(R.string.emu_state_loaded, slot) else getString(R.string.emu_state_error))
+      if (ok && undo) canUndoLoad = false
+      stateBusy = false
+      toast(if (ok) done else getString(R.string.emu_state_error))
     }
   }
 
@@ -1157,11 +1353,11 @@ class HandheldActivity : Activity() {
   override fun onStart() {
     super.onStart()
     // Cloud saves: the app copies them while the game runs.
-    com.mkxpz.GameLink.start(this)
+    if (!setup) com.mkxpz.GameLink.start(this)
   }
 
   override fun onStop() {
-    com.mkxpz.GameLink.stop(this)
+    if (!setup) com.mkxpz.GameLink.stop(this)
     super.onStop()
   }
 
@@ -1231,6 +1427,9 @@ class HandheldActivity : Activity() {
     const val EXTRA_ROM = "rom"
     const val EXTRA_TITLE = "title"
     const val EXTRA_VARIABLES = "variables"
+    const val EXTRA_UPRIGHT = "upright"
+    /** No game: only "Button and screen layout", for the system and the orientation of the other extras. */
+    const val EXTRA_SETUP = "setup"
     /** Cartridge save in files/saves/<game>/ (raw SRAM, the same as a .sav on PC). */
     const val SRAM_FILE = "game.sav"
     /** Where the player left, kept when leaving the game. */
@@ -1239,6 +1438,12 @@ class HandheldActivity : Activity() {
     private const val AUTOSAVE_MS = 3_000L
     private const val SAVING_MAX_MS = 30_000L
     private const val SLOTS = 3
+    /** The states of the two buttons on the screen: the last one, which the button loads, and the two before it. */
+    private const val QUICK = 0
+    private val QUICKS = listOf(0, -1, -2)
+    private val LOADABLE = QUICKS + (1..SLOTS)
+    /** Buttons newer than the layouts players saved: see putButtons. */
+    private val ADDED = setOf(PadLayout.SPEED, PadLayout.MENU, PadLayout.SAVE, PadLayout.LOAD)
     private const val MAX_SPEED = 3
     /** Largest side of a slot's picture, in pixels. */
     private const val THUMB_MAX = 320
@@ -1253,6 +1458,8 @@ class HandheldActivity : Activity() {
     private const val DS_SMALLEST = 0.9f
     /** Height of L, SELECT and the swap button above the DS touch screen in landscape. */
     private const val DS_ABOVE_TOUCH = 112f
+    /** The narrowest DS column in landscape with room for a quick state button beside L. */
+    private const val DS_QUICK_COLUMN = 150f
     /** Width kept free on each side of the GBA picture. */
     private const val GBA_SIDE_BAND = 124f
   }

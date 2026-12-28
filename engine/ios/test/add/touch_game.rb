@@ -1,8 +1,13 @@
 # A tiny game that writes down the keys it gets from the buttons on the screen.
 #   ruby touch_game.rb <output folder>
+# With "fast" instead of "type": twelve times, one line each, with short waits
+# once the word is whole. A shorter one waits long: between two of its taps the
+# test itself can stop for many seconds (the largest iPhone), and that is no lost
+# letter. The keyboard stays closed for a few seconds, for the test to see it.
 # With "type" after the folder: one that asks for a name, as games do (on
 # every frame), and writes down what was typed once nothing more comes: three
 # times, with the keyboard closed in between.
+# A third word is the game's title, for a second copy with saves of its own.
 # Both skip the page with the controls that waits for A at a first start.
 require 'zlib'
 require 'fileutils'
@@ -10,7 +15,7 @@ require 'fileutils'
 out = ARGV.fetch(0)
 FileUtils.mkdir_p(File.join(out, 'Data'))
 File.write(File.join(out, 'Game.ini'),
-           "[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=#{ARGV[1] == 'type' ? 'Type' : 'Touch'} Test\r\n")
+           "[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=#{ARGV[2] || { 'type' => 'Type', 'fast' => 'Fast' }.fetch(ARGV[1], 'Touch')} Test\r\n")
 main = <<~'RUBY'
   $RETRODEX_FIRST_TIME = false
   dir = ENV['RETRODEX_SAVE_DIR'].to_s
@@ -63,4 +68,8 @@ type = <<~'RUBY'
   exit
 RUBY
 main = type if ARGV[1] == 'type'
+if ARGV[1] == 'fast'
+  main = type.sub('names == 3', 'names == 12').sub('quiet > 300', "quiet > (text.size < 'caprioletasdorata'.size ? 1600 : 80)").sub('wait = 240', 'wait = 160').sub('20000.times', '80000.times')
+             .sub('typed.txt', 'fast.txt').sub("f.print(text, ' ')", 'f.puts text')
+end
 File.binwrite(File.join(out, 'Data', 'Scripts.rxdata'), Marshal.dump([[1, 'Main', Zlib::Deflate.deflate(main)]]))

@@ -14,6 +14,7 @@ public class DsTest
             String out = "";
             switch (a[0]) {
                 case "screen": p = new DsScreens(d(a[1]), d(a[2]), d(a[3]), d(a[4])); continue;
+                case "upright": p = DsScreens.upright(d(a[1]), d(a[2]), d(a[3]), d(a[4])); continue;
                 case "home": p.setHome(i(a[1]), d(a[2]), d(a[3]), d(a[4])); continue;
                 case "set": if (a[1].equals("guides")) p.guides = a[2].equals("1"); else p.snap = a[2].equals("1"); break;
                 case "load": p.load(a.length > 1 ? a[1] : ""); break;
@@ -33,19 +34,19 @@ public class DsTest
                 case "reset": p.reset(); break;
                 default: continue;
             }
-            for (int k = 0; k < 2; k++) {
+            for (int k = 0; k < p.count; k++) {
                 DsScreens.Rect r = p.get(k);
                 if (r.x < -0.01 || r.y < -0.01 || r.right() > p.width + 0.01 || r.bottom() > p.height + 0.01)
                     out += " OUTSIDE:" + k;
             }
-            DsScreens.Rect u = p.get(0), t = p.get(1);
-            if (!a[0].equals("move") && Math.min(u.right(), t.right()) - Math.max(u.x, t.x) > 1.01 * p.unit
+            DsScreens.Rect u = p.get(0), t = p.count == 2 ? p.get(1) : new DsScreens.Rect(0, 0, 0);
+            if (p.count == 2 && !a[0].equals("move") && Math.min(u.right(), t.right()) - Math.max(u.x, t.x) > 1.01 * p.unit
                 && Math.min(u.bottom(), t.bottom()) - Math.max(u.y, t.y) > 1.01 * p.unit)
                 out += " OVER";
             // What is saved must come back the same.
             String s = p.save();
             System.out.println(line.trim() + " -> " + out + " [" + s + "] "
-                + String.format(Locale.ROOT, "%d,%d,%d %d,%d,%d %d %d %d", t(u.x), t(u.y), t(u.w), t(t.x), t(t.y), t(t.w), p.percent(0), p.percent(1), p.canUndo() ? 1 : 0) + (p.isMirror() ? " mirror" : ""));
+                + String.format(Locale.ROOT, "%d,%d,%d %d,%d,%d %d %d %d", t(u.x), t(u.y), t(u.w), t(t.x), t(t.y), t(t.w), p.percent(0), p.count == 2 ? p.percent(1) : 0, p.canUndo() ? 1 : 0) + (p.isMirror() ? " mirror" : ""));
         }
     }
 

@@ -119,8 +119,9 @@ export default function AddGameScreen() {
     // as an unexpected error: the same plain message as ERR_FILE_ACCESS.
     const lostAccess = /SecurityException|Permission Denial/.test(raw);
     // Android refuses a file that is still downloading or sits in the trash
-    // ("Only owner is able to interact with pending/trashed item").
-    const pending = /pending\/trashed item/.test(raw);
+    // ("Only owner is able to interact with pending/trashed item"; up to
+    // Android 10 it says "pending media" and there is no trash).
+    const pending = /Only owner is able to interact with (pending|trashed)/.test(raw);
     const code = pending
       ? 'ERR_FILE_PENDING'
       : lostAccess
@@ -136,7 +137,8 @@ export default function AddGameScreen() {
       ERR_ARCHIVE_DAMAGED: t('library.archiveText'),
       ERR_NO_SPACE: t('library.archiveSpace'),
       ERR_NO_GAME: t('add.errorFileAccess'),
-      ERR_CLOUD_READ: t('add.errorCloud'),
+      // MEGA gives up after two minutes: a large game never arrives that way.
+      ERR_CLOUD_READ: /\bmega\.privacy\./.test(raw) ? t('add.errorCloudMega') : t('add.errorCloud'),
       ERR_NOT_A_GAME: t('add.errorNotGame'),
       ERR_PATCH_INSTALLER: t('add.errorInstaller'),
       ERR_PATCH_ALREADY: t('add.errorPatchAlready'),

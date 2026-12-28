@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useImperativeHandle, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Image } from 'expo-image';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { Colors, Fonts, Spacing } from '@/constants/theme';
@@ -13,7 +13,17 @@ type Props = {
   children: ReactNode;
   /** Always in sight below the page, e.g. its main button. */
   footer?: ReactNode;
+  /** To bring into sight what a tap unfolded at the bottom of the page. */
+  handle?: RefObject<ScreenHandle | null>;
 };
+
+export type ScreenHandle = {
+  /** Scrolls down as far as it takes to see the whole of this view. */
+  show(view: ComponentRef<typeof View> | null): void;
+};
+
+// The tab bar of iPhone and iPad covers the end of the page.
+const COVERED = Platform.OS === 'ios' ? 96 : 0;
 
 const EDGES: Edge[] = ['top', 'left', 'right'];
 // On iPhone and iPad the page goes on behind the tab bar: iOS moves the end of
@@ -22,13 +32,30 @@ const EDGES: Edge[] = ['top', 'left', 'right'];
 const FOOTER_EDGES: Edge[] = Platform.OS === 'ios' ? [...EDGES, 'bottom'] : EDGES;
 
 /** Common page frame: safe area, dark background, big title. */
-export function Screen({ title, headerRight, children, footer }: Props) {
+export function Screen({ title, headerRight, children, footer, handle }: Props) {
   const wide = useWideWindow();
+  const scroll = useRef<ScrollViewInstance>(null);
+  const offset = useRef(0);
+  useImperativeHandle(handle, () => ({
+    show(view) {
+      const page = scroll.current;
+      if (!view || !page) return;
+      page.measureInWindow((_x, top, _w, height) =>
+        view.measureInWindow((_vx, y, _vw, h) => {
+          const hidden = y + h + Spacing.md - (top + height - COVERED);
+          if (hidden > 0) scroll.current?.scrollTo({ y: offset.current + hidden, animated: true });
+        }),
+      );
+    },
+  }));
   return (
     <SafeAreaView style={styles.safeArea} edges={footer ? FOOTER_EDGES : EDGES}>
       {/* Scrolls only when the content is taller than the screen, with no bounce or glow. */}
       {/* "handled": without it, the first tap on a button of a box with a text field only closed the keyboard. */}
       <ScrollView
+        ref={scroll}
+        onScroll={(e) => (offset.current = e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={32}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, wide && styles.wide]}
         bounces={false}

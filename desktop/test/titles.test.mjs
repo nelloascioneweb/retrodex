@@ -33,6 +33,17 @@ test('other games: from the patch or the file, from the header when those say no
   assert.equal(nameOfFile('Città 2.nds'), 'Città 2');
 });
 
+test('two betas of a game do not get the same name', () => {
+  assert.equal(nameOfFile('tiny-hero-beta30.nds'), 'Tiny hero beta30');
+  assert.equal(nameOfFile('tiny-hero-beta30d.nds'), 'Tiny hero beta30d');
+  assert.equal(nameOfFile('Tiny Hero Beta 3.gba'), 'Tiny Hero Beta3');
+  assert.equal(nameOfFile('Tiny Hero (Beta 3) (U).gba'), 'Tiny Hero Beta3');
+  assert.equal(nameOfFile('Tiny Hero (Beta).gba'), 'Tiny Hero');
+  assert.equal(nameOfFile('Tiny Hero beta v1.2.gba'), 'Tiny Hero');
+  assert.equal(nameOfFile('Alphabeta 2.gba'), 'Alphabeta 2');
+  assert.equal(nameOfFile('beta30.nds'), null);
+});
+
 test('an RPG Maker game whose author left "Untitled" takes the name of its folder', () => {
   assert.equal(rpgName('Untitled', 'OneShot The Pancake Episode v1-26-12-10-00'), 'OneShot The Pancake Episode');
   assert.equal(rpgName('Untitled', 'Game'), 'Untitled');

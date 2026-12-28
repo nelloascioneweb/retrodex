@@ -6,6 +6,7 @@ import { canInstallApkUpdates, desktopBridge } from '../../modules/retrodex-engi
 
 import { useCloud } from '@/cloud/cloud';
 import { Button } from '@/components/button';
+import { ConsentPrompt } from '@/components/consent-prompt';
 import { NotifyBody } from '@/components/notify-prompt';
 import { ProgressBar } from '@/components/progress-bar';
 import { PromptFrame, promptStyles as styles } from '@/components/prompt-frame';
@@ -25,18 +26,22 @@ import {
   type PlayDownload,
   type PlayUpdate,
 } from '@/lib/app-updates';
+import { useConsent } from '@/lib/consent';
 import { closeAsk, useNotifyAsk } from '@/lib/notifications';
 import { markProblemsSeen, noteFor, useFixedProblems, type FixedProblem } from '@/lib/resolved-reports';
 
 /**
- * One box at a time: an answer to what the player just did, then the
+ * One box at a time: first the question about the anonymous data (iPhone and
+ * iPad), then an answer to what the player just did, then the
  * updates and the fixed problems, then our own questions.
  */
 export function UpdatePrompt() {
   const update = useUpdatePopup();
   const ask = useNotifyAsk();
   const { dialog } = useCloud();
-  if (useGuideCovers()) return null;
+  const consent = useConsent();
+  if (useGuideCovers() || consent === 'unknown') return null;
+  if (consent === 'ask') return dialog ? null : <ConsentPrompt />;
   if (!ask || (ask.quiet && (update || dialog))) return update;
   return (
     <PromptFrame onClose={closeAsk}>

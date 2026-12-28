@@ -64,6 +64,10 @@
     "copyText": "Ultima volta: {{when}}. Prende il posto di quello di adesso, che resta tra le copie di sicurezza.",
     "copyGo": "Riprendi",
     "copyDone": "✓ Fatto. Lo trovi quando apri il gioco.",
+    "lostTitle": "Ho ritrovato un salvataggio",
+    "lostText": "Il telefono si è spento prima che finissi di metterlo a posto. Ultima volta: {{when}}. Vuoi continuare da lì? Il salvataggio di adesso, se c’è, resta tra le copie di sicurezza.",
+    "lostYes": "Continua da lì",
+    "lostNo": "Gioca senza",
     "keptTitle": "Avevi già giocato qui",
     "keptText": "Ho tenuto il tuo salvataggio. Ultima volta: {{when}}. Vuoi continuare da lì?",
     "keptYes": "Continua da lì",
@@ -134,6 +138,7 @@
     "checkingUnpack": "Apro lo zip contenuto nello zip… {{percent}}%",
     "innerZip": "Dentro: {{name}}",
     "errorCloud": "Non riesco a copiare il file dal cloud (Google Drive, OneDrive…): lo scaricamento si è interrotto. Apri l'app del cloud, scarica lo zip sul telefono (finisce in Download) e poi sceglilo da lì.",
+    "errorCloudMega": "MEGA ha interrotto lo scaricamento: dopo due minuti si ferma, e un file grande non fa in tempo ad arrivare. Apri l'app MEGA, scarica il file sul telefono, aspetta la fine e poi sceglilo dalla cartella in cui l'hai salvato.",
     "checkingButton": "Attendi, sto controllando lo zip",
     "pickedScriptTitle": "Hai scelto un solo file",
     "pickedScript": "\"{{name}}\" è solo un file della patch, non la patch intera. Scegli lo zip (o .rar, .7z) della patch così come l'hai scaricato: Retrodex usa da solo i file di installazione che contiene.",
@@ -145,7 +150,7 @@
     "errorFileAccess": "Retrodex non ha più il permesso di leggere questo file. Sceglilo di nuovo e riprova.",
     "errorFilePending": "Questo file non è ancora pronto: o si sta ancora scaricando o è nel cestino. Aspetta la fine del download (oppure ripristinalo dal cestino) e sceglilo di nuovo.",
     "errorGameInstaller": "Questo è il programma che installa il gioco su Windows, non il gioco: dal telefono non si può aprire. Torna alla pagina da cui l'hai scaricato e prendi la versione senza installatore, spesso chiamata \"Zip Version\". Se non c'è, installa il gioco su un PC Windows, comprimi in uno .zip la cartella installata e scegli quello.",
-    "errorInstaller": "Questa patch è un programma di installazione per Windows (file .bat, .ps1 o .exe), non un insieme di file da copiare: per ora non si può applicare dal telefono.",
+    "errorInstaller": "Qui c'è solo il programma di installazione della patch (.bat, .ps1 o .exe): mancano gli altri file. Scarica la patch intera e scegli il suo zip così com'è, senza estrarlo. Se lo zip è già completo, Retrodex non conosce ancora questo tipo di installazione.",
     "errorPatchAlready": "Questo gioco è già tradotto con questa patch: non serve applicarla di nuovo.",
     "errorPatchWrongGame": "Questa patch non riconosce il gioco scelto: controlla di averla abbinata al gioco giusto. Il gioco non è stato modificato.",
     "errorPatchVersion": "Questa versione del gioco è troppo diversa da quella per cui è stata fatta la patch. Il gioco non è stato modificato.",
@@ -160,10 +165,10 @@
     "errorRomPatchForRpg": "Questa è una patch per giochi GBA o DS: non si applica a un gioco RPG Maker.",
     "errorRomNeedsUpdate": "Per i giochi GBA e DS serve una versione più recente di Retrodex.",
     "errorNotRom": "Questo file non è una ROM valida (GBA, GB o DS) oppure è danneggiato.",
-    "errorRomWrong": "Questa patch è fatta per un'altra versione della ROM (regione o revisione diversa), oppure la copia della ROM è difettosa o modificata. Il file leggimi della patch dice quale serve. La ROM non è stata modificata.",
+    "errorRomWrong": "Questa patch è fatta per un'altra versione della ROM (regione o revisione diversa), oppure la copia della ROM è difettosa o modificata. Il file leggimi della patch dice quale serve. La ROM non è stata modificata. Alcune traduzioni vanno invece sul gioco che ha già un'altra patch: in quel caso applica prima quella, poi la traduzione.",
     "errorRomEncrypted": "Questa copia della ROM ha la parte iniziale cifrata, come sulla cartuccia. Le patch sono fatte per le copie decifrate (\"decrypted\"), quelle più comuni: usa una di quelle, della stessa regione e revisione. La ROM non è stata modificata.",
     "errorRomAlreadyPatched": "Questa ROM ha già la patch: puoi giocarla così com'è.",
-    "errorRomIsHack": "Questo gioco è già {{name}}, in un'altra versione: la patch va messa sulla ROM originale, mai modificata (il file leggimi della patch dice quale). Il gioco è rimasto nella Libreria così com'era e puoi giocarlo.",
+    "errorRomIsHack": "Questo gioco è già {{name}}, in un'altra versione: la patch va messa sulla ROM originale, mai modificata, oppure sulla versione che dice il suo nome (\"ENG a ITA\" va su quella già in inglese). Il file leggimi della patch dice quale. Il gioco è rimasto nella Libreria così com'era e puoi giocarlo.",
     "errorPatchDamaged": "La patch è danneggiata o incompleta: scaricala di nuovo. La ROM non è stata modificata.",
     "errorPatchXdelta": "Le patch xdelta arriveranno con un prossimo aggiornamento di Retrodex. La ROM non è stata modificata."
   },
@@ -183,6 +188,14 @@
     "reports": "Rapporti di errore",
     "reportsSend": "Invia rapporti di errore",
     "reportsBody": "Se un gioco o l'app va in errore, Retrodex invia agli sviluppatori il messaggio d'errore, il registro, i nomi del gioco e della patch, le versioni, il modello del telefono e un codice casuale. Mai salvataggi, file dei giochi o dati personali.",
+    "speedSend": "Invia la fluidità dei giochi",
+    "speedBody": "Dopo una partita a un gioco RPG Maker, Retrodex dice agli sviluppatori quanto era fluido: titolo del gioco, modello del telefono, versione dell'app, immagini al secondo e scatti. Nessun codice, nome o orario: non sappiamo di chi è. Serve a sistemare i giochi lenti.",
+    "gamesScreen": "Schermo dei giochi",
+    "gamesSideways": "Orizzontale",
+    "gamesUpright": "Verticale",
+    "gamesScreenBody": "Come tieni il telefono mentre giochi. In verticale l'immagine sta in alto e i tasti sotto, e puoi spostarli da qui sotto o dal menu del gioco. I giochi DS girano sempre insieme al telefono.",
+    "padSetup": "Posizione tasti e schermo",
+    "padSetupKind": {"rpg": "Giochi RPG", "gba": "Giochi GBA", "ds": "Giochi DS"},
     "credits": "Titoli di coda",
     "creditsIdea": "Ideato, voluto e collaudato da",
     "creditsPatches": "Traduzioni, video e divulgazione",
@@ -350,6 +363,7 @@
     "privacy": "Informativa sulla privacy",
     "expiredTitle": "Il tuo accesso è scaduto",
     "expiredText": "I salvataggi sono al sicuro su questo dispositivo. Accedi di nuovo per ricominciare a sincronizzarli.",
+    "expiredAway": "La tua partita è nel cloud: accedi di nuovo dalle Impostazioni per riprenderla qui. Se giochi senza accedere, cominci da zero.",
     "auto": "Sincronizza da solo",
     "state": "Stato",
     "stateOk": "Tutto a posto",
@@ -446,6 +460,7 @@
     "behindStay": "Gioca lo stesso",
     "behindSafe": "Se continui quella di qui non si perde niente: la prossima volta scegli tu quale tenere.",
     "checking": "Controllo se c’è un salvataggio più recente…",
+    "bringing": "Porto qui la partita del cloud…",
     "playNow": "Gioca subito",
     "pickTitle": "Hai due partite di {{title}}",
     "pickText": "Hai giocato su due dispositivi. Quale vuoi continuare?",
@@ -527,7 +542,7 @@
     "keysItem": "Strumento registrato",
     "keysHelp": "Vedi i comandi durante il gioco",
     "keysHelpPad": "Levetta destra premuta",
-    "keysHandheld": "I tasti speciali cambiano da gioco a gioco: la prima volta che apri un gioco vedi i suoi. Nei giochi GBA e DS premi Esc per il menu con i salvataggi di stato.",
+    "keysHandheld": "I tasti speciali cambiano da gioco a gioco: la prima volta che apri un gioco vedi i suoi. Nei giochi GBA e DS premi Esc per il menu con i salvataggi di stato. F5 salva uno stato rapido e F8 lo ricarica.",
     "languageWindows": "Come Windows",
     "matchText": "Sono due partite diverse dello stesso gioco. Quale vuoi continuare su questo dispositivo?",
     "matchSafe": "L’altra resta nel cloud, al suo posto: puoi riprenderla da «I miei salvataggi nel cloud».",
@@ -542,12 +557,13 @@
   },
   "pc": {
     "library": {
+      "deleteBody": "Il gioco viene tolto da questo computer. Una copia dei salvataggi resta: se lo riaggiungi, ti chiedo se vuoi continuare da lì.",
       "coverPick": "Scegli copertina dal PC"
     },
     "add": {
       "intro": "Serve il file del gioco. Se c'è una patch (una traduzione o un gioco modificato), scegli anche quella. Scaricali dai siti ufficiali dei creatori. Puoi anche trascinarli dentro questa finestra. Hai già il gioco in una cartella? Scegli il suo Game.exe.",
       "errorGameInstaller": "Questo è il programma che installa il gioco, non il gioco. Aprilo su un PC Windows e, alla fine, scegli qui il file .exe che avvia il gioco, nella cartella installata. Oppure scarica la versione senza installatore, spesso chiamata \"Zip Version\".",
-      "errorInstaller": "Questa patch è un programma di installazione che Retrodex non conosce ancora (file .bat, .ps1 o .exe): non posso applicarla al posto tuo.",
+      "errorInstaller": "Qui c'è solo il programma di installazione della patch (.bat, .ps1 o .exe): mancano gli altri file. Scarica la patch intera e scegli il suo zip così com'è, senza estrarlo. Se lo zip è già completo, Retrodex non conosce ancora questo tipo di installazione.",
       "checkingDownload": "Leggo il file… {{percent}}%"
     },
     "settings": {
@@ -603,6 +619,31 @@
     "guide": {
       "welcomeBody": "Con Retrodex giochi sul Mac ai tuoi fan game preferiti, anche con le patch di traduzione, e ai giochi GBA e DS. Ti spiego tutto in un minuto.",
       "playTip": "Premi ⋯ su un gioco nella Libreria per salvataggi, copertina e patch. Ogni gioco ti mostra i suoi tasti la prima volta. Li rivedi con Fn + F1."
+    }
+  },
+  "consent": {
+    "title": "Ci aiuti a migliorare Retrodex?",
+    "body": "Se dici sì, Retrodex invia alcuni dati anonimi agli sviluppatori:",
+    "errors": "gli errori, con il nome del gioco e il modello del dispositivo",
+    "speed": "quanto sono fluidi i giochi RPG Maker",
+    "online": "che sei online, per il contatore dei giocatori",
+    "hint": "Mai salvataggi, file dei giochi o il tuo nome. Funziona tutto anche se dici no, e puoi cambiare idea in Impostazioni.",
+    "yes": "Sì, vi aiuto",
+    "no": "No, grazie"
+  },
+  "ios": {
+    "add": {
+      "intro": "Serve il file del gioco. Se c'è una patch (una traduzione o un gioco modificato), scegli anche quella. Usa solo file che hai il diritto di usare.",
+      "errorRomEncrypted": "Questa copia della ROM ha la parte iniziale cifrata, come sulla cartuccia, e la patch non si può applicare. La ROM non è stata modificata."
+    },
+    "guide": {
+      "welcomeBody": "Con Retrodex giochi su iPhone e iPad ai giochi RPG Maker, GBA e DS che hai già, anche con le patch di traduzione. Ti spiego tutto in un minuto.",
+      "gamesBody": "Retrodex non contiene giochi: li aggiungi tu, con file che hai il diritto di usare. Se uno non funziona, segnalacelo e proviamo a sistemarlo.",
+      "gamesTitle": "I giochi li metti tu",
+      "downloadTitle": "1. Prepara il file",
+      "downloadBody": "Metti il file del gioco nell'app File (.zip, .rar o .7z, oppure .gba, .gb o .nds), e anche la patch se c'è. Non serve estrarli, ci pensa Retrodex.",
+      "downloadWarn": "Il file deve essere sul dispositivo: aperto direttamente da un cloud o da una chat è lentissimo o non si apre.",
+      "helpBody": "Se un gioco si blocca e hai dato il permesso, Retrodex ci manda un rapporto anonimo. Noi correggiamo l'errore e l'app ti avvisa quando è risolto."
     }
   }
 }

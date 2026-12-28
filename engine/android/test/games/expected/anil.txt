@@ -1,0 +1,82 @@
+= fix: 321:UI_MysteryGift: pbDownloadMysteryGift run on main, not nil
+= fix: 424:TradeFromPC: pbChoosePokemonForTradePC run on main, not nil
+= fix: Anil: X/START menu: changed
+= fix: Anil: hold B to run: changed
+= fix: Anil: one picture of the turbo: changed
+= fix: Anil: no window options: changed
+= fix: Anil: phone buttons in the summary: changed
+= fix: Anil: names with the letters on screen: changed
+= fix: Anil: phone buttons ready
+= fix: Sprite_Character: characters in tall grass drawn once
+= fix: TilemapRenderer: empty tiles past the edge of the map left alone
+= fix: AutotileExpander: animated tiles drawn a strip at a time
+= fix: Messages: A confirms and B cancels typed text
+= fix: TextEntry: A confirms and B cancels typed text
+= fix: Move_UsageCalculations: damage with a defense of 0
+= fix: AIMove: damage with a defense of 0
+= fix: Overworld_Overlays: dark of the caves ready to be painted only when it changes
+= fix: UI_TextEntry: A confirms and B cancels typed text
+= fix: UI_SplashesAndTitleScreen: delete save data with Down + B + L
+= fix: Anil: no search for updates (Pokemon Essentials Game Updater): changed
+= fix: Anil: no streamer options (Stream Overlay Updater): changed
+= fix: Anil: phone buttons in the photos (Fotos del equipo): changed
+= fix: Anil: pause menu buttons (PauseMenuDP): changed
+= fix: Anil: phone buttons in the pause menu (PauseMenuDP): changed
+= fix: Deluxe Battle Kit/[000] Essentials Patches/[002] Damage Calc Refactor.rb: damage with a defense of 0
+= fix: Fancy Badges/Script.rb: badge turned around in one go
+= fix: Luka's Scripting Utilities/003_Sprites/001_Base.rb: battle shadows drawn only when they change
+= fix: Pantalla de Título Animada/[000] Scripts/Scene Intro.rb: delete save data with Down + B + L
+= fix: Cable Club/[001] Cable Club Client/006_CableClub_UI.rb: A confirms and B cancels typed text
+= fix: Map Zoom/Map Zoom.rb: command window closes its message state
+= fix: Caruban's Dynamic Darkness/Dynamic Darkness.rb: dark of the caves ready to be painted only when it changes
+= step: start: the page of the controls opens and closes
+= fix: old Essentials names for events: numbadges, PBItems, PBSpecies, PBMoves, PBNatures, PBAbilities, PBTypes, PokeBattle_Pokemon, shop lists, $Trainer, $PokemonBag
+= step: start: from the title to the first map
+= step: maps: 40 of 40 seen
+= step: maps: few or no pictures all black
+= step: save: done
+= fix: Anil: no notice of the VSync option
+= text: then press the C key\.: finds nothing
+= text: pulsando la tecla ALT: used
+= text: by pressing the ALT key: used
+= text: \[D\]: used
+= text: \[C\]: used
+= text: \[Z\](?= View|\.): used
+= text: \(Press X to exit: used
+= text: \(pulsa X para salir: used
+= text: \[Z\](?= Ver Datos): used
+= text: \AZ: (?=Ordenar|Sort|Esconder|Hide|Detalles|Details): used
+= text: \AD: (?=Buscar|Search): used
+= text: \AC: (?=Usar\z|Use\z): used
+= text: \AX: (?=Salir\z|Exit\z): used
+= text: pulsa Enter para ver: used
+= text: press Enter to see: used
+= text: toggled by pressing A in the overworld: used
+= text:  y las capturas de pantalla que hagas al pulsar F8 en el acc: used
+= text:  and the screenshots you take by pressing F8 in the shortcut: used
+= text: \AEn la carpeta del juego tienes un acceso directo.*\z: used
+= text: \AIn the game folder you have a shortcut.*\z: used
+= step: texts: 0 in the maps still name a key of a PC
+= step: texts: 8 in the files still name a key of a PC
+= step: texts: 0 in the scripts still name a key of a PC
+= step: reopen: the save goes on from where it was
+= step: play wild_RATTATA: done
+= step: play wild_GYARADOS: done
+= step: play trainer_0: done
+~ step: play trainer_1: not finished in its time
+= step: play menu_0: done
+= step: play menu_1: done
+= step: play menu_2: done
+= step: play menu_3: done
+= step: play menu_4: done
+= step: play menu_5: done
+= step: play menu_6: done
+= step: play menu_7: done
+= step: play menu_8: done
+~ step: play mart: not finished in its time
+= step: play map: done
+= step: play pc: done
+~ step: play name: not finished in its time
+= step: play egg: done
+= step: play evo: done
+= step: play: few or no pictures all black

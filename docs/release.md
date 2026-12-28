@@ -1,5 +1,6 @@
-0.2.21
+0.2.24
 
-- Giochi DS sul telefono: sposta, ingrandisci e inverti i due schermi. Apri il menu e tocca "Posizione tasti e schermo".
-- In verticale gli schermi DS partono più in basso, sotto la fotocamera.
-- Giochi GBA e DS: gioca a velocità 2x o 3x.
+- Giochi GBA e DS: due tasti nuovi per salvare e ricaricare lo stato al volo. Tiene gli ultimi 3. Sul computer F5 e F8.
+- Il menu dei giochi GBA e DS ha un tasto sullo schermo, e "Riavvia il gioco" torna al titolo senza toccare i salvataggi.
+- Corretti i giochi RPG in verticale che a volte si aprivano tagliati.
+- Uranium in italiano parte e nomina i tasti del telefono. Corretti Sevii Islands e Insurgence.

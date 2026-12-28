@@ -53,6 +53,9 @@
 using std::string;
 
 static const int SLOTS = 3;
+// The quick states of F5 and F8, as slots after those of the menu: the last one,
+// which F8 loads, and the two before it. The same files as on the phones.
+static const int QUICKS = 3, QUICK = SLOTS + 1;
 static const int THUMB = 320;
 static const Uint32 AUTOSAVE_MS = 2 * 1000;
 
@@ -85,6 +88,15 @@ static bool writeFile(const string &path, const void *data, size_t size) {
 #endif
   if (!ok) unlink(part.c_str());
   return ok;
+}
+
+/** Takes the place of the file that was there; false without the file to move. */
+static bool moveFile(const string &from, const string &to) {
+#ifdef _WIN32
+  return MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+  return rename(from.c_str(), to.c_str()) == 0;
+#endif
 }
 
 static time_t fileTime(const string &path) {
@@ -779,9 +791,19 @@ static const char *t(const char *key) {
       {"replaceTitle", {"Sostituire lo slot %d?", "Replace slot %d?", "¿Reemplazar la ranura %d?", "Remplacer l’emplacement %d ?"}},
       {"replace", {"Sostituisci", "Replace", "Reemplazar", "Remplacer"}},
       {"cancel", {"Annulla", "Cancel", "Cancelar", "Annuler"}},
-      {"restart", {"Ricomincia da capo", "Start over", "Empezar de nuevo", "Recommencer"}},
-      {"restartTitle", {"Ricominciare il gioco?", "Start the game over?", "¿Empezar el juego de nuevo?", "Recommencer le jeu ?"}},
-      {"restartBody", {"I salvataggi e gli slot restano come sono", "Your saves and the slots stay as they are", "Tus partidas y las ranuras se quedan como están", "Tes sauvegardes et les emplacements restent tels quels"}},
+      {"restart", {"Riavvia il gioco", "Restart the game", "Reiniciar el juego", "Redémarrer le jeu"}},
+      {"restartTitle", {"Riavviare il gioco?", "Restart the game?", "¿Reiniciar el juego?", "Redémarrer le jeu ?"}},
+      {"restartBody", {"Riparte dal titolo, come spegnere e riaccendere la console", "Back to the title screen, like turning the console off and on", "Vuelve al título, como apagar y encender la consola", "Retour à l’écran titre, comme éteindre et rallumer la console"}},
+      {"restartBody2", {"Il salvataggio fatto nel gioco e gli slot restano", "Your in-game save and the slots stay", "Tu partida guardada y las ranuras se quedan", "Ta sauvegarde du jeu et les emplacements restent"}},
+      {"quickSave", {"Salva stato rapido", "Save quick state", "Guardar estado rápido", "Sauvegarder l’état rapide"}},
+      {"quickLoad", {"Carica stato rapido", "Load quick state", "Cargar estado rápido", "Charger l’état rapide"}},
+      {"quickSaved", {"Stato rapido salvato. F8 lo ricarica", "Quick state saved. F8 loads it", "Estado rápido guardado. F8 lo carga", "État rapide sauvegardé. F8 le charge"}},
+      {"quickLoaded", {"Stato rapido caricato", "Quick state loaded", "Estado rápido cargado", "État rapide chargé"}},
+      {"quickNone", {"Nessuno stato rapido: premi prima F5", "No quick state yet: press F5 first", "Aún no hay estado rápido: pulsa antes F5", "Pas encore d’état rapide : appuie d’abord sur F5"}},
+      {"slotQuick", {"Rapido", "Quick", "Rápido", "Rapide"}},
+      {"slotQuickBefore", {"Rapido −%d", "Quick −%d", "Rápido −%d", "Rapide −%d"}},
+      {"undoLoad", {"Annulla l’ultimo caricamento", "Undo the last load", "Deshacer la última carga", "Annuler le dernier chargement"}},
+      {"loadUndone", {"Sei tornato a prima del caricamento", "Back to before the load", "Has vuelto a antes de la carga", "Tu es revenu à avant le chargement"}},
       {"resumed", {"Ripreso da dove eri. Esc: menu e comandi", "Back where you left off. Esc: menu and controls", "Has vuelto a donde lo dejaste. Esc: menú", "De retour là où tu étais. Échap : menu"}},
       {"resumedPad", {"Ripreso da dove eri. Levetta destra premuta: menu", "Back where you left off. Click the right stick: menu", "Has vuelto a donde lo dejaste. Pulsa el stick derecho: menú", "De retour là où tu étais. Clic du stick droit : menu"}},
       {"finishing", {"Finisco di salvare la partita…", "Finishing your save…", "Terminando de guardar la partida…", "Fin de la sauvegarde en cours…"}},
@@ -806,6 +828,9 @@ static const char *t(const char *key) {
       {"space", {"Spazio", "Space", "Espacio", "Espace"}},
       {"touch", {"Schermo touch", "Touch screen", "Pantalla táctil", "Écran tactile"}},
       {"mouse", {"Mouse", "Mouse", "Ratón", "Souris"}},
+      {"button", {"Tasto", "Button", "Botón", "Bouton"}},
+      {"smaller", {"piccolo", "smaller", "pequeño", "petit"}},
+      {"close", {"chiudi", "close", "cerrar", "fermer"}},
       {"swapKey", {"Scambia schermi", "Swap screens", "Cambiar pantallas", "Inverser"}},
   };
   const int lang = gLang == "it" ? 0 : gLang == "es" ? 2 : gLang == "fr" ? 3 : 1;
@@ -842,11 +867,19 @@ class Window {
 
  private:
   enum class Page { None, Main, Keys, Save, Load, Replace, Restart };
+  /** The keys over the game, which goes on: what each does, or only which button it is. */
+  enum class Panel { None, Full, Small };
+  struct Key {
+    string what, key;
+    uint32_t bits = 0; // the console's buttons that light its row
+    string badge;      // the console's button, when it is just one
+  };
   struct Item {
     string text;
     std::function<void()> action;
     bool on = true;
     int slot = 0;
+    bool lastOfRow = false; // a card: the next one starts a row
     SDL_Rect box = {0, 0, 0, 0};
   };
 
@@ -861,10 +894,14 @@ class Window {
   bool quit = false, swapped = false;
   string layout = "top-bottom";
   Page page = Page::None;
+  Panel panel = Panel::None;
+  SDL_Rect panelBox = {0, 0, 0, 0}; // the panel, or the reminder of F1 in its place
+  Uint32 remindUntil = 0;
   bool keysOnly = false; // the page of the keys opened over the game, not from the menu
   int chosen = 0, replacing = 0;
   std::vector<Item> items;
-  Slot slots[SLOTS + 1];
+  Slot slots[SLOTS + QUICKS + 1];
+  bool canUndoLoad = false; // before-load.state is of this run
   string toast;
   Uint32 toastUntil = 0;
   int stickX = 0, stickY = 0;
@@ -886,6 +923,10 @@ class Window {
   void place();
   void draw();
   void drawMenu();
+  std::vector<Key> keyRows();
+  void nextPanel();
+  void drawPanel();
+  void remind(Uint32 ms) { remindUntil = SDL_GetTicks() + ms; }
   void pointer(int x, int y, bool down);
   void setLayout();
   void fullscreen();
@@ -895,11 +936,20 @@ class Window {
     toast = text;
     toastUntil = SDL_GetTicks() + ms;
   }
-  string stateFile(int slot) const { return gSaves + (slot == 1 ? "/quick.state" : "/state-" + std::to_string(slot) + ".state"); }
-  string pictureFile(int slot) const { return gSaves + "/state-" + std::to_string(slot) + ".png"; }
+  string stateFile(int slot) const {
+    if (slot >= QUICK) return gSaves + "/rapid-" + std::to_string(slot - SLOTS) + ".state";
+    return gSaves + (slot == 1 ? "/quick.state" : "/state-" + std::to_string(slot) + ".state");
+  }
+  string pictureFile(int slot) const {
+    return gSaves + (slot >= QUICK ? "/rapid-" + std::to_string(slot - SLOTS) : "/state-" + std::to_string(slot)) + ".png";
+  }
+  /** The moment before the last state was loaded, to go back to after a wrong press. Only of this run of the game. */
+  string beforeLoadFile() const { return gSaves + "/before-load.state"; }
+  string slotName(int slot) const { return slot == QUICK ? string(t("slotQuick")) : slot > QUICK ? t("slotQuickBefore", slot - QUICK) : t("slot", slot); }
   void readSlots();
   void saveState(int slot);
   void loadState(int slot);
+  void loadFrom(const string &file, const string &done, bool undo = false);
   string when(time_t time) const;
   bool shot(const string &file);
   void runScript();
@@ -965,6 +1015,7 @@ bool Window::open(bool resumed) {
   }
   openPad();
   say(t(pad ? (resumed ? "resumedPad" : "hintPad") : (resumed ? "resumed" : "hint")), 5000);
+  remind(6000);
   return true;
 }
 
@@ -1055,6 +1106,7 @@ void Window::draw() {
     SDL_RenderClear(renderer);
   }
   if (page != Page::None) drawMenu();
+  else drawPanel();
   if (!toast.empty() && page == Page::None) {
     if (SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) toast.clear();
     else {
@@ -1083,7 +1135,7 @@ string Window::when(time_t time) const {
 }
 
 void Window::readSlots() {
-  for (int s = 1; s <= SLOTS; s++) {
+  for (int s = 1; s <= SLOTS + QUICKS; s++) {
     Slot &slot = slots[s];
     if (slot.picture) SDL_DestroyTexture(slot.picture);
     slot = Slot();
@@ -1111,6 +1163,8 @@ void Window::show(Page p) {
       items.push_back({t("continue"), [this] { show(Page::None); }});
       items.push_back({t("save"), [this] { show(Page::Save); }});
       items.push_back({t("load"), [this] { show(Page::Load); }});
+      if (canUndoLoad && fileTime(beforeLoadFile()))
+        items.push_back({t("undoLoad"), [this] { loadFrom(beforeLoadFile(), t("loadUndone"), true); }});
       // The menu stays: the next press is the next speed.
       items.push_back({t("speed", gSpeed), [this] {
         changeSpeed();
@@ -1140,9 +1194,14 @@ void Window::show(Page p) {
     case Page::Save:
     case Page::Load:
       readSlots();
-      for (int s = 1; s <= SLOTS; s++) {
+      // To load: first the quick states of F5, when there are, in a row of their own.
+      for (int n = p == Page::Load ? 0 : QUICKS; n < QUICKS + SLOTS; n++) {
+        const int s = n < QUICKS ? QUICK + n : n - QUICKS + 1;
+        if (s >= QUICK && !slots[s].time) continue;
+        if (s == 1 && !items.empty()) items.back().lastOfRow = true;
         Item i;
         i.slot = s;
+        i.lastOfRow = s == SLOTS;
         i.on = p == Page::Save || slots[s].time;
         i.action = [this, s, p] {
           if (p == Page::Load) loadState(s);
@@ -1229,8 +1288,104 @@ void Window::showKeys() {
 }
 
 void Window::menuBack() {
-  if (keysOnly) return show(Page::None);
+  if (keysOnly) {
+    remind(3000);
+    return show(Page::None);
+  }
   show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : Page::Main);
+}
+
+#ifdef __APPLE__
+static const char *const KEYS_KEY = "Fn + F1"; // F1 alone changes the brightness
+#else
+static const char *const KEYS_KEY = "F1";
+#endif
+
+/** The keyboard's keys, or with a controller only what is not written on it. */
+std::vector<Window::Key> Window::keyRows() {
+  auto bit = [](int button) { return 1u << button; };
+  std::vector<Key> keys;
+  keys.push_back({t("move"), t(pad ? "stick" : "arrows"),
+                  bit(RETRO_DEVICE_ID_JOYPAD_UP) | bit(RETRO_DEVICE_ID_JOYPAD_DOWN) | bit(RETRO_DEVICE_ID_JOYPAD_LEFT) | bit(RETRO_DEVICE_ID_JOYPAD_RIGHT)});
+  auto button = [&](const char *name, const string &key, int id) { keys.push_back({name, key, bit(id), name}); };
+  if (!pad) {
+    button("A", t("a"), RETRO_DEVICE_ID_JOYPAD_A);
+    button("B", "X", RETRO_DEVICE_ID_JOYPAD_B);
+    if (ds()) {
+      button("X", "S", RETRO_DEVICE_ID_JOYPAD_X);
+      button("Y", ui.keyName(SDL_SCANCODE_Z), RETRO_DEVICE_ID_JOYPAD_Y);
+    }
+  }
+  if (ds() || gSystem == "gba") {
+    button("L", pad ? "L1, L2" : ui.keyName(SDL_SCANCODE_Q), RETRO_DEVICE_ID_JOYPAD_L);
+    button("R", pad ? "R1, R2" : ui.keyName(SDL_SCANCODE_W), RETRO_DEVICE_ID_JOYPAD_R);
+  }
+  if (!pad) button("START", t("space"), RETRO_DEVICE_ID_JOYPAD_START);
+  button("SELECT", pad ? "Back / Share" : "Backspace", RETRO_DEVICE_ID_JOYPAD_SELECT);
+  if (ds()) {
+    keys.push_back({t("touch"), t("mouse")});
+    keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
+  }
+  if (!pad) keys.push_back({t("speedKey"), ui.keyName(SDL_SCANCODE_F)});
+  return keys;
+}
+
+/** F1: the full panel, the small one, none. A controller's buttons have the console's names: no small one. */
+void Window::nextPanel() {
+  panel = panel == Panel::None ? Panel::Full : panel == Panel::Full && !pad ? Panel::Small : Panel::None;
+  if (panel == Panel::None) remind(3000);
+}
+
+/** In the top right corner, over the game: glass, and the row of a key lights up while it is held. */
+void Window::drawPanel() {
+  const int u = ui.unit(h, w);
+  panelBox = {0, 0, 0, 0};
+  if (panel == Panel::Small && pad) panel = Panel::Full;
+  const string name = t("keys");
+  if (panel == Panel::None) {
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), remindUntil)) return;
+    const int cap = ui.width(KEYS_KEY, u) + u, wide = cap + ui.width(name, u) + u * 2;
+    panelBox = {w - wide - u, u, wide, u * 2};
+    ui.glass(panelBox, 0x1B1340, 215, 0x7CFFC4);
+    ui.cap({panelBox.x + u / 2, panelBox.y + u * 3 / 8, cap, u * 5 / 4}, 0xF8F8F8, 0x8F83C9);
+    ui.text(KEYS_KEY, panelBox.x + u / 2 + cap / 2, panelBox.y + u, u * 4 / 5, 0x160B3A, Ui::Center);
+    ui.text(name, panelBox.x + cap + u, panelBox.y + u, u, 0xFFFFFF, Ui::Left);
+    return;
+  }
+  const bool full = panel == Panel::Full;
+  std::vector<Key> rows = keyRows();
+  if (full) rows.push_back({"Menu", pad ? t("stickR") : "Esc"});
+  else rows.erase(std::remove_if(rows.begin(), rows.end(), [](const Key &k) { return !k.bits; }), rows.end());
+  const int line = std::min(u * 9 / 5, (h - u * 5) / (int)rows.size());
+  const int size = std::min(u * 9 / 10, line * 3 / 5);
+  const int cap = u * (pad ? 9 : 6), mark = u * 3;
+  const int wide = full ? cap + mark + u * 11 : cap + mark + u * 3 / 2;
+  panelBox = {w - wide - u, u, wide, line * (int)rows.size() + u * 5 / 2};
+  ui.glass(panelBox, 0x1B1340, 166, 0x7A62F0);
+  const string next = string(KEYS_KEY) + ": " + t(full && !pad ? "smaller" : "close");
+  int y = panelBox.y + u / 4;
+  if (full) {
+    ui.text(name, panelBox.x + u / 2, y + u, u * 6 / 5, 0x7CFFC4, Ui::Left);
+    ui.text(next, panelBox.x + wide - u / 2, y + u, size, 0xFFFFFF, Ui::Right);
+    y += u * 2;
+  } else ui.text(next, panelBox.x + wide / 2, panelBox.y + panelBox.h - u, size, 0xFFFFFF, Ui::Center);
+  const uint32_t held = gKeys | gPad;
+  const int x = panelBox.x + u / 2;
+  for (const Key &k : rows) {
+    if (held & k.bits) ui.tint({panelBox.x + 3, y, wide - 6, line}, 0x7CFFC4, 120);
+    ui.cap({x, y + line / 10, cap, line * 4 / 5}, 0xF8F8F8, 0x8F83C9);
+    ui.text(k.key, x + cap / 2, y + line / 2 - line / 20, size, 0x160B3A, Ui::Center, cap - u / 2);
+    const int middle = x + cap + mark / 2;
+    if (!k.badge.empty()) {
+      const uint32_t color = k.badge == "A" ? 0x7CFFC4 : k.badge == "B" ? 0xFF7AA8 : k.badge == "X" ? 0x7A62F0 : k.badge == "Y" ? 0xFFD166 : 0x5646A0;
+      const int d = line * 4 / 5, badge = k.badge.size() > 1 ? mark - u / 4 : d;
+      ui.cap({middle - badge / 2, y + line / 10, badge, d}, color, color);
+      ui.text(k.badge, middle, y + line / 2, k.badge.size() > 1 ? size * 2 / 3 : size, k.badge == "A" || k.badge == "B" || k.badge == "Y" ? 0x160B3A : 0xFFFFFF, Ui::Center, badge - 4);
+    }
+    if (full) ui.text(k.badge.empty() ? k.what : string(t("button")) + " " + k.badge, x + cap + mark + u / 4, y + line / 2, size, 0xFFFFFF, Ui::Left, wide - cap - mark - u * 5 / 4);
+    else if (k.badge.empty()) ui.text("+", middle, y + line / 2, size, 0xFFFFFF, Ui::Center);
+    y += line;
+  }
 }
 
 void Window::drawMenu() {
@@ -1248,35 +1403,17 @@ void Window::drawMenu() {
   const int line = page == Page::Main ? std::min(u * 5 / 2, (h - u * 6) / (int)items.size() - u / 3) : u * 5 / 2;
   int bw = std::min(w - u * 2, u * (cards ? 38 : 26));
 
+  // The page has L and R in one row and ours at the end: it is all there is to read.
   std::vector<std::pair<string, string>> keys;
   if (page == Page::Keys) {
-    // The keyboard's keys, or with a controller only what is not written on it.
-    keys = {{t("move"), t(pad ? "stick" : "arrows")}};
-    if (!pad) {
-      keys.push_back({"A", t("a")});
-      keys.push_back({"B", "X"});
-      if (ds()) {
-        keys.push_back({"X", "S"});
-        keys.push_back({"Y", ui.keyName(SDL_SCANCODE_Z)});
-      }
-      if (ds() || gSystem == "gba") keys.push_back({"L / R", ui.keyName(SDL_SCANCODE_Q) + " / " + ui.keyName(SDL_SCANCODE_W)});
-      keys.push_back({"START", t("space")});
-      keys.push_back({"SELECT", "Backspace"});
-    } else {
-      if (ds() || gSystem == "gba") keys.push_back({"L / R", "L1 / R1, L2 / R2"});
-      keys.push_back({"SELECT", "Back / Share"});
+    for (const Key &k : keyRows()) {
+      if (k.badge == "R") keys.back() = {"L / R", keys.back().second + " / " + k.key};
+      else keys.push_back({k.what, k.key});
     }
-    if (ds()) {
-      keys.push_back({t("touch"), t("mouse")});
-      keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
-    }
-    if (!pad) keys.push_back({t("speedKey"), ui.keyName(SDL_SCANCODE_F)});
+    keys.push_back({t("quickSave"), "F5"});
+    keys.push_back({t("quickLoad"), "F8"});
     keys.push_back({t("full"), "F11"});
-#ifdef __APPLE__
-    keys.push_back({t("keys"), "Fn + F1"}); // F1 alone changes the brightness
-#else
-    keys.push_back({t("keys"), "F1"});
-#endif
+    keys.push_back({t("keys"), KEYS_KEY});
     keys.push_back({"Menu", pad ? t("stickR") : "Esc"});
   }
 
@@ -1286,8 +1423,10 @@ void Window::drawMenu() {
   const bool note = page == Page::Restart;
   // Closer together when the window is low: the DS has many.
   const int row = keys.empty() ? 0 : std::min(u * 2, (h - u * 9) / (int)keys.size());
-  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + (note ? u * 5 / 2 : 0) + u;
-  bh += cards ? cardH + gap + line : (int)items.size() * (line + gap / 2);
+  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + (note ? u * 4 : 0) + u;
+  int cardRows = 0;
+  for (const Item &it : items) cardRows += it.lastOfRow;
+  bh += cards ? cardRows * (cardH + gap) + line : (int)items.size() * (line + gap / 2);
   SDL_Rect box = {(w - bw) / 2, std::max(0, (h - bh) / 2), bw, bh};
   ui.panel(box, 0x1B1340, 0x5B3FD9);
   ui.text(title, w / 2, box.y + u * 2, u * 5 / 4, 0xFFFFFF, Ui::Center, bw - u * 2);
@@ -1300,7 +1439,8 @@ void Window::drawMenu() {
   if (!keys.empty()) y += u;
   if (note) {
     ui.text(t("restartBody"), w / 2, y + u / 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
-    y += u * 5 / 2;
+    ui.text(t("restartBody2"), w / 2, y + u * 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
+    y += u * 4;
   }
   int x = box.x + u;
   for (size_t i = 0; i < items.size(); i++) {
@@ -1319,10 +1459,13 @@ void Window::drawMenu() {
         at.y = view.y + (view.h - at.h) / 2;
         SDL_RenderCopy(renderer, s.picture, nullptr, &at);
       }
-      ui.text(t("slot", it.slot), x + u / 2, view.y + view.h + u, u, it.on ? 0xFFFFFF : 0x6E63A0, Ui::Left, cardW - u);
+      ui.text(slotName(it.slot), x + u / 2, view.y + view.h + u, u, it.on ? 0xFFFFFF : 0x6E63A0, Ui::Left, cardW - u);
       ui.text(s.time ? when(s.time) : string(t("empty")), x + u / 2, view.y + view.h + u * 5 / 2, u * 4 / 5, 0xB9B0E0, Ui::Left, cardW - u);
       x += cardW + gap;
-      if (it.slot == SLOTS) y += cardH + gap;
+      if (it.lastOfRow) {
+        x = box.x + u;
+        y += cardH + gap;
+      }
     } else {
       it.box = {box.x + u, y, bw - u * 2, line};
       ui.panel(it.box, now ? 0x5B3FD9 : 0x261B57, now ? 0x7CFFC4 : 0x261B57);
@@ -1341,6 +1484,13 @@ void Window::saveState(int slot) {
     if (data.empty() || !core.serialize(data.data(), data.size())) data.clear();
     saveCartridge();
   });
+  // The last quick states stay behind the new one: a press at the wrong moment does not lose the good one.
+  if (!data.empty() && slot == QUICK) {
+    for (int older = QUICK + QUICKS - 1; older > QUICK; older--) {
+      if (!moveFile(stateFile(older - 1), stateFile(older))) continue;
+      if (!moveFile(pictureFile(older - 1), pictureFile(older))) unlink(pictureFile(older).c_str());
+    }
+  }
   bool ok = !data.empty() && writeFile(stateFile(slot), data.data(), data.size());
   if (ok) {
     std::vector<uint32_t> pixels;
@@ -1355,20 +1505,33 @@ void Window::saveState(int slot) {
     if (png.empty() || !writeFile(pictureFile(slot), png.data(), png.size())) unlink(pictureFile(slot).c_str());
   }
   show(Page::None);
-  say(ok ? t("saved", slot) : string(t("error")));
+  say(!ok ? string(t("error")) : slot == QUICK ? string(t("quickSaved")) : t("saved", slot));
 }
 
 void Window::loadState(int slot) {
-  std::vector<uint8_t> data;
-  bool ok = readFile(stateFile(slot), data) && !data.empty();
+  if (!fileTime(stateFile(slot))) return say(t(slot == QUICK ? "quickNone" : "none"));
+  loadFrom(stateFile(slot), slot >= QUICK ? string(t("quickLoaded")) : t("loaded", slot));
+}
+
+/** [undo]: back to the moment before the last state was loaded. */
+void Window::loadFrom(const string &file, const string &done, bool undo) {
+  std::vector<uint8_t> data, now;
+  bool ok = readFile(file, data) && !data.empty();
   if (ok) onCore([&] {
     // The save of the game as it was: a copy, in case the state was picked by mistake.
     if (!cartridgeWriting()) saveCartridge();
     keepCopy();
+    // And the moment of now, for "Undo the last load".
+    if (!undo) {
+      now.resize(core.serialize_size());
+      if (now.empty() || !core.serialize(now.data(), now.size())) now.clear();
+    }
     ok = core.unserialize(data.data(), data.size());
   });
+  // Without room the state is loaded all the same, without the way back.
+  if (ok) canUndoLoad = !undo && !now.empty() && writeFile(beforeLoadFile(), now.data(), now.size());
   show(Page::None);
-  say(ok ? t("loaded", slot) : string(t("error")));
+  say(ok ? done : string(t("error")));
 }
 
 // ---------------------------------------------------------------- input
@@ -1398,7 +1561,7 @@ void Window::press(SDL_Keysym key, bool down) {
   if (down) {
     const bool alt = key.mod & (KMOD_ALT | KMOD_GUI);
     if (key.scancode == SDL_SCANCODE_F11 || (alt && key.scancode == SDL_SCANCODE_RETURN)) return fullscreen();
-    if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : showKeys();
+    if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : page == Page::None ? nextPanel() : showKeys();
     if (page != Page::None) {
       switch (key.scancode) {
         case SDL_SCANCODE_UP:
@@ -1421,6 +1584,9 @@ void Window::press(SDL_Keysym key, bool down) {
     }
     if (alt) return;
     if (key.scancode == SDL_SCANCODE_F) return changeSpeed();
+    // Apart from each other and from the keys of the game: neither is pressed by mistake for the other.
+    if (key.scancode == SDL_SCANCODE_F5) return saveState(QUICK);
+    if (key.scancode == SDL_SCANCODE_F8) return loadState(QUICK);
   }
   int b = buttonOf(key.scancode);
   if (b < 0) return;
@@ -1490,7 +1656,13 @@ void Window::pointer(int x, int y, bool down) {
     }
     return;
   }
-  if (!ds() || !game.w || !game.h) return;
+  if (!ds()) {
+    // On a DS the mouse is the touch screen: there only F1.
+    SDL_Point p = {x, y};
+    if (down && SDL_PointInRect(&p, &panelBox)) nextPanel();
+    return;
+  }
+  if (!game.w || !game.h) return;
   auto scaled = [](int at, int size) { return std::max(-32767, std::min(32767, (int)((2.0 * at / size - 1) * 32767))); };
   gPointerX = scaled(x - game.x, game.w);
   gPointerY = scaled(y - game.y, game.h);
@@ -1519,6 +1691,7 @@ void Window::events() {
       case SDL_MOUSEMOTION:
         if (page != Page::None) pointer(e.motion.x, e.motion.y, false);
         else if (gPointerDown) pointer(e.motion.x, e.motion.y, true);
+        else if (!ds()) remind(3000);
         break;
       case SDL_CONTROLLERDEVICEADDED:
         if (!pad) {
@@ -1657,6 +1830,8 @@ void Window::loop() {
 
 void Window::finish(const std::atomic<bool> &done) {
   page = Page::None;
+  panel = Panel::None;
+  remindUntil = 0;
   say(t("finishing"), 60000);
   while (!done) {
     SDL_PumpEvents();
@@ -1723,6 +1898,8 @@ int main(int argc, char **argv) {
   }
   // Some cores load a state only once they have run.
   for (int i = 0; i < 3; i++) core.run();
+  // Of the run before: its way back is not offered any more.
+  unlink((gSaves + "/before-load.state").c_str());
   const bool resumed = loadResume();
   Window window;
   if (!window.open(resumed)) {

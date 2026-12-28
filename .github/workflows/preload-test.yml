@@ -14,7 +14,7 @@ on:
       - "modules/retrodex-engine/android/src/main/java/com/mkxpz/gamepad/PadLayout.java"
       - "modules/retrodex-engine/ios/RetrodexPadLayout.h"
       - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
-      - "modules/retrodex-engine/src/preload.generated.ts"
+      - "metro.config.js"
       - "scripts/gen-preload.mjs"
       - ".github/workflows/preload-test.yml"
 
@@ -33,11 +33,29 @@ jobs:
       - run: ruby -c modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb
       - run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_speed_log_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_shape_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_far_sprites_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_quiet_events_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_map_layer_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_darkness_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_perspective_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_stalls_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_offline_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_steady_waiter_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_old_presses_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_autotile_strips_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_bush_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_battle_pictures_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_outline_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_circle_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_saved_language_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_badge_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_typing_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_whole_save_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_names_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_ruby18_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_discord_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_linked_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_games_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_using_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_no_trace_test.rb
@@ -48,9 +66,14 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_pc_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_keys_page_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_speed_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_tall_copies_test.rb
       - run: modules/retrodex-engine/test/pad/run.sh
       - name: The sound of a faster GBA or DS game
         run: c++ -std=c++17 -Wall modules/retrodex-engine/test/speed/speed_test.cpp -o "$RUNNER_TEMP/speed" && "$RUNNER_TEMP/speed"
-      # The copy of the preload inside the JS bundle (sent with EAS Update)
-      # must match the .rb file.
-      - run: node scripts/gen-preload.mjs && git diff --exit-code modules/retrodex-engine/src/preload.generated.ts
+      # The copy of the preload inside the JS bundle (sent with EAS Update) is
+      # made from the .rb file at every bundle (metro.config.js): it must not
+      # come back into the repository, and it must say the same twice.
+      - run: |
+          ! git ls-files --error-unmatch modules/retrodex-engine/src/preload.generated.ts 2>/dev/null
+          node scripts/gen-preload.mjs && cp modules/retrodex-engine/src/preload.generated.ts "$RUNNER_TEMP/first.ts"
+          node scripts/gen-preload.mjs && cmp modules/retrodex-engine/src/preload.generated.ts "$RUNNER_TEMP/first.ts"

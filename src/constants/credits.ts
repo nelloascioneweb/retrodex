@@ -48,7 +48,7 @@ export const COMPONENTS: { group: string; items: Component[] }[] = [
       { name: 'libpng', by: 'The PNG Reference Library Authors', license: 'libpng', url: 'http://www.libpng.org/pub/png/libpng.html' },
       { name: 'zlib', by: 'Jean-loup Gailly, Mark Adler', license: 'zlib', url: 'https://zlib.net' },
       { name: 'uchardet', by: 'freedesktop.org', license: 'MPL-1.1', url: 'https://gitlab.freedesktop.org/uchardet/uchardet' },
-      { name: 'OpenSSL', by: 'The OpenSSL Project', license: 'Apache-2.0', url: 'https://www.openssl.org' },
+      { name: 'OpenSSL', by: 'The OpenSSL Project', license: 'Apache-2.0', url: 'https://www.openssl.org', only: ['android', 'desktop'] },
       { name: 'Liberation Sans', by: 'Red Hat', license: 'OFL-1.1', url: 'https://github.com/liberationfonts/liberation-fonts' },
     ],
   },

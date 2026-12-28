@@ -339,6 +339,24 @@ test('the playthrough is read from the cartridges', () => {
     // The very first save fills only the second half.
     assert.equal(read(half(blank(0x80000), 1, 0x1234, 1, size, at)), '1234');
   }
+  // A hack of the game of the middle with a longer block (Leggende S-A): the number is still four bytes later,
+  // and never the last letters of the name.
+  for (const name of ['\u012b', '\u012b\u012c\u012d\u012e\u012f\u0130\u0131']) {
+    const long = (id) => {
+      const b = ds(id, 8, 0xd6c4, 0x78);
+      for (const from of [0, 0x40000]) {
+        b.writeUInt32LE(2, from + 0x64); // the options, just before the name
+        b.write(name + '\uffff', from + 0x68, 'utf16le');
+      }
+      return b;
+    };
+    assert.equal(read(long(0x241a0785)), '241a0785');
+    assert.equal(read(long(0x1234)), '1234');
+  }
+  // The other games with a longer block and a name: as before.
+  const named = ds(0x89a86a36, 8, 0xf7cc);
+  for (const from of [0, 0x40000]) named.write('\u012b\u012c\uffff', from + 0x64, 'utf16le');
+  assert.equal(read(named), '89a86a36');
   assert.equal(read(randomBytes(0x80000)), null);
   assert.equal(read(Buffer.alloc(0x80000)), null);
   for (const size of [0x68, 0xb0]) {
@@ -383,7 +401,7 @@ test('Black 2 only started on the PC: the save of the phone comes, without quest
   assert.equal(await phone.sync.send(p), 'sent');
   pc.write(c, ds5(0, 1), 'game.sav');
   // An older app had already read that file, and could not tell.
-  pc.memory.text = JSON.stringify({ games: {}, cloud: [], players: { [sha(ds5(0, 1))]: '' } });
+  pc.memory.text = JSON.stringify({ games: {}, cloud: [], numbers: { [sha(ds5(0, 1))]: '' } });
   pc.restart();
   assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
   assert.deepEqual(pc.content(c, 'game.sav'), ds5(0x1111, 2));

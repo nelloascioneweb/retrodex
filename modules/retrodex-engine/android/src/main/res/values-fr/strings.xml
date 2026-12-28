@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="load_archive">Charger l\'archive du jeu (.zip / .obb)</string>
+    <string name="back_to_library">Retour à la Bibliothèque</string>
+    <string name="import_saves">Importer les sauvegardes</string>
+    <string name="export_saves">Exporter les sauvegardes</string>
+    <string name="show_fps">Afficher les FPS</string>
     <string name="controls">Commandes</string>
     <string name="report_problem">Signaler un problème</string>
     <string name="report_saved">Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque.</string>
@@ -25,10 +30,24 @@
     <string name="emu_slot_replace_body">L\'état sauvegardé avant dans cet emplacement sera remplacé.</string>
     <string name="emu_slot_replace">Remplacer</string>
     <string name="emu_cancel">Annuler</string>
-    <string name="emu_restart">Recommencer</string>
-    <string name="emu_restart_title">Recommencer le jeu ?</string>
-    <string name="emu_restart_body">Le jeu repart du début. Tes sauvegardes du jeu et les emplacements restent tels quels.</string>
+    <string name="emu_restart">Redémarrer le jeu</string>
+    <string name="emu_restart_title">Redémarrer le jeu ?</string>
+    <string name="emu_restart_body">Le jeu revient à l\'écran titre, comme éteindre et rallumer la console. Ta sauvegarde du jeu et les emplacements restent. Seul ce que tu n\'as pas sauvegardé est perdu.</string>
     <string name="emu_resumed">De retour là où tu t\'étais arrêté</string>
+    <string name="emu_menu">Menu</string>
+    <string name="emu_quick_save">Sauvegarder l\'état rapide</string>
+    <string name="emu_quick_load">Charger l\'état rapide</string>
+    <string name="emu_quick_saved">État rapide sauvegardé</string>
+    <string name="emu_quick_loaded">État rapide chargé</string>
+    <string name="emu_quick_none">Pas encore d\'état rapide : touche d\'abord le bouton de sauvegarde</string>
+    <string name="emu_slot_quick">Rapide</string>
+    <string name="emu_slot_quick_before">Rapide −%1$d</string>
+    <string name="emu_undo_load">Annuler le dernier chargement</string>
+    <string name="emu_load_undone">Tu es revenu à avant le chargement</string>
+    <string name="emu_quick_keys_on">Boutons d\'état rapide : activés</string>
+    <string name="emu_quick_keys_off">Boutons d\'état rapide : désactivés</string>
+    <string name="pad_quick_save_button">le bouton de sauvegarde d\'état</string>
+    <string name="pad_quick_load_button">le bouton de chargement d\'état</string>
     <string name="emu_finishing">Fin de la sauvegarde en cours…</string>
     <string name="emu_not_saved">Mémoire pleine : sauvegarde non écrite. Libère de la place avant de quitter.</string>
     <string name="emu_full_title">Ta sauvegarde n’est pas encore écrite</string>
@@ -85,4 +104,11 @@
     <string name="pad_screens_restore_menu">Rétablir boutons et écran</string>
     <string name="pad_screens_restore_ask">Remettre boutons et écrans comme à l\'origine ?</string>
     <string name="pad_screens_all_restored">Boutons et écrans ont repris leur place d\'origine</string>
+    <!-- A game with one picture, played with the phone upright. -->
+    <string name="pad_screen_head">Boutons et écran</string>
+    <string name="pad_tab_screen">Écran</string>
+    <string name="pad_picture">Image du jeu</string>
+    <string name="pad_picture_restored">L\'image a repris sa place d\'origine</string>
+    <string name="pad_screen_restore_ask">Remettre boutons et écran comme à l\'origine ?</string>
+    <string name="pad_screen_all_restored">Boutons et écran ont repris leur place d\'origine</string>
 </resources>

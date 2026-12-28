@@ -1,0 +1,49 @@
+# Reads what a run of real-iphone.yml brought back from the iPhones (its
+# "results" files) and prints it: file list, the lines of the logs that speak of
+# the test game, and the text on the screenshots. Started by writing that run's
+# number in engine/ios/test/farm/READ.
+name: Read the real iPhones' results
+
+on:
+  push:
+    branches: ["claude/project-thread-qwvmg5"]
+    paths: ["engine/ios/test/farm/READ"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: run
+        run: echo "id=$(grep -v '^#' engine/ios/test/farm/READ | tr -dc 0-9)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: results
+          path: results
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+      - name: Files
+        run: ls -la results
+      - name: Lines about the game
+        run: |
+          cd results
+          for f in *; do
+            case "$f" in *.png|*.jpg|*.mp4|*.zip) continue ;; esac
+            echo "=== $f: $(wc -c < "$f") bytes, $(grep -aciE 'stress|retrodex|mkxp' "$f" || true) lines"
+            grep -aiE 'stress|picture copies|mkxp|Test Case|passed|failed|error' "$f" | cut -c1-400 | head -150 || true
+          done
+      - name: Text on the screenshots
+        run: |
+          sudo apt-get install -y -q tesseract-ocr imagemagick > /dev/null
+          cd results
+          for f in *.png *.jpg; do
+            [ -f "$f" ] || continue
+            echo "=== $f $(identify -format '%wx%h' "$f")"
+            convert "$f" -colorspace Gray -negate -resize 200% /tmp/shot.png
+            tesseract /tmp/shot.png - --psm 6 2>/dev/null | grep -v '^\s*$' | head -40 || true
+          done

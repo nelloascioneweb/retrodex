@@ -6,7 +6,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
-  cpSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -19,7 +18,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { copyFile, open, rename } from 'node:fs/promises';
+import { copyFile, cp, open, rename } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -36,6 +35,7 @@ import {
   guessAuthor,
   guessLanguage,
   innerArchives,
+  ownPatchFolder,
   patchRoot,
   SevenZip,
 } from './archives';
@@ -616,8 +616,13 @@ export class Engine {
           throw e;
         }
       } else {
-        const root = join(work, ...patchRoot(names, game).split('/'));
-        const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+        const own = ownPatchFolder(names);
+        const root = join(work, ...(own ?? patchRoot(names, game)).split('/'));
+        // Of a translation with its installer, not the installer and its papers.
+        const wanted = (path: string) => own === null || /^patch[\\/]/i.test(relative(root, path));
+        const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter(
+          (f) => f.isFile() && wanted(join(f.parentPath, f.name))
+        );
         const now = new Date();
         for (const f of files) {
           const from = join(f.parentPath, f.name);
@@ -1258,7 +1263,8 @@ async function move(from: string, to: string): Promise<void> {
       await new Promise((r) => setTimeout(r, 250));
     }
   }
-  cpSync(from, to, { recursive: true, preserveTimestamps: true });
+  // Not cpSync: the window would stop answering for minutes with a big game.
+  await cp(from, to, { recursive: true, preserveTimestamps: true });
 }
 
 /** The plugin updater of some games would download files over the patched ones. */

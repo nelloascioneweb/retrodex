@@ -1,6 +1,9 @@
 # Tests for the speed line in the log (win32_wrap.rb, section retrodex-speed-log).
 # Run: ruby modules/retrodex-engine/test/retrodex_speed_log_test.rb
 require "minitest/autorun"
+require "minitest/mock"
+require "json"
+require "tmpdir"
 
 module System
   LOG = []
@@ -9,6 +12,7 @@ end
 module Graphics
   def self.frame_rate; 40; end
   def self.update; :done; end
+  def self.transition(frames = 8, *) = frames
 end
 
 module RetrodexSpeed
@@ -25,7 +29,7 @@ class RetrodexSpeedLogTest < Minitest::Test
   def setup
     System::LOG.clear
     RetrodexSpeed.speed = 1
-    RetrodexSpeedLog.instance_eval { @last = nil; @frames = 0; @time = @scripts = 0.0 }
+    RetrodexSpeedLog.instance_eval { @last = nil; @times = Hash.new(0); @parts = {}; @frames = @late = @late_gc = 0; @time = @scripts = @longest = @longest_gc = 0.0 }
   end
 
   # seconds of play at that speed, with that time in the scripts.
@@ -58,6 +62,138 @@ class RetrodexSpeedLogTest < Minitest::Test
     play(50, 40, 0.01)
     play(50, 40, 0.01, 5000.0)
     assert_empty System::LOG
+  end
+
+  # A minute at full speed with a jerk every ten seconds, half of them while
+  # Ruby freed memory.
+  def test_jerks_at_full_speed_are_noted
+    gc = 0.0
+    RetrodexSpeedLog.stub(:gc_time, -> { gc }) do
+      t = 100.0
+      2500.times do |i|
+        t += i % 400 == 399 ? 0.12 : 0.025
+        gc += 0.08 if i % 800 == 799
+        RetrodexSpeedLog.frame(t - 0.01, t)
+      end
+    end
+    assert_equal ["[Retrodex] late frames: 5 in a minute, the longest 120 ms; 2 while Ruby freed memory, to 80 ms"], System::LOG
+  end
+
+  def test_walking_is_noted_after_a_few_steps
+    RetrodexSpeedLog.stub(:doing, :walking) do
+      play(30, 30, 0.03)
+    end
+    assert_equal ["[Retrodex] walking: 30 of 40 frames per second, scripts 30.0 ms a frame (most 30, engine 3); 0 of 300 late, 0 by the scripts"] * 2, System::LOG
+  end
+
+  def test_a_battle_is_noted
+    RetrodexSpeedLog.stub(:doing, :battle) do
+      play(30, 40, 0.01)
+    end
+    assert_equal ["[Retrodex] battle: 40 of 40 frames per second, scripts 10.0 ms a frame (most 10, engine 15); 0 of 600 late, 0 by the scripts"], System::LOG
+  end
+
+  class ::Scene_Map; end
+  class ::PokeBattle_Battle
+    def pbStartBattle(lose = false) = [lose, RetrodexSpeedLog.doing]
+  end
+
+  # The session's file (RetrodexSpeedReport), for a game that runs like this.
+  def report(on: "%2Fgames%2FA")
+    Dir.mktmpdir do |dir|
+      before = ENV["RETRODEX_PRELOAD"]
+      ENV["RETRODEX_PRELOAD"] = File.join(dir, "win32_wrap.ota.rb")
+      $RETRODEX_SPEED_REPORT = on
+      RetrodexSpeedReport.instance_eval { @on = !on.to_s.empty?; @all = self::NONE.dup; @warm = @since = 0.0; @file = @saved = nil }
+      yield(-> { Dir[File.join(dir, "reports", "*")].sort })
+    ensure
+      ENV["RETRODEX_PRELOAD"] = before
+      RetrodexSpeedReport.instance_eval { @on = false }
+    end
+  end
+
+  def test_the_session_goes_in_a_file
+    report do |files|
+      RetrodexSpeedLog.stub(:doing, :battle) { play(12, 40, 0.01) }
+      t = 112.0
+      RetrodexSpeedLog.stub(:doing, :walking) do
+        2600.times { |i| t += i % 1000 == 999 ? 1.8 : i % 500 == 499 ? 0.1 : 0.025; RetrodexSpeedLog.frame(t, t) }
+      end
+      assert_equal 1, files.call.size
+      r = JSON.parse(File.read(files.call[0]))
+      assert_match(/\Aspeed-\d+\.json\z/, File.basename(files.call[0]))
+      assert_equal ["speed", "%2Fgames%2FA", 40], r.values_at("kind", "game", "target")
+      assert_equal [2, 2], r.values_at("late", "stalls")
+      assert_in_delta 60, r["seconds"], 0.2
+      assert_equal r["frames"], r["walk_frames"] + r["battle_frames"]
+      assert_in_delta 2, r["battle_seconds"], 0.2
+    end
+  end
+
+  def test_nothing_is_written_when_the_player_said_no
+    report(on: nil) do |files|
+      play(200, 40, 0.01)
+      assert_empty files.call
+    end
+  end
+
+  def test_a_part_already_sent_does_not_count_twice
+    report do |files|
+      play(71, 40, 0.01)
+      first = JSON.parse(File.read(files.call[0]))["frames"]
+      File.delete(files.call[0])
+      play(60, 20, 0.01, 171.0)
+      second = JSON.parse(File.read(files.call[0]))
+      assert_in_delta 2400, first, 5
+      assert_in_delta 1200, second["frames"], 45
+    end
+  end
+
+  def test_time_in_the_background_and_a_fast_game_do_not_count
+    report do |files|
+      play(40, 40, 0.01)
+      play(29, 40, 0.01, 5000.0)
+      RetrodexSpeed.speed = 2
+      play(60, 40, 0.01, 6000.0)
+      assert_empty files.call
+    end
+  end
+
+  def test_only_a_few_old_files_stay
+    report do |files|
+      Dir.mkdir(dir = File.join(File.dirname(ENV["RETRODEX_PRELOAD"]), "reports"))
+      7.times { |i| File.write(File.join(dir, "speed-100#{i}.json"), "{}") }
+      File.write(File.join(dir, "1700000000000-ab.json"), "{}")
+      play(71, 40, 0.01)
+      names = files.call.map { |f| File.basename(f) }
+      assert_equal %w[1700000000000-ab.json speed-1003.json speed-1004.json speed-1005.json speed-1006.json], names.first(5)
+      assert_equal 6, names.size
+    end
+  end
+
+  # A disk that is full, a folder that is not there: the game goes on.
+  def test_a_file_that_cannot_be_written_stops_nothing
+    report do
+      ENV["RETRODEX_PRELOAD"] = "/nowhere/at/all.rb"
+      play(200, 40, 0.01)
+      assert_equal 1, System::LOG.size
+    end
+  end
+
+  def test_a_fade_is_not_a_stall
+    RetrodexSpeedLog.frame(99.9, 100.0)
+    assert_equal 20, Graphics.transition(20)
+    assert_nil RetrodexSpeedLog.instance_variable_get(:@last)
+  end
+
+  def test_knows_a_battle_from_the_map
+    $scene = Scene_Map.new
+    $game_player = Struct.new(:moving?).new(true)
+    assert_equal :walking, RetrodexSpeedLog.doing
+    assert_equal [true, :battle], PokeBattle_Battle.new.pbStartBattle(true)
+    assert_equal :walking, RetrodexSpeedLog.doing
+  ensure
+    $scene = $game_player = nil
   end
 
   def test_update_still_answers_when_the_game_wraps_it

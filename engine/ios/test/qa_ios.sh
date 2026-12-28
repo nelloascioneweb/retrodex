@@ -47,10 +47,10 @@ build_preload() { # $1 = parts
     [ $NAME = xeno ] && cat "$QA/xeno/qa_extra.rb"
     cat "$QA/qa_core.rb" "$QA/x_maps.rb"
     [ $NAME = xeno ] && cat "$QA/xeno/qa_late.rb"
-    case " $1 " in *" play "*|*" data "*|*" strip "*) cat "$QA/y_play.rb";; esac
+    case " $1 " in *" play "*|*" data "*|*" strip "*|*" battle "*) cat "$QA/y_play.rb";; esac
     case " $1 " in *" audio "*|*" images "*) cat "$QA/y_media.rb";; esac
     case " $1 " in *" strip "*) cat "$QA/y_strip.rb";; esac
-    case " $1 " in *" speed "*) cat "$QA/speed.rb";; esac
+    case " $1 " in *" speed "*|*" walk "*|*" battle "*) cat "$QA/speed.rb";; esac
     [ $NAME = uranium ] && cat "$QA/uranium.rb"
     [ $NAME = solar ] && cat "$QA/solar.rb"
     [ $NAME = insurgence ] && cat "$QA/insurgence.rb"
@@ -59,6 +59,7 @@ build_preload() { # $1 = parts
     [ $NAME = copper ] && cat "$QA/copper.rb"
     [ $NAME = void ] && cat "$QA/void.rb"
     [ $NAME = sevii ] && cat "$QA/sevii.rb"
+    [ $NAME = rejuvenation ] && cat "$QA/rejuvenation.rb"
     [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
   } > "$PRE"
@@ -153,6 +154,10 @@ if [ $NAME = oneshot ]; then run media "audio images" "" 60; else run media "dat
 [ $NAME = insurgence ] && run flight "flight" "" 10
 # Where the scripts' time goes (speed.txt), only when asked.
 [[ " $ONLY " == *" speed "* ]] && run speed "speed" "find: '${QA_FIND:-}'," 25
+# Walking (walk.txt): single late frames, and that no step draws all of the map.
+[ $NAME != oneshot ] && run walk "walk" "" 25
+# Pictures a second in a battle (battle.txt), only when asked.
+[[ " $ONLY " == *" battle "* ]] && run battle "battle" "bmap: $BMAP, $WILD" 25
 # The same on a slow phone, and both with the preload in QA_WRAP_OLD (main's).
 [[ " $ONLY " == *" speedslow "* ]] && SLOW=6 run speedslow "speed" "find: '${QA_FIND:-}'," 25
 [[ " $ONLY " == *" speedold "* ]] && WRAP=$QA_WRAP_OLD run speedold "speed" "find: '${QA_FIND:-}'," 25
@@ -167,5 +172,9 @@ grep -qs "def part_gclose$" "$QA/$NAME.rb" && TIMES=2 run gclose "gclose" "appen
 [ $NAME = oneshot ] && cat "$OUT"/*/fatal.txt 2>/dev/null | sed 's/^/oneshot fatal: /' >> "$OUT/problems.txt"
 # A check that found something wrong fails the game too.
 cat "$OUT"/*/gsave.txt 2>/dev/null | grep -q FAIL && echo "$SLUG gsave: FAIL" >> "$OUT/problems.txt"
+cat "$OUT"/*/battle.txt 2>/dev/null | grep -q FAIL && echo "$SLUG battle: FAIL" >> "$OUT/problems.txt"
+cat "$OUT"/*/walk.txt 2>/dev/null | grep -q FAIL && echo "$SLUG walk: FAIL" >> "$OUT/problems.txt"
+# An error stopped the walk before its last line (the widest map).
+[ -d "$OUT/walk" ] && ! grep -q 'copies on map' "$OUT/walk/walk.txt" 2>/dev/null && echo "$SLUG walk: FAIL, stopped" >> "$OUT/problems.txt"
 # A part that crashed, hung or ran out of time fails the game.
 [ ! -s "$OUT/problems.txt" ]

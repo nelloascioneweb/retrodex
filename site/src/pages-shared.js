@@ -1,6 +1,8 @@
 // Links and icons used both by the pages and in the browser.
 export const REPO = 'https://github.com/nelloascioneweb/retrodex';
 export const PLAY = 'https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex';
+/** The public support address, the same as on Google Play. */
+export const MAIL = 'nelloascioneweb@gmail.com';
 export const POLICY = `${REPO}/blob/main/docs/privacy-policy.md`;
 
 const DRAWINGS = {

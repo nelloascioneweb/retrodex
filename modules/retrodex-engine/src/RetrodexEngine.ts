@@ -183,6 +183,8 @@ export type NativeEngine = {
   canSyncSaves?(): boolean;
   gameInfo?(gamePath: string): Promise<InstalledGameInfo>;
   listSaves?(gamePath: string): Promise<SaveItem[]>;
+  /** Where the engine keeps the saves and settings of a game (since 0.2.22). */
+  saveFolder?(gamePath: string): string;
   readSave?(gamePath: string, name: string): Promise<string>;
   replaceSaves?(gamePath: string, files: { name: string; sha: string; data: string }[]): Promise<void>;
   listSaveCopies?(gamePath: string): Promise<SaveCopy[]>;
@@ -198,6 +200,12 @@ export type NativeEngine = {
   extractArchive?(path: string): Promise<string>;
   launchGame(path: string): void;
   setPreload?(source: string): void;
+  /** Phones and tablets from 0.2.22: RPG and GBA games with the device upright. */
+  setUpright?(on: boolean): void;
+  /** Android: false on a TV or a Chromebook, whose screen cannot stand. */
+  canPlayUpright?(): boolean;
+  /** Phones and tablets from 0.2.23: "Button and screen layout" without a game, from the Settings. */
+  openPadSetup?(kind: PadSetupKind, upright: boolean, language: string): void;
   setOnlineSession?(json: string): void;
   engineTag?(): string;
   listErrorReports?(): { id: string; json: string }[];
@@ -476,6 +484,11 @@ export function cloudNative(): Required<
   }
 }
 
+/** Where the engine keeps the saves and settings of a game; null in builds that name it like the game's own folder. */
+export function saveFolder(gamePath: string): string | null {
+  return native?.saveFolder?.(gamePath) ?? null;
+}
+
 /** A safety copy of a game's saves, made by itself before each session and before every replacement. */
 export type SaveCopy = { id: string; savedAt: number; names: string[] };
 
@@ -540,11 +553,18 @@ export async function deleteGame(path: string): Promise<void> {
  * inside the game, such as the phone controls, use it. `firstTime`: never
  * played on this device, so the game opens on the page of its controls. `keys`:
  * the names of the keys on this computer's keyboard, by phone button.
+ * `upright`: the player holds the phone upright (not for DS games, which turn
+ * with it). `measure`: the game counts its frames for speed-report.ts.
  */
 export function launchGame(
   path: string,
   language?: string,
-  { firstTime = false, keys = {} }: { firstTime?: boolean; keys?: Record<string, string> } = {}
+  {
+    firstTime = false,
+    keys = {},
+    upright = false,
+    measure = false,
+  }: { firstTime?: boolean; keys?: Record<string, string>; upright?: boolean; measure?: boolean } = {}
 ): void {
   if (!native) throw new Error('Engine not available in this build');
   // Hand the engine the preload script from this JS bundle, so fixes to it
@@ -555,9 +575,35 @@ export function launchGame(
     `$RETRODEX_LANG = '${lang}'`,
     `$RETRODEX_FIRST_TIME = ${firstTime}`,
     `$RETRODEX_KEYS = {${names.map(([button, key]) => `'${button}' => '${key}'`).join(', ')}}`,
+    // Encoded: only letters, digits and % in the script, whatever the folder is called.
+    ...(measure ? [`$RETRODEX_SPEED_REPORT = '${encodeURIComponent(path).replaceAll("'", '%27')}'`] : []),
   ];
   native.setPreload?.(`${start.join('\n')}\n${PRELOAD_SOURCE}`);
+  native.setUpright?.(upright);
   native.launchGame(path);
+}
+
+/** The games whose buttons are placed together: each kind has buttons, and saved places, of its own. */
+export type PadSetupKind = 'rpg' | 'gba' | 'ds';
+
+/** True where the Settings can open "Button and screen layout": phones and tablets from 0.2.23. */
+export function canSetUpPad(): boolean {
+  return !!native?.openPadSetup && canPlayUpright();
+}
+
+/**
+ * Opens "Button and screen layout" around a picture in place of a game.
+ * `upright`: as in the Settings, for RPG and GBA games; the page of DS games
+ * turns with the phone, as they do. `language` is the app's language, as for
+ * a game: no game has told it yet when the app has just been opened.
+ */
+export function openPadSetup(kind: PadSetupKind, upright: boolean, language?: string): void {
+  native?.openPadSetup?.(kind, upright, /^[a-z]{2,3}$/.test(language ?? '') ? language! : 'en');
+}
+
+/** True where games can be played with the device upright: phones and tablets from 0.2.22. */
+export function canPlayUpright(): boolean {
+  return !!native?.setUpright && (native.canPlayUpright?.() ?? true);
 }
 
 /**

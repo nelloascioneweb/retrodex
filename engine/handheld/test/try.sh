@@ -84,6 +84,17 @@ s="$work/sàve ñ gba-hello"
 play gba-5 gba sram.gba "wait 60;key Escape;wait 5;key Down;key Return;wait 5;key Right;key Return;wait 20;key Escape;key Down;key Down;key Return;wait 5;key Return;wait 10;quit"
 cmp "$work/còpie gba-sram"/[0-9]*/game.sav "$work/sàve ñ gba-sram/game.sav" || fail "no copy before loading a state"
 
+# F5 and F8: the last three quick states stay, apart from the slots of the menu, and the moment
+# before a load can be taken back from the menu, in this run of the game only.
+play gba-6 gba hello.gba "wait 60;key F5;wait 20;key F5;wait 20;key F5;wait 20;key F5;wait 20;key F8;wait 20;shot $work/quick-loaded.png;key Escape;wait 5;shot $work/menu-undo.png;key Down;key Down;key Return;wait 5;shot $work/load-quick.png;key Escape;key Down;key Down;key Down;key Return;wait 20;shot $work/undone.png;quit"
+s="$work/sàve ñ gba-hello"
+for n in 1 2 3; do [ -s "$s/rapid-$n.state" ] && [ -s "$s/rapid-$n.png" ] || fail "no quick state $n"; done
+[ ! -e "$s/rapid-4.state" ] || fail "a fourth quick state"
+[ -s "$s/state-2.state" ] || fail "a quick state took a slot of the menu"
+[ -s "$s/before-load.state" ] || fail "the moment before the load is not kept"
+play gba-7 gba hello.gba "wait 60;quit"
+[ ! -e "$s/before-load.state" ] || fail "the way back of another run is still there"
+
 play nds-1 nds RetrodexDS.nds "wait 240;down C;touch 0.5 0.75;wait 30;shot $work/nds-touch.png;release;up C;size 1100 620;wait 60;shot $work/nds-wide.png;key Tab;wait 60;shot $work/nds-swap.png;wait 1000;quit"
 grep -q "fps=" "$work/nds-1.log" || fail "no speed"
 ! grep -qE "undefined ARM|abort" "$work/nds-1.log" || fail "the DS emulator runs the program wrong"
@@ -107,11 +118,16 @@ fast() { # name system rom least-fps
 fast gba-fast gba hello.gba 150
 fast nds-fast nds RetrodexDS.nds 61
 
-# The first time the page of the controls is over the game: its button starts it, F1 shows it again.
-play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 20;shot $work/first-game.png;key F1;wait 5;shot $work/first-again.png;key F1;wait 20;shot $work/first-back.png;quit" --keys first
-cmp "$work/first-keys.png" "$work/first-again.png" || fail "F1 does not show the controls"
-! cmp -s "$work/first-keys.png" "$work/first-game.png" || fail "the controls do not go away"
-cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the controls"
+# The first time the page of the controls is over the game: its button starts it. Then F1 is the
+# panel, the small panel, nothing: over the game, which goes on and gets the keys.
+play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 1300;shot $work/first-game.png;key F1;wait 5;shot $work/panel.png;down W;wait 5;shot $work/panel-lit.png;up W;key F1;wait 5;shot $work/panel-small.png;key F1;wait 5;shot $work/reminder.png;wait 1000;shot $work/first-back.png;quit" --keys first
+different() { for a in "${@:2}"; do ! cmp -s "$work/$1.png" "$work/$a.png" || fail "$1 and $a are the same picture"; done; }
+different first-game first-keys panel panel-small reminder
+different panel first-keys panel-lit panel-small
+cmp "$work/first-game.png" "$work/first-back.png" || fail "F1 does not close the panel"
+play panel-ds nds RetrodexDS.nds "size 1100 620;wait 60;key F1;wait 5;shot $work/panel-ds.png;down C;wait 60;shot $work/panel-ds-lit.png;up C;key F1;wait 5;shot $work/panel-ds-small.png;size 400 600;wait 60;shot $work/panel-ds-narrow.png;quit"
+play panel-pad gba hello.gba "wait 60;pad on;wait 20;key F1;wait 5;shot $work/panel-pad.png;key F1;wait 5;key F1;wait 5;shot $work/panel-pad-again.png;quit"
+different panel-pad panel panel-small
 play first-ds nds RetrodexDS.nds "size 900 560;wait 30;shot $work/first-ds.png;quit" --keys first
 
 # "Report a problem" in the menu: one line for the app, with the console and the ROM's name.
