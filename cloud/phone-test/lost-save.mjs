@@ -117,6 +117,12 @@ try {
   // then over a save.
   sh(`am force-stop ${APP}`);
   sh(`rm -f ${SAVES}/game.sav* ${SAVES}/resume.state*`);
+  // First without the app: a file put in place the old way, its name not flushed,
+  // is lost. Otherwise the rounds after this one would prove nothing.
+  sh(`mkdir -p ${SAVES}; cp ${FILES}/games/LostDs/retrodex.json ${SAVES}/old.part`);
+  sh(`nohup sh -c 'fsync ${SAVES}/old.part && mv ${SAVES}/old.part ${SAVES}/old && sleep 0.5; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 &`);
+  await turnedOn();
+  check(!on('old') && on('old.part'), 'a name that was not flushed is lost with the phone');
   for (let i = 1; i <= 3; i++) {
     const wanted = leave('game.sav.cloudpart', 524288);
     const before = on('game.sav');
