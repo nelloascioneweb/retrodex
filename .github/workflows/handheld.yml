@@ -10,6 +10,7 @@ on:
     paths:
       - ".github/workflows/handheld.yml"
       - "engine/handheld/**"
+      - "engine/ios/test/handheld/ds/**"
       - "emulators/versions.env"
       - "emulators/patches/mgba/**"
       - "emulators/patches/melondsds/**"
