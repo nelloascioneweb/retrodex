@@ -1677,6 +1677,17 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil RetrodexScriptNames.fix_names("x = 1\n", ["Uranium"])
   end
 
+  # The Italian translation's script, on letters instead of bytes: "l'està" is
+  # cut after the apostrophe, "'è" too, and the script is no syntax error.
+  def test_uranium_italian_apostrophes
+    src = %q{WORDS = /([^' ]*'(?=[a-zA-Z0-9\xC3])|[^' ]+|'| +)/}
+    assert_raises(SyntaxError) { eval(src) }
+    out = RetrodexUranium.fix_draw_text(src)
+    words = eval(out.sub("WORDS = ", ""))
+    assert_equal ["l'", "estate", " ", "c'", "\u00e8", " ", "po", "'"], "l'estate c'\u00e8 po'".scan(words).flatten
+    assert_nil RetrodexUranium.fix_draw_text("a = /'(?=[a-z])/")
+  end
+
   def test_uranium_events
     cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
     list = [cmd.(102, ["Adventure", "Controls", "Reconfigure Controls", "No Info Needed"], 4),

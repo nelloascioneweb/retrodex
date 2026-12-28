@@ -6450,6 +6450,15 @@ module RetrodexUranium
 	DRAW_TEXT = [
 		['#{CJKUtils::WordRegexp::WordRegexp}[ \r\t\f]*)/n)', '#{CJKUtils::WordRegexp::WordRegexp}[ \r\t\f]*)/)'],
 	]
+	# The Italian translation goes to a new line after an apostrophe too, also
+	# before an accented letter, written as the first of its two bytes: with a
+	# regexp on letters that is a syntax error, and the game ended at once.
+	ACCENT_BYTE = '[a-zA-Z0-9\xC3]'
+	ACCENTS = '[a-zA-Z0-9\u00C0-\u00FF]'
+
+	def self.fix_draw_text(src)
+		src.include?(ACCENT_BYTE) ? src.gsub(ACCENT_BYTE) { ACCENTS } : nil
+	end
 
 	# "RGSS Linker.dll" and "RGSS FmodEx.dll": the game's Audio already knows how
 	# to play with the engine when FMOD is not its library.
@@ -6759,6 +6768,11 @@ module RetrodexUranium
 		end
 		patch.call('FileTests v17', 'Uranium: quicker search of the pictures', FILES)
 		patch.call('DrawText', 'Uranium: words cut by letters', DRAW_TEXT)
+		$RGSS_SCRIPTS.each do |s|
+			next unless s.is_a?(Array) && s[1].to_s == 'DrawText' && (out = fix_draw_text(s[3]))
+			s[3] = out
+			RetrodexSource.log('Uranium: accented letters after an apostrophe')
+		end
 		patch.call('RGSS Linker', 'Uranium: no Windows libraries', replace: LINKER)
 		patch.call('F-mod main script', 'Uranium: sounds played by the engine', AUDIO)
 		patch.call('Klein BitmapFunctions', 'Uranium: stat arrows drawn by the engine', replace: KLEIN)
