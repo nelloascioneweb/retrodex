@@ -1677,6 +1677,17 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil RetrodexScriptNames.fix_names("x = 1\n", ["Uranium"])
   end
 
+  # The Italian translation's script, on letters instead of bytes: "l'està" is
+  # cut after the apostrophe, "'è" too, and the script is no syntax error.
+  def test_uranium_italian_apostrophes
+    src = %q{WORDS = /([^' ]*'(?=[a-zA-Z0-9\xC3])|[^' ]+|'| +)/}
+    assert_raises(SyntaxError) { eval(src) }
+    out = RetrodexUranium.fix_draw_text(src)
+    words = eval(out.sub("WORDS = ", ""))
+    assert_equal ["l'", "estate", " ", "c'", "\u00e8", " ", "po", "'"], "l'estate c'\u00e8 po'".scan(words).flatten
+    assert_nil RetrodexUranium.fix_draw_text("a = /'(?=[a-z])/")
+  end
+
   def test_uranium_events
     cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
     list = [cmd.(102, ["Adventure", "Controls", "Reconfigure Controls", "No Info Needed"], 4),
@@ -1692,8 +1703,44 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexUranium.fix_list(list)
     assert_equal [11, 12], list[0].parameters
     assert_equal [11, 13], list[1].parameters
-    assert_equal "Hold B when you press A to mark a ", list[2].parameters[0]
+    assert_equal "Hold Z when you press the Action button to mark a ", list[2].parameters[0], "looked up by these words"
     assert_equal "Hold it", list[3].parameters[0]
+  end
+
+  # Looked up by the English words, the letter is changed in the translation.
+  def test_uranium_keys_in_every_language
+    flag = "Hold Z when you press the Action button to mark a tile with a flag."
+    run = '"To run, hold Z. You can toggle auto-run in the Menu."'
+    texts = {
+      flag => "Tieni premuto Z mentre premi il tasto Azione per contrassegnare una casella con una bandierina.",
+      run => '"Tieni premuto Z per correre. Puoi attivare la corsa automatica dal menu."',
+      "Choose a card, or check opponent with Z." => "Scegli una carta o premi Z per vedere l'avversario.",
+      "Z is a letter." => "Z \u00e8 una lettera.",
+    }
+    mt = Module.new
+    mt.define_singleton_method(:getFromHash) { |_, s| texts.fetch(s, s) }
+    mt.define_singleton_method(:getFromMapHash) { |_, s| texts.fetch(s, s) }
+    mt.singleton_class.prepend(RetrodexKeyTexts::Lookup)
+    assert_equal texts[flag], mt.getFromMapHash(0, flag), "other games: nothing changes"
+    RetrodexKeyTexts.instance_variable_set(:@moved, RetrodexKeyTexts::MOVED.values.flatten(1))
+    assert_equal "Tieni premuto B mentre premi A per contrassegnare una casella con una bandierina.", mt.getFromMapHash(0, flag)
+    assert_equal '"Tieni premuto B per correre. Puoi attivare la corsa automatica dal menu."', mt.getFromMapHash(49, run)
+    assert_equal "Scegli una carta o premi X per vedere l'avversario.", mt.getFromHash(1, "Choose a card, or check opponent with Z.")
+    assert_equal texts["Z is a letter."], mt.getFromHash(1, "Z is a letter.")
+    texts.clear
+    assert_equal "Hold B when you press A to mark a tile with a flag.", mt.getFromMapHash(0, flag), "the original"
+    $RETRODEX_DESKTOP = true
+    b, a = RetrodexControls.label("B"), RetrodexControls.label("A")
+    refute_equal "B", b
+    assert_equal "Hold #{b} when you press #{a} to mark a tile with a flag.", mt.getFromMapHash(0, flag), "a keyboard"
+  ensure
+    $RETRODEX_DESKTOP = nil
+    RetrodexKeyTexts.instance_variable_set(:@moved, nil)
+  end
+
+  def test_uranium_translated_pictures
+    ["Graphics/Titles/Start", "Graphics/Translations/Italian/Start_it", "Graphics/Pictures/../Translations/French/Start_fr.png"].each { |f| assert_match RetrodexUranium::TITLE_PICTURE, f }
+    ["Graphics/Titles/Start2", "Graphics/Translations/Italian/Startup_it", "Graphics/Pictures/Start"].each { |f| refute_match RetrodexUranium::TITLE_PICTURE, f }
   end
 
   # exit! alone gave status 1, which the app reports as a crash.
