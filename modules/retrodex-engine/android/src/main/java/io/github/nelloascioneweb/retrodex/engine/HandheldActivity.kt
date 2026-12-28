@@ -567,12 +567,20 @@ class HandheldActivity : Activity() {
         button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 96f), 12 * s, 96 * s, 30 * s, square = true)
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 18 * s, 50 * s, 90 * s, 26 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 50 * s, 90 * s, 26 * s, square = true)
-        // The quick state in the same row, one button at each edge: the swap
-        // button starts after the first.
         val row = top + fh / 3f - 36 * s
-        swapButton(60 * s, row, maxOf(40 * s, column - 65 * s), 30 * s)
-        menuButton(w - 90 * s, row, s)
-        quickButtons(14 * s, w - 54 * s, row, 40 * s, 30 * s)
+        if (column >= DS_QUICK_COLUMN * s) {
+          // The quick state beside L and R, as far from them as the picture allows.
+          val x = (minOf(column, w - frame) - 41 * s).coerceIn(114 * s, 120 * s)
+          swapButton(5 * s, row, column - 10 * s, 30 * s)
+          menuButton(w - 90 * s, 92 * s, s)
+          quickButtons(x, w - x - 40 * s, 12 * s, 40 * s, 30 * s)
+        } else {
+          // Shorter screens (16:9, tablets) have the picture there: at the two
+          // edges, in the row of the swap button, which starts after the first.
+          swapButton(60 * s, row, maxOf(40 * s, column - 65 * s), 30 * s)
+          menuButton(w - 90 * s, row, s)
+          quickButtons(14 * s, w - 54 * s, row, 40 * s, 30 * s)
+        }
         val padTop = minOf(top + fh * 2f / 3f + 11 * s, h - 110 * s)
         dpad(22 * s, padTop, 102 * s)
         // Compact diamond (40) so it fits in the band at the right of the
@@ -1450,6 +1458,8 @@ class HandheldActivity : Activity() {
     private const val DS_SMALLEST = 0.9f
     /** Height of L, SELECT and the swap button above the DS touch screen in landscape. */
     private const val DS_ABOVE_TOUCH = 112f
+    /** The narrowest DS column in landscape with room for a quick state button beside L. */
+    private const val DS_QUICK_COLUMN = 150f
     /** Width kept free on each side of the GBA picture. */
     private const val GBA_SIDE_BAND = 124f
   }
