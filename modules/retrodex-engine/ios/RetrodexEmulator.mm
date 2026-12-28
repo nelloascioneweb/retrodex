@@ -2449,6 +2449,7 @@ static void WarnNotSaved(void)
 //     turn every 2 s (gets past the title screens);
 //   RETRODEX_TEST_EMU_STATES = seconds after the start: save state 3, load it;
 //   RETRODEX_TEST_EMU_SPEED = seconds after the start: the speed button, twice (3x);
+//   RETRODEX_TEST_EMU_QUICK = seconds after the start: the quick state buttons' saves, load and undo;
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
 //   RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
 //   RETRODEX_TEST_UPRIGHT = 1: the other games with the phone upright, as chosen
@@ -2622,6 +2623,36 @@ static RetrodexPadEditor *PageIn(UIView *view)
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(states * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       [weak saveState:3];
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak loadState:3]; });
+    });
+  }
+  if (double quick = [env[@"RETRODEX_TEST_EMU_QUICK"] doubleValue]) {
+    // Four quick saves keep three, a quick load keeps the moment before it, and the undo is for once.
+    __block int step = 0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(quick * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer *t) {
+        RetrodexEmuViewController *me = weak;
+        if (!me) { [t invalidate]; return; }
+        if (me->_stateBusy) return; // a DS state takes its time on a slow Mac
+        NSFileManager *fm = NSFileManager.defaultManager;
+        int n = ++step;
+        if (n <= 4) { [me saveState:kQuick]; return; }
+        if (n == 5) { [me loadState:kQuick]; return; }
+        int kept = 0;
+        for (int q = 0; q < kQuicks + 1; q++) kept += [fm fileExistsAtPath:StatePath(me->_saveDir, kQuick - q)];
+        BOOL before = [fm fileExistsAtPath:BeforeLoadPath(me->_saveDir)];
+        if (n == 6) {
+          int keys = 0;
+          for (UIView *v in me->_controls.subviews)
+            if ([v isKindOfClass:RetrodexEmuButton.class] && !v.hidden)
+              keys += [@[@"SAVE", @"LOAD"] containsObject:((RetrodexEmuButton *)v).padId ?: @""];
+          EmuLog(@"quick test: %s (states %d, before %d, undo %d, keys %d)",
+                 kept == kQuicks && before && me->_canUndoLoad && keys == 2 ? "ok" : "WRONG", kept, before, me->_canUndoLoad, keys);
+          [me undoLoad];
+          return;
+        }
+        EmuLog(@"quick test: undo %s", !me->_canUndoLoad ? "ok" : "WRONG");
+        [t invalidate];
+      }];
     });
   }
   if (exitAfter > 0) {

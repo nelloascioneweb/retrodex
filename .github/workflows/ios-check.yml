@@ -223,10 +223,10 @@ jobs:
             xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
             SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/$ROM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
             SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=8 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=12 \
-            SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=18 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=32 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
+            SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=18 SIMCTL_CHILD_RETRODEX_TEST_EMU_QUICK=24 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=46 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
               xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-$NAME.txt" --stderr="$PWD/shots/emu-$NAME-err.txt" \
               "$DEVICE" io.github.nelloascioneweb.retrodex
-            for i in $(seq -w 1 26); do sleep 3; xcrun simctl io "$DEVICE" screenshot "shots/emu-$NAME-$i.png" >/dev/null 2>&1 || true; done
+            for i in $(seq -w 1 36); do sleep 3; xcrun simctl io "$DEVICE" screenshot "shots/emu-$NAME-$i.png" >/dev/null 2>&1 || true; done
             echo "--- $ROM"; cat "shots/emu-$NAME.txt" || true; tail -30 "shots/emu-$NAME-err.txt" || true
           done
           GAMES="$DATA/Library/Application Support/retrodex"
@@ -239,6 +239,13 @@ jobs:
             echo "$1: ${FPS:-no} frames a second at 3x"
             [ "${FPS:-0}" -gt "$2" ] || { echo "::error::the 3x speed does not work"; exit 1; }
           }
+          # The quick state buttons: four saves keep three, a load keeps the moment before it, the undo is for once.
+          for LOG in shots/emu-GBATests.txt shots/emu-RetrodexDS.txt; do
+            [ -f "$LOG" ] || continue
+            grep "quick test" "$LOG" || true
+            grep -q "quick test: ok" "$LOG" && grep -q "quick test: undo ok" "$LOG" && ! grep -q "quick test.*WRONG" "$LOG" ||
+              { echo "::error::the quick state buttons, $LOG"; exit 1; }
+          done
           fast shots/emu-GBATests.txt 120
           fast shots/emu-RetrodexDS.txt 0
           # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
