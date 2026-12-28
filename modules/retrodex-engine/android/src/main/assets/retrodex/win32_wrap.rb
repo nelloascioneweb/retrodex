@@ -5770,6 +5770,21 @@ module RetrodexRejuv
 	ORIGIN = [["      mapname = pkmn.obtainText\n", "      mapname = RetrodexRejuv.speak(pkmn.obtainText)\n"],
 		["highlightcolor + pokemon.naturetext + ", "highlightcolor + RetrodexRejuv.speak(pokemon.naturetext) + "]]
 	BOSS = [["  entrytext = boss.entryText\n", "  entrytext = RetrodexRejuv.speak(boss.entryText)\n"]]
+	# Choices written inside a message ("\ch[...]") were shown without looking for
+	# a translation, one by one: some are names of items, places or quests.
+	CHOICES = [["        commands.push(pbCsvField!(cmds))\n", "        commands.push(RetrodexRejuv.choice(pbCsvField!(cmds)))\n"]]
+	CHOICE_IN = %i[ScriptTexts Natures Items ItemPlurals Moves MapNames PlaceNames QuestDataMessages FormNames CurrencyNames TrainerTypes]
+	# Words drawn without looking for a translation.
+	SAVES = [['["Normal Save", ', '[RetrodexRejuv.speak("Normal Save"), '], ['["Autosave", ', '[RetrodexRejuv.speak("Autosave"), '],
+		['savename + " Auto Save"', 'savename + " " + RetrodexRejuv.speak("Auto Save")']]
+	PURIFY = [['pbConfirm("Would you like to switch sets?")', 'pbConfirm(RetrodexRejuv.speak("Would you like to switch sets?"))'],
+		['pbConfirm("Continue viewing holograms?")', 'pbConfirm(RetrodexRejuv.speak("Continue viewing holograms?"))']]
+	ICE = [['attrname: "Never Melt Ice"', 'attrname: RetrodexRejuv.speak("Never Melt Ice")']]
+	# Slips of the game: a move paid for and a field move from the quick menu
+	# closed it (names of methods that do not exist), a currency stayed in English.
+	READY = [['Kernel.pbConfirmUseHiddenMove(', 'Kernel.pbConfirmUseHiddenMove?(']]
+	TUTOR = [['Kernel.pbConfirMessagem(', 'Kernel.pbConfirmMessage(']]
+	CURRENCY = [['pbGetMessageFromHash(:CurrencyShorthand, ', 'pbGetMessageFromHash(:CurrencyShorthands, ']]
 	QUESTS = [
 		['"<c2=#{col}>#{name}</c2>", base, shadow)', '"<c2=#{col}>#{RetrodexRejuv.one_line(self.contents, name, rect.width - rect.x - 20)}</c2>", base, shadow)'],
 		['_INTL("{1} tasks", @quests_text[@current_quest])', 'RetrodexRejuv.quest_title(@quests_text[@current_quest])'],
@@ -5875,6 +5890,18 @@ module RetrodexRejuv
 
 	def self.speak(text)
 		text.is_a?(String) && !text.empty? && italian? ? MessageTypes.getFromHash(:ScriptTexts, text) : text
+	rescue StandardError
+		text
+	end
+
+	# A choice: what follows the name (a level, a price) stays, translated apart.
+	def self.choice(text)
+		return text unless text.is_a?(String) && italian?
+		name, count, level = text.strip.match(/\A(.*?)( \((?:x[\d?]+|\d+k?)\))?(?:\s*\|\s*Rec Lv\.\s*(\d+))?\z/m).captures
+		found = nil
+		RetrodexRejuvWords.off { CHOICE_IN.find { |type| (found = MessageTypes.getFromHash(type, name)) != name } }
+		found = speak(name) if found.nil? || found == name
+		"#{found}#{count}#{" | Liv. cons. #{level}" if level}"
 	rescue StandardError
 		text
 	end
@@ -6001,6 +6028,9 @@ module RetrodexRejuv
 			'PBIntl.rb' => [['no translation of a missing text', TEXT_KEY]],
 			'UI.rb' => [['quests', QUESTS]],
 			'Summary.rb' => [['words about a Pokemon', ORIGIN]],
+			'PurifyChamber.rb' => [['words', PURIFY]],
+			'MoveTutor.rb' => [['a move to pay for', TUTOR]],
+			'DataObjects.rb' => [['name of a currency', CURRENCY]],
 			'Battle.rb' => [['words of trainers and bosses', SPEAK]],
 			'PokemonBossBattle.rb' => [['words of a boss at the start', BOSS]],
 			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
@@ -6009,10 +6039,12 @@ module RetrodexRejuv
 			'Battle_Scene.rb' => [['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
 			'Battle_Inspect.rb' => [['Field Notes on SELECT, log with Y held (inspect)', INSPECT]],
 			'BlessingsOverlay.rb' => [['blessings on X/START in battle', BLESSINGS]],
-			'Messages.rb' => [['message log with Y held', MESSAGES]],
+			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
 			'Bag.rb' => [['Y moves, SELECT sorts', BAG]],
 			'Party.rb' => [['Y summary', PARTY]],
-			'Load.rb' => [['title menu', LOAD]],
+			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
+			'Battler.rb' => [['name of an ice', ICE]],
+			'ReadyMenu.rb' => [['a field move from the quick menu', READY]],
 			'ClientData.rb' => [['language at the first start', CLIENT]],
 			'Options.rb' => [['no Portable Mode', OPTIONS], ['no Autorunning', OPTIONS_RUN], ['no Update Prompts', OPTIONS_UPDATES]],
 		}.each { |file, groups| groups.each { |what, changes| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes) } }
@@ -7305,6 +7337,589 @@ module RetrodexRejuvWords
 324ylvgfk37il <char>SAKI: Ma questo ~e8 un classico!
 0gvc9jb6a0d4d <char>AMBER: STRONZA??
 1ibq50sr6x4w9 {2} si ~e8 avvolto nel Magivelo!
+3qlyt4wcnbc3u \PN ha trovato una Cellula di Zygarde!
+1qkvee3lwmz74 \PN ha messo la Cellula di Zygarde nel Cubo Raccoglitore!
+2zc9sgkrvmil7 Esca Standard $2.500
+39521y839etdh <i>In che epoca</i> siamo?
+3iskbxsliln9c Quello che ~e8 venuto a Reborn a cercare macchine PULSE rotte.
+2ccxt5muj1pki Qui sono tutte persone trasformate in pietra...
+2t5dhzhigbbba 2~b0 Livello
+0bkdz23opekhc E non solo: nel casin~f2 puoi trovare degli sponsor che puntano somme enormi sulle tue prestazioni.
+3uu9qvfwki1et DON CARTO: Far~f2 da sponsor alle tue lotte per guadagni x10. Va bene?
+21nyqvvtjkrrr DON CARTO: Ottimo. Buona fortuna con le tue lotte.
+32untgkfxhl03 DON CARTO: Ah, beh... Per voi due l'offerta ~e8 sempre valida.
+1bgnfrw9ojt7b DON CARTO: Capisco.
+234o6s0dar0ck DON CARTO: Accidenti! Beh, ecco la risposta!
+0exdyxpolsso8 DON CARTO: ...Capisco. Le mie scuse. Lascia che mi faccia perdonare.
+0jpun05gj2165 AELITA: Non conosciamo il codice... Qui ci conviene rinunciare.
+285cg8os3sf1o Pare inoltre che, se esposti a Erbe e Rametti dello Specchio, possano insegnare queste mosse ad altri della loro specie.
+2snd1ye9sezfm Tra due settimane da oggi avr~e0 inizio il Torneo dei Sogni.
+3ncwjxuyt7s3s Salvare sua figlia e \PN vale di certo il rischio.
+1er5dlxuma4o7 Lo voglio <i>davvero</i>.
+10sp784strab3 "Strumenti Lotta Pt. 5 | Timbri necessari: 7\nTimbri attuali: \v[348]."
+0qtxcpgkzfq26 Qui nessuno riesce a stare fermo, e c'~e8 <i>sempre</i> qualcuno che tormenta qualcun altro.
+0llcepbvqzmhg ERIN: Se ci credevi davvero, allora forse <i>c'~e8</i> ancora qualcosa che non va in te!
+1p5v2oj7fni4v \GOttimo!\nEcco il tuo Pok~e9mon.
+1w3646dpa0e01 La tua squadra ~e8 tornata in forma!
+06zbwiqy2hs5e CURA DELLA SQUADRA...
+03gh23qjh621y Gli Allenatori esploravano Terajuma e raccoglievano Reliquie come prova della loro spedizione.
+3tgfqli09a2ew Cose cos~ec le ho viste solo nei film. Speriamo che siano pi~f9 sicure di quanto sembrano...
+1bbo44okbrcue Non mi stupirei se di conseguenza considerassero \PN una minaccia.
+2p5plpu41ruhj Sto lavorando a una mia invenzione molto speciale, ma mi serve un Upgrade...
+29hmpkqgsi0z6 Se mi dai un Upgrade, ti dar~f2 la mia invenzione speciale!
+1futq2qp913nw Hm? Non mi sembra che tu abbia un Upgrade...
+18pk14tgue1hw Grazie per l'Upgrade e goditi la mia invenzione!
+00zgsx5lnpyvj Non aveva alcun legame con i crimini segnalati, quindi l'abbiamo lasciato stare.
+0wgzu42sci1wj MAYBELINE: Dopo aver sconfitto Chuck, sei riuscit\gg[o|a] a catturare un altro compagno per il tuo viaggio!
+2ubx4y9buspnd Se continui su questa strada, Terajuma cadr~e0 in rovina-- Questo ~e8 certo.
+2lrl3rpetpjdu Quante morti inutili di innocenti ci saranno, se dovesse accadere?
+1qva6ldvqq33u Prima mi mandano via, poi mi chiedono di eseguire questo stupido rituale...
+11nvznycx3ate Mi piacerebbe vedere un Pok~e9mon di tipo Lotta. Hai qualcosa del genere?
+21hmpmwyqj75h VENAM: S~ec, stavi proprio per dirci che cos'~e8 successo a Saki e agli altri. 
+0i4d4ugq1lbss C'~e8 un guaritore spirituale, da qualche parte a Grand Dream City, che potrebbe aiutare Aelita. 
+2m7pt29mxf5w2 AMBER: Abbiamo dovuto svuotare il frigo, perch~e9 saremmo state via per tantissimo tempo.
+0hcspb51fxni2 So che cosa si prova a essere soli al mondo. Mi sono trovato nella stessa situazione.
+1qnqea83jqmz9 TESLA: Mi servir~e0 una mano per montare il proiettore, quindi se voi poteste...
+3at7t9q3ques0 AELITA: Oooh, non ho mai fatto una serata film con gli amici! Che emozione!!
+19o6vdonjm228 Vorrei solo che Tapu Lele avesse guarito anche gli altri... In fondo hanno aiutato a liberarlo.
+2gn916hn8o4ng Ma abbiamo pi~f9 o meno lo stesso potere politico di un Tynamo randagio nella Cava Pietrelettrica.
+2rspptoo0n429 A questo punto credo che tu lo faccia solo per darmi sui nervi, e indovina un po'?
+0kwhn3oucnuhi O qualcuno se ne uscir~e0 con una spiegazione comoda, tipo "~c8 stato Tapu Lele".
+2ex7wxf0medpj Non serve rimuginarci sopra. Vogliamo dirvi che abbiamo recuperato la Reliquia dell'Oceano.
+2py1bhdmda3hz Se ci siamo riusciti una volta, possiamo rifarlo. Anzi, per me sarebbe la quarta...
+26se9l3lmw3kq VENAM: Se ~e8 questa la nostra stanza per i prossimi due giorni, allora ne ~e8 valsa la pena.
+376dcr760ngfu A proposito... Sono sicuro che presto farete conoscenza con Bladestar.
+39nfdh5a3bqvq Quando verrete tutti a vivere con me, le vostre azioni influiranno su come mi vedono gli altri.
+0wqed07azi506 Sentite, la chiamata sta per finire. ~c8 stato un piacere conoscervi, ma devo scappare.
+25473kb4s6ncx ~c8 con il cuore pesante che annuncio che il nostro caro Capopalestra di tipo Volante...
+0vrlvs5pidp95 MELIA: Credo che in parte sia il fatto di non sapere come stanno queste persone.
+004ewfyhicik3 ???: Mi chiamo Anju Carnelian. Sono la figlia di Angelica e Din Carnelian.
+2pwrcxm2o9ogs Sono cos~ec felice. ~c8 come una fiaba. Un giorno che non credevo sarebbe mai arrivato.
+261a30n7wko0m Hanno detto che si sarebbero separati... Non potevo lasciare che mi abbandonassero di nuovo...
+2tv6pig5ysx7o .ittepsa e idraug im ehc onuclauQ .ocilppus it ,imarebil onuclauQ\^
+006tl23ab1uwv Ma ora che siete tornati, possiamo riprenderci l'isola tutta per noi!
+0ho6kiqo8ii5g Molto meglio dei tappetini per il mouse di Castform dell'ultimo festival, non trovi?
+2lc7tougfjgpy Mi sono avvicinato ciondolando e ho toccato l'uovo. In quel momento ha iniziato a schiudersi!
+3rxudh27ec5vs Ridatemi il mio Miltank e forse prenderemo in considerazione l'idea di restituirvi le vostre preziose truppe!
+1jq58u8idvuxz MR. LUCK: Quell'affare sar~e0 pure finito prima del tempo, ma io sono ancora in gioco!
+08di1uj2sskez PATTY: S~ec~ec~ec~ec~ec~ec~ec, quindi mi sa che lavorer~f2 per questo tizio ancora per un po'!
+2vwu5v0ltm1o0 PATTY: Oh, vedila cos~ec, capo! Hai fatto una buona azione...\c[6]\ts[2]GRATIS!
+3j47oeb9e6r79 AMANDA: Oh no... Che schifo... Non pensavo che sarebbe andata cos~ec male.
+077x64xga835z KELVIN: Hrm... Per costruire questo ponte servono molti materiali specifici e speciali.
+2mlde69lbc6lh APRIL: Aspetta, Kanon... In realt~e0 c'~e8 una cosa di cui vorrei parlarti.
+2bxbn2uejx5w8 Sali le scale che portano in soffitta. Vedrai che le mie storie non mentono.
+0won5u8fwp5cv FLORIN: Oh! Uh, sono il capo della GEPA! Il Grande Ente per la Protezione dell'Ambiente.
+2lb7luxhnwouj Cura totale della squadra - 100 T
+203a859zhj1xa RHODEA: La squadra di Florin ~e8 strutturata in modo che ogni Pok~e9mon copra gli altri.
+1mnuhdiwyx93t ANJU: E ho fatto creare un cimelio su misura per me e la mia famiglia sull'Isola Kristiline.
+2f0q8jhuyj3gj HUEY: \v[12] sta bene?? Dimmi di s~ec. Mi viene da vomitare. Oddio, sto per vomitare.
+042whos1j41vw Hai pensato almeno ai tuoi cittadini?! Che cosa avremmo fatto se le cose fossero andate male?
+1dn6bdd3htlrd Ultimamente succede qualcosa di strano. Alcuni dei nostri Miltank sono spariti...
+0wmh86tsq7rut FLORA: In queste udienze sono state dette molte cose terribili su di me.
+38euw9zevtjmc Hm... Vedo che hai parecchie medaglie. Sei forse tu l'Allenatore che sto cercando?
+2fu0h3ezv3e6c Ovviamente il caso pi~f9 famoso ~e8 quello di Rune, professore alla Axis High.
+2my1lvgat1dkl Eh? Non l'hai sentito? Pare che fosse cos~ec stanca da cadere e battere la testa!
+3s05qn38cbkro Non ricordo di aver mai detto che fosse il mio nome. Solo che "Melia" andava bene.
+2pnxasfdyq2mp Questo la rende in un certo senso mia figlia? Ah, l'albero genealogico si allarga ancora.
+22zl5n8r0r1mv KANON: Eccovi, finalmente... Ero venuto a dire ad Alexandra che non vi trovavo.
+0yyekh7g7117w ALEXANDRA: \PN, credo che questa torre sia ci~f2 che Nymiera chiamava l'Obelisco.
+0481m7d0zx4ta Ora che ~e8 tutto sistemato, dovremmo tornare a casa e parlare di che cosa fare dopo.
+1q4l5svx6dziv Ho toccato il pannello solo per vedere se succedeva qualcosa, ma niente.
+19sh9lsuopa3n INFERMIERA: Sei in terapia intensiva. Sei stata vittima del fenomeno della pietra.
+3fifw99aaxzjc ~c8 stata una lunga giornata di viaggio! Mi sto solo godendo il mio frapp~e8 in santa pace.
+14xij3zbt0nx4 Pensavo che servisse a farci imparare l'individualit~e0, ma questo sembra diverso.
+1jsetmtpgzd1a ERIN: Dovremmo indagare un po', ma non abbiamo molto da cui partire...
+0nega4nc6z41g SABER: No, ~e8 solo che sembri il tipo che fa piangere gli altri bambini, tutto qui.
+2smixerdui5hs SABER: Siamo vicini di casa e amici d'infanzia, quindi ci sono abituato.
+28tjezy1vbqqs ADELINDE: Ah, quello era uno starter rimasto dal gruppo precedente.
+02l8tg6jwmuip In realt~e0 ~e8 l'unico starter rimasto con noi per pi~f9 di una stagione della Lega.
+0z4i7a9cva5pv SABER: Sicurissimo. La mia vita ~e8 stata piuttosto tranquilla fino a questa faccenda.
+2r75yqr7mwp8t ENYA: Forte, ti sei alzat\gg[o|a].\| Vuol dire che adesso puoi fare la lotta in Palestra?
+2er0t4kkbmelg E poi voi tre avete aiutato moltissimo a salvare la citt~e0, quindi il resto pu~f2 aspettare!
+0l51qzkaf0rb9 SABER: Accidenti, che spavento! Non puoi iniziare una lotta cos~ec all'improvviso!
+1794vqh2rniq1 Sono io, o il municipio ~e8 pi~f9 vuoto del solito nel giorno dell'apertura?
+1vyh4o7qqad6o DRJENKEL: Capisco........................ Io............. continuer~f2............
+217ikorohy81h Mi crederesti se ti dicessi che sono nato quaggi~f9 e non ho mai visto il sole?
+3u2gs3yvflp0c ???: Ehil~e0. Benvenut\gg[o|a] nel Sottosuolo. Una diretta estensione di The Under, a Orre.
+0vvf0iwewoqo4 PARTICIA: \PN, ti hanno trascinat\gg[o|a] nel fango perch~e9 questo stronzo si annoia.
+2nhbvllrhagzs ANA: Deve aver tolto la corrente a tutte le uscite finch~e9 la taglia non sar~e0 chiusa...
+1zn4hd32iepdl Oh, grandi Dei Minori degli inferi! Vi porto qualcuno di assai curioso!
+10excw9jspucs Come diavolo hai fatto ad averlo cos~ec in fretta? E come sei arrivat\gg[o|a] <i>qui</i> cos~ec presto?
+3ljv7sohviyep Non pu~f2 andare in giro conciata cos~ec. N~e9 qui, n~e9 in superficie.
+1zcilcv2e3w4s Allora la corona ~e8 l~ec da prendere. Sar~f2 io la Regina del Sottosuolo.
+3ds35mdfm51ow VENAM: Che succede qui?! Lasciaci andare, mostro!
+1hjdjkmjb7j02 C'~e8 un libro che sporge. La quarta di copertina dice: \n"FENOMENI DI PIETRIFICAZIONE."
+1hhjjg1lmalm7 Il fenomeno della Pietrificazione si verifica quando l'energia vitale di un soggetto viene prosciugata oltre il punto in cui il corpo ~e8 in grado di rigenerarla.
+2b3qdowucutxi L'anima ne resta danneggiata e il corpo inizia a spegnersi, mentre il suo aspetto esterno si trasforma lentamente in pietra.
+1mdg0ghbauiw4 In lotta, gli studi mostrano che un Pok~e9mon Pietrificato perde lentamente i suoi PS e non pu~f2 recuperarli in alcun modo.
+1sbend2ib8g7m Si ~e8 scoperto che alcuni Pok~e9mon, soprattutto di tipo Roccia, ma anche quelli con l'abilit~e0 Cartavetro e altre, ne sono immuni.
+1hfd3uwhhapvk Sentite, voi potete anche dimenticarvi di me.
+3l57p4kf4g062 Di recente ci arrivano dei Rametti dello Specchio. Ne hai sentito parlare?
+2rwmtmbefm4nh Sono versioni pi~f9 piccole dell'Erba Specchio di Paldea, pi~f9 facili da piantare e coltivare, e funzionano quasi allo stesso modo.
+3bneks994m754 Fuori dalla lotta, s'intende. Ho provato a usarne uno contro Keta e, beh...
+0gmr7ew4d10ja Comunque, se lo fai tenere a uno dei tuoi Pok~e9mon alla Pensione, potr~e0 insegnare una delle sue mosse a un altro!
+04he7d9ms8tn0 A patto che l'altro possa impararla, ovviamente.
+2pf7rlvybck37 Probabilmente ce n'~e8 qualcuno qui in giro. Provaci!
+250kfszfwy872 \GOttimo.\nEcco il tuo Pok~e9mon.
+1kmtt20b7si3u MATTHEW: Un Upgrade...
+376tmttvlotud Poi devo prendere l'Upgrade e usarlo l~ec... 
+3it5tzfpnziks Ricorda, ci serviranno 1 Pok~e9 Ball, un Upgrade e una Calamita. 
+0wu3fcli4glkx Non so dove potrai trovare un Upgrade, ma le Calamite le trovi sui Nosepass selvatici. 
+0f0wha2rr72rq ERIN: Adesso non ~e8 il momento...
+0abr858ljxphs MAMMA: ~df~bb-~a7~e6~df~bb-X+3~a7-~a7~e6~df~bb-~a7~e6 ~a9-X+~a74~df~bb-~a7~e6~a9-X+~a74~df~bb-~a7~e6
+2fi0nkwu0v1xy A Ana e \PN: Hola, como est~e1n~7e!
+0r462y98p9164 L'ha scritto una persona di nome...\| Sierra?
+1idoaqglcdzjp VALARIE: Scappare? Non fraintendere. Sto...\| Sto solo controllando una cosa.
+04l8mocfjxnwb Hai fatto passare l'INFERNO <i>a me</i>.
+1b43akjgvohj3 Voi non capite... Isha ha compiuto 45 anni da poco...
+1d1bd4t6csiee Lei ci fraintende, dottore. Lo capiamo benissimo!
+1ku6isbhz4h45 DAMIEN: Certo che conoscevo Adam. Era il mio migliore amico. Era.
+1zg097jqt80oz ~c8 il Cristallo Timesplicer che Venam ha frantumato con Seviper...
+1tl1jl4lb0m6n REN: ...S~ec, cio~e8. Non so che cosa rispondere.
+3q1w5txudm6op CERA: S~ec, sei sordo, stupido cotton fioc?!
+0v891f1lvwmib KANON: Hai me. Qualcuno che capisce la tua situazione.
+3m7e71y5pa0eq KAREN: Ooooh, il piccolo Damien si sta innervosendo.
+3hg7pff9wkm7e AELITA: N-Nim? Sei davvero tu?
+2cwt8fm6c6v3k Ti dispiace se gli do un'occhiata?
+1mdhw3mgrcj75 .ittag i ais inac i ais onoiccaip iM
+0nwmvh7osk9ri AELITA: Hm... Okay! Se lo dici tu.
+149tzghl786jr SAKI: Va bene, riproviamo!
+0d0py07xstzba AELITA: Di qua non serve andare!
+36c9lpgnixajo AELITA: S~ec! Lo sapevo! Entriamo!
+2yf9667g001ov AELITA: Ehi, bestione. Stai bene?
+2copc59hvrh2s RISA: S~ec, hai ragione, ragazzo Xen.
+333wu2a2mif3s REN: Finalmente, dopo tutto questo tempo!
+18sat974o1102 AELITA: Audino, che cosa c'~e8?
+03b8txt9jjxfa Stavolta starai bene?
+0up8vq8c2yqu5 Quindi dobbiamo cercare delle scale che vanno-
+2hu5thblt0xho RECLUTA: Come mi hai chiamato?!
+0jbugokslvi0g Dobbiamo... solo capire come.
+3fl2cqoze9pu8 CYRELA: Allora non te lo meriti.
+0hy1t0y6onk2c Siamo in una sala sacra, la pi~f9 sacra...
+1a0ta0vkonjku Altrimenti non funzioner~e0. Chiaro?
+386iw1mwui1oj AMANDA: Stai fermo e fai il bravo.
+39ibew0uxodb2 Questa ragazza ~e8 di un altro livello.
+2igm6vco6nlkn L'EMP di Amanda ha disattivato questo attacco!
+0so39l1eg3rxm AMANDA: Avete avuto... solo... fortuna...
+2qol6ak3pau8g AMANDA: Per voi ~e8 la fine!!!
+2ahwsuz8xanh1 MELIA: Mi... Mi dispiace tanto, Erick.
+3j0ucykwu7bq9 REN: Dov'~e8 l'acqua, Nastasia?!
+0as6e5kocgiue ERIN: L'hanno fatto... tutti per me?
+27gu940d0tjq1 Sono stata una stupida e una pessima amica.
+196p32usqwbez Quanto all'ultima... ~c8 Venam.
+25ve3o8ome0tx REN: Sono...\| tantissimi.
+09tqbbg1kd3f2 Quei Corsola hanno dei coltelli!
+0ovplqfuv6qqv \PN <i>troppo</i> forte per Goomink. Goomink non avere speranze!
+07231exq51nzs AELITA: Wow, Erin... Volendo, potresti trasformare questo posto in una bella villa sulla scogliera!
+14nlc4bqhe04o DAMIEN: Non so se possiamo abbatterlo del tutto, ma di sicuro possiamo rallentarlo eccome!
+1us93z5qp0ujf Chi ha disertato, o si ~e8 rifiutato di combattere per Madame X, ~e8 stato confinato in questa stanza.
+2e1c50n8x0l7s Non andavamo sempre d'accordo, ma avevamo <i>una forma</i> di rispetto per i nostri titoli.
+1x5jjlyvtqa38 Ora so che stavi leggendo, perch~e9 io non intendo rileggere mai pi~f9 questa voce.
+17kj9h9ndhqeb SABINE: Non vedo dove altro potrebbe essere... A meno che Celebi non abbia congelato nel tempo anche lui.
+1hajusucumirk .iriges rep itaf onos ilopecsid I .itirem it ehc ~f2ic oirporp ~c8 :MYN-MROTS\^
+121kkmle162so VENAM: Inizia davvero a darmi sui nervi... Io dico di provare ad abbatterla qui!
+2si2mxvz47rqg E per fortuna, perch~e9 appena sono tornato al ranch, KABOOOOM!!!!
+2xdzcnyhcdalf Prima ho perso contro \PN per la mia arroganza, ma ora so di non doverl\gg[o|a] sottovalutare.
+07wu02cmvaz6t AELITA: ...Se vogliamo il Gioiello della Vita, allora dovremo proprio prendercelo!
+3rk2yzdund8si L'Archetipo non ha ancora raggiunto il suo pieno potenziale, eppure ~e8 gi~e0 travolgente.
+3bbonepmted48 MADAME X: Questi sono gli alloggi di Foehn e Mistral.
+19l9fdk31lwg7 Se siete pronti, possiamo proseguire. Ma se dovete fare delle chiamate dell'ultimo minuto...
+1m9avts26h550 ANJU: Il mio ghiaccio la preserver~e0, cos~ec non si deteriorer~e0 oltre.
+0402jofzm7bed Beh, allora non facciamola aspettare, \PN. Vediamo che cosa ha in serbo per noi.
+2wavqjisueap2 VITUS: Grazie per le tue parole. Neanche nella mia rovina ci sarai a vederla.
+3kc32cj7nt894 Lady Nymiera, non sono nella posizione di chiedere qualcosa a una persona come voi.
+2nbcn656w94z5 NYMIERA: Quindi l'hai notato? Che questa stanza si sta squarciando, ma non del tutto?
+0pw0zi1aouwb6 BERTHA: Beh, non importa. Probabilmente la password ~e8 nella \c[6]Stanza di deposito.
+0spzq329xekfj Idea per una nuova invenzione! Creare una macchina che renda possibile il concetto di ovst!
+1qta7pbfnhlm8 Archivio 02:\ch[1,5,Capsule 02, Severance Pods, Project Gear, Purification Water, Close]
+1i11etbhwn5yl ERIN: Quindi, per farla semplice, il corpo di Melia non regge il potere che ha dentro?
+1kyxz7xayrvmm Vorrei dire che ~e8 stato fatto senza farci scoprire, ma sarebbe impossibile.
+0zste0hs6rypq Invece di raccontartelo e basta, perch~e9 non ti facciamo fare un giro del mondo stesso?
+0gk3erdqix24b STORM-NYM: La mia piccola "nipote" che non ha retto tutta la pressione della sua vita?
+1f0t5pyne60o1 Non serve a niente, sai? Ho gi~e0 scoperto chi sei davvero.
+0sh0lvmwhykj9 MELIA: Mio fratello e mia sorella non sono qui. Alice e Allen, li hai dimenticati?
+1f0qs5aawx6u0 Le prove e le tribolazioni fanno parte della crescita. ~c8 importante incontrare ostacoli.
+0b6xgik3xqry6 Tutto va di pari passo. Non puoi essere felice se non c'~e8 anche la tristezza, sai?
+3rx16g511kpfj Allora, che cosa vorresti sapere?\ch[2,4,Damien,Deux Finalis,Suggestions,Nothing]
+2kxkskvmxt7f8 AELITA: Allora, che cosa scegli?\ch[2,4,Damien,Deux Finalis,Suggestions,Nothing]
+2jhxnaky2ltp8 Non che abbia mai ricoperto quel ruolo. Nessuno ~e8 mai riuscito ad arrivare fin qui!
+3l98kb792gh5q Ho provato a ridurre la potenza dell'arma, ma non sapevo quanto male gli avrebbe fatto.
+15y9biez7pwds REN: Non sto battendo la fiacca... Mi diplomo letteralmente la settimana prossima.
+2jl4ocsm234dy STORM-NYM: Perch~e9 si mostrano sempre sorpresi quando arrivano a questo punto del gioco?
+11qpx27tfkqh4 STORM-NYM: Ah, povero Interceptor. Gravato dalla scelta di brevi frasi improvvisate.
+0jprdgk4a9e2n Ma per ora mi tocca sopportare i tuoi infantili tentativi di farmi arrabbiare.
+1b7jsw4brq4a0 STORM-NYM: Beh, c'~e8 un motivo se questi Interceptor perdono cos~ec spesso.
+24gz8imfdq2xi VITUS: Anju ha resistito solo quanto bastava per congelare Marianette nel suo ghiaccio di conservazione.
+1taphyq0yfasx So che non ~e8 stata colpa sua, ma non sono ancora riuscito a liberarmi del mio odio.
+2tu349vue1zvn Tutti gli Interceptor che ho rovinato... Tutte le loro speranze, i desideri e gli amori.
+1q2vxmnz4sf6p Nella prossima lotta, se ti serve il nostro aiuto, \c[6] chiamaci senza esitare.
+3qnmov552z21f Io aiuter~f2 Erin e gli altri qui fuori. Aspetteremo il vostro ritorno sani e salvi.
+0jnduvoqnw8mz Non so bene come dirlo, ma ~e8 come se avesse gi~e0 visto questo tipo di guerra.
+22h7zlawq7hvl ANASTASIA: D-Davvero?! Vuol dire che \PN ~e8 vissuto felice e contento con la sua mamma, giusto?!
+18b9rzzhz4o3h ANASTASIA: D-Davvero?! Vuol dire che \PN ~e8 vissuta felice e contenta con la sua mamma, giusto?!
+3pwgz2r3nq23x GIUSEPPE: E quella che vedi qui ~e8 l'amministrazione di sistema di questo stabilimento.
+2xz1d9p6v0nzg GIUSEPPE: Oi vey... Inviti qualcuno a casa tua ed ecco come ti trattano.
+2n1ztvtuf4ldv Quella tecnologia ~e8 stata creata da poco. Com'~e8 possibile che sia presente qui?
+0av9ctq2r54qj REN: Non ne ho idea, ma, uh... A guardarla, ~e8 tagliata in due con grande precisione.
+0n3w3buvraq56 REN: ...Non ~e8 solo lei. La maggior parte dei profili qui risulta deceduta.
+3rp49mrmbfd8r \ff[1e]Come hai fatto a scoprire dove abit-- Sai che c'~e8? Non importa...
+3v4b48rin4wgj VENAM: C'era un Cristallo Timesplicer in citt~e0, e anche nel Bosco di Kugearen, ma...
+0d8kqff00g8sq Che li prenda io o il mio Nihilego, non fa differenza. Il risultato ~e8 lo stesso.
+3lm8bnbf1gcjh Voi tutti... Credo sia ora di vivere una storia che nessuno conoscer~e0 mai.
+1kywonjji3ip9 \c[10]<i>Sarebbe</i> uno spreco cancellarti prima di potermi prendere ci~f2 che ~e8 mio.
+1vsf4os3p9o80 Se perdi contro una squadra di morti come quella ~e8 imbarazzante, e dovresti vergognarti!
+2n76rs7gka280 AMANDA: ~c8... la madre di Venam. Gi~e0. ~c8 nel Distretto della Speranza. Cercatela l~ec!
+0tevl6ad4s7cy Ed ~e8 un bene! Se vogliamo sconfiggere il Team Xen una volta per tutte, dobbiamo essere uniti!
+2fard6ub42d54 Quello che sto cercando di dire ~e8 che c'~e8 gi~e0 chi combatte per te, \PN.
+1i4d3njtzv7y6 AMBER: In due su Talonflame staremo strette, ma ce la possiamo fare.
+3r4osb2x9f9q0 KIERAN: Un'ult~a94~df cosa...
+3vru71crwy2o8 S~a9... Se tu ~a7Xtessi finire il lavoro cXmpleXXamente, sarebbe fantastico.
+3cpik4ecuy6wk ENYA: Quando uno cade, un altro sorge.
+30rrfb1hms3e1 BEATRICE: Non andrete oltre.
+3r53n5a4xnec8 ENYA: Non vincerete.
+3ourz8l2olygs em id ~f9ip otlom otussiv iah uT .ereviv imaicsaL ...opmet otnat ad iuq ogaV
+1fy1o0jmr4u5r -aidna ,~ecS :MANEV
+29guok34ivw1r !atsab e omaidna e\notsop ortla nu omailgecS :NONAK
+13vt8lfl1oa43 .olour out li adrocir ,ecilA arac aiM
+38t2a3rdcwy8h ...etnein icraf ossop non e aloppart ni onoS ?~e0retuia im onusseN\^
+3dkt2s8rtxzri ....atitnes ebberva im onuclauq ehc ovasneP\^
+0p6qfri76tfla .alos ad alecraf ossop noN\^
+2notjlea8spcn ...ituia im onuclauQ\^
+106qihby6h1oq .odnecucs ats is odnom lI\^
+0db2zfai6kzxq .inidro orol i onougese apmeiT e aecapS\^
+36xxyohpz0kg2 .etunetnoc eresse onoved orol ehcnA\^
+3qvxd0x19jo0m .iuq ~e8 odnom li otnarfni ah ehc ieloC .avresso iC\^
+3ck3maawwvr1o \cl...ituia im onuclauQ
+00tuaj2loxcsv \sign[X]?ROTPECRETNI ottaf ~e0ig omaibba'l etlov etnauQ
+0bezpj4121u26 \sign[X].atidart iah im otnup otrec nu A
+1vr3k5rnl8kvv REN: !attepsa ,atileA
+2w46n2xyk0fh8 REN: .onavni\nam ,amirp alrirpa da otavorp oH .are oL
+06nqkhctatj7v REN: .ero 3 id ~f9ip ominim emoc onnarrov iC .issasnep otnauq id oiggep ~e8 esroF ...mmmH
+06v138j0corgq REN: .atileA ,ottaf neB
+3hft4709sw7lb hahahahahahahahahahahahahahaaahH .resal nu ereva OREVVAD ierrov arO
+1376iey3jsc42 .os noN .omissinarts otnes iM ?iov E
+0kigstwzinkrp !IEIM onos itad orol I !itidnerrA\^
+09rj9texbr8u0 !erallom odnauq oirporp ias noN ...deZ ...id roma'l rep ,hO :MYN-MROTS\^
+12f0ygtw2bhin ...oiddO\^
+29vjhw128jkmu ...iats asoc ehC ?maneV-V :NER\^
+1nthghfz01pp7 ...itranicivva noN ...amreF\^
+369y9ju95239e Attacchi <icon=typeELECTRIC> <icon=fieldChange,tts="change to"> x1 contro <icon=typeGROUND> quando . . .
+2pumdqmanndkx Il Samurott di Unima ottiene lo STAB e le resistenze del tipo Lotta. Le mosse da taglio sono sempre brutti colpi.
+0qdk12gga1utx Quando l'Electrode di Kanto attacca, la Difesa del bersaglio ~e8 dimezzata. Le statistiche diverse da Attacco e Velocit~e0 aumentano del 10% della Velocit~e0.
+2f4k0tlecx66p Effetti di assorbimento e Difesa Speciale aumentati del 30%. All'entrata applica Riflettore al compagno.
+23y6lz4fvvi3r Chi la usa sprigiona l'energia del suo teratipo. Usa la statistica pi~f9 alta tra Attacco e Attacco Speciale.
+1v9wwh9z60lck Un attacco tagliente con artigli o zanne incantati. Colpisce attraverso le mosse di protezione con danni ridotti.
+35hyo7r7v4csu Potenzia le mosse che prevedono un contatto diretto...
+2kyzlmpzs3pxq Crea Velaurora per 2 turni dopo una mossa sonora.
+3o2529nfudt7n Questo Pok~e9mon passa gli aumenti di statistiche al compagno...
+0d0nqfmvkiifc Aumenta del 30% la potenza delle mosse da contatto del Pok~e9mon.
+3jlwx9mm7w50e Aumenta del 50% la potenza delle mosse da taglio del Pok~e9mon.
+18m4xmf0575p1 Dopo aver usato una mossa sonora, il Pok~e9mon evoca una brina che agisce come Velaurora. Gli alleati sono immuni alle sue mosse sonore.
+0sw3115h6g6gz Questo Pok~e9mon passa al compagno gli aumenti di statistiche che ottiene.
+19lg0n940zp41 Elettrocontagio <icon=fieldPlus> il bersaglio diventa di tipo <icon=typeELECTRIC>.
+3d9rnzx1qmkev Supplicolpo <icon=fieldPlus,tts="additionally inflicts the"> effetto di Provocazione
+3jmc7dbz3f1z6 Doppiatesta <icon=fieldPlus,tts="additionally"> <c=green>ignora</c> le protezioni...
+12bn6brgaeglu ...infliggendo il 25% dei danni.
+3nazucz2vshfe Alcune abilit~e0 <icon=fieldUp> la Velocit~e0 ogni turno . . .
+21zqvkmo80znt Fornace a Carbone <icon=fieldPlus,tts="additionally"> <icon=fieldUp> Velocit~e0 ogni turno.
+1k6pq112jtrzm ...quando si usa {movesOr}, o quando si usa due volte {movesOr}.
+09j3tgi1nhekd Ultimotocco <icon=fieldPlus> <icon=fieldPetrify> chi attacca.
+18d5zywyt6n15 Strega del Covo
+0bmy4s8ufh7qk Forma Mega Z
+07u6fadflfnm6 In quanto ad abilit~e0, chi possiede questo ~e8 tra i migliori Allenatori.~0aLo vendiamo a {3}.
+06qt7yv6tgtb3 Trova Erin.
+2j4qtsagfhxsn Pittore di Stranezze
+18dhgaxd19m35 Questo pittore sul Percorso 2 vuole che gli porti ogni genere di Pok~e9mon. Non so perch~e9, ma penso che lo aiuter~f2. Magari pu~f2 farmi un ritratto dei miei Pok~e9mon? Sarebbe fantastico.
+31bsp842lgutz Pittore
+2vpm06vjsi05l Portami un Cherrim.
+0l5dramlek2bp Portami un Camerupt.
+0vonrg9hhi61b Portami un Emolga.
+1c4gr4wovpjcw Miracolseme, Carbonella, Calamita e una MT speciale!
+0zrehnrsd3rrp Indaga su quel qualcosa di speciale.
+23gnd35a69f8p Trova (1) Pok~e9 Ball, Calamita, Upgrade.
+3ob4ptnffo3w1 Cattura Regirock.
+0l95x38g8cypa Esplora la casa di Dylan.
+39jjnxdhaquxv Porta Ana al 3~b0 Livello.
+04mlb0ofd6zby Trova Dylan.
+20mx231kmndu5 3~b0 Livello
+0vqd3a287kqd0 Parla con Dylan.
+07mg57hwtxgti Usa l'H-Disk per attivare l'ascensore.
+34596rm6ve9kq Trova Ana.
+271gl2lhis14i Colosseo Nascosto
+2jr596zpakvc6 Fai visita a Madame Peony.
+1iyla6seqebey Parla con Particia.
+1dqxidgcmj2b7 Fai di nuovo visita a Dylan.
+2lxtddyzfo80m Cattura Registeel.
+06e1ulkmrpy2o Compra un altro Medaglione dell'Incubo.
+1uv9whxuf1apb {1} soffre per il congelamento!
+0km2hn321as4g {1} si prepara ad avere l'ultima parola...
+2w8u4z3plmz9c {1}: lo scudo \#{2} ~e8 stato infranto
+36eqcxi39dwob Magnetascesa: Permanente
+1adr54u0vlkor Attratto dal Miele
+2t0f4hbargm76 Natura: {1}{2}{3}.
+3ffipylaekdxz Concesso a {1}.
+190hgb1287se0 Aggiornamenti: numero di versione non valido
+27le756rz11f3 Aggiornamenti: versione non pubblicata
+0nb68knym09q0 Aggiornamenti: stato imprevisto
+1md8y3kfdwon4 Non puoi rimandare al PC un Pok~e9mon che conosce una mossa MN.
+1z1j8a1z5cqx3 Archetipo di M2
+3lzbo5cbhiu0u CRESCENT: Ricorda, chiamaci se ti serve aiuto!
+2z12v7lsoss46 Vuoi usare un Prisma Nero?
+07l4t5zcvqkmj Il fossile di un antico Pok~e9mon che viveva nel mare in tempi remoti. Sembra essere una parte della sua vela.
+3kq9q8y31kgu7 Il terremoto ha spezzato il ghiaccio e rivelato il terreno sottostante!
+32ipiqeyidhov Pok~e9mon a terra <c=red>immuni</c> ai problemi di stato . . .
+0nz0fhk0qz64m ...e alla confusione
+2c06iw5d1kuff Max registri lotta
+0k6q9iuxlmpu1 Il numero massimo di file dei registri di lotta da conservare.
+265e8vx4oreny Attesa SOS: {1} turni
+3cay3unpnyphs ???: Dico sul serio, fate finta che io non ci sia, okay?
+3l6pt748vcunl ERIN: Quelli li prendo io.
+3cjtahfhqfjr5 STAFF: Spiacenti, al momento non ci sono ricompense disponibili per te.
+0b80obbvcth8o STAFF: Questo ~e8 lo sportello del Centro Assistenza di Kristiline.
+1jod6qcrs2l70 A quanto pare, proprio ci~f2 che cercavo di evitare era inevitabile.
+1bebdiwdbeeal Questa vasca riporta la scritta: Corsola di Johto e Relicanth.
+1lnpjfpkmhgux I treni per Grand Dream City sono al momento bloccati dopo i recenti attentati. Si prega di riprogrammare il viaggio allo sportello.
+33ap919mil4st \PNUpper: (Formiche turbate, vedo...)
+3r3jh64p7cig1 \PNUpper: Allora io vado! Ci si vede!
+2zt4a4pl79ndw \vu[12]: ...Buona fortuna.
+2c7vzge7gsdng \vu[12]: Fai attenzione, ti prego.
+3tiw9jh32u1dg \vu[12]: Fai attenzione, ti prego. Niente sciocchezze. Ti aspetto proprio qui.
+0gaz8k28hfvtg Salv. normale
+2y1t9jtosaip7 Salv. automatico
+1kdz5xgjcvs1a Ghiaccio Perenne
+15aisviim4ppc Prima dello scontro con Kaina
+238p0uv0r2wwl L'inizio di questo finale
+3ohyc5qqrtxxv La scelta finale del finale delle 24 ore
+03bmulke6g0t6 Che cosa fai?
+2mkk4k934wl2u Salta anche tu!
+3vn2e41gkri2n Vattene subito.
+2p017udo0pdea Guarda con disapprovazione.
+37ehqkg98vtxo Resto a casa a rilassarmi.
+0h3lqzcx73f42 Esco con gli amici.
+2i9l2kmcnnqjt Leggo un buon libro.
+22f9rapqlnno9 Gioco ai videogiochi!
+1rig9asswkouf Piatto vegetariano/vegano.
+2xby7anrzi9ym Mi offro!
+0f6oi7l08ntqo Mi guardo intorno con ansia...
+0fgfhrv5rtkow Faccio finta di niente.
+15zvdx3lvahv2 Lavoro comunque per conto mio.
+3p9on4p3nwz1g Mantengo il segreto!
+0ngu7twsyf5v8 Lo dico al gruppo.
+2j68l34tjz866 Lo dico a tutti!
+00mrt4vmiphsn Ignoro. ~c8 solo una voce.
+1h705dbomx0rp Lo tiro su di morale!
+14jup7qmyxeic Gli parlo.
+0sygu3sdxivf3 Tutto bene?
+1ma5ywi82yupy Fingo di non notarlo.
+0trak97t59ayx Mi nascondo dalla vergogna...
+0l78xh8835ymd Ci rido su!
+3de0ijteue0eo Piango.
+2c435q12rus9g Piango e non torno mai pi~f9.
+15jx8h0qaj3dq Lo prendo da parte e gli parlo.
+0wo660ezcfn02 Ehi. Sta' zitto.
+123d2v612nid0 Faccio ancora pi~f9 rumore.
+1uobfx443sggd Lascio la festa.
+1r1ioz2mwucpd Non mi interessa.
+14t1k2bgezmzf Accetto con umilt~e0.
+1t6kfqeush813 Accetto con sicurezza.
+2hthwx5q0ys4v Rifiuto con rispetto.
+2m36igrruoavl ~c8 stato divertente.
+10ow4gf9ncduy Mi mancherete tutti...
+0gzruyboqgaen Ci rivedremo!
+26d7pxhp57nq1 Ciao.
+3q2b0cl2wl38e Via Principale
+3rjsr4f5aeuoi Basta cos~ec
+2y2y9845mykcd Basta cos~ec
+228mtyi6s3cod Merce Rubata!
+1sso33re1ywfh Recupera uno Strumento!
+21x1bp60qhv6s Richiesta di Lotta 2
+33wdqccznnfz7 Affrontami Ancora una Volta!
+21pmwgerc6e7m No, grazie
+32bqa61gtcmo9 No, grazie.
+1yn2y6jc3eyq4 No, grazie
+03eml695rn1fb No, grazie.
+2tvzjjxtwf22h Il Segreto del Frammento Nero
+23uguvei9p2sc Ti hanno programmata per amarmi?
+3o2wparz8xmot Ti penti di avermi aiutat\gg[o|a]?
+2setq4zikhfl9 Vivere sulla S.S. Oceana con i miei amici.
+3ja1yktgzf6et Vivere sulla S.S. Oceana da sol\gg[o|a].
+1luj7dqp1e8fx Accogliere la fine con la mamma.
+3elikjmk0jfmx Il nostro obiettivo?
+22ancmgq79b0r Quanto tempo?
+0nz7c1koro8uu E se non giochiamo?
+3uugxy053x3zr Altri giocatori?
+0qifzp536hinp Perch~e9 sei qui di nuovo??
+0ri4yl2mielzo Nessun'altra domanda
+3vkga4eyqan7f Portalo a passeggio!
+2eg0wt59niexl Rilassati con lui!
+19hfr8fa09uc7 Gioca con lui!
+3d4kyrezrk94d Mangiate un dolce!
+1k6nutokb53ou Gelato al Cioccolato
+3jp7pj8fqnqei Gelato alla Fragola
+364qay7oi0fhm Non ne ho...
+088v30vevnvxy Studios\gg[o|a]
+3g517nsnf1j2t Determinat\gg[o|a]
+37pvg1bf7vxhj Stravagante
+2xx7evaw1cdag Stupid\gg[o|a]
+15bzqfziv6jv0 Biologia
+22ydx51dofuor Ingegneria
+04z1mnm0dfy5z Matematica
+3gems0ghh5y87 Inglese
+2p00nvdcd4q2u Competenza in Ingegneria
+2vvqpfcezdod1 Competenza in Matematica
+34bgqyvoiaymq Competenza in Botanica
+12kgfy38rxul9 Competenza in Inglese
+2uqqrqdyjir3h Competenza in Medicina
+21ju50cw7li8w Competenza in Teatro
+1kvfx71k8jzf9 Esperienza di tirocinio
+15tvb162yjdsj 3 anni di esperienza
+2jgh1u6jujsmq Ho abbracciato un albero
+1kp1941jrqmfs 10 o pi~f9 spettacoli
+21l4ay8uplamp Media del 10
+3exv0aq07y64c Contratto Strumenti
+17qxv1t9py3oe Contratto Ricchezza
+29206rqplp7rh Contratto Cromatico
+2i3mxmlsrzos1 Contratto Eredit~e0
+0b6ghhp5j8vdp Contratto Aevis
+0u7ql9az8cwfz Contratto Aevia
+17zpdd71wialj Contratto Axel
+1fyzt8m91mdef Contratto Ariana
+0vaz92brjx8wi Contratto Alain
+2nb1bwey5fsps Contratto Aero
+378lwl50qojsw Contratto ANA
+3ctykek6wbu9d Contratto Tecnica
+2zojitzuoqhss Nessuno.
+2k2yx1qwcscoz Cresta di Cincinno
+2cu3avivwduqj Madre Scomparsa
+2rfy85bnigaho Lettera d'Amore!
+1hwdzah190cml Pok~e9mon Pericoloso!
+1rmie8mylb37i Richiesta di Lotta!
+2uc3ozc583lm4 Nessuno
+1t8ixw0pobasl Porta a spasso Growlithe!
+18eppm1gpnoj4 Accarezza Growlithe
+1ijdiz8noq2st Gioca con Growlithe
+3eec4jsc0pmem Dai un osso a Growlithe!
+1405o82om6hqt Spacea e Tiempa
+00m77twq98fcg Da dove vieni?
+03xom4b8nptb4 Cibo preferito?
+2g2e1hxtopp01 Perch~e9 hai ingannato Ren?
+0zh23ch4akqex Hai davvero ucciso Eden?
+2kzt0ulsp5xn6 La tua arma...
+1laj6eclx1c3a La tua et~e0?
+1pqhiwzlf9ebw Gemme
+0vkj9ofgg3by4 Strumenti Lotta Pt.1
+2fxynnlcf98zc Strumenti Lotta Pt.2
+0d3g86vktwqew Strumenti Lotta Pt. 3
+23b3whq26yva4 Strumenti Lotta Pt. 4
+3vch3uctvzb5p Strumenti Lotta Pt. 5
+00p3osv1pf38l Pok~e9 Ball Speciali
+2t1iqi4mhjbg1 Pietre Evolutive
+1gw2k0ok16yvd Vitamine
+22qi79b2moj6e Vitamine e Rimedi
+2ov3rmh27q5vp Bacche da Lotta
+24kixzj7ytjey Strumenti Evolutivi
+26c50scmppwpx Semi dei Campi
+3ngqoxqjbuks9 MT 1
+1lkrk9b15wcq1 MT 2
+21odsshsi1uh4 Cristalli
+1gizwvhib2emf Caramelle Esp.
+1u3pk9ae9w3sq Basta cos~ec
+386n9bhzos42o Qui ho finito!
+390cuzphjvm31 Che cosa fai alla Axis High?
+0l36ith4njib2 Che ne pensi di Grand Dream City?
+0hotmmreboojv Come sta Saki?
+04pl9nvgvva3g (Chiedi altro)
+1pd8z9862xyzo ~c8 tutto
+141svs8p5ygp5 Com'eri da giovane?
+1yp9uaqxs13k1 Saki sta bene?
+2zxagvq26f2kl Custodia della Casa
+2ckw72aq8zsje Biblioteca Nascosta 3
+32pd0nihtvflt Pok~e9mon Rift
+0g5a9henyvfxt Madre
+1ngp3heyb0hti Stazione Grand
+25qqklt2076o2 Fatto.
+2of468j5jlpt2 Fatto
+1fen7h32aytsc ~c8 ora di far festa!
+2o7zp3ar9n4dj Tema Lotta Rivale 2
+2pv0b3l7x21ag Palestra Classica
+22iouy1mdypdf Atmosfera - Magica
+2mh1yhpmhem4x Lotta Rivale 1
+1icdtr3f9tvgz Palestra Normale
+22sm5e4hzaipv Posizione MT
+3e429wbxqni2q Posizione Pietre
+3l29nodezuqpp Voce 1
+1qsus4pdo2fj4 Voce 2
+0348e4yyexqxg Voce 3
+2db8tm6oqjj8a Voce 4
+1ft5wq7bjuuhg Voce 21
+1jlkrh0k42ztz Voce 304
+266ie3gjguf3j Voce 406
+1eck3j1gi72db Voce 2211
+2rv8kkofmie17 Voce 1 (Splendida)
+0ygdigmplc0ng Voce 2 (Stupenda!)
+3jicsghkk1n8u Voce 3 (Bollente!!)
+2st9ctp6n94km Voce 4 (Sensuale...)
+01s7wdzs25klq Voce 5 (Innocente)
+2jhhcqd75b7rp Uccidi
+3ber4immkozav Esplosioncina
+0sy5g1cdzntwg Chi sei?
+27r22pw1pwbhw Perch~e9 sei qui?
+0ldoi8hmp6s06 Questa casa?
+2sh8gcsgcwepr Tre Pok~e9mon?
+3qgkfnhan9oek Fendivento
+1apq6qs17s60h Extrarapido
+16sk5umpd29c1 Abbraccio di Luce
+0196ff0clm3lz Martello Saki
+3jsnvitj4szw3 Botta Saki
+0p5j14u6lngv8 Ribaltone Saki
+3bhr65z5u8nhu Locomotiva Saki
+3o0ece9ia5xsg Su Percival
+20tl3qh16zp68 La verit~e0 sul Team Xen?
+0qjjxjuto0bwm Lo scopo di questo nastro?
+1flc5jbd4vpxp Il tuo ruolo nel Team Xen?
+2bglo4tajdcpu Capsule del Tempo?
+1d88tw869mfvo Reclute Xen rimaste
+3nfejexmnxy88 Horace e Sabine
+17j7yuondecu3 xk~e9 sei vestito cos~ec
+22vmgyyhms91h Capsula 02
+1nehongtfgv94 Capsule di Separazione
+3o49v6z87qbff Progetto Gear
+0ea66ami3uxy8 Acqua di Purificazione
+37dmoq9j92kem Chiudi
+32efl3g7uf1j3 Cofondatore?
+0pujj9fs1ifxv Cacciatori di Tempeste
+241phdui56epe Streghe dello Spazio
+34virayh13f32 Cella
+105p25jtkgzcs Stazione 148
+13eefpv7mo7od Parco Centrale
+1n1c788x8zg10 Cattedrale
+1xciqodcteu2c Ingresso
+1kiery2oga72r Qual ~e8 il tuo piano?
+00dc9m5nkqq7k Tutto bene?
+2ov3oyatapsu8 Dov'~e8 Geara?
+1tiqb9fy4fgtl Vieni con noi...
+1x4s8111enkx0 Ci vediamo...
+2sza2x7cv1j9e Perch~e9 sei scappato da Narcissa?
+0jb9qco7xui5l Ti meriti la GALERA!
+0jpeh7sz7byy8 Niente... Ciao.
+0x7vt1ptsctl8 l'arte dell'immortaLit~e0
+1cu5bkvq0da0y l'anneXione
+2bw0vhox3b2l4 tutto finisce e L~ec inizia
+39cn2c3f4dcr0 Vincere la natura
+10br90bxd0gxi Gruppo 1 Saki-Adam-Valarie
+0t2qulu1khdxc Gruppo 2 Amber-Venam-Ren
+3tyjquuku27rf Gruppo 3 Florin-Talon-Ryland
+0wwn5ujcc8l3w Gruppo 4 Kreiss-Martin-Narcissa
+1v3c286h5fwto Gruppo 5 Damien-Allen-Erick
+13sc6d7u7jigr Gruppo 6 Aelita-Alexandra-Crawli
+1xu2m2w2hsv1s nessuno
+3jc2phwvyz7ud Dove eri?
+3mynewg357tnz Niente.
+0ffegxde30omq Davvero non hai paura di morire?
+2bwmfl7kvtu5l Ci rivedremo?
+0m1nznh2sgxlb Vuoi cambiare set?
+21uoehupadzvj Vuoi continuare a guardare gli ologrammi?
+0yhzzsfaagoc2 (automatico)
 TEXT
 	def self.code(text)
 		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')
@@ -7316,6 +7931,14 @@ TEXT
 		key == text || (key.is_a?(String) && text.is_a?(String) && key.gsub(/\s+/, '') == text.gsub(/\s+/, ''))
 	end
 
+	# Only the patch's own translations inside the block.
+	def self.off
+		before, @off = @off, true
+		yield
+	ensure
+		@off = before
+	end
+
 	def self.table
 		@table ||= WORDS.each_line(chomp: true).to_h { |line| line.split(' ', 2) }
 	end
@@ -7323,7 +7946,7 @@ TEXT
 	# ~e8 is a letter by its number (this file is ASCII); {L} and {R} are the
 	# buttons, by the name they have on this device.
 	def self.find(text)
-		return unless text.is_a?(String)
+		return if @off || !text.is_a?(String)
 		found = table[code(text)] or return
 		found = found.gsub(/~(?:u(\h{4})|(\h\h))/) { (Regexp.last_match(1) || Regexp.last_match(2)).hex.chr('UTF-8') }
 		found = found.gsub(/\{([LR])\}/) { RetrodexControls.label(Regexp.last_match(1)) }

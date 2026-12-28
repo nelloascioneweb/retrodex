@@ -1521,11 +1521,39 @@ class RetrodexGamesTest < Minitest::Test
     words.instance_variable_set(:@table, nil)
   end
 
+  # A choice inside a message: the name alone is translated, by the patch in
+  # any of its lists or by us; its price and level stay.
+  def test_rejuv_choices
+    rejuv, words = RetrodexRejuv, RetrodexRejuvWords
+    mt = Module.new do
+      def self.getFromHash(type, key)
+        return "Pepita Finta" if type == :Items && key == "Mock Nugget"
+        RetrodexRejuvWords.find(key) || key
+      end
+    end
+    Object.const_set(:MessageTypes, mt)
+    words.instance_variable_set(:@table, { words.code("Mock Nugget") => 'nostra', words.code("Go home") => 'A casa' })
+    italian = rejuv.method(:italian?)
+    rejuv.define_singleton_method(:italian?) { true }
+    assert_equal "Pepita Finta (x4)", rejuv.choice(" Mock Nugget (x4)")
+    assert_equal "A casa", rejuv.choice("Go home ")
+    assert_equal "A casa | Liv. cons. 12", rejuv.choice("Go home | Rec Lv. 12")
+    assert_equal "Someone (Hot!!)", rejuv.choice("Someone (Hot!!)")
+    assert_equal "", rejuv.choice("")
+    assert_equal "A casa", words.find("Go home"), "ours are back after a choice"
+    rejuv.define_singleton_method(:italian?) { false }
+    assert_equal " Go home | Rec Lv. 12", rejuv.choice(" Go home | Rec Lv. 12")
+  ensure
+    rejuv.define_singleton_method(:italian?, italian) if italian
+    words.instance_variable_set(:@table, nil)
+    Object.send(:remove_const, :MessageTypes) if defined?(MessageTypes)
+  end
+
   # Signs the game reads in a text must be whole in ours too.
   def test_rejuv_words_signs
     RetrodexRejuvWords.table.each_value do |text|
       assert_equal text.count('['), text.scan(/\\gg\[[^\[\]]*\|[^\[\]]*\]/).length + text.scan(/\[/).length - text.scan('\\gg[').length, text
-      assert_empty text.scan(/\{(?!\d+\}|[LR]\})/), text
+      assert_empty text.scan(/\{(?!\d+\}|[LR]\}|movesOr\})/), text
       assert_empty text.scan(/~(?!\h\h|u\h{4})/), text
     end
   end
