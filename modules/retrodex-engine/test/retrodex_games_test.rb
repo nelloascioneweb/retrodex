@@ -1865,6 +1865,51 @@ class RetrodexGamesTest < Minitest::Test
     assert_includes out, 'RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL('
   end
 
+  # Why a stat changes, and names with their article after another word.
+  def test_rejuv_battle_words
+    who = Struct.new(:pbThis, :getFieldAbilityFlavorString).new('Il Pippo nemico', 'fumo')
+    RetrodexRejuv.stub(:italian?, true) do
+      say = ->(why, drop, much, count) { RetrodexRejuv.joined(RetrodexRejuv.stat_cause(who, why, 'Attacco', drop, much, count, who)) }
+      assert_equal 'Il Pippo nemico: Attacco diminuisce per i fischi della folla!', say[:CrowdBoo, true, 1, 1]
+      assert_equal "Il Pippo nemico: Attacco diminuisce di molto per l'aura frantumante del Pippo nemico!", say[:bossShieldOpp, true, 2, 1]
+      assert_equal 'Il Pippo nemico: Attacco aumenta con fumo!', say[:FieldAbility, false, 1, 1]
+      assert_equal 'Il Pippo nemico guadagna slancio sul ghiaccio!', say[:IcySpeed, false, 1, 1]
+      assert_nil RetrodexRejuv.stat_cause(who, nil, 'Attacco', true, 1, 1, nil)
+      assert_nil RetrodexRejuv.stat_cause(who, :Other, 'Attacco', true, 1, 1, nil)
+      { 'La coda di Il Pippo selvatico cade!' => 'La coda del Pippo selvatico cade!',
+        "Un dono a il Gran Pippo nemico!" => 'Un dono al Gran Pippo nemico!',
+        'Nina guarda Il Pippo alleato!' => 'Nina guarda il Pippo alleato!',
+        'Colpo! Il Pippo nemico cade!' => 'Colpo! Il Pippo nemico cade!',
+        'Il Pippo nemico cade!' => 'Il Pippo nemico cade!',
+        'La casa di Ilario!' => 'La casa di Ilario!' }.each { |was, now| assert_equal now, RetrodexRejuv.joined(was) }
+    end
+    RetrodexRejuv.stub(:italian?, false) do
+      assert_nil RetrodexRejuv.stat_cause(who, :CrowdBoo, 'Attack', true, 1, 1, nil)
+      assert_equal 'di Il Pippo nemico', RetrodexRejuv.joined('di Il Pippo nemico')
+    end
+    out = RetrodexSource.apply("  def pbHandleMessage(msg, color, log)\n    x\n", RetrodexRejuv::MESSAGE, 'test')
+    assert_includes out, 'msg = RetrodexRejuv.joined(msg)'
+  end
+
+  # A sentence of the patch is put right only when it is the one we know.
+  def test_rejuv_right
+    words = RetrodexRejuvWords
+    words::FIXES.each_value { |was, now| assert_match(/\A[0-9a-z]{13}\z/, was); assert_includes now, '{1}' }
+    fixes = { words.code('{1} and {2}') => [words.code('{1} con {2}'), '{2} ~e8 con {1}'] }
+    before = words::FIXES
+    words.send(:remove_const, :FIXES)
+    words.const_set(:FIXES, fixes)
+    RetrodexRejuv.stub(:italian?, true) do
+      assert_equal "{2} \u00e8 con {1}", words.right('{1} and {2}', '{1} con {2}')
+      assert_equal '{1} insieme a {2}', words.right('{1} and {2}', '{1} insieme a {2}')
+      assert_equal 'casa', words.right('home', "c\u0430sa")
+    end
+    RetrodexRejuv.stub(:italian?, false) { assert_equal '{1} con {2}', words.right('{1} and {2}', '{1} con {2}') }
+  ensure
+    words.send(:remove_const, :FIXES)
+    words.const_set(:FIXES, before)
+  end
+
   # The documents in Italian: each page has the code of its pictures and only
   # steps that are known; what a step asks of another page is there.
   def test_rejuv_pages

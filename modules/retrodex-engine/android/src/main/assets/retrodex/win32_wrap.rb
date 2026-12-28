@@ -5799,6 +5799,10 @@ module RetrodexRejuv
 	# The patch left these two sentences in English around Italian words.
 	STATS = [['messagetext = _INTL(message, pbThis, statstring, statdirection, harsh)',
 		'messagetext = RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL(message, pbThis, statstring, statdirection, harsh)']]
+	CAUSE = [["    @battle.pbDisplay(messagetext)\n  end\n\n  # To be overridden by translations that need different verbs",
+		 "    messagetext = RetrodexRejuv.stat_cause(self, statmessage, statstring, statdrop, magnitude, stats.length, statinducer) || messagetext\n    @battle.pbDisplay(messagetext)\n  end\n\n  # To be overridden by translations that need different verbs"]]
+	# Names of Pokemon come with their article: joined to the word before it.
+	MESSAGE = [["  def pbHandleMessage(msg, color, log)\n", "  def pbHandleMessage(msg, color, log)\n    msg = RetrodexRejuv.joined(msg)\n"]]
 	# Slips of the game: a move paid for and a field move from the quick menu
 	# closed it (names of methods that do not exist), a currency stayed in English.
 	READY = [['Kernel.pbConfirmUseHiddenMove(', 'Kernel.pbConfirmUseHiddenMove?(']]
@@ -5949,6 +5953,38 @@ module RetrodexRejuv
 		return unless italian?
 		verb = drop ? %w[diminuisce diminuiscono] : %w[aumenta aumentano]
 		"#{who}: #{stats} #{verb[count > 1 ? 1 : 0]}#{['', ' di molto', ' moltissimo'][much - 1]}!"
+	end
+
+	# The same when the game says why (an item, the field, the crowd...).
+	def self.stat_cause(battler, why, stats, drop, much, count, other)
+		return unless italian? && why
+		return "#{battler.pbThis} #{drop ? 'perde' : 'guadagna'} slancio sul ghiaccio!" if why == :IcySpeed
+		berries = defined?(PBStuff::STATBERRIES) ? PBStuff::STATBERRIES : []
+		cause = case why
+			when :bossShieldOpp then "per l'aura frantumante di #{other.pbThis}"
+			when :bossShieldSelf then 'per la sua aura frantumante'
+			when :CrowdBoo then 'per i fischi della folla'
+			when :SyrupBomb then 'per lo sciroppo vischioso'
+			when :Octolock then "per #{getMoveName(:OCTOLOCK)}"
+			when :Item, *berries then "con #{getItemName(why == :Item ? battler.item : why)}"
+			when :FieldAbility then "con #{battler.getFieldAbilityFlavorString}"
+			when :BackalleyPursuit then "con #{getMoveName(:PURSUIT)}"
+			when :ColosseumKill then 'grazie al pubblico in delirio'
+			when :zpower then 'con lo Z-Potere'
+			when :TEALMASK, :WELLSPRINGMASK, :HEARTHFLAMEMASK, :CORNERSTONEMASK then "con #{getItemName(why)}"
+		end
+		cause && stat_change(battler.pbThis, stats, drop, much, count).sub(/!\z/, " #{cause}!")
+	end
+
+	# "di" and "Il ... selvatico" are "del ... selvatico".
+	NAMED = /(?=(?:\S+\s+){1,3}?(?:selvatico|nemico|alleato)\b)/
+	WITH_IL = { 'di' => 'del', 'a' => 'al', 'da' => 'dal', 'in' => 'nel', 'su' => 'sul' }.freeze
+	def self.joined(text)
+		return text unless italian? && text.is_a?(String)
+		text.gsub(/\b(di|a|da|in|su)(\s+)[Ii]l\s+#{NAMED}/i) { "#{$1 == $1.downcase ? WITH_IL[$1] : WITH_IL[$1.downcase].capitalize}#{$2}" }
+			.gsub(/(?<=[[:lower:]],\s|[[:lower:]]\s)Il(?=\s+#{NAMED})/, 'il')
+	rescue ArgumentError, EncodingError
+		text
 	end
 
 	# A title longer than its row went on over the next one: thinner letters
@@ -6136,7 +6172,7 @@ module RetrodexRejuv
 			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
 			'Walk_Run.rb' => [['hold B to run', RUN]],
 			'Overrides.rb' => [['hold B to run (speed)', RUN]],
-			'Battle_Scene.rb' => [['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
+			'Battle_Scene.rb' => [['article joined to the word before', MESSAGE], ['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
 			'Battle_Inspect.rb' => [['Field Notes on SELECT, log with Y held (inspect)', INSPECT]],
 			'BlessingsOverlay.rb' => [['blessings on X/START in battle', BLESSINGS]],
 			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
@@ -6144,7 +6180,7 @@ module RetrodexRejuv
 			'Party.rb' => [['Y summary', PARTY]],
 			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
 			'Battler.rb' => [['name of an ice', ICE]],
-			'Battle_Effects.rb' => [['a stat that goes up or down', STATS]],
+			'Battle_Effects.rb' => [['a stat that goes up or down', STATS], ['why a stat changes', CAUSE]],
 			'Achievements.rb' => [['words of the achievements', ACHIEVEMENTS, ACHIEVEMENTS_MORE]],
 			'RegionMap.rb' => [['name of the region', REGION]],
 			'ReadyMenu.rb' => [['a field move from the quick menu', READY]],
@@ -6161,7 +6197,7 @@ module RetrodexRejuv
 		RetrodexRejuvBars.run
 		RetrodexRejuvTitles.run
 		RetrodexRejuvPages.run
-		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : in_two_lines(text) }
+		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : in_two_lines(RetrodexRejuvWords.right(key, text)) }
 		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
 	rescue Exception => e
 		RetrodexSource.log("Rejuvenation controls not set: #{e.class}: #{e.message}")
@@ -8435,6 +8471,28 @@ TEXT
 
 	def self.table
 		@table ||= WORDS.each_line(chomp: true).to_h { |line| line.split(' ', 2) }
+	end
+
+	# Sentences of the patch with the words in the wrong order: the code of the
+	# game's text, that of the patch's and the right one. Another text stays.
+	FIXES = <<'TEXT'.lines(chomp: true).to_h { |line| (key, was, now) = line.split(' ', 3); [key, [was, now]] }.freeze
+35p3nir0l8wnq 092r8uqaji0l0 {2} di {1}
+1n8q9nvo84ikb 32wii35y8ptgk {2} di {1}: Abilit~e0 acquisita!
+1slhij7vb89su 0ygmjlw5p649p {2} di {1} ha bloccato il calo di statistiche!
+33z441jtrrsyp 08axv6l16gx2a {2} di {1} sta reagendo a {4} di {3}!
+1zkgako1q9v3v 3biwh50too20o Con {1}, {3} di {2} si attiva e aumenta {4}!
+TEXT
+	# Letters of another alphabet that look the same, but not in every font.
+	ALIKE = ["\u0430\u0435\u043e\u0440\u0441\u0445", 'aeopcx'].freeze
+
+	def self.right(key, text)
+		return text if @off || !text.is_a?(String) || !RetrodexRejuv.italian?
+		text = text.tr(*ALIKE) if text.match?(/[a-z]/) && text.match?(/[\u0430\u0435\u043e\u0440\u0441\u0445]/)
+		return text unless key.is_a?(String) && text.include?('{')
+		was, now = FIXES[code(key)]
+		was && was == code(text) ? now.gsub(/~(\h\h)/) { $1.hex.chr('UTF-8') } : text
+	rescue ArgumentError, EncodingError
+		text
 	end
 
 	# ~e8 is a letter by its number (this file is ASCII); {L} and {R} are the
