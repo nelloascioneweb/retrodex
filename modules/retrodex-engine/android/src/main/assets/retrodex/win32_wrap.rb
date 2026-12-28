@@ -5752,7 +5752,7 @@ module RetrodexRejuv
 	# With a language loaded the game looks for the translation of a missing
 	# text too, and closes: the second page of the quests without a reward.
 	# What is not a text comes back as it is, like in English.
-	TEXT_KEY = [["  def self.stringToKey(str)\n    if str[", "  def self.stringToKey(str)\n    return str unless str.is_a?(String)\n    if str["]]
+	TEXT_KEY = [["  def self.stringToKey(str)\n    if str[", "  def self.stringToKey(str)\n    return str unless str.is_a?(String)\n    str = str.dup if str.frozen?\n    if str["]]
 	# Quests: missing data is shown as the game meant ("???", "Never!"), and what
 	# it wrote without looking for a translation is in Italian too.
 	QUEST_WORDS = {
@@ -5766,6 +5766,9 @@ module RetrodexRejuv
 	# What bosses and trainers say in battle was shown without looking for a
 	# translation: now it is, in the three places that all of it goes through.
 	SPEAK = %w[pbDisplay(msg,\ color:\ nil) pbDisplayPaused(msg,\ color:\ nil) pbDisplayAutoPaused(msg)].map { |d| ["  def #{d}\n", "  def #{d}\n    msg = RetrodexRejuv.speak(msg)\n"] }
+	# Where a Pokemon comes from, when the game gives it words of its own.
+	ORIGIN = [["      mapname = pkmn.obtainText\n", "      mapname = RetrodexRejuv.speak(pkmn.obtainText)\n"],
+		["highlightcolor + pokemon.naturetext + ", "highlightcolor + RetrodexRejuv.speak(pokemon.naturetext) + "]]
 	BOSS = [["  entrytext = boss.entryText\n", "  entrytext = RetrodexRejuv.speak(boss.entryText)\n"]]
 	QUESTS = [
 		['"<c2=#{col}>#{name}</c2>", base, shadow)', '"<c2=#{col}>#{RetrodexRejuv.one_line(self.contents, name, rect.width - rect.x - 20)}</c2>", base, shadow)'],
@@ -5997,6 +6000,7 @@ module RetrodexRejuv
 			'Updater.rb' => [['no update of its own', UPDATER]],
 			'PBIntl.rb' => [['no translation of a missing text', TEXT_KEY]],
 			'UI.rb' => [['quests', QUESTS]],
+			'Summary.rb' => [['words about a Pokemon', ORIGIN]],
 			'Battle.rb' => [['words of trainers and bosses', SPEAK]],
 			'PokemonBossBattle.rb' => [['words of a boss at the start', BOSS]],
 			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
@@ -6018,7 +6022,7 @@ module RetrodexRejuv
 		end
 		RetrodexSource.on_load_data(/Map535\.rxdata\z/i) { |map| fix_octal(map) }
 		RetrodexRejuvArt.run
-		RetrodexKeyTexts.extra = ->(key, text) { key == text && italian? ? RetrodexRejuvWords.find(key) || text : text }
+		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : text }
 		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
 	rescue Exception => e
 		RetrodexSource.log("Rejuvenation controls not set: #{e.class}: #{e.message}")
@@ -6572,10 +6576,744 @@ module RetrodexRejuvWords
 287n1ncym5vxm Questo... ~c8 davvero inaspettato.
 3c1mya2h4nc5s Oh? Ti difendi bene.
 0cuh3tzl71xvz Aspetta, aspetta, aspetta! Non pu~f2 essere vero, giusto?!
+1wvl9krc7huju I Pok~e9mon di Allen hanno reagito all'Archetipo! Hanno raggiunto una Velocit~e0 Accecante!
+0atp9a9mivaq9 I Pok~e9mon di M2 stanno reagendo al suo Archetipo!
+388duitlvq48c Ninetales ha reagito all'Archetipo di Allen!
+0gabntrmjo2kn Una fonte inesauribile di sarcasmo.
+3psvz1d7whrih Un dono pu~f2 essere pi~f9 sincero di chi lo porta.
+23wvcal6qyxp4 Grotta di Alfornada
+02eb1c2gqzj68 Percorso 3 di Alola
+29d050buv0sbh C'~e8 sempre stato. Stranamente protettivo con me.
+2jyvx3e3zb1ay C'~e8 sempre stato. Un tempo mi guardava con la fame negli occhi.
+0exkwgkct3r5u Antico Rifugio
+17xs5gmggmg3k Costa di Arcturus
+01597u5xm4hhh Auriga City~0aL'unico membro della mia prima famiglia arrivato fin qui con me...
+2iyicpzwl1g4k Axis High University~0aUna risposta falsa, ma un amico vero.
+051a6bwdkgnfn Landa Desolata di Byxbysion
+3diwtep2d6dwv Villa Carnelian~0aUn dono di mio padre: pensava che volessi un animaletto.
+3478h253pnun6 Villa Carnelian~0aUn tempo domestica di casa mia. Mai stata brava, purtroppo.
+336nkugvf2j49 Villa Carnelian~0aMamma adorava questo Eevee. Mi dispiace tanto...
+2h9o8dz0uxr1z Discarica di Celandine
+1cxqgj5ab8o3h Celestopoli
+35xyf15c7f4x6 Deux Finalis~0aUna pallida imitazione di ci~f2 che lei mi ha tolto.
+2ipf17lbazy2f AMARANTOPOLI
+18kwtddawhy09 Amarantopoli
+3veowj9gvxpz3 Foresta del Tempo~0a"Anomalia. Alla deriva nel tempo"? A chi lo dici.
+3nyob8v9qkjxt Quartisola
+2o4jw40qick1u Fo#e##a d# G#ld##wo##
+2bncjmogvsllw FIORDOROPOLI
+16sphsbdy6zmg Grande Sala
+3dnvtzcksvc6l Reattore Hadron
+1mrmdfpmjattu Cuoripoli
+23c5dk6o72n1o Cimelio degli Shigeru... Eppure nessuno lo usava da generazioni, prima di me.
+2qzscuq87d76s Camera Rituale Nascosta
+3sr7zt75rcpw5 Palizzate Cave
+1p26n3e7055vc Ghiaccio, fonte cristallina di vita. Preserva il mondo e chi lo abita.
+288m8cl5upxmv Motore Ligosomnia
+303kaz5i6y49s Lillica Town~0aCompagni per la vita! Era destino.
+1cqhuql6v7w54 Lillica Town~0aSi era intrufolato nel laboratorio e da allora non se n'~e8 pi~f9 andato.
+3h1dnof6xm412 Lillica Town~0aMia madre pensava che non sapessi difendermi, quindi...
+1tgtbpq02adnt Lillica Town~0aChe gioia averlo visto nascere e averlo cresciuto io...
+30wdlyrhs417i Foresta di Lillidine
+1v2ghfeh2h2qb Foresta di Lillidine~0aL'ho trovato ferito in un cespuglio e da allora l'ho tenuto con me.
+1atkbk32ezv36 Cercava il disastro e ha trovato proprio me.
+05yjiqsey60wf Boschetto Lunare
+1fsjji56brou5 Dispettoso, ma resta il mio Fan pi~f9 devoto.
+38qwubl14on31 Riva di Steamington
+1zqb9qz539awt Monte Pira
+2fulit3i9i75n BORGO FOGLIANOVA
+00dhe65usa161 OLIVINOPOLI
+1f70mmy6fu3hg Gola di Oricalco
+1m9768kgsghj7 Parte del seguito reale.
+1a7ax8e6dwi6u Distretto Peridoto
+2kc0590yv8jug Phoenix Academy~0aChi ha bisogno delle ali per volare? O almeno per sfondare un tetto con stile.
+3slz7twieejo5 PERCORSO 32
+3vjl0048yh71r PERCORSO 36
+1of0hbvbehef7 PERCORSO 39
+1gdhs898skc2k PERCORSO 44
+0m9l3g155oe4i PERCORSO 45
+2p9550x2tcvvl PERCORSO 46
+1gotuvjvvw3bd Nave dei Ranger~0aUniti dal cibo "preso in prestito": i ranger non se la presero.
+3abv9sl01gms7 Cavalcando l'onda chiamata oblio.
+0z4o9gj915ge0 Percorso 116
+1hunw1v84jx38 Percorso 12
+2028mzoj0vbf8 Percorso 4~0aIl piccoletto mi ~e8 caduto in testa da una rupe, dal nulla!
+1bidvm58p76xv TORRE SPROUT
+0o85ca709gwzm Familiarit~e0 Infranta
+059kup1vhehcj Giardino Trofeo degli Shigeru~0aUno dei miei pochi amici~0anei giorni prima di...
+0tkjdtwxg5n8w Da qualche parte, ritrovato.
+1krdsoqpa5idt Da qualche parte, perduto.
+0nd07o0iyryq2 Un luogo che conoscevamo.
+08qt1b28h20vb Base Splicer (Sud)
+20xbyb120li7n Vicolo di Spotlight~0aTestardo, sfacciato e attaccabrighe. QUESTO RATTO ~c8 UN MITO!
+3retmotebn0rv Spotlight City~0aNon smetteva di seguirmi. All'Accademia come adesso.
+1cyryp2wi9zyk Foresta Stellata~0aSempre nei guai: se la tua famiglia non ti vuole, sar~f2 io la tua.
+25cgtd18cehly Foresta Stellata~0aCavaliere come me al servizio di Lady Nymiera.~0aInvestito dalla Signora.
+221rmz20nsd5n Acciaio, forgiato Strumento dell'Uomo. Proteggi chi non pu~f2 proteggersi da s~e9.
+2z0jv527aoqwh L'albero radicato nel nucleo del pianeta.
+17y55ls41bgtf Il vero genio non merita di morire di fame per strada,~0asignor cavaliere.
+2t639mgw3gxe4 Ultramegalopoli
+1n4qdsr3y06m2 Ultraimpianto
+3u82i4k83wxqy Boschi Inesplorati
+2dlqp6xlfwgbg VIOLAPOLI
+338v6r1itjqbo Zondopoli
+0tqwtyfjb5erk Covo della Landa Desolata
+18ofxg9tdu955 Regno di Yvosa
+27laktok3yr49 <char>ANJU: Regice, io..
+0nhal6kxsu0qh <char>ANJU: Regice, a te!
+1x0vxr0m9rsza <char>ANJU: Non dovrebbe neanche essere possibile!
+2dgbp0sfcpo3n <char>BARTZ: Attivazione della Materia della Frattura! Questo cambier~e0 le sorti della lotta!
+2q9erewolikoc <char>BARTZ: Giurisdizione, attivazione!
+0ckb6emk6ltvx <char>COMET: ...Quante probabilit~e0 c'erano?!
+30kat3xh35cfg <char>COMET: Mi dispiace tanto. Farigiraf, perch~e9 ti agiti cos~ec?
+29sr5jq1an5a3 <char>COMET: Perch~e9 mi tratti con tanta gentilezza?
+10dm3x6iiw0yx <char>COMET: Perch~e9 vuoi lottare per me a ogni costo? Se solo sapessi che cosa ho fatto...
+3k0v2ey7m8hxw <char>CRESCENT: C-Cosa? Perch~e9 tu...
+2bpuyvza7fy8n <char>CRESCENT: Nessuno a parte te riesce a spingermi FINO A QUESTO punto...
+29egj37wu7npg <char>DAMIEN: Facciamoli a pezzi, Latios!
+1161fzvt5oyg5 <char>EIZEN: Non faresti mai del male alla mia tartaruga, vero?
+06ig8b3gl93pa <char>GEARA: Gengar! Prendi per te il potere della giurisdizione!
+1et3ond2f7iou <char>HAZUKI: I-Impossibile! Lo scudo di Antimateria dovrebbe essere indistruttibile!
+19c5m8z865zw9 <char>HAZUKI: Registeel! Dai, ancora un piccolo sforzo!
+0gmxcpjzgljk4 <char>HAZUKI: Registeel, proprio come in allenamento!
+0nyuxns7zo50m <char>KAINA: L'Archetipo che porto in me... Ecco come si manifester~e0. Le mie falene divorano ogni luce. La tua risplende proprio forte...
+234rd2o81lfx1 <char>KAINA: Le falene si raccolgono attorno a una fiamma. Ci sar~e0 ancora, quella fiamma, quando tutto sar~e0 finito?
+18gvijbslq8ve <char>KIERAN: Rendiamo le cose un po' pi~f9 piccanti, ti va?
+2d6vc5bd8zyfq <char>MADELIS: Bartz, caro, daresti una mano al mio adorato Houndoom?
+1drkwsv6lvmy0 <char>MADELIS: Assaggia questo!
+1nl0mnvi9zxnf <char>MADELIS: Che ne dici di cambiare scenario?
+33gudcttpnzns <char>NEVED: L'acquazzone ci deruba tutti. Della vista, della prospettiva.
+1okrlhu429xow <char>NYM: La pietra dal colore incandescente... Brucer~f2 tutto quanto!
+1psouaazqczhc <char>NYMIERA: Nulla di buono verr~e0 dalla strada che hai scelto. Far~f2 in modo che finisca qui.
+33t1s8z3dk3cl <char>NYMIERA: Xerneas... Noi siamo una cosa sola. Porta la vita in questo mondo!
+380er3hdwtvug <char>PERCIVAL: Sapevi che al gallio basta poco pi~f9 della temperatura ambiente per sciogliersi? Immagina come se la passa adesso!
+0sha1qj9gbgfj <char>PERCIVAL: Il Monte Rovina permette ai miei Pok~e9mon di superare i loro limiti naturali. Non ~e8 una meraviglia?
+2xfv7a6xwx8x8 <char>SAKI: Ehi, guarda qua!
+0clfiurih3e5q <char>SHAYDA: Ecco un ultimo assaggio del nostro lavoro!
+04w4lx98agicy <char>VITUS: Un ultimo asso nella manica. Pittoresco, non trovi?
+137oq6hnbb95x <char>VITUS: Nel gioco della vita e della morte vinco sempre io. Permettici di mostrarti perch~e9.
+3mpe1atml7oqe <char>VITUS: La pietra dal nero elettrizzante... Ridurr~f2 tutto in polvere!
+3kfn3tvkoiz4i <char>VITUS: Ancora questi trucchetti da quattro soldi? Ho ucciso centinaia di tuoi simili. Uno in pi~f9 che cosa cambia?
+1yuhtnyis350y <char>MAGO XEN: Hypno infesta i tuoi sogni?
+0tt5qn3n9dccf <char>MAGO XEN: Flygon, che la tua ira ti dia forza!
+1tz2vkir405d4 <char>MAGO XEN: Muoviti!
+2io39zljp4xpn <char>MAGO XEN: Goodra, ricevi la benedizione della Terra!
+0xy1opot8fvtg <char>MAGO XEN: Heracross, il nostro potere ~e8 tuo! 
+3vicaf0hycy1a <char>MAGO XEN: Ho la magia di potenziamento pi~f9 forte della squadra!
+1w57wkosm6g8a <char>MAGO XEN: ~c8 solo un normalissimo Krookodile!
+06s4up2dujp5i <char>MAGO XEN: Libera le ali della libert~e0 e indossa le catene d'acciaio! 
+225fqam8nczrj <char>MAGO XEN: Mettiamo su un po' di muscoli!
+03q0jysbo2mmq <char>MAGO XEN: Voliamo avanti!!
+0nyhwk83gp0r2 <char>MAGO XEN: Che il tuo corpo sia duro come l'acciaio!
+0tvpqrd5fkkcs <char>MAGO XEN: Che il tuo corpo bruci come il Fuoco!
+0eehp9vqhq2im <char>MAGO XEN: Abbandona la tua forma eterea e diventa tutt'uno con la foresta!
+3kez85czh1yoy <char>MAGO XEN: Sul serio? Datti una mossa!
+3megyo5tmf3q1 <char>MAGO XEN: La feccia come te merita di cadere!
+1u4ir901bssrc <char>MAGO XEN: La vaniglia ~e8 cos~ec sopravvalutata. Avanti con la fragola!
+1ynzriadxk4ee <char>MAGO XEN: Vikavolt! Sprigiona il potere che hai dentro e diventa il tuo drago interiore!
+2myowmlfkqtn1 <char>MAGO XEN: Attenzione, questo Audino ~e8 un assassino a sangue freddo.
+1pim1fm7dpj5m <char>MAGO XEN: Non batterai mai il mio SAMURAI D'ACCIAIO!
+1sm7titucscnz <char>MAGO XEN: Stai diventando una vera seccatura, lo sai?
+3cpp134zlo871 <char>MAGO XEN: Mi stai facendo incavolare!
+2uf84twao41b4 In alto ribolle un temporale!
+37ikmlvdq2s4e Oh... Hai paura? Fai bene. Ti mostro di che cosa ~e8 capace una Strega del Covo!
+37fdcafudny54 Lasciati consumare dall'abisso eterno...
+21x8c3cjnsmq6 Purificati con il fuoco del mio uccello! 
+13zk999cjd7en Diventa il concime che far~e0 germogliare le vite di tutto ci~f2 che hai causato!
+0x8ghb1bemclg Mordili! MORDILI!
+13ytm82sgt1uv Rinforzati!
+1b52xo4w5hujp Per grazia della Strega della Fine!
+3lgejroxwahg3 Per grazia della Strega della Fine...
+162wnhqsocfs8 DAMIEN: Abbiamo una sola possibilit~e0, Latios!
+2q171otvcyp2c Sfida le regole del tuo mondo!
+2emga8jjiqnjw Secondo te il mio Gorebyss sa leggere nel pensiero?
+2uw9movi4mbit Affoga nei tuoi peccati. Perch~e9 pesano!
+24wovqs4tshvc Beccati questo!
+2dtnq95fnfrk6 Il fiore di Glimmora ha iniziato a sbocciare come nel dipinto di Sir Simple!
+37gblxdbtklwk Hehehe... Prova a toccare questo...
+3p2yqdjjck2b8 Odio...
+34w1uqg8s59xm Il mio amico non ~e8 un vero Morbidone?
+12v70xyzvcvem Klefki si ~e8 potenziato!
+3h6e37ckjqobe Divertiamoci un po', eh?
+1qkwcm7odi0ny Milotic se la sta godendo!
+2318j7rnf07od Depotenziate questo!
+2qo9dp22abts7 La Materia della Frattura ha potenziato Houndoom!
+1njompfy47kkh La Materia della Frattura ha potenziato Mandibuzz!
+28a544fsarrpa La Materia della Frattura ha potenziato Muk!
+2bupa3ju7enrz La Materia della Frattura ha potenziato Scrafty!
+2lyw27f1su7vd La Materia della Frattura ha potenziato Spiritomb!
+35b6tx1v101ra Il ruggito di Salamence ha risollevato il morale degli alleati!
+29clopz8wmwze Sir Simple ha iniziato a dipingere...
+1p1a8cmjow7wd I dipinti di Sir Simple hanno preso vita!
+3mkv7onp8jj38 Sneasler ha imitato la posa dei dipinti di Sir Simple!
+3qzqwz48ovk48 Pi~f9 forza!
+2rvu1zwqagzoy Prendi questo!
+0g1f5k60qtgkw La corrente elettrica che scorre in ognuno di noi ti porter~e0 alla rovina.
+2u9rqbnu7dmqn La gemma sull'elmo di Madame Shogun ha iniziato a brillare intensamente!
+35ez54waopdfy Le anime nella giurisdizione hanno risposto al richiamo di Clefable!
+2wjbor45p5tmu Quanto sono dure queste rocce, eh!
+3iekte5o5yqfa Prova un po' questo!
+3n7ak7nwaijn6 Ehm... Io ci provo!
+13x1q05yagv4d Indebolisciti...
+2wgvii09ojn0s I Giustizieri Xen hanno un solo compito. Giustiziare.
+0kex457jiow0b Non hai solo tu le Benedizioni. La fortuna ~e8 anche dalla mia parte!
+0k04q63ktjzgv Le tue "Benedizioni" impallidiscono di fronte alla potenza dello Xenpurgis!
+3pgr8l70cwzj2 La tua avidit~e0 sar~e0 la tua rovina!
+2da3qgrdp2nzg <char>AMBER: LA SMETTI DI BARARE E SCEGLI UN CAMPO???
+2iphschmpkxc5 <char>SAKI: Anzi, forse ~e8 meglio questo...
+1e1dpns60q64l <char>SAKI: ECCO FATTO!
+2b2rhf5zeyosq <char>SAKI: ok mi annoio~0aAMBER: STRONZA??
+2vkz4vx023ta8 Datore di Vita,
+0emio7zgwg8bx La magia Garufan ha alterato il tipo! Bersaglio: {1}!
+3nvka638iotsq Huey ha lanciato una strana fiala! Bersaglio: {1}!
+1496qt69c4rq3 La tossicit~e0 di Samantha ha aggiunto il tipo Veleno! Bersaglio: {1}!
+11i2lbxonct2r {1} ora ~e8 di tipo Coleottero!
+3h3kdt1pdw0db {1} ora ~e8 di tipo Terra e Acqua!
+1jdlfyrhvbds2 {1} ora ~e8 di tipo Roccia/Lotta!
+06l6hbme2bw25 {1} ora ~e8 di tipo Ghiaccio/Folletto!
+0fx0axxkbwzp1 {1} ottiene un'enorme quantit~e0 di Difesa e Difesa Speciale!
+3b8edw7jpgtdd {1} ottiene un'enorme quantit~e0 di potenza e velocit~e0!
+384ia0qio8fre {1} ottiene il tipo Buio!
+2sh5bjcl3arrj {1} ottiene il tipo Drago!
+2y5v5xio0doat {1} ottiene il tipo Spettro!
+3gjp09c1wl5co {1} ottiene il tipo Normale!
+2c3kjr7ijqelt {1} ottiene il tipo Acciaio!
+0xj73p8kc9ytt {1} emana un'aura Psico!
+1ri8f4fi9xf5r {1} ha un lampo malvagio negli occhi!
+3n4db82fvk984 {1} danza tra le fiamme! Ottiene il tipo Fuoco!
+1b8hc31lthfg8 {1} ha un aspetto diabolico! Ottiene il tipo Buio!
+2sp3ux01ortx3 {1} ha un aspetto regale! Ottiene il tipo Drago!
+17pbaqjmmgokv {1} ora agisce al contrario!
+1ymbe8s1xresj {1} inizia a trasudare tossine...
+0obnx15hw49j5 {1} si riempie di potere della lotta!
+3v31t2mcu1fsq {1} si riempie di potere del fuoco!
+1hdtesulythhj {1} perde il tipo Spettro, che appassisce e lascia il posto a una flora ardente!
+3tv14sun1b6p2 {1} perde il tipo Roccia e ottiene la potenza dell'acqua! Il suo motore a vapore ~e8 in funzione! 
+37sl0mn4y9j3c {1} trasuda polvere di fata e... schegge.
+2xdfyc85a3a6y {1} irradia luce e calore.
+3558c666rvdxn {1} ora ~e8 di tipo Buio/Veleno!
+12fpld4t7xqtn {1} ora ~e8 di tipo Elettro/Volante!
+1hq99onutzok0 {1} ora ~e8 di tipo Erba/Fuoco!
+2ofcyo4b3bnp7 {1} cambia tipo e diventa Roccia/Lotta!
+3t9v993igw949 {1} ora ~e8 di tipo Acqua/Fuoco!
+2ex4r6kp6lj8i {1} ora ~e8 di tipo Acqua/Ghiaccio!
+2eeiqmsqp0kb5 {1} cambia tipo e diventa Acciaio/Folletto!
+12llym1gxe1pb {1} cambia tipo e diventa Acqua/Fuoco!
+0d1j4apes14mb <char>SAKI: Ma io sono una ragazza di citt~e0!
+3j4s8klupkxn4 <char>SAKI: ok mi annoio
+32m3ku77ouykj <char>VITUS: Una pietra dal nero elettrizzante... Ridurr~f2 tutto in polvere!
+3tc9nhwjs4bc5 L'Archetipo che porto in me... Ecco come si manifester~e0. Le mie falene divorano ogni luce. La tua risplende proprio forte...
+3q39xif6bisce {1} perde il tipo Roccia e ottiene la potenza dell'acqua!
+0g4ii5uyw5wih Il meteorite ha raggiunto il Percorso 4!
+1q4o78qkssnvx Yveltal sta consumando tutta la sua energia per tornare nel bozzolo! Chiudi in fretta la lotta!
+16xaoc3mdl5l6 Mewtwo sta caricando il suo attacco...
+1zz9ft29pqutq La corona della Regina Nihilego smette di ruotare e prende la mira.
+1r9dnsd5kdaz0 Charizard si ~e8 lanciato nella lotta!
+0x24k1hhmtcjd Il Guerriero del Tuono ha ridato energia a Charizard!
+0uwilgwhcvjvb Il richiamo di Zygarde ha fatto accorrere Yveltal!
+0kx2pirwh9su7 <char>???: Basta \PN.
+03i1hhwn4orer <char>EIZEN: Da qui in poi ci penso io.
+1xime4xgikneo <char>GEARA: Distruggili, Giratina! Mostra loro la potenza di un Pok~e9mon Leggendario!
+0aldkiqjrmy08 <char>MELIA: Oh cielo, mi dispiace tantissimo!! Buneary! Smettila!
+19k2kc0gr27e0 <char>ODESSA: Ammira la potenza dei mari!
+3leu4obdwece6 <char>PERCIVAL: Di nuovo da capo, Mewtwo. ~0aUna Palla Ombra dovrebbe bastare.
+119v3o32yf1it <char>SHAYDA: ...? mA cHi dIaVoLo ~c8 qUeSt'UoMo??!
+0fog0egcydfo5 Un'aura oscura avvolge il Daywolf!
+0amxfb5aqogno Un'aura oscura avvolge il Duskwolf!
+10b9hsy57opao Un'aura oscura avvolge il Nightwolf!
+1hutblowwk79d ~c8 apparso un Volcarona focoso!
+02al5ir2pd1p2 Una grossa zucca attacca all'improvviso!
+0pn93r0hn3tg3 Lo sguardo di Absol ti trafigge l'anima.
+27935nt9ih5fk L'Archrift Galvantula emerge dalla sua Regina...
+1qctcg8qhmbce Azelf si sta difendendo!
+2uz0qvi5w8i5l Big Betty non arretra!
+2i4u3kxrd9rdz Big Betty non arretra... di nuovo!
+0g08acacl7hrh Cadarellia ha un po' di capogiro.
+1bh95nsjo0l8o Carnivine balla la samba!
+2tgeve5mfnye8 Celebi sta provando qualcosa.
+3db81to7qx4na Celebi ti guarda con aria molto scocciata.
+0dnwu8xn032w2 Celebi sembra molto riconoscente!
+2k4eljlwl0yqr Charizard sprizza energia!
+17019olwkpocg Coalossal trabocca di potere!
+3meg66rfqyqf3 Conkeldurr ~e8 agitato!
+1q3fi5rdep82x Cresselia fissa la luna con tristezza.
+3hmtg302hyjhg Darkrai avverte l'angoscia di Cresselia...
+1hcbq1klswprq Deoxys esce dal pezzo degli scacchi!
+3lhtc1u7ktpkf Deoxys alza lo sguardo verso lo spazio... Appare qualcosa.
+1o45gf2pwqyu8 Doxie ha fame.
+306vak7zg7c4x Dragapult ti guarda con aria famelica!
+2625rx39bi3at Duraludon trabocca di potere!
+3j73i52z77d5f Entei ~e8 apparso davanti a te!
+0fx5xjmhhfm53 Il tempo instabile genera un disastro...
+1pavpw9dfskjb Gardevoir ti fissa dall'alto in basso.
+30h4cz9x7h6i2 Giratina sbarra la strada!
+2lnl6xy1xgvfz Gothitelle fa sul serio!
+3vjd3yxl2omzl Groudon attacca su comando!
+0swoala6nu849 Haru resta ben saldo!
+082hhq9i8tjoq ~c8 apparso l'Uccisore di Dei che scuote i cieli.
+2dq9jx9uu0krm Ti mangerei in un boccone <3.
+2x2kb2kptlpes I Joltik brulicano sull'uovo...
+1gdj4pagmc3h0 Kawopudunga ~e8 pronto per il banchetto!
+38ipfipk11eyv Il potere di Kyogre ~e8 travolgente!
+0w3adrm9hy26g Il lungo corpo di Meowth riempie la stanza!
+3qpx4idnyvnb2 Mesprit si sta difendendo!
+0dsxwrfw8y57u Il potere di Mewtwo sta crescendo!
+2vo5tzc16bgsl Mistral e Foehn si avvicinano!
+2xtlket3rv0b7 Mistral tiene Foehn per mano.
+1vi7499ubwcn7 Naganadel ~e8 pronto a uccidere!
+1rjskvovt5vll Campanelli eolici di un altro mondo risuonano nell'aria...
+0k16o4nvx2zg0 In guardia! Il Re dell'Acqua ti ha sfidato a un duello all'ultimo sangue!
+0n6rzr29yvc8x Raikou ~e8 apparso davanti a te!
+3r2nctlxshx7w Regirock inizia a tremare...
+0ojspdm1bhbh2 Reshiram divampa di fuoco!
+29kr14k4gy5qa Rift Aelita sta prendendo la mira...
+04mjvqfre5sur Rift Ferrothorn si prepara ad attaccare!
+01mst1ygzrr3q Rift Gyarados attacca infuriato!
+35l3sym540g3n Rift Gyarados vuole vendetta!
+0us65zzsr29kr Rift Hippowdon riempie l'arena di sabbia!
+3ipcau2rkrq5n Rift Volcanion emette un fiacco brontolio...
+25l5nh22bs2rl Ruth sembra sul punto di piangere... Ha tantissima fame.
+2m9y2t7r99bkx FERMO L~cc! Hai infranto la legge! Paga una multa alla corte o sconta la pena. La refurtiva ~e8 confiscata.
+06qztwo39cvwk Tempo Frantumato si prepara a sfondare le trame del tempo...
+3u26pollvayi1 Si va in scena! Che il pubblico osservi con attenzione!
+20uxhdo8ckl9q Spacea finisce ci~f2 che Tiempa ha iniziato!
+30aaeslu88o4g Spacea sembra pronta ad attaccare!
+3giv01of2cm9v Spidops tesse una tela con un teschio disegnato al centro!
+3bdflzsi8gsze L'elettricit~e0 statica crepita nell'aria...
+1n56sykm65wu9 Suicune ~e8 apparso davanti a te!
+0fls6foy5obbe Talon avanza barcollando verso di te...
+3n2lm8asf957c La Banda A e i suoi Pok~e9mon provano un orribile senso di inquietudine...
+1pcrl8mqjfii2 L'Angelo ~e8 allo stremo...
+3efrj303ie6be L'Angelo della Morte appare assetato di sangue...
+2vcpm2scw01mq L'Archrift Volcanion chiama la madre!
+0u4u59eabagr9 La bambola di Clefairy attacca!
+1uajdv757k213 Il Crobat attacca con furore!
+0mzsqtnjnhwis Il Dusknoir ti minaccia.
+23ut3z2mrybb6 Il Garbodor si ~e8 avvicinato!
+06qfzumhaah72 Il Guardiano osserva ogni tua mossa.
+35b4a8i9l53q8 Il Falenaferrea ~e8 pronto ad abbatterti.
+05wn2r55mcsjk Il Mecha-Aggron attacca!
+2hgzrks5bl70q Il NANO DRIVE sta analizzando...
+0la20p6bm9q5j La Sentinella si carica!
+0qj1m0h2are5h Lo Stalker non arretra!
+22nvldsrtnmnc Il Guardiano di Pietra attacca!
+0iosxcrx58o21 Il Guerriero del Tuono ~e8 pronto a fare a botte!
+0dl1u75rxg0ei L'Unown trema sul posto...
+0eo7sa8xnd7do La Strega ~e8 entrata in campo!
+2kib42rlj86j6 Il Re Lupo si avvicina...
+28bso8nmozoz4 La battaglia contro gli incubi ~e8 iniziata.
+1nm04ivc8b1t0 Il pericoloso(?) Musharna attacca(?) di nuovo!
+1rok7xcu38uey Il pericoloso(?) Musharna attacca(?)!
+1hpjltw0ayeyi L'uovo trema in modo incontrollabile...
+28ncyc0ys0s0e L'Arcanine appena evoluto attacca!
+23eoy04x5ke7b Il Pok~e9mon fuso attacca all'improvviso!
+2m6yd848a4npu Gli ingranaggi stridono!
+00ih7lmnux5j9 Il roditore grottesco attacca!
+0wbwo2l4b6ntt Il re ~e8 avvolto da un'energia draconica!
+0bupkl9ioqjbb Il minaccioso Cofagrigus attacca!
+023q8gtru0osp Il dispettoso Gothitelle ride di te!
+3ebxzx287jg5b L'incubo finir~e0 presto.
+09fwzmnl9w2ek La regina divampa di fiamme roventi!
+0cfzh73lj22wa Il Rift Garbodor infuriato attacca!
+0sn0l52oippob Il... Burattinaio? Attacca?
+12q3tywo3kzm2 Questa gemma non ha luce n~e9 splendore.
+2y1p33qj15q6t Tiempa finisce ci~f2 che Spacea ha iniziato!
+0jyammoe8k22u Tiempa sembra pronta ad attaccare!
+3mppd14s2jyrg Tornadus non ti riconosce.
+10yjmzdufo9e6 Tremate! La crosta terrestre si sta squarciando!
+04k1trbj9x938 Tyranitar trabocca di potere!
+1lj9jqw7nx18u Una magia d'ombra avvolge Gardevoir!
+0auftpup2x4h4 Una magia d'ombra avvolge Shiftry!
+2gcw4thtott0m Uxie si sta difendendo!
+1c72eu6b8j72o ATTENZIONE! ATTENZIONE! ATTENZIONE!
+1ogcatpyfub9e Lucertola Matta fissa il vuoto.
+3gvhca1iu68kf Crogiolati! Dolcezza e asprezza, che bellezza! Resta intrappolato nella linfa dei Re delle Mele!
+2k6ehrbz45knc Con o senza la mia morte, la fine del Team Xen comincia da me!
+0rzs8uyip02jv Xurkitree trabocca di potere.
+2ffy9qe3q1z1n Non riesci a distogliere lo sguardo dalla Stella...
+0p28pngqcrbhv Provi un terrore pesante e paralizzante...
+0kwhvglmg2pef Senti il tuo splendore affievolirsi e spegnersi.
+2euleep3znyv2 Yveltal incombe dall'alto.
+2c9ucgyyzuo27 L'aura oscura di Yveltal non ti scuote affatto.
+0vj0nypj812l0 Lo sguardo torvo di Yveltal ~e8 intenso.
+21rl9agomraey Zekrom crepita di elettricit~e0!
+06l6o7tg2pmit Zygarde ~e8 pronto...
+2n20t01628xdo <char>HORACE: Lo spazio-tempo in quest'area sta crollando! Dobbiamo finirla in fretta!
+0u8esipcmmfi3 Un bagliore prismatico seppellisce i dintorni!
+2usc2r5ix9fn8 Si ~e8 formata una palude di mele spappolate!
+1l6yyvcz7g60d Gli incubi di Aelita prendono forma nella realt~e0...
+110kbtlowmzkm CHE PAGLIACCIATA!
+0mbwfqrxm2k0n L'oscurit~e0 avvolge l'arena!
+11qpofrequ606 Entei ha cambiato la realt~e0 intorno a s~e9!
+1mq4lsf9aqtvn La determinazione di Goomink ha preso forma!
+3ejla9kr5mf7d Gothitelle ride della tua faccia buffa. Che cattiveria!
+1do9bv0s14hqn Il Megapotere di Mewtwo si ~e8 esaurito...
+11rzm0cnrd96w Pulse Musharna ha sparso nebbia ovunque.
+2i4y7zzq7eefc Raikou ha cambiato la realt~e0 intorno a s~e9!
+2dkf1rcgl6dxq Rift Gyarados ha incendiato l'arena!
+0c51yqhkiim24 Rift Gyarados ha trascinato la lotta nel lago!
+3e0h92dc5e84z Un vapore bollente avvolge il campo!
+2btr8k851k9nj Suicune ha cambiato la realt~e0 intorno a s~e9!
+2m422mq6tan7i Il Distruttore di Terra pesta il suolo e rende il terreno montuoso!
+366rp8m8mzsjf L'arena si ~e8 sciolta in scorie tossiche!
+0qjc2girqiz6y Il campo di lotta ~e8 stato spinto in mare aperto!
+2i4e056yhoz0f Il campo si ~e8 riempito di rocce!
+2z9nib5rh2pub Il campo brucia di angoscia!
+232oaq8mdpndu Il campo ~e8 coperto di fiori!
+35g1qjlwqjmjq Il campo risplende!
+0op8b5fovkhv2 Il campo ~e8 stato travolto da un'inondazione!
+2pr2y9utdegef Il campo si ~e8 trasformato in uno Squarcio Dimensionale!
+1mc7evtpo4fn4 La lotta ~e8 ripiombata nelle viscere!
+3kfw0t4rmk7c3 La lotta si ~e8 spostata nella sua tana tra i monti!
+2c1qmzs2fbfmg Il castello di ghiaccio si sta sgretolando!
+3kae7jb4394vn La stanza si ~e8 tinta all'improvviso di un rosso cupo...
+2p41xi06dl5yh Xurkitree cambia posizione.
+2lp8f8vsjt9ao L'esibizione di Yulia ~e8 diventata una seduta spiritica!
+078rc2l20cfsq Yveltal ha trascinato la lotta nei cieli!
+1e4qxqls500fs .... tI pREgo.... bAstA....
+37jade0h2yzah .... fErMaTi.....
+0ykqdccer4vnz <char>ACE: mI hAnNo PaGaTo!!! iL nOnNiNo ~e8 SALVO!! bAlLaTe TuTtI
+1ensspvzc0rdc <char>ACE: nOn tRoVo uNa CurA... PER~d2~d2~d2 hO tRovAto uN beL LavOro...
+2jh6aheykmp86 <char>ACE: iL nOnNiNo ~c8 mAlAtO!!!!!! dEvO tRoVaRe SuBiTo UnA cUrA!!!!!!!
+1yg21nhrcgtlc <char>ADMIN: Un altro fallimento. Devi diventare perfetta!
+3hf4ptaqx0aqg <char>ADMIN: Fa' esattamente ci~f2 che ti chiedo, bambina egoista.
+2ab2ibwt1y1ts <char>ADMIN: La nostra ultima resistenza...
+04dhqw0azifjd <char>ADMIN: Senza di te, non saremo in grado di affrontare la tempesta...
+3n5vazednhg08 <char>ADMIN: Devi proteggere la tua padrona... Se cade lei, cadrai anche tu.
+1j3nrci78qcng <char>ALICE: Soldato! Proteggi la tua Regina! Usa tutto quello che hai!
+29kbgm516wqxc <char>CRESCENT: Quei cristalli sulla sua testa stanno caricando un attacco... Non so se riusciremo a evitarlo.
+195ru11drjo8x <char>EIZEN: Quanta furia... ~c8 cos~ec che si tratta una signora?
+15vdi8dfg63iw <char>EIZEN: Credo che questa sia la parte in cui ti addormenti.
+3nlglb3v9tfxo <char>EIZEN: Se ti svegli, non ti piacer~e0 quello che vedrai...
+17w3s6g7i4pel <char>EIZEN: La mia tartaruga ti ha appena ringhiato contro.
+1t9vjo5huy6mb <char>EIZEN: Non ~e8 una fiaba, ma non ~e8 neanche la realt~e0.
+1i95fc4dihem5 <char>EIZEN: L'Angelo della Morte desidera vederti.
+21n6zbihn4wiu <char>EIZEN: A questo punto il mio Angelo dovrebbe evocare i suoi servitori. Ma forse non succeder~e0.
+2sf8apxjln7x9 <char>HORACE: Pribi sta preparando qualcosa di grosso... Se non la abbattiamo, nessuno di noi sopravvivr~e0...
+2zr9id6f8hdrp <char>KARRINA: vI vEnDiChEr~d2... vi VENDICHER~d2.. vi...
+3vec0kry4p3ec <char>KARRINA: mAmMa, SoNo A cAsA!  !!  mAmMa? cHe SuCcEdE? cHe cOsA ~c8 sUcCeSsO aLlA mIa cAsA
+1hh3d9g11nyos <char>KARRINA: cOn Me In GiRo Le StRaDe SoNo SiCuRe!!
+2sewtw6cymbu9 <char>KARRINA: lA bIbLiOtEcA nAsCoStA... ~e8 ApErTa?? pErCh~c9... MaMmA?? PaP~c0??! cHi... SiEtE... vOi...???
+3vp8xqmvfsl66 <char>KETA: Dobbiamo sconfiggerlo in fretta, altrimenti...
+34pvow93yfv7y <char>KIERAN: cLeAr, dObBiAmO tEnErE d'OcChIo eDeN. sTaNnO dIvErGeNdO.
+1luhjxtin6zyl <char>KIERAN: eDeN, lAsCiA sTaRe QuElLa RaGaZzA... PeNsA aLlA mIsSiOnE...
+0dl0ocp3irupz <char>KIERAN: eDeN... dAi... pErCh~c9 tI sEi SpInTo CoS~ec OlTrE?
+2ag1n190xpwzt <char>MADAME X: Questa ~e8 la mia ultima resistenza...
+3v8cqspex2c44 <char>NASTASIA: A Deoxys non resta molto da dare, ma possiamo ancora aiutare!
+008gx0kn4mw9n <char>ODESSA: Il Principe pu~f2 comandare i mari stessi. Come si addice a un Principe! Purificati nelle acque sacre di Kristiline!
+17n9lexk2b0ro <char>ODESSA: La coda del Principe del Mare risplende. Lasciati accecare dal suo bagliore!
+0mz782lfoik62 <char>PERCIVAL: Sono davvero io il mostro, qui...? O sei tu?
+3o7ujocrgd47z <char>PERCIVAL: Un bis non baster~e0. ~0aMewtwo, perch~e9 non usi un bell'Inibitore?
+357yrpioxt4oa <char>PERCIVAL: ~c8 chiaro che questa strategia non funziona. ~0aChe ne dici di cambiare tutto?
+1ipg6ddabpxha <char>PERCIVAL: Ma... Com'~e8 possibile? Melmetal, riprenditi! Subito!
+3mmr3a60w56mi <char>SPACEA: Basta... BA... STA!!!!!!!
+20sg8usvobw1a <char>STORM NYM: Avrei dovuto occuparmi di te prima che diventassi un problema cos~ec grosso...
+0r3pz025qhewo <char>STORM-NYM: Posso ancora vincere... Posso ancora vincere! Te la far~f2 vedere! La far~f2 vedere a te e a tutti gli altri!
+3eey2ykyu36d6 <char>STORM-NYM: Impossibile!
+0ep2pqj74jxtu <char>STORM-NYM: Regina Nihilego! Vitus! Che cosa state facendo?! Non sapete fare niente di giusto?!
+27o8niw5ndlag <char>STORM-NYM: La tua ribellione ~e8 divertente, ma inutile.
+07oxlqhkg0c43 <char>TIEMPA: Il destino si inchiner~e0 pure a te... MA IL TEMPO NO!!!
+2kcay5vwsnrna <char>TIEMPA: Basta un solo errore...
+1xzm47u09lbwr <char>TIEMPA: Stai perdendo il tuo tempo, Interceptor...
+3opoiikgnd9nc <char>V: Mi dai sui nervi. Alziamo un po' il ritmo.
+10m6rejzcdhjf <char>VIVIAN: Quel Deoxys ha evocato un altro meteorite... Dobbiamo fermarlo prima che distrugga tutto il Percorso 4!
+1jge4wl6oqxuj <char>VIVIAN: rIpArEr~d2 tUtTo CoN zYgArDe
+13l7r70ekzc6k Un senso di calore emana da Rift Chandelure...
+20e1ou99dyj46 Un nuovo mondo sorger~e0 tra cinque turni...
+1487u3cqanilo Un riparo di sabbia protegge Rift Hippowdon!
+1d9nsm9h0ddaw Un odore dolce e nauseante ti assale il naso...
+2xouni2d0ynho ADMIN ha tratto potere dalla terra...
+0gj9mohyyp7mb Alakazam sta concentrando nel suo nucleo tutta l'energia psichica!
+2u3gcopsq1roe Tutti cedono al dominio del Burattinaio...
+02xcpojosflba Un finale Aereo! Shiftry porta la lotta in alto nei cieli!
+0nz8i5xht7uja Azelf ~e8 avvolto dal fuoco infernale!
+39waght55q0xm Attenti alla maledizione del Faraone!
+3e1scjag210wk Buneary ha scosso i fianchi e messo il broncio!
+1yg6tv1lc1n4z RAFFREDDAMENTO...
+1535v4pfpl5ni Sapresti battere almeno un Pidgey? Probabilmente no.
+10g1gy40z12yz Carnivine ha ballato il jitterbug ed ~e8 diventato di tipo Coleottero!
+3l6lh825sq743 Carnivine ha ballato la robot dance ed ~e8 diventato di tipo Acciaio!
+19dcacsjr3wco Le Cellule di Zygarde iniziano a creparsi e a staccarsi...
+39akacxdkxz8g Coalossal si sta arrabbiando!!
+386d7e43qqucq Conkeldurr ha costruito una citt~e0 in miniatura per la rabbia!
+03b6ye9j1utak MODALIT~c0 DISTRUZIONE ATTIVATA!
+1iu4agilfiap2 Particelle di dati brulicano tutto intorno!
+35py8638k3gne Deoxys ha cambiato forma!
+0y11hfdb6cpz6 Non dormire... Non svegliarti...
+0omacxnug3a81 Dragapult inizia a disperarsi!
+2tdk70nzqq0lv Dufaux ha provato a ripararsi...
+38wcp0m9ty4zc Dufaux ~e8 uscito dal suo guscio!
+3enjf3jw3v1w9 Duraludon ~e8 concentrato!
+0nf85quc42lf6 Dusknoir sta per venire alle mani!
+31yzqfqqq5s4a Il Distruttore di Terra riduce il terreno a una landa desolata!
+2sbww3gnbr1g1 D i v e r t i m e n t o c o n i l b r u t t o f i n a l e d i t u t t i
+09jd8lyho7iw9 Si sono formati vortici di fiamme!
+03ow1uwqvnc41 Foehn prende Mistral per mano! Lottano insieme!
+1tspav7t3oi05 Foehn si mette davanti!
+17heh2m195ude Garbodor si ~e8 ingozzato disperatamente delle rocce vicine!
+3heexlsw8duov Garbodor si ~e8 ingozzato di bacche marce!
+32y6modsqqs0n Garbodor si ~e8 ingozzato di rottami!
+1tcsk1t2jrdkh Garbodor ha cambiato tipo!
+3chxon6tmtr23 Appaiono ingranaggi dappertutto!
+2u9alctzzmgwt Giratina ha tratto potere dal Mondo Distorto!
+0ym2czszno195 L'aura di Giratina ha avvolto il campo di lotta!
+3mzwwn7hgk3z9 L'aura spettrale di Giratina ha ridotto i valori offensivi!
+0pumam0vak6c6 Groudon ha evocato violente eruzioni!
+2el0492264uqc Stancati...
+3v6ypep7vk3kd Kawopudunga ha cambiato tipo!
+3s0nmf6lu3eaf Kyogre ha lanciato un ruggito terrificante!
+2c6y4ffgb02mb Kyogre ha evocato una tempesta e allagato l'arena!
+3mewfxranrn76 Latios si ~e8 trasformato!
+3mam4u85w7692 Lena d~e0 tutto nella sua ultima esibizione!
+3nlzcha00n3ru Lunatone ha preso il controllo!
+1ujh1jv0vlvmb Lunatone ~e8 disperato!
+15tzjd32zuzct MADAME <char>X: Vediamo quanto sai adattarti...
+29gmrv7kotpk2 MADAME <char>X: Nessun rimpianto.
+3isz5lvr8acsf sIgNoR LuCk pErCh~c9 nOn SoNo BaStAtO...? nOn vI hO dIvErTiTi?!
+1awevrqrt8gog Madame Shogun d~e0 tutto in un'ultima frenesia...
+11q2a0faomuoe Madame Shogun ha cambiato posizione!
+0b6c0b4yz761l Riaffiora il ricordo di essere bruciati vivi...
+19fiwy43hy5ul Mesprit si ~e8 circondato d'acqua!
+0hwu3zojuc3sv Mistral spinge via Foehn!
+32wtrrzl1nzdw La signora Scizor si ~e8 separata!
+0tx05j110tsd3 Incubo...
+0ov3a65g7lrxq Nihilego ha sviluppato tossine corrosive!
+1trbf6sjp3xvw Nihilego si ~e8 ricostruito!
+0tve9dpb4sqjf Nessuna fiaba...
+056rd2fiain3f Pulse Musharna ~e8 diventato tutt'uno con gli insetti...
+00v4mkuridfns Pulse Musharna se ne sta pigramente sdraiato tra i fiori...
+1mhmg6nugke27 Pulse Musharna ha dato un ordine di difesa!
+0l1v3lwokb9hj Pulse Musharna ha dato un ordine di cura!
+05xucvhavvyk1 Pulse Musharna ha dato un ordine di attacco!
+0zetd0py7dr5i Regirock ha tratto potere dalla terra...
+2nmes05qst0yc Regirock si ~e8 indurito!
+32bbjr70gnbcx Registeel si ~e8 indurito!
+2d3roef9k0z8f Rift Aelita sta armando la pistola...
+0axgwhi0kjk6a Rift Aelita ~e8 alle strette...
+10r4fjr83l43z Rift Aelita ha lanciato uno strillo lacerante!
+02syb14fgolkw Rift Ferrothorn si ~e8 liberato da ogni freno!
+1pmjlem8yk091 Rift Ferrothorn ~e8 fuori controllo!
+1jgd1udcl4rjb Rift Galvantula ~e8 uscito dall'uovo!
+0pzfbrl3fz5h6 Rift Gyarados si ~e8 messo sulla difensiva!
+17sorlwj8ovp3 Rift Gyarados ha cambiato tipo!
+2d18ynyaimf5l Rift Hippowdon ha espulso tonnellate di sabbia!
+0dureu7dzfndz Rift Hippowdon sta bruciando!
+2f904jc1585ze Rift Hippowdon ha sparato sabbia dappertutto!
+03apxbzbuzsvq Bacche marce rigurgitate sui tuoi Pok~e9mon!
+0dz5aaz4r6fbm SEQUENZA DI AUTODISTRUZIONE ATTIVATA!
+3ft0alhbrppdz La sabbia turbina tutto intorno!
+2gh1trbejwgsx Diverse teste hanno divorato delle bacche!
+3oszsufs2w1kz Il potere di Shadow Mewtwo cresce!
+3d90whvniz2xm Tempo Frantumato inizia a disperarsi...
+39s8aj3mhbf4l Shiftry perde di colpo il legame con la flora...
+3aor9cabb5mh0 Solrock guida la carica!
+2a31g5qdfur73 Spacea ha distorto lo spazio intorno al campo!
+355yt0g4njezo Tapu Koko ce la sta mettendo tutta!!
+1ef8v8w910b6o L'Angelo della Morte ha sguainato la falce.
+27h9s4ysb7l5o L'Angelo della Morte ~e8 in preda alla furia.
+17k5zdcmetghe L'Angelo della Morte sta attingendo potere.
+10xuyx6jffqw2 L'Angelo della Morte ha evocato dei servitori.
+3sn50a8g129n1 L'Archrift ha cambiato tipo!
+0eg3gs1z5smdr L'Archrift ~e8 molto motivato!
+2dz5hiv1rd8kd L'Archrift ha rinforzato le difese con una ragnatela!
+2u4ial6lwp9uh Il Distruttore di Terra mette su massa!
+3p4nuysmqs0o2 La zucca di Halloween si ~e8 accesa!
+3ob1onc6wzqf9 Il Re dell'Acqua ha tirato fuori i CANNONI!!!!!!! OH OH!!!!
+0frpj1t296wdb Il Re dell'Acqua flette la mente!
+056hybv2hi072 La Regina dei Klinklang sale di giri!
+2nc3lzlfmch9j La Mostruosit~e0 inizia a disperarsi!
+1gxpniwrkgqlf Il NANO DRIVE sta per chiudere la lotta...
+1iqkwhwy2oviw Il NANO DRIVE sta pianificando...
+352h1bduubr6f La coda luminosa del Principe inizia ad affievolirsi...
+2g4koms05q6xv La Sentinella ~e8 fuori controllo!
+3qra2j5p19s01 La Stella Cadente scintilla!
+0s5zxpv05vkpb Lo Stalker adotta una nuova strategia.
+1vkt0419rc7ch La Tempesta ~e8 cambiata! 
+2xdj5c7wig7sl La Strega ha lanciato le sue maledizioni!
+3k10sysfgwn8f La Strega ha evocato fiamme spettrali!
+3j85mp0fhhmku L'aria ~e8 fredda e umida...
+2jro23naij7g0 L'arena si surriscalda ancora di pi~f9!
+0x62eaerr90sl La nebbia aromatica ~e8 rilassante...
+3oogzoeliwz4e L'inferno di fiamme ustiona i tuoi Pok~e9mon!
+0z5lcms16a46b L'uovo ~e8 rinforzato da fili tossici...
+2v82q4s8lkddp Una sensazione di esplosione imminente ti corre lungo la schiena...
+28k2l1ku789zo L'elettricit~e0 statica si sente dappertutto...
+0r1g9lvmxlal4 L'aura draconica del re ~e8 opprimente!
+1wnp7rn4o32r2 La citt~e0 in miniatura ~e8 stata distrutta...
+2oreviiz6gwjt L'inferno di fuoco della regina ~e8 travolgente!
+01cglkq7no9w7 Il ritmo della musica ~e8 cambiato!
+1nw1meo3ta3pt La tempesta di sabbia indebolisce i tuoi Pok~e9mon!
+0qmro7r8rbswn Le sabbie ardenti hanno provocato scottature!
+0na7eph46364s Il vero incubo ha inizio.
+3vgwvk9bb7nzz Le sabbie vorticanti sono roventi!
+01k16cikuy3vs I venti ululano pi~f9 forte di prima!
+3h2pm3v60ie4z Tiempa si concentra sullo scorrere del tempo!
+1lg1q8ui728a4 Tiempa sta distorcendo il tempo intorno al campo!
+0um8emv9e8mkz Tiempa rallenta i movimenti!
+1i9rs02p79z0h La concentrazione di Tiempa ~e8 stata spezzata!
+0y2imto9544zv Brilla, brilla, stellina...
+16dat35fcojml Tyranitar non si arrender~e0 facilmente!
+29zjuofejd3a4 Uxie ha tratto potere dalla luce delle stelle!
+2q91x6i1c51b8 Volcanion sta perdendo la motivazione...
+0xk618rj0tdd1 Lucertola Matta ha cambiato tipo!
+2e566dpyrvwth Accogli la fine...
+100m9pfey1p8u Si stanno formando dei mulinelli...
+38o2dj56lyrpk I mulinelli si sono formati del tutto!
+2ni1t42rqfal3 Ti... ricorderai anche tutto questo? 
+0gu5l5n3rvgg8 Xurkitree ha preso fuoco! Ora ~e8 di tipo Elettro/Fuoco!
+2e1mhhixpuqkm Senti lo sguardo della morte in persona su di te...
+26uqt53mwrfe7 Yulia si toglie con eleganza la polvere dal vestito e ricomincia! Ascolta il suo canto del cigno!
+073gbjywsynr6 un Vir us d av  ve  ro 
+0w9el9ii7hb42 tUtTi I bAmBiNi rIdEvAnO e GiOcAvAnO cOn Me... nOn ErA aBbAsTaNzA?
+19bug3wv5ha4d tUtTiAmAnOiMiEiTrUcChItRaNnEtE........... 
+1m5jmo4sssemk oUu.... nO.....
+2y36fp7d7kdd2 Rocce fluttuanti schierate!
+1ey0o5iji2guc ADMIN si ~e8 ricostruita.
+1cqxw7y7nd1wx La Regina resta del tutto impassibile!
+08gmb5rrhyn05 La Banda dell'Immondizia si ~e8 avvicinata!
+31ryw7nrwg27q L'elettricit~e0 pervade l'area!
+1bj0la1c735e7 Il campo di lotta ~e8 stato portato in mare!
+2o58o52eup7by <char>ODESSA: Il Principe pu~f2 comandare il mare stesso. Proprio come si addice a un Principe! Purificati nelle acque sacre di Kristiline! 
+0p25p8tj61aia <char>TIEMPA: Basta... BA... STA!!!!!!!
+1khwyxabh2a5f <char>V: Tu... La nonna aveva ragione su di te. Adesso basta.
+0tz4jn81vd5mm <char>MAGO XEN: Nel tuo ultimo atto, fa' ardere il tuo odio!
+100maxt5qb6tc <char>MAGO XEN: Fa' che conoscano la paura!
+2ds7fdoazhbec Aelita ha lanciato uno strillo lacerante!
+2ij2u7e6az3p1 Belial ~e8 alla sua ultima resistenza!
+3pkhnq5xt8jza eRo CoS~ec SoLo, mA tU mI hAi SaLvAtO...
+14vcbhtatc7xs Mesprit si ~e8 immerso nell'acqua!
+19a5yr1si4crd Shiftry prepara la sua lama...
+26akng8vtlvvm L'Angelo della Morte sta evocando potere.
+2aqa1poy2lp1k Tiempa ha distorto il tempo intorno al campo!
+1oz2e9sda6v15 Il potere di Yveltal sta crescendo. Chiudi in fretta!
+2prliyv19mkwn Foresta di Goldenwood
+0rmgvklv7qazq Castello di Rudra
+2zpofmms1xjtw <char>BARTZ: Subito, signora!
+159nlnnmwuopu {2} ora resiste all'acqua e ottiene Assorbacqua!
+3a8q7y9rrqode La villa ha cambiato forma!
+0a59f4hhom4pw {2} ignora gli ordini...
+3gwgkyon2x5i2 Le Psicolame di Nim hanno disattivato gli strumenti dei tuoi Pok~e9mon!
+0wpp1op1n76dq {1} ha creato un Riflesso!
+1g0sq5qi797uq {1} ha creato uno Schermoluce!
+3vfjqsbud85dv Le dimensioni si sono distorte!
+35blbjaw3abx9 <char>ODESSA: ...~c8 questo il potere di chi ha sconfitto Angie!
+03ler06lgwymb {1} ha alzato una barriera che respinge gli attacchi fisici!
+0gv5wur4o4whv Una forte sensazione di sonnolenza...
+0y9ahhlstd5yy Delphox ha previsto un attacco di fuoco!
+0jahvwe1fpw5o Un campo elettrico si ~e8 riversato sul terreno di lotta!
+2zqkhrgb79492 {2} inizia a fluttuare nell'aria!
+3521rbcpdb5h3 NESSUNO!
+3q8hd9yf25bjz Riva Azzurra
+3uhvldirgng9h <char>SAKI: Aspetta, cavolo, non ~e8 questo!
+0u68ylmfq6he8 <char>SAKI: Forza, ~e8 il momento del D-D-Duello!
+19gvquh8rjxh2 <char>SAKI: Il preferito della nonna!
+2d7ltxq73j833 <char>SAKI: Nel dubbio, si torna al buon vecchio classico!
+390fwsew695zf <char>HAZUKI: Un cambio di scenario, un cambio di posizione.
+26npp1so35q37 Percorso 1
+2cxlzi5pbe07z Registeel ha alzato lo Scudo di Antimateria! ~0aLe mosse senza contatto sono indebolite!
+0hmem8vb6aocu Un freddo estremo ha avvolto il campo di lotta!~0aIl Ghiaccio Perenne inizia a crescere...
+1vg75pgyyka1k l'inizio di tutto.
+0sb4vm47ozrt6 Due met~e0, un solo intero.
+2gm9jrx5ka8ie Un riflettore illumina il lato sinistro!
+04jv7kkk4vj8z Margine di Seaforge
+2x531cznhh8rn Re Vitus
+0w9io6xtane0m ERRORE INTERVALLO DATI
+048hkciahgxsz Re Ieisel
+0x7sqo7f2q6nu <char>VITUS: Una pallida copia, ma dovr~e0 bastare.
+3t1dt0lfkgyej Chien-Pao ha creato una Salvaguardia!
+0gueo2vck20mq Chien-Pao ha creato una Nebbia!
+0gcthe3mbdb3q {2} ha riversato il suo rancore sul bersaglio!
+0vfw4g7dpllnl {2}: i suoi residui di sale sono balzati sul bersaglio!
+0vt2tns425nfx La tempesta ha portato un acquazzone!
+3tc1calj475zd L'acquazzone ~e8 svanito...
+1asjbmvlyrh1v Un fulmine colpisce e infligge danni pari a 1/4 dei PS.
+2sxv79yprov50 Un fulmine devastante si ~e8 abbattuto sul campo!
+3bps5p2lyxk0l <char>NEVED: Eravamo preparati a questa eventualit~e0. Manectric!
+1uu262teev2u0 Huey ha infranto una strana fiala...
+26wkml5npjlt7 {2} verr~e0 cancellato tra 2 turni...
+3ji9kvo65479m {1} si ~e8 avvolto nel Magivelo!
+3e4h1a86w7bk1 Una maledizione colpisce la squadra avversaria!
+0q6wldpi9wqae Le dimensioni sono cambiate!
+133mt9woybaj3 Fielepunte sparse sul campo!
+1b5dzjlgp8wr3 Latios si ~e8 potenziato con la sua energia draconica.
+3f8colmpkk209 Belial si ~e8 avvolto nella Salvaguardia!
+3hkcnoe9ugl7t Gusci d'uovo rotti si sono sparsi ovunque!
+0ixk2wyi2xthc Punte sparse sul campo!
+1clozyna0wy5m Gardevoir si ~e8 protetto in fretta!
+3agrc6ve2cezl Riflettori su di lei! Ammirate la sua meraviglia!
+2ehfqlwf2o65f Degli irrigatori spuntano dalle cime degli alberi! Scende la pioggia!
+3bwddyba8jaes Il vento si alza con forza!
+0cvppw2flpkwl Il sole oscuro ti brucia la pelle...
+3c1gf6872nwpa Le schegge del meteorite in arrivo si sono abbattute sul campo!
+1jjg7p6w4boys Punte nascoste sparse sul campo!
+1sqh84tnrc7xh Le tempeste di sabbia continuano a formarsi...
+0q8uyambt2eup Fielepunte schierate sul campo!
+2t0bancd6g5aw Il fuoco emette una luce intensa...
+37so71psw8tol <char>EIZEN: La mia tartaruga dice che ora avrai ancora pi~f9 incubi.
+1oxbnxwq0von6 <char>EIZEN: La mia tartaruga dice che ora avrai degli incubi.
+3osdqp8wyul01 Rift Ferrothorn ha alzato le difese!
+1j6gcqumiftiu Ora dormi, con questo trauma che ti toglier~e0 il sonno!
+1wrnu8jfukwbl La sabbia emerge dalla Tempesta!
+3uz0k7s5c95y6 Piove dal cielo?
+3utascmu9cb3g Il fuoco avvolge l'area!
+295s0g8ftq8tq La Bestia del Karma si ~e8 collegata al Nucleo!
+0i86rhqrwv41h La Bestia del Karma si ~e8 avvolta in una fitta nebbia...
+1t5d9s8833qgu \se[]\c[11]???: Eh?\1
+2iilqeoa6lp4k \se[]\c[11]???: Pensavi davvero che te l'avrei lasciato fare?\1
+1saheou0gxs5c \se[]\c[11]???: Chi credi che ti abbia dato la possibilit~e0 di <i>Ispezionare</i>, tanto per cominciare?\1
+0ipqs34u0vryu \se[]\c[11]???: Ma,\|\se[SFX - Blip] se vuoi proprio oltrepassare cos~ec i tuoi limiti,\|
+3vpzmmzg1xcfj \se[]\c[11]???: ti rimetter~f2 semplicemente nella tua gabbia.\1
+29gdt0mn0e8df \se[]\c[11]???: E poi, che cosa pu~f2 fare un uccello a cui hanno strappato le ali?\1
+1k2vis4fc296n NON SI SFUGGE A COFFEE GREGUS!
+3a5nrgtogl6sm Ti senti altamente infiammabile...
+04fabnfy69mlx La morte ~e8 imminente...
+2znse663c15cu Le abilit~e0 sono state annullate!
+0dllv11k7046n La Pioggia scende a dirotto!
+1iw4rxfz777ls Ice Soldier si ~e8 avvolto nella Salvaguardia!
+3dl89jszam6vy Uxie si ~e8 avvolto nella Salvaguardia!
+3335h9k4sa738 Mesprit si ~e8 avvolto nella Salvaguardia!
+0if69zxqdfvme Azelf si ~e8 avvolto nella Salvaguardia!
+2jf18or3xdq41 Uno strato di Punte ~e8 stato sparso sul campo!
+1rg5n50uksjms L'enorme massa del Distruttore di Terra ha trascinato la lotta al suolo!
+3htqjjweom148 L'acqua della palude avvolge i Re!
+1oues2k7miqzx I Re sono velati dalla nebbia.
+1k2bc9ayca7rv Deoxys ha creato un Riflesso!
+3uik7yr5c9kpn Deoxys ha creato uno Schermoluce!
+3cnw1iu2xcx73 Tyranitar ruggisce e solleva una tempesta di sabbia!
+0u0ts5b5otuq2 I tuoi Pok~e9mon sono diventati altamente infiammabili!
+3pdf7aml5e9jr Un acquazzone improvviso!
+32bptiwuut4ql Una luce solare intensa cade sul campo!
+186uzgl902rf4 Lo Stalker ha sparso delle Punte difensive!
+0atly1aw5sknu Lo Stalker ha disattivato tutti gli strumenti!
+1nzlvj3s8nuqb Lo Stalker ha disposto delle rocce difensive!
+1yzlmllvubzmb Le parti meccaniche di Cadarellia sembrano guaste!
+1bh1rhzjvt9df Il Mago Xen ha evocato Levitoroccia!
+0nkl0h7kst9l6 In un luogo laggi~f9, molto tempo fa.
+265o8mklfe006 Assegnato a Vitus.
+0k04dptlc5aac Yveltal ~e8 sotto tiro. Non pu~f2 evitare gli attacchi!
+18x61v5evk2bf Una bufera di neve ha avvolto l'arena!
+2d38qtdyzbuyi Una maledizione colpisce la tua squadra!
+2wro2gsqx2dyz Una luce radiosa ha avvolto l'arena!
+2vku625lk4bb9 Madame Shogun ha evocato una barriera contro le mosse di stato!
+3kxm4lvcj0yzx Madame Shogun ha preparato una trappola!
+08rcsim3g32me {1} andr~e0 KO tra 2 turni!
+0ufl0vpqngqaa Il vento si alza all'improvviso!
+2k65roa3veg6f I venti della tempesta sono piombati gi~f9 ruggendo!
+16s01z1olr77h Absol ha cantato una canzone di rovina.
+0j97micyewoy8 Lo spazio circostante si ~e8 deformato!
+3ihdkzqebyj2q Yveltal ora ~e8 di tipo Buio/Fuoco!
+324ylvgfk37il <char>SAKI: Ma questo ~e8 un classico!
+0gvc9jb6a0d4d <char>AMBER: STRONZA??
+1ibq50sr6x4w9 {2} si ~e8 avvolto nel Magivelo!
 TEXT
 	def self.code(text)
 		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')
 		((Zlib.crc32(bytes) << 32) | Zlib.crc32(bytes.reverse)).to_s(36).rjust(13, '0')
+	end
+
+	# Not translated: the game gives the text back, at times with other spaces.
+	def self.same?(key, text)
+		key == text || (key.is_a?(String) && text.is_a?(String) && key.gsub(/\s+/, '') == text.gsub(/\s+/, ''))
 	end
 
 	def self.table

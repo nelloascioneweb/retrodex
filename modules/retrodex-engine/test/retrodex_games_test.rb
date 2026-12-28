@@ -1478,13 +1478,14 @@ class RetrodexGamesTest < Minitest::Test
 
   # A quest without a reward: looking for the translation of nil closed the game.
   def test_rejuv_missing_texts
-    src = "class Finder\n  def self.stringToKey(str)\n    if str[/\\s{2,}/]\n      return str.squeeze(' ')\n    end\n    return str\n  end\nend\n"
+    src = "class Finder\n  def self.stringToKey(str)\n    if str[/\\s{2,}/]\n      key = str.clone\n      key.squeeze!(' ')\n      return key\n    end\n    return str\n  end\nend\n"
     out = RetrodexSource.apply(src, RetrodexRejuv::TEXT_KEY, "test")
     finder = Module.new
     finder.module_eval(out)
     key = finder::Finder.method(:stringToKey)
     [nil, 7, :word, [1], "", "one"].each { |v| assert_equal v, key.call(v) }
     assert_equal "two words", key.call("two  words")
+    assert_equal "two words", key.call("two  words".freeze)
   end
 
   # Our sentences: found by the code of the original, after the patch's own.
@@ -1512,6 +1513,9 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "nostra", mt.getFromHash(0, "new")
     assert_equal "nostra", mt.getFromMapHash(0, "new")
     assert_equal "other", mt.getFromHash(0, "other")
+    assert words.same?("a  b\nc ", "a b\nc")
+    refute words.same?("a b", "c d")
+    refute words.same?(nil, "c d")
   ensure
     RetrodexKeyTexts.extra = nil
     words.instance_variable_set(:@table, nil)
