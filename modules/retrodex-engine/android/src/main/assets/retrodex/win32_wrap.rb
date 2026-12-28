@@ -5796,6 +5796,9 @@ module RetrodexRejuv
 	PURIFY = [['pbConfirm("Would you like to switch sets?")', 'pbConfirm(RetrodexRejuv.speak("Would you like to switch sets?"))'],
 		['pbConfirm("Continue viewing holograms?")', 'pbConfirm(RetrodexRejuv.speak("Continue viewing holograms?"))']]
 	ICE = [['attrname: "Never Melt Ice"', 'attrname: RetrodexRejuv.speak("Never Melt Ice")']]
+	# The patch left these two sentences in English around Italian words.
+	STATS = [['messagetext = _INTL(message, pbThis, statstring, statdirection, harsh)',
+		'messagetext = RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL(message, pbThis, statstring, statdirection, harsh)']]
 	# Slips of the game: a move paid for and a field move from the quick menu
 	# closed it (names of methods that do not exist), a currency stayed in English.
 	READY = [['Kernel.pbConfirmUseHiddenMove(', 'Kernel.pbConfirmUseHiddenMove?(']]
@@ -5939,6 +5942,13 @@ module RetrodexRejuv
 
 	def self.say(word)
 		italian? ? QUEST_WORDS.fetch(word, word) : word
+	end
+
+	# The same words for "Attacco" and "Difesa", one or more of them.
+	def self.stat_change(who, stats, drop, much, count)
+		return unless italian?
+		verb = drop ? %w[diminuisce diminuiscono] : %w[aumenta aumentano]
+		"#{who}: #{stats} #{verb[count > 1 ? 1 : 0]}#{['', ' di molto', ' moltissimo'][much - 1]}!"
 	end
 
 	# A title longer than its row went on over the next one: thinner letters
@@ -6134,6 +6144,7 @@ module RetrodexRejuv
 			'Party.rb' => [['Y summary', PARTY]],
 			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
 			'Battler.rb' => [['name of an ice', ICE]],
+			'Battle_Effects.rb' => [['a stat that goes up or down', STATS]],
 			'Achievements.rb' => [['words of the achievements', ACHIEVEMENTS, ACHIEVEMENTS_MORE]],
 			'RegionMap.rb' => [['name of the region', REGION]],
 			'ReadyMenu.rb' => [['a field move from the quick menu', READY]],

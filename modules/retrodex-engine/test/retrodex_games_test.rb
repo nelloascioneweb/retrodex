@@ -1845,6 +1845,19 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [], lost.map(&:strip)
   end
 
+  # A stat that goes up or down, said in Italian from end to end.
+  def test_rejuv_stat_change
+    RetrodexRejuv.stub(:italian?, true) do
+      assert_equal 'Pippo: Attacco diminuisce!', RetrodexRejuv.stat_change('Pippo', 'Attacco', true, 1, 1)
+      assert_equal 'Pippo: Difesa aumenta di molto!', RetrodexRejuv.stat_change('Pippo', 'Difesa', false, 2, 1)
+      assert_equal 'Pippo: Attacco e Difesa diminuiscono moltissimo!', RetrodexRejuv.stat_change('Pippo', 'Attacco e Difesa', true, 3, 2)
+    end
+    RetrodexRejuv.stub(:italian?, false) { assert_nil RetrodexRejuv.stat_change('Pippo', 'Attack', true, 1, 1) }
+    line = "        messagetext = _INTL(message, pbThis, statstring, statdirection, harsh)\n"
+    out = RetrodexSource.apply(line, RetrodexRejuv::STATS, "test")
+    assert_includes out, 'RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL('
+  end
+
   # Rejuvenation's getItemName takes named values: they reach it as they are.
   def test_item_name_with_named_values
     Object.class_eval { def getItemName(item, article = nil, plural: false, color: false) [item, article, plural, color] end; private :getItemName }
