@@ -8322,6 +8322,22 @@ module RetrodexRejuvWords
 1iib4gijaws7t Regione di Aevium
 01cyxq25n4t33 Regione di Aevium (Passato)
 3pqumjxzhfrim Nessun Segnale
+3m6ilbg1gctb5 Banda della Spazzatura
+2995xdgy778wm Meccanismi
+22cdtndverrqq Striscia Dorata
+0bqd9w2nnzrb7 Striscia Viola
+2fncky6ferx56 Striscia Verde
+1rtdg6utg0kkx Studente Qualunque
+0yyi98hi0qll5 Principe Allen
+1pb1chtfppasm Principessa Alice
+05bjwdyvhgcav Squadra 01
+277oy8cor7mhw Squadra 02
+3iupgzztu07ju Squadra 03
+3uk5tguvo83nb Cofagrigus Dominante
+0xu7iv8b1612r Eli e Sharon
+1ixu94qfk4f4r Sam e Kat
+064zqbsux0c62 Drake e Sherry
+0dwkre6np306i Vitus e Nym
 TEXT
 	def self.code(text)
 		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')
