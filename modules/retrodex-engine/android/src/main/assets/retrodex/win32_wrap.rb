@@ -9841,6 +9841,86 @@ module RetrodexOutline
 end
 # <<< retrodex-outline
 
+# >>> retrodex-circle (tested by modules/retrodex-engine/test/retrodex_circle_test.rb)
+# Luka S.J.'s utilities and Elite Battle draw a filled circle one point at a
+# time: each point is a texture upload of its own on the phone. Sevii's Mega
+# Evolution circle (222x222) is 38,668 of them before its animation starts,
+# seconds of a still picture on a slow phone (report 217). Elite Battle uses the
+# same for balls' shadows and move animations (Uranium, Xenoverse). Here the
+# points are put in the picture's memory and given to the engine together, with
+# the same rule for which points are drawn: the same picture.
+module RetrodexCircle
+	DEF = /^([ \t]*)def drawCircle\(color=Color\.new\(255,255,255\),r=\(self\.width\/2\),tx=\(self\.width\/2\),ty=\(self\.height\/2\),hollow=false\)[ \t]*\r?$.*?^\1end\b/m
+	# The method without spaces and remarks: Luka's (a point is skipped where the
+	# circle does not reach that column) and Elite Battle's (cleared first).
+	KNOWN = { 0x49c69450 => :luka, 0xe5b84ee7 => :clear }
+
+	class << self
+		def fix(src)
+			return nil if !src.is_a?(String) || !src.include?('def drawCircle(') || src.include?('RetrodexCircle')
+			require 'zlib' unless defined?(Zlib)
+			out = src.gsub(DEF) do |code|
+				kind = KNOWN[Zlib.crc32(code.b.gsub(/#[^\n]*/n, '').gsub(/\s+/n, ''))]
+				next code unless kind
+				lines = code.split("\n", -1)
+				# As many lines as before: line numbers in errors stay the game's.
+				([lines[0], "#{$1}  RetrodexCircle.draw(self, color, r, tx, ty, hollow, :#{kind})"] +
+					[''] * (lines.size - 3) + ["#{$1}end"]).join("\n")
+			end
+			out == src ? nil : out
+		end
+
+		def draw(bitmap, color, r, tx, ty, hollow, kind)
+			w, h = bitmap.width, bitmap.height
+			return one_by_one(bitmap, color, r, tx, ty, hollow, kind) unless [r, tx, ty, w, h].all? { |v| v.is_a?(Integer) } && whole?(bitmap)
+			# Elite Battle's takes the root of a negative number where the circle
+			# misses a column, an error: the game's own lines give it.
+			return one_by_one(bitmap, color, r, tx, ty, hollow, kind) if kind == :clear && (0...w).any? { |x| r**2 - (x - tx)**2 < 0 }
+			point = [color.red, color.green, color.blue, color.alpha].map { |v| v.to_f.clamp(0, 255).to_i }.pack('C4')
+			# Cleared first: nothing to read.
+			raw = kind == :clear ? ("\0" * (w * h * 4)).b : bitmap.raw_data.b
+			w.times do |x|
+				f = r**2 - (x - tx)**2
+				next if f < 0
+				y1 = -Math.sqrt(f).to_i + ty
+				y2 = Math.sqrt(f).to_i + ty
+				# A point past the edge changes nothing in the engine either.
+				(hollow ? [y1, y2] : (y1..y2)).each { |y| raw[(y * w + x) * 4, 4] = point if y >= 0 && y < h }
+			end
+			bitmap.raw_data = raw
+			0...w
+		end
+
+		private
+
+		def whole?(bitmap)
+			bitmap.respond_to?(:raw_data) && bitmap.respond_to?(:raw_data=) && !(bitmap.respond_to?(:mega?) && bitmap.mega?) &&
+				!(bitmap.respond_to?(:animated?) && bitmap.animated?) && !(bitmap.respond_to?(:hires) && bitmap.hires)
+		end
+
+		# The game's own way, point by point.
+		def one_by_one(bitmap, color, r, tx, ty, hollow, kind)
+			bitmap.clear if kind == :clear
+			for x in 0...bitmap.width
+				f = (r**2 - (x - tx)**2)
+				next if f < 0 && kind == :luka
+				y1 = -Math.sqrt(f).to_i + ty
+				y2 = Math.sqrt(f).to_i + ty
+				if hollow
+					bitmap.set_pixel(x, y1, color)
+					bitmap.set_pixel(x, y2, color)
+				else
+					for y in y1..y2
+						bitmap.set_pixel(x, y, color)
+					end
+				end
+			end
+			0...bitmap.width
+		end
+	end
+end
+# <<< retrodex-circle
+
 # >>> retrodex-badge (tested by modules/retrodex-engine/test/retrodex_badge_test.rb)
 # "Fancy Badges" by Luka S.J. (Xenoverse, Opalo, Pokemon Z, Gadir and others)
 # turns a badge around when the player gets it. For each frame it asks the
@@ -10288,6 +10368,10 @@ module RetrodexEssentialsFixes
 		RetrodexOutline.fix(src)
 	end
 
+	def self.fix_circle(src)
+		RetrodexCircle.fix(src)
+	end
+
 	def self.fix_battle_waiter(src)
 		RetrodexSteadyWaiter.fix(src)
 	end
@@ -10314,6 +10398,7 @@ module RetrodexEssentialsFixes
 		[:fix_darkness, 'dark of the caves ready to be painted only when it changes'],
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
+		[:fix_circle, 'circles drawn in one go'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
