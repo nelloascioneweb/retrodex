@@ -5799,6 +5799,10 @@ module RetrodexRejuv
 	# The patch left these two sentences in English around Italian words.
 	STATS = [['messagetext = _INTL(message, pbThis, statstring, statdirection, harsh)',
 		'messagetext = RetrodexRejuv.stat_change(pbThis, statstring, statdrop, magnitude, stats.length) || _INTL(message, pbThis, statstring, statdirection, harsh)']]
+	CAUSE = [["    @battle.pbDisplay(messagetext)\n  end\n\n  # To be overridden by translations that need different verbs",
+		 "    messagetext = RetrodexRejuv.stat_cause(self, statmessage, statstring, statdrop, magnitude, stats.length, statinducer) || messagetext\n    @battle.pbDisplay(messagetext)\n  end\n\n  # To be overridden by translations that need different verbs"]]
+	# Names of Pokemon come with their article: joined to the word before it.
+	MESSAGE = [["  def pbHandleMessage(msg, color, log)\n", "  def pbHandleMessage(msg, color, log)\n    msg = RetrodexRejuv.joined(msg)\n"]]
 	# Slips of the game: a move paid for and a field move from the quick menu
 	# closed it (names of methods that do not exist), a currency stayed in English.
 	READY = [['Kernel.pbConfirmUseHiddenMove(', 'Kernel.pbConfirmUseHiddenMove?(']]
@@ -5949,6 +5953,38 @@ module RetrodexRejuv
 		return unless italian?
 		verb = drop ? %w[diminuisce diminuiscono] : %w[aumenta aumentano]
 		"#{who}: #{stats} #{verb[count > 1 ? 1 : 0]}#{['', ' di molto', ' moltissimo'][much - 1]}!"
+	end
+
+	# The same when the game says why (an item, the field, the crowd...).
+	def self.stat_cause(battler, why, stats, drop, much, count, other)
+		return unless italian? && why
+		return "#{battler.pbThis} #{drop ? 'perde' : 'guadagna'} slancio sul ghiaccio!" if why == :IcySpeed
+		berries = defined?(PBStuff::STATBERRIES) ? PBStuff::STATBERRIES : []
+		cause = case why
+			when :bossShieldOpp then "per l'aura frantumante di #{other.pbThis}"
+			when :bossShieldSelf then 'per la sua aura frantumante'
+			when :CrowdBoo then 'per i fischi della folla'
+			when :SyrupBomb then 'per lo sciroppo vischioso'
+			when :Octolock then "per #{getMoveName(:OCTOLOCK)}"
+			when :Item, *berries then "con #{getItemName(why == :Item ? battler.item : why)}"
+			when :FieldAbility then "con #{battler.getFieldAbilityFlavorString}"
+			when :BackalleyPursuit then "con #{getMoveName(:PURSUIT)}"
+			when :ColosseumKill then 'grazie al pubblico in delirio'
+			when :zpower then 'con lo Z-Potere'
+			when :TEALMASK, :WELLSPRINGMASK, :HEARTHFLAMEMASK, :CORNERSTONEMASK then "con #{getItemName(why)}"
+		end
+		cause && stat_change(battler.pbThis, stats, drop, much, count).sub(/!\z/, " #{cause}!")
+	end
+
+	# "di" and "Il ... selvatico" are "del ... selvatico".
+	NAMED = /(?=(?:\S+\s+){1,3}?(?:selvatico|nemico|alleato)\b)/
+	WITH_IL = { 'di' => 'del', 'a' => 'al', 'da' => 'dal', 'in' => 'nel', 'su' => 'sul' }.freeze
+	def self.joined(text)
+		return text unless italian? && text.is_a?(String)
+		text.gsub(/\b(di|a|da|in|su)(\s+)[Ii]l\s+#{NAMED}/i) { "#{$1 == $1.downcase ? WITH_IL[$1] : WITH_IL[$1.downcase].capitalize}#{$2}" }
+			.gsub(/(?<=[[:lower:]],\s|[[:lower:]]\s)Il(?=\s+#{NAMED})/, 'il')
+	rescue ArgumentError, EncodingError
+		text
 	end
 
 	# A title longer than its row went on over the next one: thinner letters
@@ -6136,7 +6172,7 @@ module RetrodexRejuv
 			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
 			'Walk_Run.rb' => [['hold B to run', RUN]],
 			'Overrides.rb' => [['hold B to run (speed)', RUN]],
-			'Battle_Scene.rb' => [['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
+			'Battle_Scene.rb' => [['article joined to the word before', MESSAGE], ['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
 			'Battle_Inspect.rb' => [['Field Notes on SELECT, log with Y held (inspect)', INSPECT]],
 			'BlessingsOverlay.rb' => [['blessings on X/START in battle', BLESSINGS]],
 			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
@@ -6144,7 +6180,7 @@ module RetrodexRejuv
 			'Party.rb' => [['Y summary', PARTY]],
 			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
 			'Battler.rb' => [['name of an ice', ICE]],
-			'Battle_Effects.rb' => [['a stat that goes up or down', STATS]],
+			'Battle_Effects.rb' => [['a stat that goes up or down', STATS], ['why a stat changes', CAUSE]],
 			'Achievements.rb' => [['words of the achievements', ACHIEVEMENTS, ACHIEVEMENTS_MORE]],
 			'RegionMap.rb' => [['name of the region', REGION]],
 			'ReadyMenu.rb' => [['a field move from the quick menu', READY]],
@@ -6161,7 +6197,7 @@ module RetrodexRejuv
 		RetrodexRejuvBars.run
 		RetrodexRejuvTitles.run
 		RetrodexRejuvPages.run
-		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : in_two_lines(text) }
+		RetrodexKeyTexts.extra = ->(key, text) { italian? && RetrodexRejuvWords.same?(key, text) ? RetrodexRejuvWords.find(key) || text : in_two_lines(RetrodexRejuvWords.right(key, text)) }
 		RetrodexSource.log('Rejuvenation: phone buttons ready, Y = turbo')
 	rescue Exception => e
 		RetrodexSource.log("Rejuvenation controls not set: #{e.class}: #{e.message}")
@@ -6479,7 +6515,7 @@ end
 module RetrodexRejuvBars
 	# Rows of a letter, one figure each in base 32; the first one is its width.
 	BAR = { 'A' => '4f9f99', 'B' => '4e9e9e', 'C' => '4f888f', 'D' => '4e999e', 'E' => '4f8e8f', 'G' => '4f8b9f', 'I' => '111111', 'L' => '48888f',
-		'M' => '5rllhh', 'N' => '5hpljh', 'O' => '4f999f', 'P' => '4f9f88', 'R' => '4f9ea9', 'S' => '4f8f1f', 'T' => '5v4444', 'X' => '5ha4ah' }.freeze
+		'M' => '5rllhh', 'N' => '5hpljh', 'O' => '4f999f', 'P' => '4f9f88', 'R' => '4f9ea9', 'S' => '4f8f1f', 'T' => '5v4444', 'V' => '5hhha4', 'X' => '5ha4ah' }.freeze
 	TINY = { 'A' => '3755755', 'B' => '3656556', 'C' => '3744447', 'D' => '3655556', 'E' => '3744647', 'F' => '3744644', 'G' => '3744557', 'H' => '3555755',
 		'I' => '1111111', 'L' => '3444447', 'M' => '3577555', 'N' => '3755555', 'O' => '3755557', 'P' => '3755744', 'Q' => '3755571', 'R' => '3755665', 'S' => '3744316',
 		'T' => '3722222', 'U' => '3555557', 'V' => '3555552', 'X' => '3552255', 'Y' => '3555222', 'Z' => '3711247', ':' => '1010010', '.' => '1000001', '-' => '3000700',
@@ -6706,11 +6742,103 @@ module RetrodexRejuvBars
 		write(b, 'TESSERA', 146, 36, Color.new(0, 0, 0, 0), :tall, shade: Color.new(40, 76, 168), bold: true, gap: 2, align: 1)
 	end
 
+	# The pictures below are drawn over only when they are the ones we know.
+	SIGNS = {
+		'storage/boxpartytab' => '1eew7tq', 'storage/boxsides' => 'bicftz', 'summary/summaryability' => 'kqjxqz', 'roulette/creditbox' => '1wykh70',
+		'slot machine/bg' => '1bno2hn', 'slot machine/insert' => 'qorfot', 'slot machine/win' => '1ksflgw', 'slot machine/lose' => '50m08d',
+	}.freeze
+
+	# The PC boxes and the ability page of a Pokemon.
+	def self.boxes(b)
+		return unless RetrodexRejuv.italian?
+		rub(b, 238, 350, 74, 18, 230)
+		rub(b, 406, 350, 62, 18, 400)
+		ink = Color.new(248, 136, 48)
+		write(b, 'SQUADRA', 274, 351, ink, :tall, bold: true, align: 1)
+		write(b, 'ESCI', 437, 351, ink, :tall, bold: true, align: 1)
+	end
+
+	def self.party(b)
+		return unless RetrodexRejuv.italian?
+		rub(b, 54, 244, 64, 26, 44)
+		RetrodexRejuvArt.squares(b, 'INDIETRO', 86, 249, WHITE, Color.new(40, 44, 48))
+	end
+
+	def self.ability(b)
+		ink = b.get_pixel(416, 26)
+		if RetrodexRejuv.italian?
+			rub(b, 412, 22, 58, 18, 410)
+			write(b, 'ESCI', 418, 23, ink, :tall, bold: true)
+		end
+		return if RetrodexControls.keyboard?
+		rub(b, 388, 22, 22, 18, 410)
+		write(b, 'B', 396, 23, ink, :tall, bold: true)
+	end
+
+	# The slot machine: its bar, its counters and the lights of its display.
+	def self.slots(b)
+		blue = b.get_pixel(280, 16)
+		unless RetrodexControls.keyboard?
+			[['A', 298], ['B', 418]].each { |c, x| b.fill_rect(x, 8, 16, 16, WHITE); write(b, c, x + 4, 8, blue, :tall) }
+		end
+		return unless RetrodexRejuv.italian?
+		rub(b, 184, 6, 78, 20, 182)
+		rub(b, 442, 6, 56, 20, 440)
+		write(b, 'PUNTA', 186, 8, WHITE, :tall, bold: true)
+		write(b, 'ESCI', 444, 8, WHITE, :tall, bold: true)
+		rub(b, 370, 49, 50, 12, 364)
+		rub(b, 446, 49, 54, 12, 440)
+		write(b, 'CREDITI', 395, 50, WHITE, :bar, align: 1)
+		write(b, 'PREMIO', 473, 50, WHITE, :bar, align: 1)
+	end
+
+	def self.lights(b, word, y, h, font, gap: 1)
+		return unless RetrodexRejuv.italian?
+		ink = Color.new(248, 184, 16)
+		(b.width / 152).times do |n|
+			b.fill_rect(n * 152 + 8, y, 136, h, Color.new(0, 0, 0))
+			x = n * 152 + 76 - wide(word, font, gap: gap) * 3
+			word.each_char do |c|
+				lines = rows(c, font)
+				lines.each_with_index { |row, j| row.each_char.with_index { |p, i| b.fill_rect(x + i * 6, y + j * 6, 4, 4, ink) if p == '#' } }
+				x += (lines[0].length + gap) * 6
+			end
+		end
+	end
+
+	def self.credits(b)
+		return unless RetrodexRejuv.italian?
+		b.fill_rect(8, 8, 100, 20, b.get_pixel(12, 8))
+		write(b, 'CREDITI', 58, 10, Color.new(248, 208, 24), :tall, shade: Color.new(48, 48, 40), bold: true, align: 1)
+	end
+
+	# The words that blink under the title, each row of its own grey.
+	def self.start(b)
+		return unless at?(b, 168, 0, ['######..######', '##...##.##...##'])
+		return unless RetrodexRejuv.italian? || !RetrodexControls.keyboard?
+		word = RetrodexRejuv.italian? ? "PREMI #{RetrodexControls.keyboard? ? 'INVIO' : 'A'}" : 'PRESS A'
+		greys = 5.times.map { |j| b.get_pixel(170, j * 2) }
+		b.fill_rect(b.rect, b.get_pixel(0, 0))
+		x = 256 - word.each_char.sum { |c| c == ' ' ? 8 : (rows(c, :bar)[0].length + 1) * 4 } / 2 + 2
+		word.each_char do |c|
+			next x += 8 if c == ' '
+			lines = rows(c, :bar)
+			lines.each_with_index { |row, j| row.each_char.with_index { |p, i| b.fill_rect(x + i * 4, j * 2, 4, 2, greys[j]) if p == '#' } }
+			x += (lines[0].length + 1) * 4
+		end
+	end
+
 	OWN = {
+		'titles/start' => ->(b) { start(b) },
+		'storage/boxsides' => ->(b) { boxes(b) }, 'storage/boxpartytab' => ->(b) { party(b) }, 'summary/summaryability' => ->(b) { ability(b) },
+		'slot machine/bg' => ->(b) { slots(b) }, 'slot machine/insert' => ->(b) { lights(b, 'PUNTA', 16, 28, :short, gap: 2) },
+		'slot machine/lose' => ->(b) { lights(b, 'PERSO', 22, 52, :tall) }, 'slot machine/win' => ->(b) { lights(b, 'VINTO', 40, 46, :tall) },
+		'roulette/creditbox' => ->(b) { credits(b) },
 		'regionmap/mapoverlay' => ->(b) { maps(b, 224) }, 'regionmap/mapchangecontrols' => ->(b) { maps(b, 0) },
 		'pokedex/pokedexbg' => ->(b) { dex(b) }, 'party/autohealicon' => ->(b) { heal(b) },
 		'party/partyhp' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) }, 'party/partyhpfnt' => ->(b) { points(b, 8, 2, HP, 'PS', [14, 0]) },
 		'summary/summary3' => ->(b) { points(b, 332, 108, ['##.##.#####', '##.##.##.##', '#####.#####'] + ['##.##.##...'] * 2, 'PS', [344, 106]) },
+		'summary/summary4' => ->(b) { points(b, 332, 108, ['##.##.#####', '##.##.##.##', '#####.#####'] + ['##.##.##...'] * 2, 'PS', [344, 106]) },
 		'summary/summary1' => ->(b) { points(b, 322, 370, ['#####.##.##.#####', '##....#####.##.##'] + ['####...###..#####', '##....#####.##...', '#####.##.##.##...'], 'ESP', [316, 370]) },
 		'pokegear/barfield' => ->(b) { field(b, false) }, 'pokegear/baroverlay' => ->(b) { field(b, true) },
 		'achievements/achievementsbg' => ->(b) { back(b) }, 'trainer card/trainercard' => ->(b) { card(b) },
@@ -6719,10 +6847,11 @@ module RetrodexRejuvBars
 	def self.draw(b, name)
 		leave(b) if b.width == 512
 		return sort(b) if name.start_with?('bag/')
+		return if SIGNS[name] && SIGNS[name] != RetrodexRejuvTitles.code(b)
 		OWN[name] ? OWN[name].call(b) : known(b, name)
 	end
 
-	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary[13]|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
+	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Titles[/\\]start|Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
 
 	def self.run
 		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\', '/')) }
@@ -8361,6 +8490,29 @@ TEXT
 		@table ||= WORDS.each_line(chomp: true).to_h { |line| line.split(' ', 2) }
 	end
 
+	# Sentences of the patch with the words in the wrong order: the code of the
+	# game's text, that of the patch's and the right one. Another text stays.
+	FIXES = <<'TEXT'.lines(chomp: true).to_h { |line| (key, was, now) = line.split(' ', 3); [key, [was, now]] }.freeze
+35p3nir0l8wnq 092r8uqaji0l0 {2} di {1}
+1n8q9nvo84ikb 32wii35y8ptgk {2} di {1}: Abilit~e0 acquisita!
+1slhij7vb89su 0ygmjlw5p649p {2} di {1} ha bloccato il calo di statistiche!
+33z441jtrrsyp 08axv6l16gx2a {2} di {1} sta reagendo a {4} di {3}!
+1zkgako1q9v3v 3biwh50too20o Con {1}, {3} di {2} si attiva e aumenta {4}!
+1iu9fcww0g5sj 2mqihusc3tdbi Salvataggio {1}
+TEXT
+	# Letters of another alphabet that look the same, but not in every font.
+	ALIKE = ["\u0430\u0435\u043e\u0440\u0441\u0445", 'aeopcx'].freeze
+
+	def self.right(key, text)
+		return text if @off || !text.is_a?(String) || !RetrodexRejuv.italian?
+		text = text.tr(*ALIKE) if text.match?(/[a-z]/) && text.match?(/[\u0430\u0435\u043e\u0440\u0441\u0445]/)
+		return text unless key.is_a?(String) && text.include?('{')
+		was, now = FIXES[code(key)]
+		was && was == code(text) ? now.gsub(/~(\h\h)/) { $1.hex.chr('UTF-8') } : text
+	rescue ArgumentError, EncodingError
+		text
+	end
+
 	# ~e8 is a letter by its number (this file is ASCII); {L} and {R} are the
 	# buttons, by the name they have on this device.
 	def self.find(text)
@@ -9531,6 +9683,9 @@ A 33 284 200 14 9 e3125f l 14 b|STATO ATTUALE:
 = nophoto
 rows 338 154 138 60 340
 A 338 171 138 60 15 1c1c1c c 27 b|FOTO~0aMANCANTE
+= v13healthbar,v13healthbar_1,v13healthbar_2,v13healthbar_3 1hvcwz8,12fhmuj,klosf9,1am3dyu
+fill 160 8 190 22
+E 130 20 248 24 27 f8f8f8 c 26|SPACEA E TIEMPA
 = quest#01 5kbqb1
 card clock|POK~c9MON RUBATO!|Stavo passeggiando con il mio Starly dalle parti di Oceana Pier quando un tizio me l'ha rubato all'improvviso!~0aPer favore, qualcuno lo recuperi! Non ho altri Pok~e9mon per farlo da me.
 = quest#02 ddve90
@@ -14952,6 +15107,9 @@ module RetrodexKeyTexts
 			[/Premi S mentre \u00e8 aperta una finestra di dialogo, oppure tieni premuto S nella mappa/, 'Tieni premuto Y in qualsiasi momento, anche durante un dialogo,'],
 			[/at any time by pressing\s+F2, and can be reconfigured by pressing F1\./, "at any time\nfrom the menu."],
 			[/premendo F2, e possono essere riconfigurati premendo F1\./, 'dal menu.'],
+			[/at any time by pressing F11\./, 'at any time from the menu.'], [/in qualsiasi momento premendo F11\./, 'in qualsiasi momento dal menu.'],
+			# Choosing two types by hand: no word of the keyboard in it.
+			[/Press ESC to cancel, or ENTER to confirm\./, 'Press B to cancel, or A to confirm.'], [/Premi ESC per annullare, o ENTER per confermare\./, 'Premi B per annullare, o A per confermare.'],
 			[/(?<=press )the "A" key(?: on your keyboard)?/, 'SELECT'], [/(?<=premi |premere )il tasto "A"(?: sulla tua tastiera)?/, 'SELECT'],
 			[/\busando il tasto "A"/, 'con SELECT'], [/using the "A"(\s+)keyboard key/, 'with the\1SELECT button'],
 			[/press "A"/, 'press SELECT'], [/premi "A"/, 'premi SELECT'],
@@ -14976,8 +15134,12 @@ module RetrodexKeyTexts
 			[/pressing Z to rotate/, 'X'],
 			[/check opponent with Z/, 'X'],
 		],
+		# Shift switched the automatic run off: B runs, on a PC too.
+		'RetrodexRejuv' => [
+			[/the \[Shift\] button to run/, 'B'],
+		],
 	}
-	LETTER = /(?<![A-Za-z])Z(?![A-Za-z])/
+	LETTER = /(?<![A-Za-z])Z(?![A-Za-z])|(?<=\[)Shift(?=\])/
 	ACTION = /the Action button|il tasto Azione/
 
 	def self.rows(games)
@@ -14996,7 +15158,7 @@ module RetrodexKeyTexts
 	end
 
 	def self.fix_moved(text, source)
-		return text unless !moved.empty? && text.is_a?(String) && source.is_a?(String) && source.include?('Z')
+		return text unless !moved.empty? && text.is_a?(String) && source.is_a?(String) && source.match?(LETTER)
 		_, button = moved.find { |re, _| source.match?(re) }
 		return text unless button
 		text.gsub(LETTER) { RetrodexControls.label(button) }.gsub(ACTION) { RetrodexControls.label('A') }
