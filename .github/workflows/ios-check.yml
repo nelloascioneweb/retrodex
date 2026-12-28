@@ -315,6 +315,30 @@ jobs:
           echo "${LINE:-no line with the frame times}"
           SMOOTH=$(sed -n 's/.*smooth \([0-9]*\),.*/\1/p' <<<"$LINE")
           [ "${SMOOTH:-0}" -gt 2600 ] || { echo "::error::the movement does not follow the screen"; tail -40 shots/smooth-stdout.txt shots/smooth-stderr.txt; exit 1; }
+      - name: Pictures in between, to the pixel
+        if: ${{ !cancelled() }}
+        run: |
+          # A map as the games make it (the ground one scrolled picture, trees
+          # one sprite per tile): every picture the engine draws in between two
+          # frames has to be the whole map a few pixels back, to the pixel
+          # (engine/ios/test/make_test_game.rb, engine/ios/patches/0116). A
+          # ground left where it was shows as a line of grass through the trees
+          # on a real iPad; nothing on a simulator's screen shows it.
+          DATA=$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)
+          RESULT="$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt"
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          rm -f "$RESULT"
+          SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_FRAMES=2           SIMCTL_CHILD_RETRODEX_TEST_BETWEEN=1 SIMCTL_CHILD_SDL_VIDEO_HIGHDPI_DISABLED=1             xcrun simctl launch --stdout="$PWD/shots/between-stdout.txt" --stderr="$PWD/shots/between-stderr.txt"             "$DEVICE" io.github.nelloascioneweb.retrodex
+          for i in $(seq 1 60); do
+            sleep 3
+            grep -q "^between: " "$RESULT" 2>/dev/null && break
+          done
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          LINE=$(grep "^between: " "$RESULT" 2>/dev/null | tail -1 || true)
+          echo "${LINE:-no line from the test}"
+          grep -h "^ERROR" -A10 "$RESULT" 2>/dev/null || true
+          [[ "$LINE" =~ ^between:\ ([0-9]+)\ pictures,\ 0\ wrong,\ 0\ not\ drawn$ ]] && [ "${BASH_REMATCH[1]}" -ge 700 ] || {
+            echo "::error::a picture in between is not the map a few pixels back"; tail -30 shots/between-stdout.txt shots/between-stderr.txt; exit 1; }
       - name: iPad
         if: ${{ !cancelled() }}
         run: |

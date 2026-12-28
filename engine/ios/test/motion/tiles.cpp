@@ -5,11 +5,15 @@
 ** the ground, changed for another when its edge is reached.
 **
 ** At every picture shown in between two frames of the game, all that belongs
-** to the map has to be moved back by the same number of pixels. A tile that is
-** not shows a line of ground through a tree (seen on an iPad with 0.2.22).
+** to the map has to be moved back by the same number of pixels. The ground
+** does not move as a sprite: it shows another part of its picture. Left where
+** it was, the foot of a tree (ground) and its top (sprites) come apart, and a
+** line of grass shows through the tree (seen on an iPad with 0.2.22).
 **
 **   c++ -std=c++14 -I <mkxp-z>/src/display tiles.cpp -o tiles && ./tiles
-**   ./tiles own    each sprite by its own past only, as 0.2.22 did: has to fail
+**   ./tiles own      each sprite by its own past only, as 0.2.22 did: has to fail
+**   ./tiles places   without the part of the picture shown, as the first build of
+**                    0.2.23 did: has to fail, the ground stays behind
 */
 
 #include "motion.h"
@@ -32,16 +36,19 @@ static const int TILE = 32, W = 512, H = 384, MAP = 90, LAYERS = 3;
 struct Sprite
 {
 	Motion::Body body;
+	Motion::Scroll scroll;
 	Motion::Point alone;
 	const void *picture = 0;
-	int tile = 0, x = 0, y = 0;
+	/* The part of the picture shown: a tile of the tileset, or the screen's
+	 * part of the ground */
+	int tile = 0, x = 0, y = 0, srcX = 0, srcY = 0, w = TILE, h = TILE;
 	bool visible = false;
 };
 
 static int tilesAt[MAP][MAP][LAYERS];
 static char tileset, ground[2], hero, person;
 static const void *viewport = &tileset;
-static bool own;
+static bool own, places;
 
 static void place(Sprite &s, const void *picture, int tile, int x, int y)
 {
@@ -49,6 +56,8 @@ static void place(Sprite &s, const void *picture, int tile, int x, int y)
 	s.tile = tile;
 	s.x = x;
 	s.y = y;
+	s.srcX = tile % 8 * TILE;
+	s.srcY = tile / 8 * TILE;
 	s.visible = true;
 }
 
@@ -62,8 +71,9 @@ static void prepare(Sprite &s)
 		s.alone.set(s.x, s.y);
 		return;
 	}
-	const Motion::Crowd::What what = { viewport, s.picture, s.tile % 8 * TILE, s.tile / 8 * TILE, TILE, TILE };
+	const Motion::Crowd::What what = { viewport, s.picture, s.srcX, s.srcY, s.w, s.h };
 	s.body.set(s.x, s.y, what);
+	s.scroll.set(s.srcX, s.srcY, s.w, s.h, s.picture, viewport);
 }
 
 static void offset(const Sprite &s, int &x, int &y)
@@ -74,12 +84,22 @@ static void offset(const Sprite &s, int &x, int &y)
 		y = s.alone.offY();
 	}
 	else
+	{
+		/* Its place, and what it shows of its picture */
+		int sx, sy;
 		s.body.offset(viewport, x, y);
+		if (places)
+			return;
+		s.scroll.offset(viewport, sx, sy);
+		x += sx;
+		y += sy;
+	}
 }
 
 int main(int argc, char **argv)
 {
 	own = argc > 1 && !strcmp(argv[1], "own");
+	places = argc > 1 && !strcmp(argv[1], "places");
 	Motion::active = true;
 	srand(7);
 
@@ -108,13 +128,18 @@ int main(int argc, char **argv)
 			ox += dx;
 			oy += dy;
 
-			/* The ground: a picture larger than the screen, drawn anew a tile
-			 * further on when the screen gets to its edge */
+			/* The ground: a picture larger than the screen, of which the sprite
+			 * shows the screen's part without moving (@layer0clip); drawn anew
+			 * a tile further on when the screen gets to its edge */
 			if (ox - groundX < TILE) { groundX -= TILE; picture ^= 1; }
 			if (oy - groundY < TILE) { groundY -= TILE; picture ^= 1; }
 			if (ox - groundX + W > W + 320 - TILE) { groundX += TILE; picture ^= 1; }
 			if (oy - groundY + H > H + 320 - TILE) { groundY += TILE; picture ^= 1; }
-			place(groundSprite, &ground[picture], 0, groundX - ox, groundY - oy);
+			place(groundSprite, &ground[picture], 0, 0, 0);
+			groundSprite.srcX = ox - groundX;
+			groundSprite.srcY = oy - groundY;
+			groundSprite.w = W;
+			groundSprite.h = H;
 
 			/* CustomTilemap#refresh */
 			size_t count = 0;
@@ -134,7 +159,14 @@ int main(int argc, char **argv)
 			/* The player in the middle; people standing on the map */
 			place(heroSprite, &hero, 0, W / 2, H / 2);
 			for (int i = 0; i < 3; ++i)
+			{
 				place(people[i], &person, i, (25 + 9 * i) * TILE - ox, (24 + 7 * i) * TILE - oy);
+				/* Their animation: another part of their sheet every few frames */
+				people[i].srcX = (int) (Motion::frame / 6 % 4) * TILE;
+				people[i].srcY = (int) (Motion::frame / 50 % 4) * TILE;
+			}
+			/* The player's too, and he is always in the middle */
+			heroSprite.srcX = (int) (Motion::frame / 4 % 4) * TILE;
 
 			for (Sprite &s : tiles) prepare(s);
 			prepare(groundSprite);
@@ -175,6 +207,6 @@ int main(int argc, char **argv)
 	}
 
 	printf("%s: %d pictures in between, %d with something out of place (%d sprites at most)\n",
-	       own ? "own past only" : "with the crowd", shown, wrong, worst);
+	       own ? "own past only" : places ? "places only" : "places and what is shown", shown, wrong, worst);
 	return wrong ? 1 : 0;
 }
