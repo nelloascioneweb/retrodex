@@ -10412,6 +10412,10 @@ module RetrodexEssentialsFixes
 		RetrodexCircle.fix(src)
 	end
 
+	def self.fix_comment_list(src)
+		RetrodexQuietEvents.fix(src)
+	end
+
 	def self.fix_battle_waiter(src)
 		RetrodexSteadyWaiter.fix(src)
 	end
@@ -10439,6 +10443,7 @@ module RetrodexEssentialsFixes
 		[:fix_battle_pictures, 'battle pictures copied once for each step'],
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_circle, 'circles drawn in one go'],
+		[:fix_comment_list, 'event comments read without copying the list'],
 		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
@@ -12131,6 +12136,100 @@ module RetrodexFarSprites
 	end
 end
 # <<< retrodex-far-sprites
+# >>> retrodex-quiet-events (tested by modules/retrodex-engine/test/retrodex_quiet_events_test.rb)
+# Klein's overworld shadows and Essentials' reflections on water are updated on
+# every frame for every event of the map, also for the ones far off the screen
+# that the game itself no longer moves on the screen: on Sevii's routes (97
+# events) about a hundred of each a frame, with a copy of the event's whole list
+# of commands each time to look for a "NoShadow" comment (report 222, a slow
+# phone at 26 pictures a second while walking). A shadow or a reflection of an
+# event far off the screen now waits where nobody sees it, as the event's own
+# picture does (retrodex-far-sprites), and the comment is looked for without
+# copying the list.
+module RetrodexQuietEvents
+	# Pixels around the screen besides the size of the picture: as for the
+	# characters' own pictures.
+	MARGIN = 128
+
+	module Follow
+		def update(*args)
+			# Once more after it has left, so that it waits where nobody sees it.
+			far = RetrodexQuietEvents.far?(@rsprite, @event)
+			return if far && @retrodex_far
+			@retrodex_far = far
+			super
+		end
+	end
+
+	def self.far?(sprite, char)
+		return false if @off || !char.is_a?(Game_Event) || sprite.nil? || sprite.disposed?
+		# Events that the game moves and draws wherever they are.
+		return false if char.trigger == 3 || char.trigger == 4 || char.instance_variable_get(:@always_on_top)
+		return false if char.animation_id != 0
+		view = sprite.viewport
+		rect = sprite.src_rect
+		x = char.screen_x - (view ? view.ox : 0)
+		w = rect.width * sprite.zoom_x + MARGIN
+		return true if x < -w || x > Graphics.width + w
+		y = char.screen_y - (view ? view.oy : 0)
+		y < -MARGIN || y > Graphics.height + rect.height * sprite.zoom_y + MARGIN
+	rescue StandardError => e
+		# A game made differently: as it was, from now on.
+		@off = true
+		System.puts("[Retrodex] far shadows updated too: #{e.class}: #{e.message.to_s[0, 160]}") rescue nil
+		false
+	end
+
+	# The classes are told by their shape: the picture they follow and its event.
+	def self.follower?(klass)
+		klass.method_defined?(:update) && klass.private_method_defined?(:initialize) &&
+			klass.instance_method(:initialize).parameters[0, 2].map { |p| p[1] } == %i[sprite event]
+	end
+
+	def self.install
+		@installed = true
+		return unless defined?(Game_Event) && Game_Event.method_defined?(:screen_x)
+		%i[ShadowSprite ReflectedSprite].each do |name|
+			next unless Object.const_defined?(name)
+			klass = Object.const_get(name)
+			next unless klass.is_a?(Class) && follower?(klass) && !klass.ancestors.include?(Follow)
+			klass.prepend(Follow)
+		end
+	end
+
+	def self.frame
+		return if @installed || !defined?(Scene_Map)
+		install if $scene.is_a?(Scene_Map)
+	rescue StandardError
+		@installed = true
+	end
+
+	# Essentials' pbEventCommentInput copied the event's list (`list = *...`)
+	# on each call, many times a frame. The same list, not a copy: the same answers.
+	COMMENT = /(^def pbEventCommentInput\(\*args\)\r?\n(?:[ \t]*parameters = \[\][ \t]*\r?\n)?[ \t]*)list = \*args\[0\]\.list(?=[ \t]*(?:#[^\n]*)?\r?$)/
+
+	def self.list(owner)
+		list = owner.list
+		list.is_a?(Array) ? list : [*list]
+	end
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || !src.include?('def pbEventCommentInput(*args)')
+		out = src.sub(COMMENT) { "#{$1}list = RetrodexQuietEvents.list(args[0])" }
+		out == src ? nil : out
+	end
+
+	def self.run
+		class << Graphics
+			alias_method :retrodex_update_before_quiet_events, :update
+			def update(*args)
+				RetrodexQuietEvents.frame
+				retrodex_update_before_quiet_events(*args)
+			end
+		end
+	end
+end
+# <<< retrodex-quiet-events
 
 # >>> retrodex-offline (tested by modules/retrodex-engine/test/retrodex_offline_test.rb)
 # Without a network the engine's HTTPLite raises MKXPError, which is not a
@@ -12281,6 +12380,7 @@ RetrodexEssentialsFixes.run
 RetrodexSpeed.run
 RetrodexKeysPage.run
 RetrodexFarSprites.run
+RetrodexQuietEvents.run
 RetrodexSpeedLog.run
 RetrodexStalls.run
 RetrodexOffline.run
