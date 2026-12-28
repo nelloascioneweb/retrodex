@@ -10,7 +10,6 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URL
 
 /** FileProvider of its own, so it never clashes with other libraries' providers. */
@@ -65,34 +64,7 @@ object AppUpdater {
     dir.mkdirs()
     dir.listFiles()?.forEach { it.delete() }
     val part = File(dir, "$FILE_NAME.part")
-    val conn = URL(url).openConnection() as HttpURLConnection
-    conn.connectTimeout = 15000
-    conn.readTimeout = 30000
-    conn.setRequestProperty("User-Agent", "Retrodex")
-    try {
-      if (conn.responseCode !in 200..299) throw IOException("HTTP ${conn.responseCode}")
-      val total = conn.contentLengthLong.takeIf { it > 0 } ?: expectedSize
-      conn.inputStream.use { input ->
-        part.outputStream().use { out ->
-          val buffer = ByteArray(256 * 1024)
-          var done = 0L
-          var lastReport = 0L
-          while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            out.write(buffer, 0, n)
-            done += n
-            if (done - lastReport >= 512 * 1024) {
-              lastReport = done
-              onProgress(done, total)
-            }
-          }
-          onProgress(done, total)
-        }
-      }
-    } finally {
-      conn.disconnect()
-    }
+    ResumingDownload.fetch(URL(url), part, expectedSize, onProgress = onProgress)
     val apk = File(dir, FILE_NAME)
     if (!part.renameTo(apk)) throw IOException("Cannot save the update")
     @Suppress("DEPRECATION")
