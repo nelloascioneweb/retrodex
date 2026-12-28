@@ -3,9 +3,11 @@ package io.github.nelloascioneweb.retrodex.engine;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -291,6 +293,9 @@ public final class CloudSaves {
             Files.move(m[0].toPath(), m[1].toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             m[1].setLastModified(now);
         }
+        Set<File> folders = new LinkedHashSet<>();
+        for (File[] m : moves) folders.add(m[1].getParentFile());
+        for (File folder : folders) keepNames(folder);
         if (!handheld) {
             List<File> written = new ArrayList<>();
             for (File[] m : moves) written.add(m[1]);
@@ -407,6 +412,19 @@ public final class CloudSaves {
         } catch (IOException e) {
             part.delete();
             throw e;
+        }
+        keepNames(to.getAbsoluteFile().getParentFile());
+    }
+
+    /**
+     * A phone that dies right after a rename can come back with the old file
+     * under that name, or none: the folder has to reach the storage as well.
+     */
+    private static void keepNames(File folder) {
+        try (FileChannel dir = FileChannel.open(folder.toPath(), StandardOpenOption.READ)) {
+            dir.force(true);
+        } catch (IOException e) {
+            // Not every storage can: the file is in its place all the same.
         }
     }
 
