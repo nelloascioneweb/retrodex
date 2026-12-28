@@ -47,6 +47,7 @@
 
 #include "../../modules/retrodex-engine/ios/RetrodexCheats.h"
 #include "../../modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
+#include "../../modules/retrodex-engine/ios/RetrodexFilter.h"
 #include "../../modules/retrodex-engine/ios/RetrodexRomPatch.h"
 #include "../../modules/retrodex-engine/ios/libretro.h"
 #include "ui.h"
@@ -838,6 +839,16 @@ static const char *t(const char *key) {
       {"cheatsWarn3", {"I codici del gioco originale possono non andare su una hack.", "Codes for the original game may not work on a hack.", "Los códigos del juego original pueden no funcionar en un hack.", "Les codes du jeu original peuvent ne pas marcher sur un hack."}},
       {"cheatsWarnGo", {"Fai la copia e accendi", "Make the copy and turn it on", "Hacer la copia y activarlo", "Faire la copie et l’activer"}},
       {"cheatError", {"Cheat non cambiato: disco pieno?", "Cheat not changed: is the disk full?", "Truco sin cambiar: ¿disco lleno?", "Cheat non modifié : disque plein ?"}},
+      // The same words as in the Settings (settings.filter…).
+      {"filter", {"Filtro", "Filter", "Filtro", "Filtre"}},
+      {"filter-none", {"Nessuno", "None", "Ninguno", "Aucun"}},
+      {"filter-smooth", {"Morbido (xBRZ)", "Smooth (xBRZ)", "Suave (xBRZ)", "Doux (xBRZ)"}},
+      {"filter-lcd", {"LCD", "LCD", "LCD", "LCD"}},
+      {"filter-crt", {"CRT", "CRT", "CRT", "CRT"}},
+      {"note-none", {"L’immagine del gioco, così com’è", "The game’s picture, just as it is", "La imagen del juego, tal como es", "L’image du jeu, telle quelle"}},
+      {"note-smooth", {"Arrotonda le scalette, come un disegno", "Rounds the jagged edges, like a drawing", "Redondea los bordes, como un dibujo", "Arrondit les contours, comme un dessin"}},
+      {"note-lcd", {"La griglia di una console portatile", "The grid of a handheld console", "La rejilla de una consola portátil", "La grille d’une console portable"}},
+      {"note-crt", {"Le righe di una vecchia TV", "The lines of an old TV", "Las líneas de una tele antigua", "Les lignes d’une vieille télé"}},
       {"cancel", {"Annulla", "Cancel", "Cancelar", "Annuler"}},
       {"restart", {"Riavvia il gioco", "Restart the game", "Reiniciar el juego", "Redémarrer le jeu"}},
       {"restartTitle", {"Riavviare il gioco?", "Restart the game?", "¿Reiniciar el juego?", "Redémarrer le jeu ?"}},
@@ -914,7 +925,7 @@ class Window {
   void finish(const std::atomic<bool> &done);
 
  private:
-  enum class Page { None, Main, Keys, Save, Load, Replace, Restart, Cheats, CheatsWarn };
+  enum class Page { None, Main, Keys, Save, Load, Replace, Restart, Cheats, CheatsWarn, Filter };
   /** The keys over the game, which goes on: what each does, or only which button it is. */
   enum class Panel { None, Full, Small };
   struct Key {
@@ -938,6 +949,19 @@ class Window {
   int frameW = 0, frameH = 0, sharpW = 0, sharpH = 0;
   int w = 0, h = 0;
   SDL_Rect game = {0, 0, 0, 0};
+  retrodex::Filter filter = retrodex::Filter::None;
+  /** With a filter each screen of the game is worked out on its own, at the console's size. */
+  struct Part {
+    SDL_Rect from; // in the emulator's picture
+    int step;      // how many times bigger the emulator already made it
+    SDL_Rect at = {0, 0, 0, 0};
+    retrodex::FilteredPicture picture;
+    std::vector<uint32_t> pixels;
+    SDL_Texture *texture = nullptr;
+    int w = 0, h = 0;
+  };
+  std::vector<Part> parts;
+  bool partsOld = true;
   SDL_GameController *pad = nullptr;
   Ui ui;
   bool quit = false, swapped = false;
@@ -984,6 +1008,10 @@ class Window {
   void fullscreen();
   void changeSpeed();
   void turnCheat(int index);
+  void pickFilter(retrodex::Filter f);
+  void placeParts();
+  void drawParts();
+  string filterTitle() const { return string(t("filter")) + ": " + t((string("filter-") + retrodex::filterName(filter)).c_str()); }
   string cheatsTitle() const { return cheats.on() ? t("cheats", cheats.on()) : string(t("cheatsNo")); }
   void report();
   void say(const string &text, Uint32 ms = 2500) {
@@ -1009,6 +1037,8 @@ class Window {
   bool shot(const string &file);
   void runScript();
   string settings() const { return gData + "/window.txt"; }
+  /** The app's Settings write it too (desktop/src/engine.ts). */
+  string filterFile() const { return gData + "/filter.txt"; }
 };
 
 bool Window::askAgain() {
@@ -1034,6 +1064,7 @@ bool Window::open(bool resumed) {
   int scale = std::max(1, std::min(room.w * 85 / 100 / (int)gFrameW, room.h * 90 / 100 / (int)gFrameH));
   int ww = gFrameW * scale, wh = gFrameH * scale, full = 0;
   std::vector<uint8_t> saved;
+  if (readFile(filterFile(), saved)) filter = retrodex::filterNamed(string(saved.begin(), saved.end()));
   if (readFile(settings(), saved)) {
     saved.push_back(0);
     int a = 0, b = 0;
@@ -1130,6 +1161,7 @@ void Window::place() {
     }
     SDL_UpdateTexture(frame, nullptr, gFrame.data(), frameW * 4);
     gFrameNew = false;
+    partsOld = true;
   }
   if (!frameW) return;
   double scale = std::min((double)w / frameW, (double)h / frameH);
@@ -1137,12 +1169,80 @@ void Window::place() {
   game.h = (int)(frameH * scale + 0.5);
   game.x = (w - game.w) / 2;
   game.y = (h - game.h) / 2;
+  if (filter != retrodex::Filter::None) placeParts();
+}
+
+/** The screens in the emulator's picture, and where they go. The caller holds gVideoLock. */
+void Window::placeParts() {
+  std::vector<std::pair<SDL_Rect, int>> want;
+  if (ds() && frameW == 256 && frameH == 384) want = {{{0, 0, 256, 192}, 1}, {{0, 192, 256, 192}, 1}};
+  // The big screen is three times the small one, which has its column at the left.
+  else if (ds() && frameW == 1024 && frameH == 576) want = {{{0, 0, 256, 576}, 1}, {{256, 0, 768, 576}, 3}};
+  else want = {{{0, 0, frameW, frameH}, 1}};
+  bool same = want.size() == parts.size();
+  for (size_t i = 0; same && i < want.size(); i++) same = SDL_RectEquals(&want[i].first, &parts[i].from);
+  if (!same) {
+    for (Part &p : parts)
+      if (p.texture) SDL_DestroyTexture(p.texture);
+    parts.clear();
+    for (auto &[from, step] : want) {
+      parts.emplace_back();
+      parts.back().from = from;
+      parts.back().step = step;
+    }
+  }
+  auto across = [&](int x) { return game.x + (int)((double)x * game.w / frameW + 0.5); };
+  auto down = [&](int y) { return game.y + (int)((double)y * game.h / frameH + 0.5); };
+  for (Part &p : parts) {
+    const SDL_Rect at = {across(p.from.x), down(p.from.y), across(p.from.x + p.from.w) - across(p.from.x), down(p.from.y + p.from.h) - down(p.from.y)};
+    if (!SDL_RectEquals(&at, &p.at)) partsOld = true;
+    p.at = at;
+  }
+  if (!partsOld) return;
+  partsOld = false;
+  if (gFrame.size() < (size_t)frameW * frameH || (int)gFrameW != frameW || (int)gFrameH != frameH) return;
+  for (Part &p : parts) {
+    const int pw = p.from.w / p.step, ph = p.from.h / p.step;
+    const int k = retrodex::filterScale(filter, pw, p.at.w, 6);
+    if (!p.picture.take(filter, gFrame.data() + (size_t)p.from.y * frameW + p.from.x, pw, ph, frameW, p.step, k)) continue;
+    const int tw = p.picture.width(), th = p.picture.height(), from = p.picture.from(), rows = p.picture.to() - from;
+    p.pixels.resize((size_t)tw * th);
+    p.picture.draw(p.pixels.data(), from, from + rows);
+    if (!p.texture || p.w != tw || p.h != th) {
+      if (p.texture) SDL_DestroyTexture(p.texture);
+      p.texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STATIC, p.w = tw, p.h = th);
+      SDL_SetTextureScaleMode(p.texture, SDL_ScaleModeLinear);
+      SDL_SetTextureBlendMode(p.texture, SDL_BLENDMODE_NONE);
+    }
+    const SDL_Rect changed = {0, from * k, tw, rows * k};
+    SDL_UpdateTexture(p.texture, &changed, p.pixels.data() + (size_t)from * k * tw, tw * 4);
+  }
+}
+
+void Window::drawParts() {
+  SDL_RenderClear(renderer);
+  for (Part &p : parts)
+    if (p.texture) SDL_RenderCopy(renderer, p.texture, nullptr, &p.at);
+}
+
+/** Seen at once behind the page, which stays. */
+void Window::pickFilter(retrodex::Filter f) {
+  filter = f;
+  partsOld = true;
+  const string name = retrodex::filterName(f);
+  writeFile(filterFile(), name.data(), name.size());
+  ::say("filter %s", name.c_str());
+  const int at = chosen;
+  show(Page::Filter);
+  chosen = at;
 }
 
 void Window::draw() {
   if (gWarnNotSaved.exchange(false)) say(t("notWritten"), 10000);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-  if (frame && game.w) {
+  if (frame && game.w && filter != retrodex::Filter::None) {
+    drawParts();
+  } else if (frame && game.w) {
     // Square pixels of the same size at any window size: first enlarged a
     // whole number of times, then brought to the right size softly.
     int k = std::max(1, (game.w + frameW - 1) / frameW);
@@ -1235,6 +1335,7 @@ void Window::show(Page p) {
       }});
       cheats = readCheats();
       items.push_back({cheatsTitle(), [this] { show(Page::Cheats); }});
+      items.push_back({filterTitle(), [this] { show(Page::Filter); }});
       if (ds() && layout != "top-bottom")
         items.push_back({t("swap"), [this] {
           swapped = !swapped;
@@ -1279,6 +1380,17 @@ void Window::show(Page p) {
       }
       items.push_back({t("cancel"), cancel});
       while (!items[chosen].on) chosen++;
+      break;
+    case Page::Filter:
+      for (retrodex::Filter f : {retrodex::Filter::None, retrodex::Filter::Smooth, retrodex::Filter::LCD, retrodex::Filter::CRT}) {
+        Item it;
+        it.text = t((string("filter-") + retrodex::filterName(f)).c_str());
+        it.value = f == filter ? t("cheatOn") : " ";
+        it.action = [this, f] { pickFilter(f); };
+        if (f == filter) chosen = (int)items.size();
+        items.push_back(it);
+      }
+      items.push_back({t("back"), cancel});
       break;
     case Page::Restart:
       items.push_back({t("restart"), [this] {
@@ -1375,7 +1487,7 @@ void Window::report() {
                 ",\"layout\":" + jsonText(ds() ? layout : "single") + ",\"screens_swapped\":" + (swapped ? "true" : "false") +
                 ",\"fullscreen\":" + (full ? "true" : "false") + ",\"window\":" + jsonText(std::to_string(ww) + "x" + std::to_string(wh)) +
                 ",\"renderer\":" + jsonText(info.name ? info.name : "") + ",\"video_driver\":" + jsonText(SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "") +
-                ",\"fps\":" + std::to_string((double)gFps) + ",\"speed\":" + std::to_string((int)gSpeed) + ",\"cheats_on\":" + std::to_string(cheats.on()) + "}";
+                ",\"fps\":" + std::to_string((double)gFps) + ",\"speed\":" + std::to_string((int)gSpeed) + ",\"cheats_on\":" + std::to_string(cheats.on()) + ",\"filter\":" + jsonText(retrodex::filterName(filter)) + "}";
   puts(line.c_str());
   fflush(stdout);
 }
@@ -1503,7 +1615,8 @@ void Window::drawPanel() {
 }
 
 void Window::drawMenu() {
-  SDL_SetRenderDrawColor(renderer, 7, 5, 26, 190);
+  // The page of the filters lets the game be seen: it is there to choose how it looks.
+  SDL_SetRenderDrawColor(renderer, 7, 5, 26, page == Page::Filter ? 0 : 190);
   SDL_RenderFillRect(renderer, nullptr);
   const int u = ui.unit(h, w);
   const bool cards = page == Page::Save || page == Page::Load;
@@ -1513,6 +1626,7 @@ void Window::drawMenu() {
                        : page == Page::Keys    ? string(t("keys"))
                        : page == Page::Restart ? string(t("restartTitle"))
                        : page == Page::Cheats  ? cheatsTitle()
+                       : page == Page::Filter  ? string(t("filter"))
                        : page == Page::CheatsWarn ? string(t("cheatsWarnTitle"))
                                                : gTitle;
   // Closer together when the window is low: the main menu is long.
@@ -1540,6 +1654,11 @@ void Window::drawMenu() {
   if (page == Page::Restart) notes = {t("restartBody"), t("restartBody2")};
   if (page == Page::Cheats) notes = cheats.list.empty() ? std::vector<string>{t("cheatsNone1"), t("cheatsNone2")} : std::vector<string>{t("cheatsNote")};
   if (page == Page::CheatsWarn) notes = {t("cheatsWarn1"), t("cheatsWarn2"), t("cheatsWarn3")};
+  if (page == Page::Filter) {
+    // Of the one under the cursor; on "Back", of the one in use.
+    static const char *const NAMES[] = {"none", "smooth", "lcd", "crt"};
+    notes = {t((string("note-") + (chosen < 4 ? NAMES[chosen] : retrodex::filterName(filter))).c_str())};
+  }
   const int noteH = notes.empty() ? 0 : u + (int)notes.size() * u * 3 / 2;
   // Closer together when the window is low: the DS has many.
   const int row = keys.empty() ? 0 : std::min(u * 2, (h - u * 9) / (int)keys.size());
@@ -1551,7 +1670,7 @@ void Window::drawMenu() {
   if (page == Page::Cheats) shown = std::max(1, std::min(shown, (h - bh) / (line + gap / 2)));
   firstShown = std::max(chosen - shown + 1, std::min(firstShown, std::min(chosen, (int)items.size() - shown)));
   bh += cards ? cardRows * (cardH + gap) + line : shown * (line + gap / 2);
-  SDL_Rect box = {(w - bw) / 2, std::max(0, (h - bh) / 2), bw, bh};
+  SDL_Rect box = {(w - bw) / 2, std::max(0, page == Page::Filter ? h - bh - u : (h - bh) / 2), bw, bh};
   ui.panel(box, 0x1B1340, 0x5B3FD9);
   ui.text(title, w / 2, box.y + u * 2, u * 5 / 4, 0xFFFFFF, Ui::Center, bw - u * 2);
   int y = box.y + u * 4;
