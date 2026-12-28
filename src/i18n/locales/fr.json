@@ -232,6 +232,20 @@
     "gamesSideways": "Horizontal",
     "gamesUpright": "Vertical",
     "gamesScreenBody": "Comment tu tiens le téléphone pendant que tu joues. En vertical, l'image est en haut et les boutons en dessous, et tu peux les déplacer ci-dessous ou depuis le menu du jeu. Les jeux DS tournent toujours avec le téléphone.",
+    "filter": "Filtre graphique",
+    "filterBody": "Pour tous les jeux GBA et DS ; il se change aussi depuis le menu du jeu. Seule l'image change : le jeu et tes sauvegardes restent les mêmes. Si un jeu ralentit, choisis Aucun.",
+    "filters": {
+      "none": "Aucun",
+      "noneNote": "L'image du jeu, telle quelle",
+      "sharp": "Pixels nets",
+      "sharpNote": "Les points d'origine, aux bords propres",
+      "smooth": "Doux (xBRZ)",
+      "smoothNote": "Arrondit les contours, comme un dessin",
+      "lcd": "LCD",
+      "lcdNote": "La grille d'une console portable",
+      "crt": "CRT",
+      "crtNote": "Les lignes d'une vieille télé"
+    },
     "padSetup": "Position des boutons et de l'écran",
     "padSetupKind": {
       "rpg": "Jeux RPG",

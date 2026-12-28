@@ -167,6 +167,28 @@ play cheats-ds nds RetrodexDS.nds "size 512 768;wait 240;shot $work/cheats-ds-on
 [ "$(corner cheats-ds-off)" = "off off off" ] || fail "the DS cheat does not turn off: $(corner cheats-ds-off)"
 rm "$list"
 
+# The picture filters: none until chosen, seen at once behind the menu, kept for the next game
+# (the app's Settings read and write the same file), and with none the picture is the one of before.
+menu="key Escape;wait 5;key Down;key Down;key Down;key Down;key Down;key Return;wait 5"
+[ ! -e "$work/data/filter.txt" ] || fail "a filter nobody chose"
+play filter-0 gba hello.gba "wait 60;quit"
+play filter-1 gba hello.gba "size 960 640;wait 60;shot $work/filter-none.png;$menu;shot $work/filter-menu.png;key Down;key Return;wait 5;shot $work/filter-smooth-menu.png;key Down;key Return;wait 5;key Escape;key Escape;wait 20;shot $work/filter-lcd.png;quit"
+[ "$(cat "$work/data/filter.txt")" = lcd ] || fail "the filter is not kept"
+different filter-menu filter-smooth-menu filter-none
+play filter-2 gba hello.gba "size 960 640;wait 60;shot $work/filter-again.png;quit"
+grep -q "filter lcd" "$work/filter-2.log" || fail "the filter is not there at the next start"
+different filter-none filter-again
+for f in smooth crt; do
+  echo $f >"$work/data/filter.txt"
+  play filter-$f gba hello.gba "size 960 640;wait 60;shot $work/filter-$f.png;quit"
+  play filter-ds-$f nds RetrodexDS.nds "size 512 768;wait 240;shot $work/filter-ds-$f.png;size 1100 620;wait 60;shot $work/filter-ds-wide-$f.png;quit"
+done
+different filter-none filter-smooth filter-crt filter-lcd
+echo nonsense >"$work/data/filter.txt"
+play filter-off gba hello.gba "size 960 640;wait 60;shot $work/filter-off.png;quit"
+cmp "$work/filter-none.png" "$work/filter-off.png" || fail "without a filter the picture is not the one of before"
+rm "$work/data/filter.txt"
+
 # "Report a problem" in the menu: one line for the app, with the console and the ROM's name.
 play report gba hello.gba "wait 60;key Escape;wait 5;key Up;key Up;key Return;wait 10;shot $work/report.png;quit"
 grep -q '^\[Retrodex\] report {"console":"gba","title":"[^"]*","rom_name":"hello.gba"' "$work/report.log" || fail "Report a problem does not tell the app"

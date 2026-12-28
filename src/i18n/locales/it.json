@@ -229,6 +229,20 @@
     "gamesSideways": "Orizzontale",
     "gamesUpright": "Verticale",
     "gamesScreenBody": "Come tieni il telefono mentre giochi. In verticale l'immagine sta in alto e i tasti sotto, e puoi spostarli da qui sotto o dal menu del gioco. I giochi DS girano sempre insieme al telefono.",
+    "filter": "Filtro grafico",
+    "filterBody": "Vale per tutti i giochi GBA e DS, e si cambia anche dal menu del gioco. Cambia solo l'immagine: gioco e salvataggi restano uguali. Se un gioco rallenta, scegli Nessuno.",
+    "filters": {
+      "none": "Nessuno",
+      "noneNote": "L'immagine del gioco, così com'è",
+      "sharp": "Pixel netti",
+      "sharpNote": "I puntini originali, con i bordi puliti",
+      "smooth": "Morbido (xBRZ)",
+      "smoothNote": "Arrotonda le scalette, come un disegno",
+      "lcd": "LCD",
+      "lcdNote": "La griglia di una console portatile",
+      "crt": "CRT",
+      "crtNote": "Le righe di una vecchia TV"
+    },
     "padSetup": "Posizione tasti e schermo",
     "padSetupKind": {
       "rpg": "Giochi RPG",

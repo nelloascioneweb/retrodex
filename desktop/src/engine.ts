@@ -130,6 +130,8 @@ function withoutSettings(file: string): void {
   }
 }
 
+/** The names in modules/retrodex-engine/ios/RetrodexFilter.h. */
+const FILTERS = ['none', 'smooth', 'lcd', 'crt'];
 /** The player's cheats, in the game's folder: engine/handheld reads it too. */
 const CHEATS_FILE = 'cheats.txt';
 const ART = ['custom', 'hero', 'grid'] as const;
@@ -1051,7 +1053,7 @@ export class Engine {
     }
     const system = this.system(game);
     if (system) {
-      const own = join(this.paths.data, 'handheld');
+      const own = this.handheldData();
       mkdirSync(own, { recursive: true });
       const title = String(this.meta(game).title || basename(game));
       const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '' };
@@ -1153,6 +1155,32 @@ export class Engine {
     };
     this.running = { path: game };
     start(program, keep, end);
+  }
+
+  // ---------- the picture filter of GBA and DS games ----------
+
+  /** Where engine/handheld keeps its settings, the filter among them: its menu changes it too. */
+  private handheldData(): string {
+    return join(this.paths.data, 'handheld');
+  }
+
+  listFilters(): string[] {
+    return FILTERS;
+  }
+
+  getFilter(): string {
+    try {
+      const name = readFileSync(join(this.handheldData(), 'filter.txt'), 'utf8').trim();
+      return FILTERS.includes(name) ? name : 'none';
+    } catch {
+      return 'none'; // never chosen
+    }
+  }
+
+  setFilter(name: string): void {
+    if (!FILTERS.includes(name)) return;
+    mkdirSync(this.handheldData(), { recursive: true });
+    writeFileSync(join(this.handheldData(), 'filter.txt'), name);
   }
 
   /** "Players online": here the app's page stays open during a game and does the counting. */

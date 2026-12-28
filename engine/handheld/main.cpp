@@ -1064,7 +1064,8 @@ bool Window::open(bool resumed) {
   int scale = std::max(1, std::min(room.w * 85 / 100 / (int)gFrameW, room.h * 90 / 100 / (int)gFrameH));
   int ww = gFrameW * scale, wh = gFrameH * scale, full = 0;
   std::vector<uint8_t> saved;
-  if (readFile(filterFile(), saved)) filter = retrodex::filterNamed(string(saved.begin(), saved.end()));
+  if (readFile(filterFile(), saved)) filter = retrodex::filterNamed(string(saved.begin(), std::find(saved.begin(), saved.end(), '\n')));
+  if (filter != retrodex::Filter::None) ::say("filter %s", retrodex::filterName(filter));
   if (readFile(settings(), saved)) {
     saved.push_back(0);
     int a = 0, b = 0;

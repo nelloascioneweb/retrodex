@@ -13,6 +13,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// True while a game is running.
 @property (class, readonly) BOOL isRunning;
 
+/// The picture filters there are, by name ("none" first), and the player's.
+@property (class, readonly) NSArray<NSString *> *filters;
+@property (class, copy) NSString *filter;
+
 /// Starts `rom` ("gba", "gb", "gbc" or "nds") full screen. `saveDir` holds
 /// the cartridge save (game.sav) and the save states. Returns NO (with a
 /// reason) when the game cannot start. `completion` runs when the player

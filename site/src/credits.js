@@ -40,6 +40,7 @@ export const COMPONENTS = [
       { name: 'melonDS', by: 'Arisotura, melonDS team', license: 'GPL-3.0+', url: 'https://melonds.kuribo64.net' },
       { name: 'melonDS DS', by: 'Jesse Talavera', license: 'GPL-3.0', url: 'https://github.com/JesseTG/melonds-ds' },
       { name: 'LibretroDroid', by: 'Filippo Scognamiglio', license: 'GPL-3.0', url: 'https://github.com/Swordfish90/LibretroDroid' },
+      { name: 'xBRZ', by: 'Zenju, Hyllian, DeSmuME team', license: 'GPL-3.0+', url: 'https://sourceforge.net/projects/xbrz' },
       { name: 'stb', by: 'Sean Barrett', license: 'MIT', url: 'https://github.com/nothings/stb' },
     ],
   },

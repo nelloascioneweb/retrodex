@@ -278,6 +278,25 @@ jobs:
           PY
             rm -f shots/emu-cheats-*.bmp
           fi
+          # The picture filters, from the page in the menu over the stopped game: each gives a bigger
+          # picture of the screen, none the game's own again. Then a second start, with the one left on.
+          for ROM in $(find "$GAMES/games" -name '*.gba' -o -name '*.nds'); do
+            GAME=$(basename "$(dirname "$ROM")"); L="shots/emu-filters-${ROM##*.}"
+            for RUN in page kept; do
+              xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+              [ $RUN = kept ] && xcrun simctl spawn "$DEVICE" defaults write io.github.nelloascioneweb.retrodex RetrodexPictureFilter smooth
+              SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME" SIMCTL_CHILD_RETRODEX_TEST_EMU_FILTERS=$([ $RUN = page ] && echo 3 || echo 0) \
+              SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=$([ $RUN = page ] && echo 32 || echo 12) SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
+                xcrun simctl launch --terminate-running-process --stdout="$PWD/$L-$RUN.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
+              for i in $(seq -w 1 $([ $RUN = page ] && echo 12 || echo 5)); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "$L-$RUN-$i.png" >/dev/null 2>&1 || true; done
+              cat "$L-$RUN.txt"
+            done
+            for F in smooth lcd crt; do grep -q "filter test: $F, picture [0-9]" "$L-page.txt" || { echo "::error::no $F filter"; exit 1; }; done
+            grep -qE "filter test: none, picture (240x160|256x192)" "$L-page.txt" || { echo "::error::the filter does not turn off"; exit 1; }
+            [ "$(sed -n 's/.*filter test: .* picture //p' "$L-page.txt" | sort -u | wc -l)" -ge 2 ] || { echo "::error::the filters change nothing"; exit 1; }
+            grep -q "filter smooth" "$L-kept.txt" && grep -q "retrodex-emu.*fps" "$L-kept.txt" || { echo "::error::the filter is not kept"; exit 1; }
+          done
+          xcrun simctl spawn "$DEVICE" defaults delete io.github.nelloascioneweb.retrodex RetrodexPictureFilter || true
           # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
           cp hb/slow-save.gba "$DATA/tmp/slow-save.gba"
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
