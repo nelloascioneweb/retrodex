@@ -14,6 +14,13 @@ module QA
 			$Trainer = PokeBattle_Trainer.new('QA', player)
 		end
 
+		# A message closes with A, or with B held for a moment: the one that says goodbye
+		# in a mart waited for ever.
+		if method_defined?(:drive)
+			alias_method :rejuv_drive, :drive
+			def drive(tag, seq, *rest, &blk); rejuv_drive(tag, tag == 'mart' ? seq + '.C.C' : seq, *rest, &blk); end
+		end
+
 		def rejuv_save; RTP.getSaveFileName('Game.rxdata'); end
 
 		def part_gsave
