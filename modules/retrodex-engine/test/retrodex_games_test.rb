@@ -1453,6 +1453,20 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # Rejuvenation's getItemName takes named values: they reach it as they are.
+  def test_item_name_with_named_values
+    Object.class_eval { def getItemName(item, article = nil, plural: false, color: false) [item, article, plural, color] end; private :getItemName }
+    RetrodexItemPairs.wrap_name
+    assert_equal [:POTION, :a, false, true], send(:getItemName, :POTION, :a, color: true)
+    assert_equal [:POTION, nil, true, false], send(:getItemName, [:POTION, 3], plural: true)
+    assert_equal [:POTION, nil, false, false], send(:getItemName, :POTION)
+  ensure
+    Object.class_eval do
+      remove_method :getItemName rescue nil
+      remove_method :retrodex_item_name rescue nil
+    end
+  end
+
   def test_xenoverse_select_sorts_bag
     code = "\t\t\tif Input.trigger?(Input::ALT) && @curPocket.length>1 && !@switching\r\n"
     out = RetrodexSource.apply(code, RetrodexXeno::BAG_SORT, "t")

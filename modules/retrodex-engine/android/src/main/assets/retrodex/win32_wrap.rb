@@ -10899,7 +10899,7 @@ end
 # takes a pair as its item.
 module RetrodexItemPairs
 	module Choose
-		def pbChooseItem(*args)
+		def pbChooseItem(*args, **more)
 			item = super
 			item.is_a?(Array) ? item[0] : item
 		end
@@ -10919,8 +10919,10 @@ module RetrodexItemPairs
 		@wrapping = true
 		Object.class_eval do
 			alias_method :retrodex_item_name, :getItemName
-			def getItemName(item, *rest)
-				retrodex_item_name(item.is_a?(Array) ? item[0] : item, *rest)
+			# Rejuvenation names some of its values (useunit:, plural:): without **more
+			# every item picked up stopped its event with an error.
+			def getItemName(item, *rest, **more)
+				retrodex_item_name(item.is_a?(Array) ? item[0] : item, *rest, **more)
 			end
 			private :getItemName, :retrodex_item_name
 		end
