@@ -16485,9 +16485,9 @@ module RetrodexFileChar
 	OWN = /\A(?:\.\/)?(?:Graphics|Audio)\//i
 
 	def self.missing?(file)
+		return false if File.exist?('Game.rgssad') || File.exist?('Game.rgss2a')
 		return true if file.empty? || file.end_with?('/')
 		return false unless OWN.match?(file)
-		return false if File.exist?('Game.rgssad') || File.exist?('Game.rgss2a')
 		!File.exist?(file) || File.directory?(file)
 	rescue StandardError
 		false

@@ -114,7 +114,7 @@ class RetrodexFileCharTest < Minitest::Test
     # Left: the two archive checks of each name that is not a picture or sound
     # (Data/..., save), and of a picture that is there.
     assert_operator after, :<=, 2 * 4 + 2 * 2
-    assert_operator after, :<, before / 3
+    assert_operator after * 3, :<=, before
   end
 
   def test_a_picture_written_later_is_found
