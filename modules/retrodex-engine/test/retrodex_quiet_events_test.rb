@@ -226,7 +226,7 @@ class RetrodexQuietEventsTest < Minitest::Test
       [["Trainer(4)", 0], ["Trainer(4)", 1], ["Trainer(4)", 2], ["Trainer(4)", 9], ["NoShadow", 0], ["NoShadow", 1], ["Nothing", 2]].each do |trigger, n|
         a = (old.pbEventCommentInput(page, n, trigger) rescue $!.class)
         b = (new.pbEventCommentInput(page, n, trigger) rescue $!.class)
-        assert_equal a, b, "#{page.list.inspect} #{trigger} #{n}"
+        assert_equal [a], [b], "#{page.list.inspect} #{trigger} #{n}" # nil is a valid answer
       end
     end
     assert_equal NoMethodError, (new.pbEventCommentInput(nil, 0, "NoShadow") rescue $!.class)
