@@ -37,6 +37,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_far_sprites_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_quiet_events_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_file_char_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_win32_kept_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_map_layer_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_darkness_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_perspective_test.rb
