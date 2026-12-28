@@ -8,6 +8,7 @@ import android.text.Spanned
 import android.text.style.RelativeSizeSpan
 import android.util.Log
 import android.view.Gravity
+import com.mkxpz.R
 import com.swordfish.libretrodroid.ShaderConfig
 import java.io.File
 import java.io.IOException
