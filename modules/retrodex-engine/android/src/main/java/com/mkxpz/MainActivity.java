@@ -231,8 +231,13 @@ public class MainActivity extends SDLActivity
 
         if (mLayout != null) {
             mGamepad.attachTo(this, mLayout);
-            if (mUpright)
+            if (mUpright) {
+                // Without a surface until its place is known: SDL makes its window
+                // on the first one, and a change of size in that moment was lost
+                // (the game drawn for the whole screen, and cut).
+                mSurface.setVisibility(View.INVISIBLE);
                 mLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.post(this::placePicture));
+            }
         }
 
         mMainHandler.post(mReadSpeed);
@@ -414,12 +419,16 @@ public class MainActivity extends SDLActivity
         DsScreens.Rect r = at.get(DsScreens.UPPER);
         RelativeLayout.LayoutParams now = (RelativeLayout.LayoutParams) mSurface.getLayoutParams();
         int w = (int) Math.round(r.w), h = (int) Math.round(r.h()), x = (int) Math.round(r.x), y = (int) Math.round(r.y);
-        if (now.width == w && now.height == h && now.leftMargin == x && now.topMargin == y)
-            return;
-        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(w, h);
-        lp.leftMargin = x;
-        lp.topMargin = y;
-        mSurface.setLayoutParams(lp);
+        if (now.width != w || now.height != h || now.leftMargin != x || now.topMargin != y) {
+            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(w, h);
+            lp.leftMargin = x;
+            lp.topMargin = y;
+            mSurface.setLayoutParams(lp);
+        }
+        if (mSurface.getVisibility() != View.VISIBLE) {
+            mSurface.setVisibility(View.VISIBLE);
+            mSurface.requestFocus();
+        }
     }
 
     /** What the game shows now, for the page where the player moves it. */
