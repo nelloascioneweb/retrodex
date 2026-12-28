@@ -9827,11 +9827,14 @@ end
 # for nil" in pbSetUpSystem, Uranium). The game's first language is used then;
 # the saved number stays, so the translation put back is found again.
 module RetrodexSavedLanguage
-	USE = /((?:\b\w+::)*\bLANGUAGES)\[\s*([$@]?\w+(?:\.\w+)*\.language)\s*\](?!\s*=[^=~>])/
+	USE = /((?:\b\w+::)*\bLANGUAGES)\[\s*([$@]?\w+(?:\.\w+|\[:\w+\])*\.language)\s*\](?!\s*=[^=~>])/
+	# GS Vitro's saves: the number is put in a variable first.
+	LOAD = /^([^#\n]*\b(?:pbLoadMessages|load_message_files)\b[^\n]*?)((?:\b\w+::)*\bLANGUAGES)\[\s*([a-z_]\w*)\s*\](?=\[1\])/
 
 	def self.fix(src)
 		return nil unless src.is_a?(String) && src.include?('LANGUAGES[')
 		out = src.gsub(USE) { "RetrodexSavedLanguage.entry(#{$1}, #{$2})" }
+		out = out.gsub(LOAD) { "#{$1}RetrodexSavedLanguage.entry(#{$2}, #{$3})" }
 		out == src ? nil : out
 	end
 
