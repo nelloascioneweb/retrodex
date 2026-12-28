@@ -1378,6 +1378,39 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # A sound asked for with an old name plays the file of today; the others stay.
+  def test_rejuv_sounds_with_an_old_name
+    file = Struct.new(:name, :volume)
+    base = Class.new { def se_play(se, x: 0) [se, x] end; def bgm_play(bgm, at = 0) [bgm, at] end }
+    base.prepend(RetrodexRejuv::Sounds)
+    old = file.new("Pok\u00e9mon Healing".b, 80)
+    now, x = base.new.se_play(old, x: 3)
+    assert_equal ['Pokemon Healing', 80, 3], [now.name, now.volume, x]
+    assert_equal "Pok\u00e9mon Healing".b, old.name
+    assert_equal ['PRSFX- Belch1', 0], base.new.se_play('PRSFX- Belch')
+    same = file.new('Invented', 1)
+    assert_same same, base.new.bgm_play(same, 2)[0]
+    assert_equal [nil, 0], base.new.bgm_play(nil)
+  end
+
+  # Its picture shows the A of a keyboard: on a phone A counts too, only there.
+  def test_rejuv_duel_on_the_map
+    mod = Module.new { class << self; attr_accessor :now; def press?(b) now == b end end }
+    mod.now = Input::C
+    mod.singleton_class.prepend(RetrodexRejuv::Buttons)
+    saved = [$game_switches, $RETRODEX_DESKTOP]
+    $RETRODEX_DESKTOP = nil
+    $game_switches = {}
+    refute mod.press?(Input::X)
+    $game_switches = { RetrodexRejuv::DUEL => true }
+    assert mod.press?(Input::X)
+    refute mod.press?(Input::A)
+    $RETRODEX_DESKTOP = true
+    refute mod.press?(Input::X)
+  ensure
+    $game_switches, $RETRODEX_DESKTOP = saved
+  end
+
   def test_rejuv_y_is_turbo_and_held_the_log
     frame = rejuv_keys
     assert_equal [false, false, nil], frame.call(0.0)

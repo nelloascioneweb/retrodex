@@ -5860,7 +5860,7 @@ module RetrodexRejuv
 			define_method(m) do |b, *rest, asked: true|
 				next false if b == NONE
 				RetrodexRejuv.asked if asked && b == Input::Z
-				super(b, *rest)
+				super(b, *rest) || (m == :press? && b == Input::X && RetrodexRejuv.duel? && super(Input::C, *rest))
 			end
 		end
 
@@ -5869,6 +5869,55 @@ module RetrodexRejuv
 			RetrodexRejuv.asked if asked && b == Input::Z
 			super(b, *rest)
 		end
+	end
+	# Sounds that the maps ask for with a name that no file has, while the game has
+	# that sound under a name of today: they were silent.
+	SOUNDS = {
+		'Bad Mood - Hunt Side B_1' => 'Bad Mood - Hunt Side B',
+		'Battle - Griselda ' => 'Battle - Griselda',
+		'Battle - Kneel_1' => 'Battle - Kneel',
+		'Battle - Xen Executives_1' => 'Battle - Xen Executives',
+		'Feeling - Happy' => 'Mood - Happy',
+		'Feeling - Legendary' => 'Mood - Legendary',
+		'Feeling - Rivalry' => 'Mood - Rivalry',
+		'Feeling - Technical' => 'Mood - Technical_1',
+		"Melia's Theme_2" => "Melia's Theme",
+		'Mood - Despair' => 'Feeling - Despair',
+		'Mood - Sadness' => 'Feeling - Sadness',
+		'Mood - Technical' => 'Mood - Technical_1',
+		"Amb - Night Pok\u00e9mon" => 'Amb - Night Pokemon',
+		"Pok\u00e9mon Healing" => 'Pokemon Healing',
+		'569_1Cry' => '569Cry_1',
+		'PRSFX- Power Up Punch2 (2)' => 'PRSFX- Power Up Punch2',
+		'PRSFX- Techno Blast' => 'PRSFX- Techno Blast 1',
+	}
+	%w[130 479 487 598].each { |n| SOUNDS["#{n}Cry_1"] = "#{n}Cry" }
+	%w[736 757 761].each { |n| SOUNDS[n] = "#{n}Cry" }
+	['After You', 'Barrage', 'Belch', 'Copycat', 'Leaf Tornado', 'Memento', 'Natural Gift', 'Precipice Blades'].each { |n| SOUNDS["PRSFX- #{n}"] = "PRSFX- #{n}1" }
+
+	def self.sound(what)
+		name = what.is_a?(String) ? what : (what.name if what.respond_to?(:name))
+		to = SOUNDS[name.dup.force_encoding('UTF-8')] if name.is_a?(String)
+		return what unless to
+		return to.dup if what.is_a?(String)
+		what = what.dup
+		what.name = to.dup
+		what
+	end
+
+	module Sounds
+		%i[bgm_play bgs_play me_play se_play].each do |m|
+			define_method(m) { |what, *rest, **more| super(RetrodexRejuv.sound(what), *rest, **more) }
+		end
+	end
+	GAME_SYSTEM = "\nGame_System.prepend(RetrodexRejuv::Sounds)\n"
+
+	# The duel on the map of the prologue shows an A for its last attack, which is
+	# the A of a keyboard (the game's X): on a phone that is SELECT, and the A of
+	# the phone does it too.
+	DUEL = 1793
+	def self.duel?
+		!$RETRODEX_DESKTOP && $game_switches && $game_switches[DUEL] ? true : false
 	end
 	RAW = %i[trigger? time?].map { |n| [n, Input.method(n)] }.to_h
 
@@ -6075,6 +6124,7 @@ module RetrodexRejuv
 			'Options.rb' => [['no Portable Mode', OPTIONS], ['no Autorunning', OPTIONS_RUN], ['no Update Prompts', OPTIONS_UPDATES]],
 		}.each { |file, groups| groups.each { |what, changes, more| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes, more) } }
 		RetrodexSource.patch_file('Controls.rb', 'Rejuvenation: phone controls page', [], CONTROLS)
+		RetrodexSource.patch_file('Game_System.rb', 'Rejuvenation: sounds that changed name', [], GAME_SYSTEM)
 		RetrodexSource.on_load_data(/Map001\.rxdata\z/i) do |map|
 			RetrodexSource.log(fix_intro(map) ? 'Rejuvenation: opening choice is now Phone controls' : 'Rejuvenation: opening choice differs, left as it is')
 		end
