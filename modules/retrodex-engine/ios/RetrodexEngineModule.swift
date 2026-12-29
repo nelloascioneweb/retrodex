@@ -202,6 +202,9 @@ public class RetrodexEngineModule: Module {
       try RetrodexEngineModule.startGame(path: path)
     }
 
+    // GBA and DS games too: main-thread.ios.ts, for the apps up to 0.2.25, has nothing to do.
+    Function("startsOnMainThread") { true }
+
     // MARK: Importing games and patches from a zip (see RetrodexImport.swift)
 
     AsyncFunction("pickZip") { (promise: Promise) in
