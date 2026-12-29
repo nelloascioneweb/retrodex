@@ -122,10 +122,12 @@ try {
   check(copies() === before + 1, 'and no more copies');
 
   await library();
-  await find(en.cheats.onCount.replace('{{count}}', 1));
+  await find(new RegExp(`${en.cheats.onCount.replace('{{count}}', 1)}$`)); // after the hours played
   shot('library');
+  // The same cheat, as long as the longest: the engine has to read all of it (emulators/patches/melondsds/0002).
+  sh(`for i in $(seq 400); do echo '02300000 12345678'; done >> ${GAME}/cheats.txt`);
   await play();
-  await shows(true, 'still on at the next start');
+  await shows(true, 'still on at the next start, and a long code does not stop the game');
   shot('next-start');
   console.log('Cheats work from the Library to the game.');
 } catch (e) {
