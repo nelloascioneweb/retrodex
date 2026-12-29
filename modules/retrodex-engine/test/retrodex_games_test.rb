@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-badge retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1823,6 +1823,26 @@ class RetrodexGamesTest < Minitest::Test
     basedamage, atk, defense = 40, 10, 0
     assert_equal 2 + ((((2.0*5/5+2).floor*40*10/1).floor/50).floor), eval(out.lines[0].strip.sub("damage=", ""))
     assert_nil RetrodexEssentialsFixes.fix_zero_defense("x = atk / defense.to_f")
+  end
+
+  # Report 236: the Lure Ball in a battle that was not met in the grass or by fishing.
+  def test_lure_ball_without_an_encounter
+    ["$PokemonTemp.encounterType", "$game_temp.encounter_type"].each do |type|
+      line = "  catchRate *= multiplier if GameData::EncounterType.get(#{type}).type == :fishing\r\n"
+      out = RetrodexEssentialsFixes.fix_lure_ball(line)
+      assert_equal "  catchRate *= multiplier if #{type} && GameData::EncounterType.get(#{type}).type == :fishing\r\n", out
+      assert_nil RetrodexEssentialsFixes.fix_lure_ball(out)
+      kinds = Struct.new(:type)
+      run = lambda do |met|
+        code = out.gsub(type, "met").gsub("GameData::EncounterType.get(met)", "(met ? kinds.new(met) : raise(ArgumentError))")
+        catchRate = 10
+        multiplier = 3
+        eval(code)
+        catchRate
+      end
+      assert_equal [10, 30, 10], [nil, :fishing, :land].map(&run)
+    end
+    assert_nil RetrodexEssentialsFixes.fix_lure_ball("  if GameData::EncounterType.get($PokemonTemp.encounterType).type != :land ||")
   end
 
   def test_item_storage_pairs
