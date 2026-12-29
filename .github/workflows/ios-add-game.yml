@@ -18,6 +18,9 @@ on:
       only:
         description: Only on devices with this in their name (iPad), for a quick look
         default: ""
+      test:
+        description: Only this test (test0Handheld), with what the app wrote
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -33,7 +36,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ios-add-game-${{ github.ref }}-${{ inputs.main }}-${{ inputs.only }}
+  group: ios-add-game-${{ github.ref }}-${{ inputs.main }}-${{ inputs.only }}-${{ inputs.test }}
   cancel-in-progress: true
 
 jobs:
@@ -68,6 +71,9 @@ jobs:
           echo "::notice::the native part is the one of $FROM, commit ${BUILT:0:7}"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > app.zip
           unzip -q app.zip && mv Retrodex.app.tar.gz js/
+          # Our own DS program, built by ios-check.yml.
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ds-rom&per_page=100" --jq '[.artifacts[] | select(.expired | not)][0].id')
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > rom.zip && mkdir js/rom && unzip -q rom.zip -d js/rom
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-add-game-app
@@ -94,6 +100,7 @@ jobs:
           tar -xzf js/Retrodex.app.tar.gz && rm js/Retrodex.app.tar.gz
           # The app must stay this one instead of taking the published update.
           /usr/libexec/PlistBuddy -c 'Set :EXUpdatesEnabled false' Retrodex.app/Expo.plist
+          mv js/rom rom
           cp -R js/ Retrodex.app/
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj -v 1.27.0 --no-document
@@ -101,6 +108,8 @@ jobs:
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
           ADD_ONLY: ${{ matrix.device }}
+          ADD_TEST: ${{ inputs.test }}
+          ADD_DS_ROM: rom/RetrodexDS.nds
         run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
