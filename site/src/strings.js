@@ -99,7 +99,7 @@ export const STRINGS = {
   win: ['Windows', 'Windows', 'Windows', 'Windows'],
   winT: ['Windows a 64 bit. Un solo file, nessuna domanda.', '64-bit Windows. One file, no questions asked.', 'Windows de 64 bits. Un solo archivo, sin preguntas.', 'Windows 64 bits. Un seul fichier, aucune question.'],
   mac: ['Mac', 'Mac', 'Mac', 'Mac'],
-  macT: ['Da macOS 12, con chip Apple o Intel.', 'macOS 12 or later, Apple chip or Intel.', 'Desde macOS 12, con chip Apple o Intel.', 'À partir de macOS 12, puce Apple ou Intel.'],
+  macT: ['Da macOS 13, con chip Apple o Intel.', 'macOS 13 or later, Apple chip or Intel.', 'Desde macOS 13, con chip Apple o Intel.', 'À partir de macOS 13, puce Apple ou Intel.'],
   btnPlay: ['Apri Google Play', 'Open Google Play', 'Abrir Google Play', 'Ouvrir Google Play'],
   btnApk: ['Scarica APK', 'Download APK', 'Descargar APK', 'Télécharger l’APK'],
   btnIos: ['Diventa tester', 'Become a tester', 'Hazte tester', 'Devenir testeur'],

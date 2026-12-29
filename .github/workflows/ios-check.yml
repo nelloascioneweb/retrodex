@@ -16,6 +16,10 @@ on:
         type: choice
         options: ["macos-15", "macos-latest", "macos-26", "xcode-27"]
         default: "macos-15"
+      states_only:
+        description: "Only the short trial of the DS save states"
+        type: boolean
+        default: false
       only:
         description: "With app_run: only the picture filters of GBA and DS games"
         type: boolean
@@ -119,7 +123,7 @@ jobs:
 
   simulator:
     needs: [ds-rom, build]
-    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run) }}
+    if: ${{ !cancelled() && !inputs.states_only && (needs.build.result == 'success' || inputs.app_run) }}
     # As in ios-games.yml: only a build needs macos-26, whose Macs are often all taken.
     runs-on: ${{ inputs.app_run && (inputs.mac || 'macos-15') || 'macos-26' }}
     timeout-minutes: 60
@@ -518,3 +522,42 @@ jobs:
             shots
             app.log
             xcodebuild.log
+
+  ds-states:
+    # Many quick states of a DS game, one after the other, some at 3x and some loaded back:
+    # melonDS could stop for good there (emulators/patches/melondsds/0003).
+    needs: [ds-rom, build]
+    if: ${{ !cancelled() && !inputs.only && (needs.build.result == 'success' || inputs.app_run) }}
+    runs-on: ${{ inputs.mac || 'macos-15' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ios-simulator-app
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ds-rom
+          path: hb
+      - name: Save, load, again and again
+        run: |
+          tar -xzf Retrodex.app.tar.gz
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS")}.values.flatten.select{|x|x["name"]=~/^iPhone/}; puts d.last["udid"]')
+          APP=io.github.nelloascioneweb.retrodex
+          xcrun simctl boot "$DEVICE"; xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" Retrodex.app
+          xcrun simctl launch "$DEVICE" $APP; sleep 8; xcrun simctl terminate "$DEVICE" $APP || true
+          DATA=$(xcrun simctl get_app_container "$DEVICE" $APP data)
+          mkdir -p "$DATA/tmp"; cp hb/RetrodexDS.nds "$DATA/tmp/"
+          SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/RetrodexDS.nds" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported SIMCTL_CHILD_RETRODEX_TEST_EMU_MANY=8 \
+            xcrun simctl launch --stdout="$PWD/out.txt" --stderr="$PWD/err.txt" "$DEVICE" $APP
+          for i in $(seq 120); do sleep 5; ! grep -qE "many test: done|state .*: failed" out.txt || break; done
+          sleep 10; cat out.txt; tail -20 err.txt
+          echo "saved $(grep -c 'save state .*: ok' out.txt), loaded $(grep -c 'load state .*: ok' out.txt)"
+          grep -q "many test: done at 3x" out.txt || { echo "::error::the DS game stopped among its states"; exit 1; }
+          ! grep -qE "state .*: failed" out.txt || { echo "::error::a DS state failed"; exit 1; }
+          [ "$(grep -c 'save state .*: ok' out.txt)" = 120 ] && [ "$(grep -c 'load state .*: ok' out.txt)" = 30 ] || { echo "::error::states missing"; exit 1; }
+          # And the game still runs.
+          sed '1,/many test: done/d' out.txt | grep -q "fps=" || { sleep 15; sed '1,/many test: done/d' out.txt | grep -q "fps="; } || { echo "::error::no frames after the last state"; exit 1; }
