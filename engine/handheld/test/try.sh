@@ -174,11 +174,15 @@ while at < len(b):
     n = struct.unpack(">I", b[at:at + 4])[0]
     if b[at + 4:at + 8] == b"IDAT": data += b[at + 8:at + 8 + n]
     at += n + 12
-rows = zlib.decompress(data); line = w * size + 1; yellow = red = 0
-for y in range(0, h, 4):
-    row = rows[y * line:(y + 1) * line]
-    assert row[0] == 0, "a filtered row"
-    for x in range(1, line, size * 4):
+rows = zlib.decompress(data); line = w * size; yellow = red = 0; up = bytearray(line)
+for y in range(h):
+    at = y * (line + 1); how = rows[at]; row = bytearray(rows[at + 1:at + 1 + line])
+    for i in range(line) if how else ():
+        a = row[i - size] if i >= size else 0; b = up[i]; c = up[i - size] if i >= size else 0
+        near = min((abs(b - c), 0, a), (abs(a - c), 1, b), (abs(a + b - 2 * c), 2, c))[2]
+        row[i] = (row[i] + (0, a, b, (a + b) // 2, near)[how]) & 255
+    up = row
+    for x in range(0, line if y % 4 == 0 else 0, size * 4):
         r, g, b = row[x:x + 3]
         yellow += r > 200 and g > 200 and b < 60
         red += 60 < r < 140 and g < 30 and b < 30
