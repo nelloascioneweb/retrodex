@@ -1,31 +1,28 @@
-diff --git a/cmake/FetchDependencies.cmake b/cmake/FetchDependencies.cmake
-index 0cefaad..a6aa58d 100644
---- a/cmake/FetchDependencies.cmake
-+++ b/cmake/FetchDependencies.cmake
-@@ -87,6 +87,23 @@ if (${CMAKE_MAJOR_VERSION} VERSION_GREATER_EQUAL 4)
- endif ()
- FetchContent_MakeAvailable(melonDS libretro-common embed-binaries glm zlib libslirp pntr fmt yamc span-lite date)
+diff --git a/cmake/RetrodexMelonDS.cmake b/cmake/RetrodexMelonDS.cmake
+index c11f2e5..f2daab5 100644
+--- a/cmake/RetrodexMelonDS.cmake
++++ b/cmake/RetrodexMelonDS.cmake
+@@ -55,3 +55,20 @@ retrodex_correct("${melonds_SOURCE_DIR}/src/NDSCart/CartRetail.cpp"
+     }
  
-+# Corrections to melonDS itself, which is downloaded just above.
+     // SPI status shito]])
++
++# The longer corrections, as patches. Saving or loading a state waited for the end of a
++# picture that the drawing thread had already told of, and the game stopped for good.
 +find_package(Git REQUIRED)
-+FetchContent_GetProperties(melonDS SOURCE_DIR MELONDS_SOURCE_DIR)
-+file(GLOB MELONDS_PATCHES "${CMAKE_CURRENT_LIST_DIR}/patches/melonDS-*.patch")
-+foreach (MELONDS_PATCH IN LISTS MELONDS_PATCHES)
-+    execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${MELONDS_PATCH}"
-+        WORKING_DIRECTORY "${MELONDS_SOURCE_DIR}" RESULT_VARIABLE MELONDS_PATCH_MISSING ERROR_QUIET)
-+    if (MELONDS_PATCH_MISSING)
-+        execute_process(COMMAND "${GIT_EXECUTABLE}" apply "${MELONDS_PATCH}"
-+            WORKING_DIRECTORY "${MELONDS_SOURCE_DIR}" RESULT_VARIABLE MELONDS_PATCH_FAILED)
-+        if (MELONDS_PATCH_FAILED)
-+            message(FATAL_ERROR "${MELONDS_PATCH} does not apply to melonDS")
++file(GLOB RETRODEX_PATCHES "${CMAKE_CURRENT_LIST_DIR}/patches/melonDS-*.patch")
++foreach (RETRODEX_PATCH IN LISTS RETRODEX_PATCHES)
++    execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${RETRODEX_PATCH}"
++        WORKING_DIRECTORY "${melonds_SOURCE_DIR}" RESULT_VARIABLE RETRODEX_MISSING OUTPUT_QUIET ERROR_QUIET)
++    if (RETRODEX_MISSING)
++        execute_process(COMMAND "${GIT_EXECUTABLE}" apply "${RETRODEX_PATCH}"
++            WORKING_DIRECTORY "${melonds_SOURCE_DIR}" RESULT_VARIABLE RETRODEX_FAILED)
++        if (RETRODEX_FAILED)
++            message(FATAL_ERROR "Retrodex: ${RETRODEX_PATCH} does not fit this melonDS")
 +        endif ()
-+        message(STATUS "Applied ${MELONDS_PATCH}")
++        message(STATUS "Retrodex: applied ${RETRODEX_PATCH}")
 +    endif ()
 +endforeach ()
-+
- if (TRACY_ENABLE)
-     set(BUILD_SHARED_LIBS OFF)
-     option(TRACY_DELAYED_INIT "" ON)
 diff --git a/cmake/patches/melonDS-render-thread.patch b/cmake/patches/melonDS-render-thread.patch
 new file mode 100644
 index 0000000..5227d72
