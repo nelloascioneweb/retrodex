@@ -1027,6 +1027,36 @@ static void SaveResumeOnCore(void)
   [_lit ? mint : [UIColor colorWithWhite:1 alpha:0.9] setStroke];
   shape.lineWidth = 2;
   [shape stroke];
+  if ([_padId isEqualToString:@"SAVE"] || [_padId isEqualToString:@"LOAD"]) {
+    // The drawings of Android (gamepad_quick_save.xml and gamepad_quick_load.xml), 170 x 128.
+    UIBezierPath *icon = [UIBezierPath bezierPath];
+    if ([_padId isEqualToString:@"SAVE"]) {
+      [icon moveToPoint:CGPointMake(85, 30)];
+      [icon addLineToPoint:CGPointMake(85, 82)];
+      [icon moveToPoint:CGPointMake(63, 62)];
+      [icon addLineToPoint:CGPointMake(85, 84)];
+      [icon addLineToPoint:CGPointMake(107, 62)];
+      [icon moveToPoint:CGPointMake(57, 102)];
+      [icon addLineToPoint:CGPointMake(113, 102)];
+    } else {
+      // Three quarters of a circle and more, from the left down and round to the arrow.
+      CGPoint c = CGPointMake(85, 64.15);
+      [icon moveToPoint:CGPointMake(53, 64)];
+      [icon addArcWithCenter:c radius:32 startAngle:atan2(64 - c.y, 53 - c.x) endAngle:atan2(40 - c.y, 64 - c.x) clockwise:NO];
+      [icon moveToPoint:CGPointMake(52, 26)];
+      [icon addLineToPoint:CGPointMake(52, 46)];
+      [icon addLineToPoint:CGPointMake(72, 46)];
+    }
+    CGFloat k = MIN(self.bounds.size.width / 170, self.bounds.size.height / 128);
+    CGAffineTransform t = CGAffineTransformMakeTranslation(CGRectGetMidX(self.bounds) - 85 * k, CGRectGetMidY(self.bounds) - 64 * k);
+    [icon applyTransform:CGAffineTransformScale(t, k, k)];
+    icon.lineWidth = 9 * k;
+    icon.lineCapStyle = kCGLineCapRound;
+    icon.lineJoinStyle = kCGLineJoinRound;
+    [UIColor.whiteColor setStroke];
+    [icon stroke];
+    return;
+  }
   CGFloat size = _round ? r.size.height * 0.42 : MIN(r.size.height * 0.5, r.size.width / MAX(3.0, _label.length * 0.75));
   NSDictionary *attrs = @{
     NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold],
@@ -1637,9 +1667,10 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       CGFloat band = controller ? 0 : 150 * s;
       CGFloat frame = MIN(MIN(h * 16 / 9, w - band), w);
       CGFloat fh = frame * 9 / 16;
-      // On a screen less wide than usual (iPad) the picture is lower, and so
-      // is the touch screen: L, SELECT and the swap button need room above it.
-      CGFloat top = controller ? 0 : MIN(MAX(0, 112 * s - fh / 3), MAX(0, h - fh));
+      // On a screen less wide than usual (iPad, iPhone SE) the picture is lower, and
+      // so is the touch screen: L, SELECT and the swap button need room above it, and
+      // so do the two of the quick state, beside L and R as on a long phone.
+      CGFloat top = controller ? 0 : MIN(MAX(frame / 4 < 150 * s ? 46 * s : 0, 112 * s - fh / 3), MAX(0, h - fh));
       // The big screen, and the touch screen in the middle of the column at its left.
       _dsHome = retrodex::DsScreens(w, h, s, 0);
       _dsHome.setHome(retrodex::DsScreens::kUpper, frame / 4, top, frame * 0.75);
@@ -1652,13 +1683,8 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 50 * s, 90 * s, 26 * s) round:NO];
       CGFloat row = oy + top + fh / 3 - 36 * s;
       // The quick state beside L and R, as far from them as the picture allows.
-      // Shorter screens (16:9, iPad) have the picture there: at the two edges,
-      // in the row of the swap button, which starts after the first.
-      BOOL beside = column >= 150 * s;
-      CGFloat qx = beside ? MIN(MAX(114 * s, MIN(column, w - frame) - 41 * s), 120 * s) : 14 * s;
-      CGFloat qy = beside ? oy + 12 * s : row;
-      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:beside ? CGRectMake(ox + 5 * s, row, column - 10 * s, 30 * s)
-          : CGRectMake(ox + 60 * s, row, MAX(40 * s, column - 65 * s), 30 * s) round:NO];
+      CGFloat qx = MIN(MAX(114 * s, MIN(column, w - frame) - 41 * s), 120 * s), qy = oy + 12 * s;
+      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:CGRectMake(ox + 5 * s, row, column - 10 * s, 30 * s) round:NO];
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
       CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
@@ -1671,7 +1697,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       [self speedButton:CGRectMake(right(45, 60), oy + 136 * s, 60 * s, 26 * s)];
       [self quickButtons:CGRectMake(ox + qx, qy, 40 * s, 30 * s) load:CGRectMake(ox + w - qx - 40 * s, qy, 40 * s, 30 * s)];
       CGFloat m = 30 * s;
-      _menuButton.frame = CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), controller || beside ? oy + 92 * s : row, m, m);
+      _menuButton.frame = CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), oy + 92 * s, m, m);
       break;
     }
   }
