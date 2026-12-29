@@ -13,7 +13,7 @@ import { PageUpdates } from './page-updates';
 const MAC = process.platform === 'darwin';
 const ORIGIN = 'app://retrodex';
 const resources = app.isPackaged ? process.resourcesPath : join(__dirname, '..', 'resources');
-/** New versions are attached to releases "v0.2.18", their corrections to "desktop-pages-0.2.18". */
+/** New versions are attached to releases "macos12-0.2.18", their corrections to "desktop-pages-0.2.18". */
 const DOWNLOADS = 'https://github.com/nelloascioneweb/retrodex/releases/download/';
 /** New pages that have not opened the app by then are not good (a slow computer takes a few seconds). */
 const MUST_OPEN_IN = 60_000;
@@ -105,7 +105,7 @@ function start(): void {
   rmSync(join(data, 'updates.log'), { force: true });
   log('Retrodex ' + app.getVersion());
   const updates = new AppUpdates(
-    (version) => `${from}v${version}`,
+    (version) => `${from}macos12-${version}`,
     (percent) => win?.webContents.send('event', 'onAppUpdate', { percent }),
     log,
     join(data, 'app', 'installing.txt')

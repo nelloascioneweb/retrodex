@@ -41,6 +41,9 @@ mac:
   target:
     - target: dmg
       arch: universal
+    # The system updates an app only from a .zip.
+    - target: zip
+      arch: universal
   # Without a certificate the workflow signs with "-" (no name): Macs refuse
   # programs with no signature at all.
   hardenedRuntime: true
@@ -49,7 +52,7 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   # The engine, the GBA and DS player and 7-Zip are already made for both chips.
   x64ArchFiles: "**/{engine,handheld,7zip}/**"
-  artifactName: Retrodex-${version}-mac.${ext}
+  artifactName: Retrodex-${version}-macOS12-mac.${ext}
   extendInfo:
     NSHumanReadableCopyright: GPL-3.0-or-later, niohammer
 dmg:

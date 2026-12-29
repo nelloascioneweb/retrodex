@@ -1,8 +1,9 @@
 # Only on this branch, never in main: Retrodex for a Mac that stops at macOS 12.
 # The normal program needs macOS 13 (Electron 44 and later); this one is made
-# with Electron 43, the last that opens on macOS 12, and never offers the normal
-# version. Started by hand (Run workflow, this branch). It leaves the .dmg in a
-# DRAFT release "macos12-<version>", which nobody sees until it is published.
+# with Electron 43, the last that opens on macOS 12, and updates itself only to
+# versions made here. Started by hand (Run workflow, this branch). It leaves the
+# files in a DRAFT release "macos12-<version>", which nobody sees until it is
+# published: once tried, run again with publish = the version.
 # Bring main in before a new version; commits here carry [skip ci].
 name: Mac app
 
@@ -11,6 +12,9 @@ on:
     inputs:
       cloud_url:
         description: "Address of the cloud saves server (empty: the one in src/cloud/config.ts)"
+        required: false
+      publish:
+        description: "Only publish the draft of this version, e.g. 0.2.25 (nothing is built)"
         required: false
 
 permissions:
@@ -25,6 +29,7 @@ concurrency:
 jobs:
   # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
   mac:
+    if: ${{ !inputs.publish }}
     runs-on: macos-15-intel
     timeout-minutes: 90
     defaults:
@@ -108,7 +113,11 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: retrodex-macos12
-          path: desktop/out/Retrodex-*-macOS12.dmg
+          path: |
+            desktop/out/Retrodex-*-macOS12.dmg
+            desktop/out/Retrodex-*-macOS12-mac.zip
+            desktop/out/Retrodex-*-macOS12-mac.zip.blockmap
+            desktop/out/latest-mac.yml
       # No GitHub machine has macOS 12: every program inside must at least declare it.
       - name: Everything inside opens on macOS 12
         run: |
@@ -123,11 +132,26 @@ jobs:
           [ "$(wc -l < "$RUNNER_TEMP/minos.txt")" -gt 20 ]
           if awk '{split($1,v,"."); if (v[1]=="" || v[1]>12 || (v[1]==12 && v[2]>0)) bad=1} END{exit bad}' "$RUNNER_TEMP/minos.txt"; then exit 0; fi
           echo "::error::Something needs a newer macOS"; exit 1
-      - name: Corrections arrive, the normal version is never offered
+      # A real update, with the certificate: a Mac refuses one that is not signed.
+      - name: A newer version
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERT_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: npx electron-builder --mac zip --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=newer -c.mac.notarize=false
+      - name: The app updates itself, never to the normal version
         timeout-minutes: 12
+        env:
+          NEWER: newer
+          NEWER_VERSION: 99.0.0
         run: |
           npm install --no-save playwright-core@1
-          node test/updates.mjs out/mac-universal/Retrodex.app/Contents/MacOS/Retrodex
+          mkdir -p "$HOME/Applications"
+          cp -R out/mac-universal/Retrodex.app "$HOME/Applications/"
+          node test/updates.mjs "$HOME/Applications/Retrodex.app/Contents/MacOS/Retrodex"
+          codesign --verify --deep --strict "$HOME/Applications/Retrodex.app"
+          defaults read "$HOME/Applications/Retrodex.app/Contents/Info" CFBundleShortVersionString | grep -x 99.0.0
+          pkill -x Retrodex || true
+          rm -rf newer "$HOME/Applications/Retrodex.app"
       - name: Play a game with the finished app
         timeout-minutes: 12
         run: |
@@ -193,5 +217,21 @@ jobs:
           F=$(ls dmg/Retrodex-*-macOS12.dmg)
           V=$(basename "$F" | sed 's/^Retrodex-\(.*\)-macOS12.dmg$/\1/')
           shasum -a 256 "$F"
-          gh release create "macos12-$V" "$F" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "Retrodex $V per macOS 12" --notes "Solo per i Mac fermi a macOS 12 (Monterey). Con macOS 13 o successivo usa la versione normale."
+          gh release create "macos12-$V" dmg/* --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Retrodex $V per macOS 12" --notes "- Solo per i Mac fermi a macOS 12 (Monterey). Con macOS 13 o successivo usa la versione normale."
+
+  publish:
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      V: ${{ inputs.publish }}
+    steps:
+      - run: |
+          [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "macos12-$V" --json isDraft,targetCommitish,assets --jq '.isDraft, .targetCommitish, (.assets[]|"\(.name) \(.size)")'
+          gh release edit "macos12-$V" --draft=false --prerelease --latest=false

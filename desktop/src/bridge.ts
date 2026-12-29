@@ -21,6 +21,23 @@ function open(a: Answer): unknown {
 const later = (name: string) => async (...args: unknown[]) => open(await host.call(name, args));
 const now = (name: string) => (...args: unknown[]) => open(host.callNow(name, args));
 
+/**
+ * This program is for macOS 12: the normal versions ("v0.2.25") do not open there.
+ * The page looks for new versions on GitHub and finds only those made for
+ * macOS 12 ("macos12-0.2.25"), under the name it expects.
+ */
+const RELEASES = 'https://api.github.com/repos/nelloascioneweb/retrodex/releases';
+const FOR_THIS = 'macos12-';
+const realFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const res = await realFetch(input, init);
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (!res.ok || !url.startsWith(RELEASES)) return res;
+  const found = (await res.json()) as { tag_name: string }[];
+  const ours = found.filter((r) => r.tag_name.startsWith(FOR_THIS)).map((r) => ({ ...r, tag_name: 'v' + r.tag_name.slice(FOR_THIS.length) }));
+  return new Response(JSON.stringify(ours), { headers: { 'Content-Type': 'application/json' } });
+};
+
 const listeners = new Map<string, Set<(e: unknown) => void>>();
 host.onEvent((event, value) => listeners.get(event)?.forEach((l) => l(value)));
 
@@ -64,8 +81,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
   canSyncSaves: () => true,
   canManageSaves: () => true,
   canManageArt: () => true,
-  // This program is for macOS 12 only: the normal one, which would be offered here, does not open there.
-  apkUpdatesAllowed: () => false,
+  apkUpdatesAllowed: () => true,
   desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound pageWaiting pageWorks checkPage restartPage downloadApp installApp', later), pageRunning: now('pageRunning'), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());
