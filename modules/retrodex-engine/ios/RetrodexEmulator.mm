@@ -1668,6 +1668,40 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       break;
     }
     case RetrodexEmuModeDSLandscape: {
+      if (!controller && w < h * 1.65) {
+        // A tablet (an iPad, as Nello placed it on his iPad mini): the big screen in the
+        // middle, the touch screen a little higher in the column at its left, the d-pad
+        // at the bottom of that column and X Y A B level with it in the right one;
+        // drawn for the width, the same on every iPad.
+        CGFloat s = MIN(w / 595, h / 380);
+        auto right = ^CGFloat(CGFloat x, CGFloat size) { return ox + w - (x + size) * s; };
+        CGFloat column = 140 * s, mw = MIN(w - 2 * column, h * 4 / 3), mh = mw * 3 / 4;
+        CGFloat mainTop = (h - mh) / 2;
+        CGFloat sw = column - 14 * s, sh = sw * 3 / 4, sTop = MAX(122 * s, mainTop + mh * 0.226);
+        CGFloat padTop = MAX(sTop + sh + 6 * s, h - 106 * s);
+        _dsHome = retrodex::DsScreens(w, h, s, 0);
+        _dsHome.setHome(retrodex::DsScreens::kUpper, (w - mw) / 2, mainTop, mw);
+        _dsHome.setHome(retrodex::DsScreens::kTouch, 7 * s, sTop, sw);
+        [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, oy + 12 * s, 96 * s, 30 * s) round:NO];
+        [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 96), oy + 12 * s, 96 * s, 30 * s) round:NO];
+        [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 50 * s, 90 * s, 26 * s) round:NO];
+        [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 50 * s, 90 * s, 26 * s) round:NO];
+        RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:CGRectMake(ox + 43 * s, oy + 84 * s, 40 * s, 30 * s) round:NO];
+        __weak RetrodexEmuViewController *weak = self;
+        swap.action = ^{ [weak swapScreens]; };
+        [self dpad:CGRectMake(ox + 7 * s + (sw - 102 * s) / 2, oy + padTop, 102 * s, 102 * s)];
+        CGFloat dy = oy + padTop - 20 * s;
+        [self button:@"X" key:RETRO_DEVICE_ID_JOYPAD_X frame:CGRectMake(right(52, 40), dy, 40 * s, 40 * s) round:YES];
+        [self button:@"Y" key:RETRO_DEVICE_ID_JOYPAD_Y frame:CGRectMake(right(96, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
+        [self button:@"A" key:RETRO_DEVICE_ID_JOYPAD_A frame:CGRectMake(right(8, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
+        [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(52, 40), dy + 84 * s, 40 * s, 40 * s) round:YES];
+        // Under START: the menu, then the speed.
+        [self speedButton:CGRectMake(right(33, 60), oy + 118 * s, 60 * s, 26 * s)];
+        [self quickButtons:CGRectMake(ox + 116 * s, oy + 12 * s, 40 * s, 30 * s) load:CGRectMake(right(116, 40), oy + 12 * s, 40 * s, 30 * s)];
+        CGFloat m = 30 * s;
+        _menuButton.frame = CGRectMake(right(63, 0) - m / 2, oy + 82 * s, m, m);
+        break;
+      }
       CGFloat s = h / 380;
       CGFloat band = controller ? 0 : 150 * s;
       CGFloat frame = MIN(MIN(h * 16 / 9, w - band), w);
@@ -1675,10 +1709,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       // On a screen less wide than usual (iPad, iPhone SE) the picture is lower, and
       // so is the touch screen: L, SELECT and the swap button need room above it, and
       // so do the two of the quick state, beside L and R as on a long phone.
-      // Where the d-pad fits in the column of the touch screen (iPad mini, iPhone SE),
-      // the picture is in the middle of the height, as Nello placed it on his iPad.
-      BOOL narrow = frame / 4 < 150 * s, padInColumn = frame / 4 >= 106 * s;
-      CGFloat top = controller ? 0 : MIN(MAX(narrow ? (padInColumn ? MAX(46 * s, (h - fh) / 2) : 46 * s) : 0, 112 * s - fh / 3), MAX(0, h - fh));
+      CGFloat top = controller ? 0 : MIN(MAX(frame / 4 < 150 * s ? 46 * s : 0, 112 * s - fh / 3), MAX(0, h - fh));
       // The big screen, and the touch screen in the middle of the column at its left.
       _dsHome = retrodex::DsScreens(w, h, s, 0);
       _dsHome.setHome(retrodex::DsScreens::kUpper, frame / 4, top, frame * 0.75);
@@ -1697,15 +1728,13 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
       CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s), padX = 22 * s;
-      if (narrow && padInColumn) {
-        // iPad mini, iPhone SE: at the bottom of the column of the touch screen, as on
-        // Nello's iPad; X Y A B at the same height on the other side.
-        padX = MIN(22 * s, frame / 4 - 104 * s);
-        padTop = MAX(top + fh * 2 / 3 + 4 * s, h - 106 * s);
-      } else if (narrow) {
-        // iPad 11 and 13 inches, whose column is narrower than the d-pad: under the
-        // picture, where the screen is empty, rather than over the game.
-        padTop = MIN(top + fh + 4 * s, h - 102 * s);
+      if (column >= 106 * s) {
+        // Under the touch screen, in its column.
+        padX = MIN(22 * s, column - 104 * s);
+      } else {
+        // A column narrower than the d-pad (a tablet with a controller page, say):
+        // under the picture rather than over the game. X Y A B follow it.
+        padTop = MIN(top + fh + 6 * s, h - 106 * s);
       }
       [self dpad:CGRectMake(ox + padX, oy + padTop, 102 * s, 102 * s)];
       CGFloat dy = oy + padTop - 20 * s;
