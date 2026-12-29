@@ -15574,13 +15574,14 @@ module RetrodexKeyTexts
 		'RetrodexPerseida' => [
 			[/\b[Tt]ecla Q\b/, "bot\u00f3n L"], [/\bla(?= <b>bot\u00f3n L)/, 'el'], [/\bQ [Kk]ey\b/, 'L button'],
 			[/\bla tecla W\b/, "el bot\u00f3n R"], [/\b[Tt]he W key\b|\bthe W button\b/, 'the R button'],
-			[/\bla tecla Z\.(?=\s*\z)/, "el bot\u00f3n X."], [/\bthe Z (?:key|button)\.(?=\s*\z)/, 'the X button.'],
+			[/\bla tecla Z\.(?=(?:<\/ac>)?\s*\z)/, "el bot\u00f3n X."], [/\bthe Z (?:key|button)\.(?=\s*\z)/, 'the X button.'],
 			[/\bpulse la tecla C\b/, 'pulse A'], [/\bpress the C key\b/, 'press A'],
 			[/\bC o Espacio\b/, 'A'], [/\bC or Space\b/, 'A'],
 			[/registrado a esta tecla/, "registrado a este bot\u00f3n"], [/registered to this key/, 'registered to this button'],
 			[/\ASelecciona una tecla\./, "Selecciona un bot\u00f3n."], [/\ASelect a key\./, 'Select a button.'],
 			# An Italian translation, whoever makes it.
 			[/\b(?:il |la )?[Tt]asto Q\b/, 'L'], [/\b(?:il )?tasto W\b/, 'R'], [/\bC o Spazio\b/, 'A'], [/premi il tasto C\b/, 'premi A'],
+			[/\b(?:il )?tasto Z\.(?=(?:<\/ac>)?\s*\z)/, 'X.'],
 		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],

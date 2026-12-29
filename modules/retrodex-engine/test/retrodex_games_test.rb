@@ -1150,6 +1150,10 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [8], RetrodexPerseida::ROWS.values.map(&:length).uniq
     refute RetrodexPerseida.game?
     RetrodexControls.stub(:game_title, "Pokemon Perseida") { assert RetrodexPerseida.game? }
+    row = ->(s) { RetrodexKeyTexts::GAMES['RetrodexPerseida'].inject(s) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "podr\u00e1s usarla pulsando el bot\u00f3n X.</ac>", row.("podr\u00e1s usarla pulsando la tecla Z.</ac>")
+    assert_equal "solo debes pulsar el bot\u00f3n X.", row.("solo debes pulsar la tecla Z.")
+    assert_equal "(usa la tecla Z) para completarlo", row.("(usa la tecla Z) para completarlo")
   end
 
   # Pokemon GS Vitro 2.0.3 (Essentials BES-T, Data/Scripts.rxdata, Ruby 1.8).
