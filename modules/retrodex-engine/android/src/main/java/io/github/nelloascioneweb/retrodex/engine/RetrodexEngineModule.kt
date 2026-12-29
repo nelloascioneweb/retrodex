@@ -2004,6 +2004,11 @@ class RetrodexEngineModule : Module() {
     // Settings, "Games screen": RPG and GBA games with the phone upright. Said before each launchGame.
     Function("setUpright") { on: Boolean -> upright = on && canStand() }
 
+    // The picture filter of GBA and DS games, also in a game's menu.
+    Function("listFilters") { PictureFilter.entries.map { it.id } }
+    Function("getFilter") { PictureFilter.chosen(context).id }
+    Function("setFilter") { name: String -> PictureFilter.choose(context, PictureFilter.named(name)) }
+
     // Where the Settings offer it.
     Function("canPlayUpright") { canStand() }
 

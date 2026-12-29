@@ -46,7 +46,6 @@ import com.mkxpz.gamepad.SampleGame
 import com.mkxpz.gamepad.DsScreens
 import com.mkxpz.gamepad.PadLayout
 import com.mkxpz.gamepad.PadStore
-import com.swordfish.libretrodroid.ShaderConfig
 import com.swordfish.libretrodroid.Variable
 import com.swordfish.libretrodroid.ViewportAlignment
 import com.swordfish.libretrodroid.session.LibretroDroidSession
@@ -138,6 +137,7 @@ class HandheldActivity : Activity() {
   /** A state is being written or read: a second touch of the quick buttons waits for the next one. */
   private var stateBusy = false
   private val quickKeys get() = getSharedPreferences("handheld", MODE_PRIVATE).getBoolean("quick-keys", true)
+  private var filter = PictureFilter.NONE
   private val resumeFile get() = File(saveDir, RESUME_FILE)
   private var resumeChecked = false
 
@@ -284,6 +284,8 @@ class HandheldActivity : Activity() {
       return
     }
 
+    filter = PictureFilter.chosen(this)
+    Log.i(TAG, "filter ${filter.id}")
     val core = if (system == "nds") "libmelondsds_libretro.so" else "libmgba_libretro.so"
     val config = SessionConfig(
       coreFilePath = File(applicationInfo.nativeLibraryDir, core).absolutePath,
@@ -291,7 +293,7 @@ class HandheldActivity : Activity() {
       systemDirectory = File(filesDir, "emu/system").apply { mkdirs() }.absolutePath,
       savesDirectory = saveDir.absolutePath,
       variables = coreVariables() + trialVariables(),
-      shader = ShaderConfig.Default,
+      shader = filter.shader(system),
       viewportAlignment = if (system == "nds") ViewportAlignment.TOP else ViewportAlignment.CENTER,
       rumbleEventsEnabled = false,
       preferLowLatencyAudio = true,
@@ -863,6 +865,9 @@ class HandheldActivity : Activity() {
     if (canUndoLoad && beforeLoadFile.isFile) items.add(getString(R.string.emu_undo_load) to { undoLoad() })
     items.add(getString(R.string.emu_speed, speed) to { pickSpeed() })
     items.add(cheatsTitle(Cheats.of(gameDir)) to { showCheats() })
+    items.add(
+      (if (filter == PictureFilter.NONE) getString(R.string.emu_filter) else getString(R.string.emu_filter_on, getString(filter.title))) to { pickFilter() }
+    )
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
       val ds = placesScreens
@@ -896,6 +901,25 @@ class HandheldActivity : Activity() {
         }
         .setNegativeButton(R.string.emu_cancel, null),
     )
+  }
+
+  /**
+   * The picture filter, each with a few words on what it does. A touch shows it
+   * at once on the game behind, which stays bright, and the list stays open to
+   * try another.
+   */
+  private fun pickFilter() {
+    val d = PictureFilter.dialog(this, filter, ::changeFilter)
+    show(d)
+    PictureFilter.aside(d, root.width, root.height)
+  }
+
+  private fun changeFilter(to: PictureFilter) {
+    if (to == filter) return
+    filter = to
+    PictureFilter.choose(this, to)
+    LibretroDroidSession.setShader(to.shader(system))
+    Log.i(TAG, "filter ${to.id}")
   }
 
   // ---------------------------------------------------------------- cheats
@@ -1237,6 +1261,7 @@ class HandheldActivity : Activity() {
       put("screen", "${root.width}x${root.height}")
       put("played_ms", ran())
       put("speed", speed)
+      put("filter", filter.id)
       put("cheats_on", Cheats.of(gameDir).on())
       if (speed > 1) put("speed_reached", Math.round(reached * 100) / 100.0)
     }

@@ -182,6 +182,13 @@ public class RetrodexEngineModule: Module {
       RetrodexGameLauncher.upright = on
     }
 
+    // The picture filter of GBA and DS games, also in a game's menu.
+    Function("listFilters") { () -> [String] in RetrodexEmulator.filters }
+    Function("getFilter") { () -> String in RetrodexEmulator.filter }
+    Function("setFilter") { (name: String) in
+      RetrodexEmulator.filter = name
+    }
+
     // "Button and screen layout" from the Settings: the page a game's menu
     // opens, for the games of a kind ("rpg", "gba", "ds"), with no game running.
     // `language`: the app's, which the page reads as a game's menu does

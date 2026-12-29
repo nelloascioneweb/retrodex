@@ -86,7 +86,8 @@ try {
   const log = join(saves, 'Game.rxdata');
   await page.waitForTimeout(6000);
   await wholeScreen('2-game');
-  for (let i = 0; i < 300 && !existsSync(log); i++) {
+  // A Mac that draws without a graphics card needs seconds for a filter's first picture.
+  for (let i = 0; i < 1000 && !existsSync(log); i++) {
     // The game asks for a picture of its panel of the keys, and goes on after it.
     for (const f of readdirSync(saves).filter((name) => name.startsWith('look-'))) {
       await wholeScreen('2-' + f);

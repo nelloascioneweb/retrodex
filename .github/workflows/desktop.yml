@@ -133,7 +133,7 @@ jobs:
           tar -xzf vgamepad.tar.gz
           MSYS2_ARG_CONV_EXCL='*' msiexec.exe /i "$(cygpath -w vgamepad-0.2.0/vgamepad/win/vigem/install/x64/ViGEmBusSetup_x64.msi)" /qn /norestart
       - name: Play a game with the finished app
-        timeout-minutes: 6
+        timeout-minutes: 9
         env:
           GALLIUM_DRIVER: llvmpipe
           SDL_AUDIODRIVER: dummy

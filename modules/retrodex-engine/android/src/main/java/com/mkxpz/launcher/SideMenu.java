@@ -92,6 +92,8 @@ public class SideMenu
     private OnFpsOverlayToggleListener mOnFpsOverlayToggleListener = enabled -> {};
     private OnReportProblemListener mOnReportProblemListener;
     private PadListener mPadListener;
+    private Runnable mOnFilterListener = () -> {};
+    private Button mFilter;
     private Button mMoveButtons;
     private Button mRestoreButtons;
 
@@ -126,6 +128,17 @@ public class SideMenu
     public void setOnControlsListener(OnControlsListener listener)
     {
         mOnControlsListener = listener;
+    }
+
+    public void setOnFilterListener(Runnable listener)
+    {
+        mOnFilterListener = listener;
+    }
+
+    /** "Filter", or "Filter: " and the one in use. */
+    public void setFilterTitle(String title)
+    {
+        mFilter.setText(title);
     }
 
     public void setOnImportSavesListener(OnImportSavesListener listener)
@@ -248,6 +261,7 @@ public class SideMenu
         });
         mContent.addView(controls);
 
+        mFilter = addButton(R.string.emu_filter, () -> mOnFilterListener.run());
         mMoveButtons = addButton(R.string.pad_title, () -> mPadListener.onMoveButtons());
         mRestoreButtons = addButton(R.string.pad_restore_menu, () -> mPadListener.onRestoreButtons());
 

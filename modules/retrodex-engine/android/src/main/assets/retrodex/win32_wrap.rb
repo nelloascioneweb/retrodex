@@ -2963,8 +2963,9 @@ module RetrodexControls
 		rows.each_with_index do |(label, desc), i|
 			y = PANEL_TOP[small] + i * step + 2
 			name = label == :speed ? "#{RetrodexSpeed.speed}x" : label
+			name = RetrodexFilter::SHORT[RetrodexFilter.name] if label == :filter
 			if keyboard?
-				cap = label == :speed ? 'F' : PC_LONG[lang][label] || label(label)
+				cap = { speed: 'F', filter: RetrodexKeysPage::APPLE ? 'Fn + F3' : 'F3' }[label] || PC_LONG[lang][label] || label(label)
 				pill(b, 10, y, 74, size, label, cap, WHITE, DARK, CAP)
 				symbol(b, 88, y, 40, size, label, name)
 			else
@@ -16213,7 +16214,7 @@ module RetrodexKeysPanel
 			look_at_mouse
 			new ||= clicked?
 			cycle if new
-			look = [shown, RetrodexScreen::WIDTH.call, RetrodexScreen::HEIGHT.call, RetrodexControls.keyboard?, RetrodexSpeed.speed]
+			look = [shown, RetrodexScreen::WIDTH.call, RetrodexScreen::HEIGHT.call, RetrodexControls.keyboard?, RetrodexSpeed.speed, RetrodexFilter.available? && RetrodexFilter.name]
 			if look != @look || gone?
 				close
 				build(*look[0, 3]) if look[0]
@@ -16271,6 +16272,7 @@ module RetrodexKeysPanel
 		def rows
 			list = RetrodexKeysPage.rows
 			return list.reject { |label, _| label == :speed } unless RetrodexControls.keyboard?
+			list += [[:filter, RetrodexFilter.texts[:row]]] if RetrodexFilter.available?
 			# "(here: arrows)" is true only on the page.
 			list.map { |label, text| [label, label == :speed ? text.sub(/ \(.*\)/, '') : text] }
 		end
@@ -16351,6 +16353,7 @@ module RetrodexKeysPanel
 
 		def held?(label)
 			return RetrodexKeysPage::KEY.call(:F) ? true : false if label == :speed
+			return RetrodexKeysPage::KEY.call(RetrodexFilter::KEY) ? true : false if label == :filter
 			buttons = label == :dpad ? ARROWS : [BUTTONS[label]].compact
 			buttons.any? { |b| RETRODEX_NATIVE_PRESS.call(b) }
 		end
@@ -16376,6 +16379,145 @@ module RetrodexKeysPanel
 	end
 end
 # <<< retrodex-keys-page
+
+# >>> retrodex-filter (tested by modules/retrodex-engine/test/retrodex_filter_test.rb)
+# The picture filter (engine/patches/0017) from a computer's keyboard: F3 goes to
+# the next one, and says for a moment which it is and what it does. The app gives
+# the one chosen before (RETRODEX_FILTER, read by the engine) and the file where
+# to keep the new one (RETRODEX_FILTER_FILE), which is also that of the GBA and
+# DS games and of the Settings. On a phone the side menu does all this.
+module RetrodexFilter
+	KEY = :F3
+	# "sharp" is not here: a computer's picture is sharp already.
+	NAMES = %w[none smooth lcd crt]
+	SHORT = { 'none' => '-', 'smooth' => 'xBRZ', 'lcd' => 'LCD', 'crt' => 'CRT' }
+	TEXTS = {
+		'it' => { row: 'Filtro grafico', 'none' => ['Nessun filtro', "L'immagine del gioco, cos\u00ec com'\u00e8"], 'smooth' => ['Morbido (xBRZ)', 'Arrotonda le scalette, come un disegno'],
+		          'lcd' => ['LCD', 'La griglia di una console portatile'], 'crt' => ['CRT', 'Le righe di una vecchia TV'] },
+		'en' => { row: 'Picture filter', 'none' => ['No filter', "The game's picture, just as it is"], 'smooth' => ['Smooth (xBRZ)', 'Rounds the jagged edges, like a drawing'],
+		          'lcd' => ['LCD', 'The grid of a handheld console'], 'crt' => ['CRT', 'The lines of an old TV'] },
+		'es' => { row: "Filtro gr\u00e1fico", 'none' => ["Sin filtro", 'La imagen del juego, tal como es'], 'smooth' => ['Suave (xBRZ)', 'Redondea los bordes, como un dibujo'],
+		          'lcd' => ['LCD', "La rejilla de una consola port\u00e1til"], 'crt' => ['CRT', "Las l\u00edneas de una tele antigua"] },
+		'fr' => { row: 'Filtre graphique', 'none' => ['Aucun filtre', "L'image du jeu, telle quelle"], 'smooth' => ['Doux (xBRZ)', 'Arrondit les contours, comme un dessin'],
+		          'lcd' => ['LCD', "La grille d'une console portable"], 'crt' => ['CRT', "Les lignes d'une vieille t\u00e9l\u00e9"] },
+	}
+	SHOWN = 2.5
+	WIDE = 300
+	HIGH = 46
+
+	class << self
+		# Only with an engine that has the filters: a new preload runs on older ones.
+		def available?
+			$RETRODEX_DESKTOP && !@off && Graphics.respond_to?(:retrodex_filter=) ? true : false
+		end
+
+		def name
+			Graphics.retrodex_filter
+		end
+
+		def texts
+			TEXTS[RetrodexControls.lang]
+		end
+
+		# After every frame of the game.
+		def frame
+			down = RetrodexKeysPage::KEY.call(KEY) ? true : false
+			turn if down && !@down
+			@down = down
+			close if @things && RetrodexKeysPanel.send(:now) > @until
+		rescue Exception => e
+			raise if e.is_a?(SystemExit) || e.is_a?(Interrupt) || e.class.name =~ /Reset|Hangup/
+			@off = true
+			close rescue nil
+			System.puts("[Retrodex] filter: #{e.class}: #{e.message}") rescue nil
+		end
+
+		def turn
+			to = NAMES[(NAMES.index(name).to_i + 1) % NAMES.length]
+			Graphics.retrodex_filter = to
+			keep(to)
+			show(to)
+		end
+
+		def keep(to)
+			file = ENV['RETRODEX_FILTER_FILE'].to_s
+			File.write(file, to) unless file.empty?
+		rescue SystemCallError => e
+			System.puts("[Retrodex] filter not kept: #{e.message}") rescue nil
+		end
+
+		# Its name and what it does, in the top left corner: the keys are at the right.
+		def show(to)
+			close
+			w = RetrodexScreen::WIDTH.call
+			zoom = [w / 512.0, RetrodexScreen::HEIGHT.call / 384.0].min
+			view = RetrodexKeysPage.make(Viewport, 0, 0, w, RetrodexScreen::HEIGHT.call)
+			@things = [view]
+			set(view, :z=, 999_999)
+			b = Bitmap.new(WIDE, HIGH)
+			@things.unshift(b)
+			b.fill_rect(0, 0, WIDE, HIGH, RetrodexKeysPanel::GLASS)
+			RetrodexControls.frame(b, 0, 0, WIDE, HIGH, 2, RetrodexControls::MINT)
+			title, note = texts[to]
+			RetrodexControls.fit_text(b, 10, 3, WIDE - 20, 22, title, RetrodexControls::MINT, 18)
+			RetrodexControls.fit_text(b, 10, 23, WIDE - 20, 20, note, RetrodexControls::WHITE, 14)
+			sprite = RetrodexKeysPage.make(Sprite, view)
+			@things.unshift(sprite)
+			set(sprite, :bitmap=, b)
+			set(sprite, :zoom_x=, zoom)
+			set(sprite, :zoom_y=, zoom)
+			set(sprite, :x=, (RetrodexKeysPanel::MARGIN * zoom).to_i)
+			set(sprite, :y=, (RetrodexKeysPanel::MARGIN * zoom).to_i)
+			@until = RetrodexKeysPanel.send(:now) + SHOWN
+		end
+
+		# A game that starts again has thrown them away itself.
+		def close
+			things, @things = @things, nil
+			(things || []).each do |o|
+				if o.is_a?(Bitmap)
+					o.dispose unless o.disposed?
+				else
+					set(o, :dispose) unless set(o, :disposed?)
+				end
+			end
+		end
+
+		# Not in the pictures that the game takes of the screen.
+		def hidden
+			view = @things && @things.last
+			view = nil if view && set(view, :disposed?)
+			set(view, :visible=, false) if view
+			yield
+		ensure
+			set(view, :visible=, true) if view
+		end
+
+		def set(object, name, *args)
+			RetrodexKeysPage.set(object, name, *args)
+		end
+
+		def run
+			return unless available?
+			class << Graphics
+				alias_method(:retrodex_update_before_filter, :update)
+				def update
+					retrodex_update_before_filter
+					RetrodexFilter.frame
+				end
+
+				alias_method(:retrodex_snap_before_filter, :snap_to_bitmap)
+				def snap_to_bitmap(*args)
+					RetrodexFilter.hidden { retrodex_snap_before_filter(*args) }
+				end
+			end
+		rescue Exception => e
+			@off = true
+			System.puts("[Retrodex] filter not ready: #{e.class}: #{e.message}") rescue nil
+		end
+	end
+end
+# <<< retrodex-filter
 
 # >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
 # How fast the game really runs, in the log that "Report a problem" sends: a
@@ -16940,6 +17082,7 @@ RetrodexOneShot.run
 RetrodexEssentialsFixes.run
 RetrodexSpeed.run
 RetrodexKeysPage.run
+RetrodexFilter.run
 RetrodexFarSprites.run
 RetrodexQuietEvents.run
 RetrodexSpeedLog.run
