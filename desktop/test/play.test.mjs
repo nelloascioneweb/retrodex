@@ -153,6 +153,21 @@ test('the saves of a game in a folder are found, the last playthrough only', asy
   assert.equal(readFileSync(join(copies, readdirSync(copies)[0], 'Game_2.rxdata'), 'utf8'), 'last');
 });
 
+test("a game's own data left next to Game.ini is not a save", async () => {
+  const app = make();
+  const game = await install(app, GAME());
+  const folder = join(app.dir, 'home/Giochi/Prova v1');
+  for (const [name, data] of GAME()) put(join(folder, name), data);
+  for (const name of ['Scripts.rxdata', 'Map012.rxdata', 'MapInfos.rxdata', 'System.rvdata2']) put(join(folder, name), 'of the older version');
+  assert.equal(await app.engine.outsideSaves(game, 'added'), null);
+  assert.equal(await app.engine.outsideSaves(game, 'asked'), null);
+  // With a real save there, only that one comes in.
+  put(join(folder, 'Game.rxdata'), 'mine');
+  assert.ok(await app.engine.outsideSaves(game, 'added'));
+  await app.engine.takeOutsideSaves(game);
+  assert.deepEqual((await app.engine.listSaves(game)).map((s) => s.name), ['Game.rxdata']);
+});
+
 test('a game that is already in a folder is added from its Game.exe, with its saves', async () => {
   const app = make();
   const folder = join(app.dir, 'Prova v2.1');
