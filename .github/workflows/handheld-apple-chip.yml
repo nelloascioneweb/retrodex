@@ -1,7 +1,7 @@
 # The finished GBA and DS player of a branch, tried on whichever free Mac with
 # the Apple chip comes first. The "apple-chip" job of handheld.yml waits for one
 # kind of Mac only, and GitHub drops it when none is free for long. Same trial,
-# same files: nothing is built here. One green Mac is enough.
+# same files: nothing is built here. One green Mac is enough. Its log keeps the pictures.
 name: GBA and DS player on the Apple chip
 
 on:
