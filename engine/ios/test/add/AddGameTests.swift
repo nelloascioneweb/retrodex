@@ -44,6 +44,39 @@ final class AddGameTests: XCTestCase {
     try picture("\(name)-done")
   }
 
+  /// A GBA and a DS game started with the button of the Library, three times
+  /// each, with a second tap while the first one opens. Until 0.2.25 the other
+  /// trials started them by a command, on another thread than the button does.
+  func test0Handheld() throws {
+    for (files, name) in [("ADD_GBA", "StartGba"), ("ADD_DS", "StartDs")] where env[files] != nil {
+      try add(files, files == "ADD_GBA" ? "gba" : "ds")
+      tab("Libreria").tap()
+      let game = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
+      for time in 1...3 {
+        reach(game, "\(name), time \(time)", scroll: true)
+        let place = game.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        place.tap()
+        if time == 2 { place.tap() }
+        let menu = app.buttons["Menu"].firstMatch
+        let there = menu.waitForExistence(timeout: 30)
+        sleep(3)
+        try picture("\(files)-\(time)")
+        let said = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
+        print("add test: \(name) time \(time) open \(there) message \(said)")
+        XCTAssertTrue(there && said.isEmpty, "\(name) does not open, time \(time): \(said)\n\(app.debugDescription)")
+        menu.tap()
+        let library = app.buttons["Torna alla libreria"].firstMatch
+        for _ in 0..<5 where !library.isHittable { app.swipeUp() }
+        reach(library, "back to the Library").tap()
+        for _ in 0..<30 where !tab("Libreria").exists { sleep(1) }
+        XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
+        sleep(3)
+        let left = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
+        XCTAssertTrue(left.isEmpty, "A message waited behind the game: \(left)")
+      }
+    }
+  }
+
   func test1Game() throws { try add("ADD_GAME", "game") }
   func test2GameAndPatch() throws { try add("ADD_GAME_PATCH", "patch") }
 
