@@ -163,7 +163,7 @@ test("a game's own data left next to Game.ini is not a save", async () => {
   assert.equal(await app.engine.outsideSaves(game, 'asked'), null);
   // With a real save there, only that one comes in.
   put(join(folder, 'Game.rxdata'), 'mine');
-  assert.ok(await app.engine.outsideSaves(game, 'added'));
+  assert.ok(await app.engine.outsideSaves(game, 'asked'));
   await app.engine.takeOutsideSaves(game);
   assert.deepEqual((await app.engine.listSaves(game)).map((s) => s.name), ['Game.rxdata']);
 });
