@@ -1481,6 +1481,11 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
   _menuButton.tintColor = UIColor.whiteColor;
+  // The symbol as big as the button, as Android's round menu button (it kept its
+  // own small size, a dot on an iPad).
+  _menuButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+  _menuButton.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
+  _menuButton.imageView.contentMode = UIViewContentModeScaleAspectFit;
   _menuButton.alpha = kButtonAlpha;
   _menuButton.accessibilityLabel = T(@"menu");
   [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
@@ -1679,7 +1684,8 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       CGFloat column = frame / 4;
       [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, oy + 12 * s, 96 * s, 30 * s) round:NO];
       [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 96), oy + 12 * s, 96 * s, 30 * s) round:NO];
-      [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 50 * s, 90 * s, 26 * s) round:NO];
+      // On an iPad the column is narrower than SELECT: it stops at the picture.
+      [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 50 * s, MIN(90 * s, column - 22 * s), 26 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 50 * s, 90 * s, 26 * s) round:NO];
       CGFloat row = oy + top + fh / 3 - 36 * s;
       // The quick state beside L and R, as far from them as the picture allows.
@@ -1687,8 +1693,16 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:CGRectMake(ox + 5 * s, row, column - 10 * s, 30 * s) round:NO];
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
-      CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
-      [self dpad:CGRectMake(ox + 22 * s, oy + padTop, 102 * s, 102 * s)];
+      CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s), padX = 22 * s;
+      if (column >= 106 * s) {
+        // Under the touch screen, in its column (an iPad mini has just room).
+        padX = MIN(22 * s, column - 104 * s);
+      } else {
+        // An iPad whose column is narrower than the d-pad: under the picture, where
+        // the screen is empty, rather than over the game. X Y A B follow it.
+        padTop = MIN(top + fh + 6 * s, h - 106 * s);
+      }
+      [self dpad:CGRectMake(ox + padX, oy + padTop, 102 * s, 102 * s)];
       CGFloat dy = oy + padTop - 20 * s;
       [self button:@"X" key:RETRO_DEVICE_ID_JOYPAD_X frame:CGRectMake(right(52, 40), dy, 40 * s, 40 * s) round:YES];
       [self button:@"Y" key:RETRO_DEVICE_ID_JOYPAD_Y frame:CGRectMake(right(96, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];

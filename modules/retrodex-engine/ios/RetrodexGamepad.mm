@@ -339,6 +339,10 @@ static CGFloat RetrodexGameScale(CGSize size)
     _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
     _menuButton.tintColor = UIColor.whiteColor;
+    // The symbol as big as the button, not its own small size.
+    _menuButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+    _menuButton.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
+    _menuButton.imageView.contentMode = UIViewContentModeScaleAspectFit;
     _menuButton.alpha = kOpacity;
     _menuButton.accessibilityLabel = MenuText(@"title");
     [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
