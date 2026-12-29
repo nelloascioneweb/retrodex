@@ -25,6 +25,10 @@ internal fun ShaderConfig.toNativeShader(): GLRetroShader {
         is ShaderConfig.CRT -> GLRetroShader(LibretroDroid.SHADER_CRT)
         is ShaderConfig.LCD -> GLRetroShader(LibretroDroid.SHADER_LCD)
         is ShaderConfig.Sharp -> GLRetroShader(LibretroDroid.SHADER_SHARP)
+        is ShaderConfig.XBRZ -> GLRetroShader(
+            LibretroDroid.SHADER_XBRZ,
+            mapOf(LibretroDroid.SHADER_XBRZ_PARAM_SCALE to toParam(config.scale.toFloat())),
+        )
         is ShaderConfig.CUT -> GLRetroShader(
             LibretroDroid.SHADER_UPSCALE_CUT,
             mapOf(

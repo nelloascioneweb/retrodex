@@ -311,6 +311,21 @@ test('the name found for a game is kept, never over the player\'s', async () => 
   assert.deepEqual([listed().title, listed().renamed], ['Il mio', '1']);
 });
 
+test('the picture filter is kept where the player for GBA and DS games reads it', () => {
+  const app = make({ player });
+  const { engine } = app;
+  assert.deepEqual(engine.listFilters(), ['none', 'smooth', 'lcd', 'crt']);
+  assert.equal(engine.getFilter(), 'none');
+  engine.setFilter('crt');
+  assert.equal(engine.getFilter(), 'crt');
+  const file = join(engine.paths.data, 'handheld/filter.txt');
+  assert.equal(readFileSync(file, 'utf8'), 'crt');
+  engine.setFilter('sharp'); // only on Android
+  assert.equal(engine.getFilter(), 'crt');
+  writeFileSync(file, 'nonsense');
+  assert.equal(engine.getFilter(), 'none');
+});
+
 test('it starts with its own folders, and tells when it cannot', async () => {
   const app = make({ player, data: 'dati di Niccolò' });
   const [, game] = await add(app, put(join(app.dir, 'Città.gba'), gba()));

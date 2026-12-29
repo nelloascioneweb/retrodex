@@ -208,6 +208,10 @@ export type NativeEngine = {
   canPlayUpright?(): boolean;
   /** Phones and tablets from 0.2.23: "Button and screen layout" without a game, from the Settings. */
   openPadSetup?(kind: PadSetupKind, upright: boolean, language: string): void;
+  /** From 0.2.25: the picture filters of GBA and DS games there are on this device, and the player's. */
+  listFilters?(): string[];
+  getFilter?(): string;
+  setFilter?(name: string): void;
   setOnlineSession?(json: string): void;
   engineTag?(): string;
   listErrorReports?(): { id: string; json: string }[];
@@ -624,6 +628,26 @@ export function openPadSetup(kind: PadSetupKind, upright: boolean, language?: st
 /** True where games can be played with the device upright: phones and tablets from 0.2.22. */
 export function canPlayUpright(): boolean {
   return !!native?.setUpright && (native.canPlayUpright?.() ?? true);
+}
+
+/** The picture filters of GBA and DS games. "sharp" is only on Android: elsewhere the picture is sharp already. */
+const FILTERS = ['none', 'sharp', 'smooth', 'lcd', 'crt'] as const;
+export type PictureFilter = (typeof FILTERS)[number];
+
+/** Those this app can use: none of them before 0.2.25. */
+export function pictureFilters(): PictureFilter[] {
+  const there = native?.setFilter && native.getFilter ? (native.listFilters?.() ?? []) : [];
+  return FILTERS.filter((name) => there.includes(name));
+}
+
+/** The player's filter: kept by the engine, because the menu of a game changes it too. */
+export function pictureFilter(): PictureFilter {
+  const name = native?.getFilter?.();
+  return FILTERS.find((f) => f === name) ?? 'none';
+}
+
+export function setPictureFilter(name: PictureFilter): void {
+  native?.setFilter?.(name);
 }
 
 /**

@@ -1,11 +1,12 @@
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
+import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDirectory, isEngineAvailable, isMac, openPadSetup } from '../../modules/retrodex-engine';
+import { canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDirectory, isEngineAvailable, isMac, openPadSetup, pictureFilter, pictureFilters, setPictureFilter } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { PRIVACY_URL } from '@/cloud/config';
@@ -29,6 +30,43 @@ import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-
 import { canReportSpeed, isSpeedReportEnabled, setSpeedReportEnabled } from '@/lib/speed-report';
 
 const SOURCE_URL = 'https://github.com/nelloascioneweb/retrodex';
+
+/** The picture filter of GBA and DS games, the same as in the menu of a game. */
+function FilterCard() {
+  const { t } = useTranslation();
+  const [filters] = useState(pictureFilters);
+  const [chosen, setChosen] = useState(pictureFilter);
+  // It may have changed in a game since.
+  useFocusEffect(useCallback(() => setChosen(pictureFilter()), []));
+  if (filters.length === 0) return null;
+  return (
+    <>
+      <Text style={styles.section}>{t('settings.filter')}</Text>
+      <Card style={styles.list}>
+        {filters.map((name, i) => (
+          <Pressable
+            key={name}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: chosen === name }}
+            onPress={() => {
+              setPictureFilter(name);
+              setChosen(name);
+            }}
+            style={[styles.row, i > 0 && styles.rowDivider]}>
+            <View style={styles.shrink}>
+              <Text style={styles.rowLabel}>{t(`settings.filters.${name}`)}</Text>
+              <Text style={styles.folderBody}>{t(`settings.filters.${name}Note`)}</Text>
+            </View>
+            <View style={[styles.radio, chosen === name && styles.radioSelected]}>
+              {chosen === name && <View style={styles.radioDot} />}
+            </View>
+          </Pressable>
+        ))}
+        <Text style={[styles.folderBody, styles.rowDivider, styles.listNote]}>{t('settings.filterBody')}</Text>
+      </Card>
+    </>
+  );
+}
 
 /** The notifications this phone can get, each with its own switch. */
 function NotifyCard() {
@@ -207,6 +245,8 @@ export default function SettingsScreen() {
           </Card>
         </>
       )}
+
+      <FilterCard />
 
       {canReportErrors() && reports !== null && (
         <>

@@ -51,6 +51,29 @@ begin
   $RETRODEX_LANG = lang
   RetrodexXeno.singleton_class.send(:alias_method, :game?, :real_game?)
   RetrodexControls.singleton_class.send(:alias_method, :keyboard?, :real_keyboard?)
+  # The picture filters, each as with F3; a slope and a circle show what they do.
+  if RetrodexFilter.available?
+    started = RetrodexFilter.name
+    dots = Sprite.new
+    dots.bitmap = Bitmap.new(80, 80)
+    40.times do |y|
+      wide = Math.sqrt(400 - (y - 19.5)**2).round
+      dots.bitmap.fill_rect((20 - wide) * 2, y * 2, wide * 4, 2, Color.new(124, 255, 196))
+    end
+    dots.x, dots.y = 60, 230
+    seen = %w[smooth lcd crt none].map do |name|
+      RetrodexFilter.turn
+      Graphics.update
+      look["filter-#{name}"]
+      kept = File.read(ENV['RETRODEX_FILTER_FILE']).strip rescue 'not kept'
+      RetrodexFilter.name == name && kept == name ? name : "ERROR #{RetrodexFilter.name}, kept #{kept}, not #{name}"
+    end
+    log << "filters: at the start #{started}#{' ERROR' unless started == 'none'}, then #{seen.join(', ')}"
+    dots.bitmap.dispose
+    dots.dispose
+  else
+    log << 'filters: this engine has none'
+  end
   60.times do
     Graphics.update
     Input.update

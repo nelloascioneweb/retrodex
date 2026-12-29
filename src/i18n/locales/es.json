@@ -232,6 +232,20 @@
     "gamesSideways": "Horizontal",
     "gamesUpright": "Vertical",
     "gamesScreenBody": "Cómo sujetas el teléfono mientras juegas. En vertical la imagen queda arriba y los botones debajo, y puedes moverlos desde aquí abajo o desde el menú del juego. Los juegos de DS giran siempre con el teléfono.",
+    "filter": "Filtro gráfico",
+    "filterBody": "Vale para todos los juegos, y también se cambia mientras juegas. Solo cambia la imagen: el juego y las partidas siguen igual. Si un juego va lento, elige Ninguno.",
+    "filters": {
+      "none": "Ninguno",
+      "noneNote": "La imagen del juego, tal como es",
+      "sharp": "Píxeles nítidos",
+      "sharpNote": "Los puntos originales, con bordes limpios",
+      "smooth": "Suave (xBRZ)",
+      "smoothNote": "Redondea los bordes, como un dibujo",
+      "lcd": "LCD",
+      "lcdNote": "La rejilla de una consola portátil",
+      "crt": "CRT",
+      "crtNote": "Las líneas de una tele antigua"
+    },
     "padSetup": "Posición de botones y pantalla",
     "padSetupKind": {
       "rpg": "Juegos RPG",
@@ -244,6 +258,7 @@
     "creditsEngine": "Motor de juego",
     "creditsMidi": "Música MIDI",
     "creditsHandheld": "Juegos de GBA y DS",
+    "creditsFilters": "Filtros gráficos",
     "creditsCovers": "Portadas",
     "creditsLibraries": "Con la ayuda de",
     "creditsFiles": "Archivos y parches",

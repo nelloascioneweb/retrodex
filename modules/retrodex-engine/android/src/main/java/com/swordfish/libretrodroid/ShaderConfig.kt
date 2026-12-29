@@ -24,6 +24,9 @@ sealed interface ShaderConfig {
     object LCD : ShaderConfig
     object Sharp : ShaderConfig
 
+    /** Retrodex: rounds the jagged edges; each pixel of the game becomes [scale] x [scale]. */
+    data class XBRZ(val scale: Int = 4) : ShaderConfig
+
     data class CUT(
         val useDynamicBlend: Boolean = true,
         val blendMinContrastEdge: Float = 0.0f,

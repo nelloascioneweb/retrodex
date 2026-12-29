@@ -1,0 +1,975 @@
+diff --git a/binding/graphics-binding.cpp b/binding/graphics-binding.cpp
+index 894163b..fd7d6bd 100644
+--- a/binding/graphics-binding.cpp
++++ b/binding/graphics-binding.cpp
+@@ -407,6 +407,24 @@ DEF_GRA_PROP_B(IntegerScaling)
+ DEF_GRA_PROP_B(LastMileScaling)
+ DEF_GRA_PROP_B(Threadsafe)
+ 
++/* Retrodex: the picture filter, by name; a name there is not is "none" */
++RB_METHOD(graphicsGetRetrodexFilter)
++{
++    RB_UNUSED_PARAM;
++    return rb_str_new_cstr(shState->graphics().pictureFilterName());
++}
++
++RB_METHOD_GUARD(graphicsSetRetrodexFilter)
++{
++    RB_UNUSED_PARAM;
++    VALUE name;
++    rb_scan_args(argc, argv, "1", &name);
++    SafeStringValue(name);
++    shState->graphics().setPictureFilter(StringValueCStr(name));
++    return name;
++}
++RB_METHOD_GUARD_END
++
+ #define INIT_GRA_PROP_BIND(PropName, prop_name_s) \
+ { \
+ _rb_define_module_function(module, prop_name_s, graphics##Get##PropName); \
+@@ -460,4 +478,6 @@ void graphicsBindingInit()
+     INIT_GRA_PROP_BIND( IntegerScaling,   "integer_scaling"    );
+     INIT_GRA_PROP_BIND( LastMileScaling,  "last_mile_scaling"  );
+     INIT_GRA_PROP_BIND( Threadsafe,       "thread_safe"        );
++    _rb_define_module_function(module, "retrodex_filter", graphicsGetRetrodexFilter);
++    _rb_define_module_function(module, "retrodex_filter=", graphicsSetRetrodexFilter);
+ }
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index 4f611e6..cd1f80f 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -44,6 +44,7 @@
+ #include "theoraplay/theoraplay.h"
+ #include "util.h"
+ #include "input.h"
++#include "picture-filter.h"
+ #include "sprite.h"
+ 
+ #include <SDL.h>
+@@ -828,6 +829,9 @@ struct GraphicsPrivate {
+     
+     Vec2i integerScaleFactor;
+     TEXFBO integerScaleBuffer;
++    
++    /* Retrodex: the picture filter the player chose */
++    PictureFilter::Screen filter;
+     bool integerScaleActive;
+     bool integerLastMileScaling;
+     
+@@ -1048,9 +1052,20 @@ struct GraphicsPrivate {
+                               !forceNearestNeighbor && GLMeta::smoothScalingMethod(scaleIsSpecial) == Bilinear);
+     }
+     
++    /* Retrodex: the picture through the player's filter; false = there is none */
++    bool showFiltered(TEXFBO &picture) {
++        return filter.show(picture, scRes, winSize, IntRect(scOffset.x, scSize.y+scOffset.y, scSize.x, -scSize.y));
++    }
++    
+     void redrawScreen() {
+         screen.composite();
+         
++        if (showFiltered(screen.getPP().frontBuffer())) {
++            swapGLBuffer();
++            updateAvgFPS();
++            return;
++        }
++        
+         // maybe unspaghetti this later
+         if (integerScaleStepApplicable() && !integerLastMileScaling)
+         {
+@@ -1169,6 +1184,23 @@ struct GraphicsPrivate {
+     }
+ };
+ 
++/* Retrodex: the app, also while the game runs. By number: PictureFilter::Kind. */
++extern "C" __attribute__((visibility("default"))) void RetrodexPictureFilter(int kind)
++{
++    PictureFilter::choose(kind);
++}
++
++#ifdef __ANDROID__
++extern "C" __attribute__((visibility("default"))) void Java_com_mkxpz_MainActivity_nativePictureFilter(void *, void *, int kind)
++{
++    PictureFilter::choose(kind);
++}
++#endif
++
++const char *Graphics::pictureFilterName() const { return PictureFilter::kNames[PictureFilter::kind()]; }
++
++void Graphics::setPictureFilter(const char *name) { PictureFilter::choose(PictureFilter::named(name)); }
++
+ Graphics::Graphics(RGSSThreadData *data) {
+     p = new GraphicsPrivate(data);
+     if (data->config.syncToRefreshrate) {
+@@ -1340,12 +1372,14 @@ void Graphics::transition(int duration, const char *filename, int vague) {
+         FBO::unbind();
+         FBO::clear();
+         
++        if (!p->showFiltered(transBuffer)) {
+         int scaleIsSpecial = GLMeta::blitScaleIsSpecial(p->integerScaleBuffer, false, IntRect(0, 0, p->scSize.x, p->scSize.y), transBuffer, IntRect(0, 0, p->scRes.x, p->scRes.y));
+ 
+         GLMeta::blitBeginScreen(Vec2i(p->winSize), scaleIsSpecial);
+         GLMeta::blitSource(transBuffer, scaleIsSpecial);
+         p->metaBlitBufferFlippedScaled(scaleIsSpecial);
+         GLMeta::blitEnd();
++        }
+         
+         p->swapGLBuffer();
+         /* Call this manually, as redrawScreen() is not called during this loop. */
+@@ -1401,6 +1435,7 @@ void Graphics::fadeout(int duration) {
+         setBrightness(diff + (curr / duration) * i);
+         
+         if (p->frozen) {
++            if (!p->showFiltered(p->frozenScene)) {
+             int scaleIsSpecial = GLMeta::blitScaleIsSpecial(p->integerScaleBuffer, false, IntRect(0, 0, p->scSize.x, p->scSize.y), p->frozenScene, IntRect(0, 0, p->scRes.x, p->scRes.y));
+ 
+             GLMeta::blitBeginScreen(p->scSize, scaleIsSpecial);
+@@ -1410,6 +1445,7 @@ void Graphics::fadeout(int duration) {
+             p->metaBlitBufferFlippedScaled(scaleIsSpecial);
+             
+             GLMeta::blitEnd();
++            }
+             
+             p->swapGLBuffer();
+         } else {
+@@ -1428,6 +1464,7 @@ void Graphics::fadein(int duration) {
+         setBrightness(curr + (diff / duration) * i);
+         
+         if (p->frozen) {
++            if (!p->showFiltered(p->frozenScene)) {
+             int scaleIsSpecial = GLMeta::blitScaleIsSpecial(p->integerScaleBuffer, false, IntRect(0, 0, p->scSize.x, p->scSize.y), p->frozenScene, IntRect(0, 0, p->scRes.x, p->scRes.y));
+ 
+             GLMeta::blitBeginScreen(p->scSize, scaleIsSpecial);
+@@ -1437,6 +1474,7 @@ void Graphics::fadein(int duration) {
+             p->metaBlitBufferFlippedScaled(scaleIsSpecial);
+             
+             GLMeta::blitEnd();
++            }
+             
+             p->swapGLBuffer();
+         } else {
+@@ -1748,26 +1786,27 @@ void Graphics::repaintWait(const AtomicFlag &exitCond, bool checkReset) {
+     /* Repaint the screen with the last good frame we drew */
+     TEXFBO &lastFrame = p->screen.getPP().frontBuffer();
+ 
+-    int scaleIsSpecial = GLMeta::blitScaleIsSpecial(p->integerScaleBuffer, false, IntRect(0, 0, p->scSize.x, p->scSize.y), lastFrame, IntRect(0, 0, p->scRes.x, p->scRes.y));
++    const int scaleIsSpecial = GLMeta::blitScaleIsSpecial(p->integerScaleBuffer, false, IntRect(0, 0, p->scSize.x, p->scSize.y), lastFrame, IntRect(0, 0, p->scRes.x, p->scRes.y));
+ 
+-    GLMeta::blitBeginScreen(p->winSize, scaleIsSpecial);
+-    GLMeta::blitSource(lastFrame, scaleIsSpecial);
+-    
+     while (!exitCond) {
+         shState->checkShutdown();
+         
+         if (checkReset)
+             shState->checkReset();
+         
+-        FBO::clear();
+-        p->metaBlitBufferFlippedScaled(scaleIsSpecial);
++        /* Retrodex: the filter may be changed meanwhile, from the app's menu */
++        if (!p->showFiltered(lastFrame)) {
++            GLMeta::blitBeginScreen(p->winSize, scaleIsSpecial);
++            GLMeta::blitSource(lastFrame, scaleIsSpecial);
++            FBO::clear();
++            p->metaBlitBufferFlippedScaled(scaleIsSpecial);
++            GLMeta::blitEnd();
++        }
+         SDL_GL_SwapWindow(p->threadData->window);
+         p->fpsLimiter.delay();
+         
+         p->threadData->ethread->notifyFrame();
+     }
+-    
+-    GLMeta::blitEnd();
+ }
+ 
+ void Graphics::lock(bool force) {
+diff --git a/src/display/graphics.h b/src/display/graphics.h
+index ac5ab55..e98177b 100644
+--- a/src/display/graphics.h
++++ b/src/display/graphics.h
+@@ -82,6 +82,10 @@ public:
+     DECL_ATTR( Frameskip, bool )
+     DECL_ATTR( FixedAspectRatio, bool )
+     DECL_ATTR( SmoothScaling, int )
++    
++    /* Retrodex: picture-filter.h */
++    const char *pictureFilterName() const;
++    void setPictureFilter(const char *name);
+     DECL_ATTR( IntegerScaling, bool )
+     DECL_ATTR( LastMileScaling, bool )
+     DECL_ATTR( Threadsafe, bool )
+diff --git a/src/display/picture-filter.h b/src/display/picture-filter.h
+new file mode 100644
+index 0000000..34742f6
+--- /dev/null
++++ b/src/display/picture-filter.h
+@@ -0,0 +1,768 @@
++/*
++** picture-filter.h
++**
++** Retrodex: the picture filters of the game, between its picture and the
++** screen. None until the player picks one in the app or in the game's menu.
++**
++** The shaders are here, not in shader/, because every platform builds that
++** folder its own way; this file is included by graphics.cpp alone.
++**
++** mkxp-z is free software: GPL v2 or later; the shaders below are GPL v3 or
++** later, as each of them says.
++*/
++
++#ifndef PICTURE_FILTER_H
++#define PICTURE_FILTER_H
++
++#include "gl-util.h"
++#include "glstate.h"
++#include "quad.h"
++#include "shader.h"
++#include "sharedstate.h"
++#include "debugwriter.h"
++#include "exception.h"
++
++#include <atomic>
++#include <cstdlib>
++#include <cstring>
++#include <memory>
++#include <string>
++
++namespace PictureFilter
++{
++
++static const char kVertex[] = R"GLSL(uniform mat4 projMat;
++uniform vec2 texSizeInv;
++uniform vec2 translation;
++
++attribute vec2 position;
++attribute vec2 texCoord;
++
++varying vec2 v_texCoord;
++
++void main() {
++  gl_Position = projMat * vec4(position + translation, 0, 1);
++  v_texCoord = texCoord * texSizeInv;
++}
++)GLSL";
++
++static const char kGrid[] = R"GLSL(// Retrodex: where the picture is drawn in doubled pixels, for xbrzDoubled.frag.
++// Pass 1: 1 where the 2x2 pixels from this one on are all the same.
++// Pass 2 (second): which grid of doubled pixels this pixel and those around it
++// are on, 1 to 4, or 0 when it is finer than that. The grid is found at each
++// point: the map scrolls by odd pixels too, and characters move on their own.
++uniform sampler2D texture;
++uniform vec2 texSizeInv;
++uniform vec2 sourceSize;
++uniform float second;
++
++varying vec2 v_texCoord;
++
++#define T(o) texture2D(texture, texSizeInv * (texel + 0.5 + (o)))
++
++float whole(vec2 texel, vec2 phase) {
++  vec2 b = -mod(texel - phase, 2.0);
++  float r = T(b).r;
++  if (r < 0.5)
++    return 0.0;
++  r *= T(b + vec2(2.0, 0.0)).r * T(b + vec2(-2.0, 0.0)).r;
++  r *= T(b + vec2(0.0, 2.0)).r * T(b + vec2(0.0, -2.0)).r;
++  r *= T(b + vec2(2.0, 2.0)).r * T(b + vec2(-2.0, -2.0)).r;
++  r *= T(b + vec2(-2.0, 2.0)).r * T(b + vec2(2.0, -2.0)).r;
++  return r;
++}
++
++void main() {
++  vec2 texel = floor(v_texCoord * sourceSize);
++  float v = 0.0;
++  if (second < 0.5) {
++    vec3 a = T(vec2(0.0)).rgb;
++    if (a == T(vec2(1.0, 0.0)).rgb && a == T(vec2(0.0, 1.0)).rgb && a == T(vec2(1.0, 1.0)).rgb)
++      v = 1.0;
++  }
++  else {
++    if (whole(texel, vec2(0.0, 0.0)) > 0.5) v = 1.0;
++    else if (whole(texel, vec2(1.0, 0.0)) > 0.5) v = 2.0;
++    else if (whole(texel, vec2(0.0, 1.0)) > 0.5) v = 3.0;
++    else if (whole(texel, vec2(1.0, 1.0)) > 0.5) v = 4.0;
++    v /= 255.0;
++  }
++  gl_FragColor = vec4(v, v, v, 1.0);
++}
++)GLSL";
++
++static const char kXbrz[] = R"GLSL(// Retrodex: xBRZ for pixel art drawn twice its size, as in almost every
++// Pokemon Essentials game: the doubled pixels are rounded as one, and what is
++// finer (text, battle sprites) stays as it is. The grid pass finds them.
++// How the corners are rounded is worked out once for each pixel of the game
++// (kCorners), not for each one of the screen (kSmooth): those are many more.
++//
++// From https://github.com/bsnes-emu/bsnes/tree/c0c60c83a84a49d4a2b822a0491cb258a3c5b98a/shaders/xBRZ.shader
++// Copyright bsnes contributors.
++// mkxp-z modifications Copyright 2022-2023 Splendide Imaginarius.
++// GPLv3+ license.
++
++// xBRZ freescale
++// based on :
++
++// 4xBRZ shader - Copyright (C) 2014-2016 DeSmuME team
++//
++// This file is free software: you can redistribute it and/or modify
++// it under the terms of the GNU General Public License as published by
++// the Free Software Foundation, either version 2 of the License, or
++// (at your option) any later version.
++//
++// This file is distributed in the hope that it will be useful,
++// but WITHOUT ANY WARRANTY; without even the implied warranty of
++// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++// GNU General Public License for more details.
++//
++// You should have received a copy of the GNU General Public License
++// along with the this software.  If not, see <http://www.gnu.org/licenses/>.
++
++
++/*
++   Hyllian's xBR-vertex code and texel mapping
++   
++   Copyright (C) 2011/2016 Hyllian - sergiogdb@gmail.com
++
++   Permission is hereby granted, free of charge, to any person obtaining a copy
++   of this software and associated documentation files (the "Software"), to deal
++   in the Software without restriction, including without limitation the rights
++   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++   copies of the Software, and to permit persons to whom the Software is 
++   furnished to do so, subject to the following conditions:
++
++   The above copyright notice and this permission notice shall be included in
++   all copies or substantial portions of the Software.
++
++   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++   THE SOFTWARE.
++
++*/ 
++
++uniform sampler2D texture;
++uniform sampler2D grid;
++uniform sampler2D corners;
++uniform vec2 texSizeInv;
++uniform vec2 sourceSize;
++uniform vec2 targetScale;
++
++varying vec2 v_texCoord;
++
++#define BLEND_NONE 0
++#define BLEND_NORMAL 1
++#define BLEND_DOMINANT 2
++#define LUMINANCE_WEIGHT 1.0
++#define EQUAL_COLOR_TOLERANCE 30.0/255.0
++#define STEEP_DIRECTION_THRESHOLD 2.2
++#define DOMINANT_DIRECTION_THRESHOLD 3.6
++
++float DistYCbCr(vec3 pixA, vec3 pixB)
++{
++  const vec3 w = vec3(0.2627, 0.6780, 0.0593);
++  const float scaleB = 0.5 / (1.0 - w.b);
++  const float scaleR = 0.5 / (1.0 - w.r);
++  vec3 diff = pixA - pixB;
++  float Y = dot(diff.rgb, w);
++  float Cb = scaleB * (diff.b - Y);
++  float Cr = scaleR * (diff.r - Y);
++
++  return sqrt(((LUMINANCE_WEIGHT * Y) * (LUMINANCE_WEIGHT * Y)) + (Cb * Cb) + (Cr * Cr));
++}
++
++bool IsPixEqual(const vec3 pixA, const vec3 pixB)
++{
++  return (DistYCbCr(pixA, pixB) < EQUAL_COLOR_TOLERANCE);
++}
++
++float get_left_ratio(vec2 center, vec2 origin, vec2 direction, vec2 scale)
++{
++  vec2 P0 = center - origin;
++  vec2 proj = direction * (dot(P0, direction) / dot(direction, direction));
++  vec2 distv = P0 - proj;
++  vec2 orth = vec2(-direction.y, direction.x);
++  float side = sign(dot(P0, orth));
++  float v = side * length(distv * scale);
++
++//  return step(0, v);
++  return smoothstep(-sqrt(2.0)/2.0, sqrt(2.0)/2.0, v);
++}
++
++#define eq(a,b)  (a == b)
++#define neq(a,b) (a != b)
++
++// TODO: replace P with P4
++#define P(x,y) texture2D(texture, texSizeInv * (gBlock + 0.5 + 2.0 * vec2(x, y))).rgb
++#define P4(x,y) texture2D(texture, texSizeInv * (gBlock + 0.5 + 2.0 * vec2(x, y)))
++
++// Set by block(): the corner of the doubled pixel.
++vec2 gBlock;
++
++// False where the picture is finer than doubled pixels.
++bool block(vec2 texel) {
++  // 1 to 4: which of the four grids the doubled pixels are on here.
++  float found = floor(texture2D(grid, texSizeInv * (texel + 0.5)).r * 255.0 + 0.5);
++  if (found < 0.5)
++    return false;
++  vec2 phase = vec2(mod(found - 1.0, 2.0), floor((found - 1.0) / 2.0));
++  gBlock = texel - mod(texel - phase, 2.0);
++  return true;
++}
++
++)GLSL";
++
++static const char kCorners[] = R"GLSL(vec4 pass0() {
++  vec4 fragColor;
++
++  //---------------------------------------
++  // Input Pixel Mapping:  -|x|x|x|-
++  //                       x|A|B|C|x
++  //                       x|D|E|F|x
++  //                       x|G|H|I|x
++  //                       -|x|x|x|-
++
++  vec3 A = P(-1,-1);
++  vec3 B = P( 0,-1);
++  vec3 C = P( 1,-1);
++  vec3 D = P(-1, 0);
++  vec3 E = P( 0, 0);
++  vec3 F = P( 1, 0);
++  vec3 G = P(-1, 1);
++  vec3 H = P( 0, 1);
++  vec3 I = P( 1, 1);
++
++  // A corner is only rounded when it differs from both neighbours there: most
++  // of a picture has no such corner.
++  if (!((neq(E,F) || neq(E,D)) && (neq(E,H) || neq(E,B))))
++    return vec4(0.0);
++
++  // blendResult Mapping: x|y|
++  //                      w|z|
++  ivec4 blendResult = ivec4(BLEND_NONE,BLEND_NONE,BLEND_NONE,BLEND_NONE);
++
++  // Preprocess corners
++  // Pixel Tap Mapping: -|-|-|-|-
++  //                    -|-|B|C|-
++  //                    -|D|E|F|x
++  //                    -|G|H|I|x
++  //                    -|-|x|x|-
++  if (!((eq(E,F) && eq(H,I)) || (eq(E,H) && eq(F,I))))
++  {
++    float dist_H_F = DistYCbCr(G, E) + DistYCbCr(E, C) + DistYCbCr(P(0,2), I) + DistYCbCr(I, P(2,0)) + (4.0 * DistYCbCr(H, F));
++    float dist_E_I = DistYCbCr(D, H) + DistYCbCr(H, P(1,2)) + DistYCbCr(B, F) + DistYCbCr(F, P(2,1)) + (4.0 * DistYCbCr(E, I));
++    bool dominantGradient = (DOMINANT_DIRECTION_THRESHOLD * dist_H_F) < dist_E_I;
++    blendResult.z = ((dist_H_F < dist_E_I) && neq(E,F) && neq(E,H)) ? ((dominantGradient) ? BLEND_DOMINANT : BLEND_NORMAL) : BLEND_NONE;
++  }
++
++
++  // Pixel Tap Mapping: -|-|-|-|-
++  //                    -|A|B|-|-
++  //                    x|D|E|F|-
++  //                    x|G|H|I|-
++  //                    -|x|x|-|-
++  if (!((eq(D,E) && eq(G,H)) || (eq(D,G) && eq(E,H))))
++  {
++    float dist_G_E = DistYCbCr(P(-2,1)  , D) + DistYCbCr(D, B) + DistYCbCr(P(-1,2), H) + DistYCbCr(H, F) + (4.0 * DistYCbCr(G, E));
++    float dist_D_H = DistYCbCr(P(-2,0)  , G) + DistYCbCr(G, P(0,2)) + DistYCbCr(A, E) + DistYCbCr(E, I) + (4.0 * DistYCbCr(D, H));
++    bool dominantGradient = (DOMINANT_DIRECTION_THRESHOLD * dist_D_H) < dist_G_E;
++    blendResult.w = ((dist_G_E > dist_D_H) && neq(E,D) && neq(E,H)) ? ((dominantGradient) ? BLEND_DOMINANT : BLEND_NORMAL) : BLEND_NONE;
++  }
++
++  // Pixel Tap Mapping: -|-|x|x|-
++  //                    -|A|B|C|x
++  //                    -|D|E|F|x
++  //                    -|-|H|I|-
++  //                    -|-|-|-|-
++  if (!((eq(B,C) && eq(E,F)) || (eq(B,E) && eq(C,F))))
++  {
++    float dist_E_C = DistYCbCr(D, B) + DistYCbCr(B, P(1,-2)) + DistYCbCr(H, F) + DistYCbCr(F, P(2,-1)) + (4.0 * DistYCbCr(E, C));
++    float dist_B_F = DistYCbCr(A, E) + DistYCbCr(E, I) + DistYCbCr(P(0,-2), C) + DistYCbCr(C, P(2,0)) + (4.0 * DistYCbCr(B, F));
++    bool dominantGradient = (DOMINANT_DIRECTION_THRESHOLD * dist_B_F) < dist_E_C;
++    blendResult.y = ((dist_E_C > dist_B_F) && neq(E,B) && neq(E,F)) ? ((dominantGradient) ? BLEND_DOMINANT : BLEND_NORMAL) : BLEND_NONE;
++  }
++
++  // Pixel Tap Mapping: -|x|x|-|-
++  //                    x|A|B|C|-
++  //                    x|D|E|F|-
++  //                    -|G|H|-|-
++  //                    -|-|-|-|-
++  if (!((eq(A,B) && eq(D,E)) || (eq(A,D) && eq(B,E))))
++  {
++    float dist_D_B = DistYCbCr(P(-2,0), A) + DistYCbCr(A, P(0,-2)) + DistYCbCr(G, E) + DistYCbCr(E, C) + (4.0 * DistYCbCr(D, B));
++    float dist_A_E = DistYCbCr(P(-2,-1), D) + DistYCbCr(D, H) + DistYCbCr(P(-1,-2), B) + DistYCbCr(B, F) + (4.0 * DistYCbCr(A, E));
++    bool dominantGradient = (DOMINANT_DIRECTION_THRESHOLD * dist_D_B) < dist_A_E;
++    blendResult.x = ((dist_D_B < dist_A_E) && neq(E,D) && neq(E,B)) ? ((dominantGradient) ? BLEND_DOMINANT : BLEND_NORMAL) : BLEND_NONE;
++  }
++
++  fragColor = vec4(blendResult);
++
++  // Pixel Tap Mapping: -|-|-|-|-
++  //                    -|-|B|C|-
++  //                    -|D|E|F|x
++  //                    -|G|H|I|x
++  //                    -|-|x|x|-
++  if(blendResult.z == BLEND_DOMINANT || (blendResult.z == BLEND_NORMAL &&
++    !((blendResult.y != BLEND_NONE && !IsPixEqual(E, G)) || (blendResult.w != BLEND_NONE && !IsPixEqual(E, C)) ||
++     (IsPixEqual(G, H) && IsPixEqual(H, I) && IsPixEqual(I, F) && IsPixEqual(F, C) && !IsPixEqual(E, I)))))
++ {
++   fragColor.z += 4.0;
++
++   float dist_F_G = DistYCbCr(F, G);
++   float dist_H_C = DistYCbCr(H, C);
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_F_G <= dist_H_C) && neq(E,G) && neq(D,G))
++      fragColor.z += 16.0;
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_H_C <= dist_F_G) && neq(E,C) && neq(B,C))
++      fragColor.z += 64.0;
++ }
++
++  // Pixel Tap Mapping: -|-|-|-|-
++  //                    -|A|B|-|-
++  //                    x|D|E|F|-
++  //                    x|G|H|I|-
++  //                    -|x|x|-|-
++  if(blendResult.w == BLEND_DOMINANT || (blendResult.w == BLEND_NORMAL &&
++      !((blendResult.z != BLEND_NONE && !IsPixEqual(E, A)) || (blendResult.x != BLEND_NONE && !IsPixEqual(E, I)) ||
++       (IsPixEqual(A, D) && IsPixEqual(D, G) && IsPixEqual(G, H) && IsPixEqual(H, I) && !IsPixEqual(E, G)))))
++ {
++   fragColor.w += 4.0;
++
++   float dist_H_A = DistYCbCr(H, A);
++   float dist_D_I = DistYCbCr(D, I);
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_H_A <= dist_D_I) && neq(E,A) && neq(B,A))
++      fragColor.w += 16.0;
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_D_I <= dist_H_A) && neq(E,I) && neq(F,I))
++      fragColor.w += 64.0;
++ }
++
++  // Pixel Tap Mapping: -|-|x|x|-
++  //                    -|A|B|C|x
++  //                    -|D|E|F|x
++  //                    -|-|H|I|-
++  //                    -|-|-|-|-
++  if(blendResult.y == BLEND_DOMINANT || (blendResult.y == BLEND_NORMAL &&
++     !((blendResult.x != BLEND_NONE && !IsPixEqual(E, I)) || (blendResult.z != BLEND_NONE && !IsPixEqual(E, A)) ||
++      (IsPixEqual(I, F) && IsPixEqual(F, C) && IsPixEqual(C, B) && IsPixEqual(B, A) && !IsPixEqual(E, C)))))
++ {
++   fragColor.y += 4.0;
++
++   float dist_B_I = DistYCbCr(B, I);
++   float dist_F_A = DistYCbCr(F, A);
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_B_I <= dist_F_A) && neq(E,I) && neq(H,I))
++      fragColor.y += 16.0;
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_F_A <= dist_B_I) && neq(E,A) && neq(D,A))
++      fragColor.y += 64.0;
++ }
++
++  // Pixel Tap Mapping: -|x|x|-|-
++  //                    x|A|B|C|-
++  //                    x|D|E|F|-
++  //                    -|G|H|-|-
++  //                    -|-|-|-|-
++  if(blendResult.x == BLEND_DOMINANT || (blendResult.x == BLEND_NORMAL &&
++   !((blendResult.w != BLEND_NONE && !IsPixEqual(E, C)) || (blendResult.y != BLEND_NONE && !IsPixEqual(E, G)) ||
++     (IsPixEqual(C, B) && IsPixEqual(B, A) && IsPixEqual(A, D) && IsPixEqual(D, G) && !IsPixEqual(E, A)))))
++ {
++   fragColor.x += 4.0;
++
++   float dist_D_C = DistYCbCr(D, C);
++   float dist_B_G = DistYCbCr(B, G);
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_D_C <= dist_B_G) && neq(E,C) && neq(F,C))
++      fragColor.x += 16.0;
++
++   if((STEEP_DIRECTION_THRESHOLD * dist_B_G <= dist_D_C) && neq(E,G) && neq(H,G))
++      fragColor.x += 64.0;
++ }
++  fragColor /= 255.0;
++
++  return fragColor;
++}
++
++void main() {
++  gl_FragColor = block(floor(v_texCoord * sourceSize)) ? pass0() : vec4(0.0);
++}
++)GLSL";
++
++static const char kSmooth[] = R"GLSL(// info: from kCorners. pos: where in the doubled pixel, -0.5 to 0.5.
++vec4 pass1(vec4 info, vec2 pos) {
++  vec4 fragColor;
++
++  //---------------------------------------
++  // Input Pixel Mapping: -|B|-
++  //                      D|E|F
++  //                      -|H|-
++
++  vec2 scale = targetScale;
++
++  vec4 B = P4( 0,-1);
++  vec4 D = P4(-1, 0);
++  vec4 E = P4( 0, 0);
++  vec4 F = P4( 1, 0);
++  vec4 H = P4( 0, 1);
++
++  // info Mapping: x|y|
++  //               w|z|
++
++  vec4 blendResult = floor(mod(info, 4.0));
++  vec4 doLineBlend = floor(mod(info / 4.0, 4.0));
++  vec4 haveShallowLine = floor(mod(info / 16.0, 4.0));
++  vec4 haveSteepLine = floor(mod(info / 64.0, 4.0));
++
++  vec4 res = E;
++
++  // Pixel Tap Mapping: -|-|-
++  //                    -|E|F
++  //                    -|H|-
++
++  if(blendResult.z > float(BLEND_NONE))
++  {
++    vec2 origin = vec2(0.0, 1.0 / sqrt(2.0));
++    vec2 direction = vec2(1.0, -1.0);
++    if(doLineBlend.z > 0.0)
++    {
++      origin = haveShallowLine.z > 0.0? vec2(0.0, 0.25) : vec2(0.0, 0.5);
++      direction.x += haveShallowLine.z;
++      direction.y -= haveSteepLine.z;
++    }
++
++    // TODO: replace the rest of these with vec4
++    vec4 blendPix = mix(H,F, step(DistYCbCr(E.rgb, F.rgb), DistYCbCr(E.rgb, H.rgb)));
++    res = mix(res, blendPix, get_left_ratio(pos, origin, direction, scale));
++  }
++
++  // Pixel Tap Mapping: -|-|-
++  //                    D|E|-
++  //                    -|H|-
++  if(blendResult.w > float(BLEND_NONE))
++  {
++    vec2 origin = vec2(-1.0 / sqrt(2.0), 0.0);
++    vec2 direction = vec2(1.0, 1.0);
++    if(doLineBlend.w > 0.0)
++    {
++      origin = haveShallowLine.w > 0.0? vec2(-0.25, 0.0) : vec2(-0.5, 0.0);
++      direction.y += haveShallowLine.w;
++      direction.x += haveSteepLine.w;
++    }
++
++    // TODO: replace the rest of these with vec4
++    vec4 blendPix = mix(H,D, step(DistYCbCr(E.rgb, D.rgb), DistYCbCr(E.rgb, H.rgb)));
++    res = mix(res, blendPix, get_left_ratio(pos, origin, direction, scale));
++  }
++
++  // Pixel Tap Mapping: -|B|-
++  //                    -|E|F
++  //                    -|-|-
++   if(blendResult.y > float(BLEND_NONE))
++  {
++    vec2 origin = vec2(1.0 / sqrt(2.0), 0.0);
++    vec2 direction = vec2(-1.0, -1.0);
++
++    if(doLineBlend.y > 0.0)
++    {
++      origin = haveShallowLine.y > 0.0? vec2(0.25, 0.0) : vec2(0.5, 0.0);
++      direction.y -= haveShallowLine.y;
++      direction.x -= haveSteepLine.y;
++    }
++
++    // TODO: replace the rest of these with vec4
++    vec4 blendPix = mix(F,B, step(DistYCbCr(E.rgb, B.rgb), DistYCbCr(E.rgb, F.rgb)));
++    res = mix(res, blendPix, get_left_ratio(pos, origin, direction, scale));
++  }
++
++  // Pixel Tap Mapping: -|B|-
++  //                    D|E|-
++  //                    -|-|-
++  if(blendResult.x > float(BLEND_NONE))
++  {
++    vec2 origin = vec2(0.0, -1.0 / sqrt(2.0));
++    vec2 direction = vec2(-1.0, 1.0);
++    if(doLineBlend.x > 0.0)
++    {
++      origin = haveShallowLine.x > 0.0? vec2(0.0, -0.25) : vec2(0.0, -0.5);
++      direction.x -= haveShallowLine.x;
++      direction.y += haveSteepLine.x;
++    }
++
++    // TODO: replace the rest of these with vec4
++    vec4 blendPix = mix(D,B, step(DistYCbCr(E.rgb, B.rgb), DistYCbCr(E.rgb, D.rgb)));
++    res = mix(res, blendPix, get_left_ratio(pos, origin, direction, scale));
++  }
++
++  fragColor = res;
++
++  return fragColor;
++}
++
++// The picture's own pixels, each as big as the others: the edges between two
++// are blended over one pixel of the screen. targetScale is for doubled pixels.
++vec4 plain(vec2 at) {
++  vec2 from = floor(at - 0.5);
++  vec2 f = clamp((fract(at - 0.5) - 0.5) * targetScale * 0.5 + 0.5, 0.0, 1.0);
++#define Q(x,y) texture2D(texture, texSizeInv * (from + 0.5 + vec2(x, y)))
++  return mix(mix(Q(0.0, 0.0), Q(1.0, 0.0), f.x), mix(Q(0.0, 1.0), Q(1.0, 1.0), f.x), f.y);
++}
++
++void main() {
++  vec2 at = v_texCoord * sourceSize;
++  vec2 texel = floor(at);
++  if (!block(texel)) {
++    gl_FragColor = plain(at);
++    return;
++  }
++  vec4 info = floor(texture2D(corners, texSizeInv * (texel + 0.5)) * 255.0 + 0.5);
++  // Most of a picture has no corner to round.
++  if (info == vec4(0.0))
++    gl_FragColor = P4(0, 0);
++  else
++    gl_FragColor = pass1(info, (at - gBlock) / 2.0 - 0.5);
++}
++)GLSL";
++
++static const char kSharp[] = R"GLSL(uniform sampler2D texture;
++uniform vec2 texSizeInv;
++uniform vec2 sourceSize;
++uniform vec2 targetScale;
++
++varying vec2 v_texCoord;
++
++// The picture's own pixels, each as big as the others: the edges between two
++// are blended over one pixel of the screen. targetScale is for doubled pixels.
++vec4 plain(vec2 at) {
++  vec2 from = floor(at - 0.5);
++  vec2 f = clamp((fract(at - 0.5) - 0.5) * targetScale * 0.5 + 0.5, 0.0, 1.0);
++#define Q(x,y) texture2D(texture, texSizeInv * (from + 0.5 + vec2(x, y)))
++  return mix(mix(Q(0.0, 0.0), Q(1.0, 0.0), f.x), mix(Q(0.0, 1.0), Q(1.0, 1.0), f.x), f.y);
++}
++
++void main() {
++  gl_FragColor = vec4(plain(v_texCoord * sourceSize).rgb, 1.0);
++}
++)GLSL";
++
++static const char kGlow[] = R"GLSL(// The grid of a handheld console and the lines of an old TV, as in
++// LibretroDroid (Copyright Filippo Scognamiglio, GPLv3+), over the doubled
++// pixels the games are drawn with.
++uniform sampler2D texture;
++uniform vec2 texSizeInv;
++uniform vec2 sourceSize;
++uniform vec2 targetScale;
++uniform float lines;
++
++varying vec2 v_texCoord;
++
++// The picture's own pixels, each as big as the others: the edges between two
++// are blended over one pixel of the screen. targetScale is for doubled pixels.
++vec4 plain(vec2 at) {
++  vec2 from = floor(at - 0.5);
++  vec2 f = clamp((fract(at - 0.5) - 0.5) * targetScale * 0.5 + 0.5, 0.0, 1.0);
++#define Q(x,y) texture2D(texture, texSizeInv * (from + 0.5 + vec2(x, y)))
++  return mix(mix(Q(0.0, 0.0), Q(1.0, 0.0), f.x), mix(Q(0.0, 1.0), Q(1.0, 1.0), f.x), f.y);
++}
++
++void main() {
++  vec2 at = v_texCoord * sourceSize;
++  vec3 texel = plain(at).rgb;
++  vec2 from = fract(at * 0.5) * 2.0 - 1.0;
++  float light = lines > 0.5 ? 0.3 : 0.25;
++  float mask = lines > 0.5 ? 1.0 - abs(from.y) : 1.0 - from.x * from.x - from.y * from.y;
++  vec3 high = (1.0 + light - 0.2 * texel) * texel;
++  vec3 low = (1.0 - light + 0.1 * texel) * texel;
++  // With few pixels of the screen for each line they would only make stripes.
++  gl_FragColor = vec4(mix(texel, mix(low, high, mask), smoothstep(2.0, 6.0, targetScale.y)), 1.0);
++}
++)GLSL";
++
++enum Kind { None, Sharp, Smooth, LCD, CRT, Kinds };
++
++/* The names are the same in the app, on every device */
++static const char *const kNames[Kinds] = { "none", "sharp", "smooth", "lcd", "crt" };
++
++static inline int named(const char *name)
++{
++	for (int i = 0; name && i < Kinds; ++i)
++		if (!strcmp(name, kNames[i]))
++			return i;
++
++	return None;
++}
++
++/* The app says it when the game starts, and again from its menu (another thread) */
++static std::atomic<int> chosen(-1);
++
++static inline int kind()
++{
++	if (chosen < 0)
++		chosen = named(getenv("RETRODEX_FILTER"));
++
++	return chosen;
++}
++
++static inline void choose(int kind)
++{
++	chosen = kind > None && kind < Kinds ? kind : None;
++}
++
++class FilterShader : public ShaderBase
++{
++public:
++	FilterShader(const char *fragment, const char *name)
++	{
++		Shader::init((const unsigned char*) kVertex, strlen(kVertex),
++		             (const unsigned char*) fragment, strlen(fragment),
++		             "filter", name, "PictureFilter");
++		ShaderBase::init();
++
++		u_sourceSize = gl.GetUniformLocation(program, "sourceSize");
++		u_targetScale = gl.GetUniformLocation(program, "targetScale");
++		u_which = gl.GetUniformLocation(program, strstr(fragment, "uniform float second") ? "second" : "lines");
++		u_grid = gl.GetUniformLocation(program, "grid");
++		u_corners = gl.GetUniformLocation(program, "corners");
++	}
++
++	void use(const Vec2i &source, const Vec2 &scale, bool which)
++	{
++		bind();
++		applyViewportProj();
++		setTranslation(Vec2i());
++		setTexSize(source);
++		gl.Uniform2f(u_sourceSize, source.x, source.y);
++		if (u_targetScale >= 0)
++			gl.Uniform2f(u_targetScale, scale.x, scale.y);
++		if (u_which >= 0)
++			gl.Uniform1f(u_which, which ? 1 : 0);
++	}
++
++	/* Not one of the units of the transitions, which last more than a frame */
++	void setGrid(TEX::ID tex) { setTexUniform(u_grid, 5, tex); }
++	void setCorners(TEX::ID tex) { setTexUniform(u_corners, 6, tex); }
++
++protected:
++	bool framebufferScalingAllowed() { return false; }
++
++private:
++	GLint u_sourceSize, u_targetScale, u_which, u_grid, u_corners;
++};
++
++/* One for each run of the engine: what it makes belongs to the GL context */
++class Screen
++{
++public:
++	~Screen()
++	{
++		for (int i = 0; i < 3; ++i)
++			if (steps[i].width)
++				TEXFBO::fini(steps[i]);
++	}
++
++	/* Draws the game's picture on the screen, in [at] (upside down: its height
++	 * is negative). False when there is no filter, and it is drawn as always. */
++	bool show(TEXFBO &from, const Vec2i &size, const Vec2i &window, const IntRect &at)
++	{
++		const int now = kind();
++
++		if (now != last)
++			Debug() << "filter" << kNames[now];
++		last = now;
++
++		if (now == None || broken || from.selfHires || at.w <= 0 || at.h == 0)
++			return false;
++
++		try {
++			draw(now, from, size, window, at);
++		} catch (const Exception &e) {
++			/* A graphics chip that does not take it: the game goes on without */
++			Debug() << "filter not possible:" << e.msg;
++			broken = true;
++			return false;
++		}
++
++		return true;
++	}
++
++private:
++	/* The two passes of the grid, then the corners: as big as the game's picture */
++	TEXFBO steps[3];
++	std::unique_ptr<FilterShader> grids, corners, smooth, sharp, glow;
++	bool broken = false;
++	int last = None;
++
++	static FilterShader &made(std::unique_ptr<FilterShader> &shader, const std::string &source, const char *name)
++	{
++		if (!shader)
++			shader.reset(new FilterShader(source.c_str(), name));
++
++		return *shader;
++	}
++
++	void draw(int now, TEXFBO &from, const Vec2i &size, const Vec2i &window, const IntRect &at)
++	{
++		FilterShader &shader = now == Smooth ? made(smooth, std::string(kXbrz) + kSmooth, "smooth")
++		                     : now == Sharp ? made(sharp, kSharp, "sharp")
++		                     : made(glow, kGlow, "glow");
++		const Vec2i source(from.width, from.height);
++		const IntRect all(0, 0, size.x, size.y);
++		/* Pixels of the screen for each doubled pixel of the game */
++		const Vec2 scale(2.f * at.w / size.x, 2.f * abs(at.h) / size.y);
++		Quad &quad = shState->gpQuad();
++
++		/* What may fail comes before any change of state */
++		if (now == Smooth) {
++			made(grids, kGrid, "grid");
++			made(corners, std::string(kXbrz) + kCorners, "corners");
++		}
++
++		glState.blend.pushSet(false);
++
++		if (now == Smooth) {
++			glState.viewport.pushSet(IntRect(0, 0, source.x, source.y));
++			for (int i = 0; i < 3; ++i) {
++				if (steps[i].width != source.x || steps[i].height != source.y) {
++					if (!steps[i].width)
++						TEXFBO::init(steps[i]);
++					TEXFBO::allocEmpty(steps[i], source.x, source.y);
++					TEXFBO::linkFBO(steps[i]);
++				}
++				FBO::bind(steps[i].fbo);
++				FilterShader &step = i < 2 ? *grids : *corners;
++				step.use(source, scale, i == 1);
++				if (i == 2)
++					step.setGrid(steps[1].tex);
++				TEX::bind(i == 1 ? steps[0].tex : from.tex);
++				quad.setTexPosRect(all, all);
++				quad.draw();
++			}
++			glState.viewport.pop();
++		}
++
++		FBO::unbind();
++		glState.viewport.pushSet(IntRect(0, 0, window.x, window.y));
++		FBO::clear();
++		shader.use(source, scale, now == CRT);
++		if (now == Smooth) {
++			shader.setGrid(steps[1].tex);
++			shader.setCorners(steps[2].tex);
++		}
++		TEX::bind(from.tex);
++		quad.setTexPosRect(all, at);
++		quad.draw();
++		glState.viewport.pop();
++
++		glState.blend.pop();
++	}
++};
++
++}
++
++#endif // PICTURE_FILTER_H

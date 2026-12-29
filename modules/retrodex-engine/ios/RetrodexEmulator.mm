@@ -14,6 +14,7 @@
 #import "RetrodexEmulator.h"
 #import "RetrodexCheats.h"
 #import "RetrodexEmuSpeed.h"
+#import "RetrodexFilter.h"
 #import "RetrodexGameLauncher.h"
 #import "RetrodexGamepad.h"
 #import "RetrodexPadEditor.h"
@@ -78,6 +79,7 @@ static NSString *T(NSString *key)
   dispatch_once(&once, ^{
     table = @{
       @"it": @{
+        @"filter": @"Filtro", @"filterOn": @"Filtro: %@", @"filter-none": @"Nessuno", @"filter-noneNote": @"L'immagine del gioco, così com'è", @"filter-smooth": @"Morbido (xBRZ)", @"filter-smoothNote": @"Arrotonda le scalette, come un disegno", @"filter-lcd": @"LCD", @"filter-lcdNote": @"La griglia di una console portatile", @"filter-crt": @"CRT", @"filter-crtNote": @"Le righe di una vecchia TV",
         @"cheatsTitle": @"Cheat", @"cheatsNone": @"Nessun cheat. Per aggiungerne uno torna alla Libreria: tocca ⋯ sul gioco e poi Cheat. La partita riprende da qui.", @"cheats": @"Cheat (accesi: %d)", @"cheatsOn": @"Cheat accesi: %d", @"cheatsNote": @"Per aggiungerne altri torna alla Libreria: il gioco riprende da qui.", @"cheatsBack": @"Torna al gioco", @"cheatsWarnTitle": @"Prima di accendere", @"cheatsWarn": @"Un cheat cambia il gioco mentre giochi: un codice sbagliato può bloccarlo o rovinare il salvataggio.\n\nRetrodex fa ora una copia del salvataggio: la trovi nella Libreria, in «Copie di sicurezza» del gioco.\n\nI codici scritti per il gioco originale possono non funzionare sulle hack.", @"cheatsWarnGo": @"Fai la copia e accendi", @"cheatsError": @"Cheat non cambiato: memoria piena?",
         @"speed": @"Velocità: %dx", @"speedTitle": @"Velocità di gioco", @"speedNormal": @"%dx (normale)",
         @"report": @"Segnala un problema", @"reported": @"Segnalazione salvata: verrà inviata quando torni alla Libreria.",
@@ -102,6 +104,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria è piena. Vai alla schermata Home senza chiudere Retrodex, elimina qualcosa, poi torna qui e tocca Riprova.", @"menu": @"Menu",
       },
       @"en": @{
+        @"filter": @"Filter", @"filterOn": @"Filter: %@", @"filter-none": @"None", @"filter-noneNote": @"The game's picture, just as it is", @"filter-smooth": @"Smooth (xBRZ)", @"filter-smoothNote": @"Rounds the jagged edges, like a drawing", @"filter-lcd": @"LCD", @"filter-lcdNote": @"The grid of a handheld console", @"filter-crt": @"CRT", @"filter-crtNote": @"The lines of an old TV",
         @"cheatsTitle": @"Cheats", @"cheatsNone": @"No cheats. To add one go back to the Library: tap ⋯ on the game, then Cheats. The game goes on from here.", @"cheats": @"Cheats (on: %d)", @"cheatsOn": @"Cheats on: %d", @"cheatsNote": @"To add more go back to the Library: the game goes on from here.", @"cheatsBack": @"Back to the game", @"cheatsWarnTitle": @"Before you turn it on", @"cheatsWarn": @"A cheat changes the game while you play: a wrong code can block it or ruin your save.\n\nRetrodex now makes a copy of your save: you find it in the Library, in the game's “Safety copies”.\n\nCodes written for the original game may not work on hacks of it.", @"cheatsWarnGo": @"Make the copy and turn it on", @"cheatsError": @"Cheat not changed: is the storage full?",
         @"speed": @"Speed: %dx", @"speedTitle": @"Game speed", @"speedNormal": @"%dx (normal)",
         @"report": @"Report a problem", @"reported": @"Report saved: it will be sent when you go back to the Library.",
@@ -126,6 +129,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"The storage is full. Go to the Home screen without closing Retrodex, delete something, then come back here and tap Try again.", @"menu": @"Menu",
       },
       @"es": @{
+        @"filter": @"Filtro", @"filterOn": @"Filtro: %@", @"filter-none": @"Ninguno", @"filter-noneNote": @"La imagen del juego, tal como es", @"filter-smooth": @"Suave (xBRZ)", @"filter-smoothNote": @"Redondea los bordes, como un dibujo", @"filter-lcd": @"LCD", @"filter-lcdNote": @"La rejilla de una consola portátil", @"filter-crt": @"CRT", @"filter-crtNote": @"Las líneas de una tele antigua",
         @"cheatsTitle": @"Trucos", @"cheatsNone": @"Ningún truco. Para añadir uno vuelve a la Biblioteca: toca ⋯ en el juego y luego Trucos. La partida sigue desde aquí.", @"cheats": @"Trucos (activos: %d)", @"cheatsOn": @"Trucos activos: %d", @"cheatsNote": @"Para añadir más vuelve a la Biblioteca: el juego sigue desde aquí.", @"cheatsBack": @"Volver al juego", @"cheatsWarnTitle": @"Antes de activarlo", @"cheatsWarn": @"Un truco cambia el juego mientras juegas: un código equivocado puede bloquearlo o estropear la partida.\n\nRetrodex hace ahora una copia de la partida: la encuentras en la Biblioteca, en «Copias de seguridad» del juego.\n\nLos códigos del juego original pueden no funcionar en los hacks.", @"cheatsWarnGo": @"Hacer la copia y activarlo", @"cheatsError": @"Truco sin cambiar: ¿memoria llena?",
         @"speed": @"Velocidad: %dx", @"speedTitle": @"Velocidad del juego", @"speedNormal": @"%dx (normal)",
         @"report": @"Informar de un problema", @"reported": @"Informe guardado: se enviará cuando vuelvas a la Biblioteca.",
@@ -150,6 +154,7 @@ static NSString *T(NSString *key)
         @"fullBody": @"La memoria está llena. Ve a la pantalla de inicio sin cerrar Retrodex, elimina algo, vuelve aquí y toca Reintentar.", @"menu": @"Menú",
       },
       @"fr": @{
+        @"filter": @"Filtre", @"filterOn": @"Filtre : %@", @"filter-none": @"Aucun", @"filter-noneNote": @"L'image du jeu, telle quelle", @"filter-smooth": @"Doux (xBRZ)", @"filter-smoothNote": @"Arrondit les contours, comme un dessin", @"filter-lcd": @"LCD", @"filter-lcdNote": @"La grille d'une console portable", @"filter-crt": @"CRT", @"filter-crtNote": @"Les lignes d'une vieille télé",
         @"cheatsTitle": @"Cheats", @"cheatsNone": @"Aucun cheat. Pour en ajouter un, retourne à la Bibliothèque : touche ⋯ sur le jeu, puis Cheats. La partie reprendra d’ici.", @"cheats": @"Cheats (activés : %d)", @"cheatsOn": @"Cheats activés : %d", @"cheatsNote": @"Pour en ajouter, retourne à la Bibliothèque : le jeu reprendra d'ici.", @"cheatsBack": @"Retour au jeu", @"cheatsWarnTitle": @"Avant de l'activer", @"cheatsWarn": @"Un cheat modifie le jeu pendant que tu joues : un mauvais code peut le bloquer ou abîmer ta sauvegarde.\n\nRetrodex fait maintenant une copie de la sauvegarde : tu la trouves dans la Bibliothèque, dans « Copies de sécurité » du jeu.\n\nLes codes du jeu original peuvent ne pas marcher sur les hacks.", @"cheatsWarnGo": @"Faire la copie et l'activer", @"cheatsError": @"Cheat non modifié : mémoire pleine ?",
         @"speed": @"Vitesse : %dx", @"speedTitle": @"Vitesse du jeu", @"speedNormal": @"%dx (normale)",
         @"report": @"Signaler un problème", @"reported": @"Signalement enregistré : il sera envoyé quand tu reviendras à la Bibliothèque.",
@@ -1316,6 +1321,26 @@ static NSString *SavedAt(NSDate *date)
 #pragma mark - The game screen
 
 static NSString *const kQuickKeysOff = @"RetrodexQuickKeysOff";
+// The picture filter of the games, chosen in the Settings or in a game's menu: one for all of them.
+static NSString *const kFilter = @"RetrodexPictureFilter";
+static NSArray<NSString *> *Filters(void) { return @[ @"none", @"smooth", @"lcd", @"crt" ]; }
+static retrodex::Filter ChosenFilter(void)
+{
+  return retrodex::filterNamed([NSUserDefaults.standardUserDefaults stringForKey:kFilter].UTF8String ?: "");
+}
+static NSString *FilterTitle(void)
+{
+  NSString *name = @(retrodex::filterName(ChosenFilter()));
+  if ([name isEqualToString:@"none"]) return T(@"filter");
+  return [NSString stringWithFormat:T(@"filterOn"), T([@"filter-" stringByAppendingString:name])];
+}
+
+/// A screen of the game through the filter.
+struct FilteredScreen {
+  retrodex::FilteredPicture picture;
+  std::vector<uint32_t> out;
+};
+
 static BOOL QuickKeys(void) { return ![NSUserDefaults.standardUserDefaults boolForKey:kQuickKeysOff]; }
 
 // GBAPortrait: a GBA or Game Boy game with the phone upright, the choice of the Settings.
@@ -1370,6 +1395,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   unsigned _shownW, _shownH;
   float _shownAspect;
   UILabel *_toast;
+  retrodex::Filter _filter;
+  FilteredScreen _filtered[2]; // the picture, or the two screens of a DS
+  UIView *_filterPage;
   NSMutableArray *_observers;
   RetrodexPadEditor *_editor; // open while the player moves the buttons
   retrodex::PadLayout _home;  // the buttons where the app puts them
@@ -1452,6 +1480,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
     return;
   }
 
+  [self takeFilter];
   _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(showFrame)];
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
   _autosave = [NSTimer scheduledTimerWithTimeInterval:kAutosave repeats:YES block:^(NSTimer *t) {
@@ -1511,7 +1540,10 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
   [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
-  [coordinator animateAlongsideTransition:nil completion:^(id ctx) { [self relayout]; }];
+  [coordinator animateAlongsideTransition:nil completion:^(id ctx) {
+    [self relayout];
+    if (self->_filterPage) [self showFilters];
+  }];
 }
 
 - (void)relayout
@@ -1926,6 +1958,16 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
     pixels = [NSData dataWithBytes:gFrame.data() length:gFrame.size() * 4];
   }
   [self placeImage];
+  if (_filter != retrodex::Filter::None) {
+    const uint32_t *from = (const uint32_t *)pixels.bytes;
+    if (self.isDS) {
+      [self show:from width:w height:h / 2 in:_screen through:_filtered[0]];
+      [self show:from + (size_t)w * (h / 2) width:w height:h / 2 in:_lower through:_filtered[1]];
+    } else {
+      [self show:from width:w height:h in:_screen through:_filtered[0]];
+    }
+    return;
+  }
   CGImageRef image = [self imageFrom:pixels width:w height:h];
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
@@ -1943,6 +1985,54 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   }
   [CATransaction commit];
   CGImageRelease(image);
+}
+
+/// One screen through the filter. Nothing to do when its picture did not change.
+- (void)show:(const uint32_t *)from width:(unsigned)w height:(unsigned)h in:(CALayer *)layer through:(FilteredScreen &)screen
+{
+  if (!w || !h) return;
+  // Beyond 4 the grid and the lines get no better, and a big iPad would work for nothing.
+  const int wide = (int)ceil(layer.bounds.size.width * UIScreen.mainScreen.scale);
+  const int k = retrodex::filterScale(_filter, w, wide, 4);
+  if (!screen.picture.take(_filter, from, w, h, w, 1, k)) return;
+  const int ow = screen.picture.width(), oh = screen.picture.height();
+  screen.out.resize((size_t)ow * oh);
+  const int y0 = screen.picture.from(), rows = screen.picture.to() - y0, strip = 24;
+  const retrodex::FilteredPicture *picture = &screen.picture;
+  uint32_t *out = screen.out.data();
+  dispatch_apply((rows + strip - 1) / strip, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t i) {
+    const int y = y0 + (int)i * strip;
+    picture->draw(out, y, std::min(y + strip, y0 + rows));
+  });
+  CGImageRef image = [self imageFrom:[NSData dataWithBytes:out length:screen.out.size() * 4] width:ow height:oh];
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  layer.contents = (__bridge id)image;
+  [CATransaction commit];
+  CGImageRelease(image);
+}
+
+- (void)takeFilter
+{
+  _filter = ChosenFilter();
+  // The filtered picture is close to the size of the screen, and is brought to it softly.
+  NSString *how = _filter == retrodex::Filter::None ? kCAFilterNearest : kCAFilterLinear;
+  _screen.magnificationFilter = how;
+  _lower.magnificationFilter = how;
+  _filtered[0] = FilteredScreen();
+  _filtered[1] = FilteredScreen();
+  EmuLog(@"filter %s", retrodex::filterName(_filter));
+}
+
+/// Takes the player's choice, and draws the last picture again: the game is stopped behind its menu.
+- (void)useFilter
+{
+  [self takeFilter];
+  {
+    std::lock_guard<std::mutex> lock(gVideoLock);
+    if (!gFrame.empty()) gFrameNew = true;
+  }
+  [self showFrame];
 }
 
 - (CGImageRef)imageFrom:(NSData *)pixels width:(unsigned)w height:(unsigned)h CF_RETURNS_RETAINED
@@ -2116,6 +2206,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [menu addAction:[UIAlertAction actionWithTitle:CheatsTitle(ReadCheats()) style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak showCheats];
   }]];
+  [menu addAction:[UIAlertAction actionWithTitle:FilterTitle() style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    [weak showFilters];
+  }]];
   if ([self currentMode] == RetrodexEmuModeDSLandscape) {
     [menu addAction:[UIAlertAction actionWithTitle:T(@"swap") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
       [weak swapScreens];
@@ -2145,6 +2238,33 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
     [weak exitGame];
   }]];
   [self presentViewController:menu animated:YES completion:nil];
+}
+
+/// The list of the filters, over the game: made again to mark the one picked.
+- (void)showFilters
+{
+  [_filterPage removeFromSuperview];
+  __weak RetrodexEmuViewController *weak = self;
+  _filterPage = [RetrodexEmulator filterPageOver:self.view
+      picked:^{
+        [weak useFilter];
+        [weak showFilters];
+      }
+      closed:^{ [weak closeFilters]; }];
+}
+
+- (void)pickFilter:(NSString *)name
+{
+  RetrodexEmulator.filter = name;
+  [self useFilter];
+  if (_filterPage) [self showFilters]; // with the new one marked
+}
+
+- (void)closeFilters
+{
+  [_filterPage removeFromSuperview];
+  _filterPage = nil;
+  [self closeMenu];
 }
 
 /// The player's cheats, to turn on and off: they are written in the Library. It stays open until "Back to the game".
@@ -2227,6 +2347,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
                : _mode == RetrodexEmuModeDSPortrait ? @"DS_PORTRAIT" : @"DS_LANDSCAPE",
     @"screens": self.placesScreens ? @(_ds.save().c_str()) : @"",
     @"speed": @(gSpeed.load()),
+    @"filter": @(retrodex::filterName(_filter)),
     @"cheats_on": @(ReadCheats().on()),
     @"orientation": b.size.width > b.size.height ? @"landscape" : @"portrait",
     @"screen": [NSString stringWithFormat:@"%.0fx%.0f", b.size.width, b.size.height],
@@ -2560,6 +2681,8 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_QUICK = seconds after the start: the quick state buttons' saves, load and undo;
 //   RETRODEX_TEST_EMU_MANY = seconds after the start: 150 quick states, one after the
 //     other, half of them at 3x; every fifth is loaded back;
+//   RETRODEX_TEST_EMU_FILTERS = seconds after the start: the page of the filters
+//     over the stopped game, each of them for 4 seconds, then none again;
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
 //   RETRODEX_TEST_PAD = seconds after the start: moves the on-screen buttons;
 //   RETRODEX_TEST_UPRIGHT = 1: the other games with the phone upright, as chosen
@@ -2840,6 +2963,29 @@ static RetrodexPadEditor *PageIn(UIView *view)
       }];
     });
   }
+  if (double filters = [env[@"RETRODEX_TEST_EMU_FILTERS"] doubleValue]) {
+    __block int step = 0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(filters * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      [NSTimer scheduledTimerWithTimeInterval:4 repeats:YES block:^(NSTimer *t) {
+        RetrodexEmuViewController *me = weak;
+        if (!me) { [t invalidate]; return; }
+        const int now = step++;
+        if (now == 0) {
+          me->_menuOpen = YES;
+          [me setGamePaused:YES];
+          [me showFilters];
+        } else if (now <= (int)Filters().count) {
+          [me pickFilter:Filters()[now % Filters().count]]; // the last one is none
+          CGImageRef shown = (__bridge CGImageRef)me->_screen.contents;
+          printf("filter test: %s, picture %zux%zu\n", retrodex::filterName(me->_filter), CGImageGetWidth(shown), CGImageGetHeight(shown));
+          fflush(stdout);
+        } else {
+          [t invalidate];
+          [me closeFilters];
+        }
+      }];
+    });
+  }
   if (double cheats = [env[@"RETRODEX_TEST_EMU_CHEATS"] doubleValue]) {
     // The list, the warning, the first cheat on, back to the game: 4 seconds each, for the pictures.
     __block int step = 0;
@@ -2882,6 +3028,105 @@ static BOOL sRunning = NO;
 static UIWindow *sWindow;
 
 + (BOOL)isRunning { return sRunning; }
+
++ (NSArray<NSString *> *)filters { return Filters(); }
++ (NSString *)filter { return @(retrodex::filterName(ChosenFilter())); }
++ (void)setFilter:(NSString *)name
+{
+  // Only a name there is: anything else is none.
+  [NSUserDefaults.standardUserDefaults setObject:@(retrodex::filterName(retrodex::filterNamed(name.UTF8String ?: ""))) forKey:kFilter];
+}
++ (NSString *)filterTitle { return FilterTitle(); }
+
+/// The picture filters, each with a few words on what it does. Not an alert:
+/// it stands at the side (at the bottom upright), with nothing dark over the
+/// game, whose picture changes at once at every touch.
++ (UIView *)filterPageOver:(UIView *)game picked:(void (^)(void))picked closed:(void (^)(void))closed
+{
+  UIView *page = [[UIView alloc] initWithFrame:game.bounds]; // takes the touches meant for the game
+  page.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  page.accessibilityViewIsModal = YES;
+  __weak UIView *weak = page;
+
+  UIScrollView *box = [UIScrollView new];
+  box.backgroundColor = [UIColor colorWithRed:0x1B / 255.0 green:0x12 / 255.0 blue:0x44 / 255.0 alpha:0.97];
+  box.layer.cornerRadius = 14;
+  box.translatesAutoresizingMaskIntoConstraints = NO;
+  [page addSubview:box];
+
+  UIStackView *list = [UIStackView new];
+  list.axis = UILayoutConstraintAxisVertical;
+  list.translatesAutoresizingMaskIntoConstraints = NO;
+  [box addSubview:list];
+
+  UILabel *title = [UILabel new];
+  title.text = T(@"filter");
+  title.font = [UIFont boldSystemFontOfSize:17];
+  title.textColor = UIColor.whiteColor;
+  title.textAlignment = NSTextAlignmentCenter;
+  [title.heightAnchor constraintEqualToConstant:44].active = YES;
+  [list addArrangedSubview:title];
+
+  NSString *chosen = @(retrodex::filterName(ChosenFilter()));
+  UIColor *mint = [UIColor colorWithRed:0x7C / 255.0 green:1 blue:0xC4 / 255.0 alpha:1];
+  for (NSString *name in Filters()) {
+    const BOOL on = [name isEqualToString:chosen];
+    NSString *key = [@"filter-" stringByAppendingString:name];
+    NSString *note = T([key stringByAppendingString:@"Note"]);
+    UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
+        initWithString:[NSString stringWithFormat:@"%@ %@\n", on ? @"✓" : @"○", T(key)]
+            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold],
+                          NSForegroundColorAttributeName: on ? mint : UIColor.whiteColor }];
+    [text appendAttributedString:[[NSAttributedString alloc]
+        initWithString:note
+            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:13],
+                          NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.7] }]];
+    [row setAttributedTitle:text forState:UIControlStateNormal];
+    row.titleLabel.numberOfLines = 0;
+    row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    row.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", T(key), note];
+    if (on) row.accessibilityTraits |= UIAccessibilityTraitSelected;
+    [row addAction:[UIAction actionWithHandler:^(UIAction *a) {
+      RetrodexEmulator.filter = name;
+      picked();
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [row.heightAnchor constraintEqualToConstant:52].active = YES;
+    [list addArrangedSubview:row];
+  }
+
+  UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+  [back setTitle:T(@"cheatsBack") forState:UIControlStateNormal];
+  back.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+  back.tintColor = mint;
+  [back addAction:[UIAction actionWithHandler:^(UIAction *a) {
+    [weak removeFromSuperview];
+    closed();
+  }] forControlEvents:UIControlEventTouchUpInside];
+  [back.heightAnchor constraintEqualToConstant:48].active = YES;
+  [list addArrangedSubview:back];
+
+  [game addSubview:page];
+  UILayoutGuide *safe = page.safeAreaLayoutGuide;
+  const BOOL side = game.bounds.size.width > game.bounds.size.height;
+  NSLayoutConstraint *all = [box.heightAnchor constraintEqualToAnchor:list.heightAnchor];
+  all.priority = UILayoutPriorityDefaultHigh; // it scrolls on the smallest screens
+  [NSLayoutConstraint activateConstraints:@[
+    [list.topAnchor constraintEqualToAnchor:box.contentLayoutGuide.topAnchor],
+    [list.bottomAnchor constraintEqualToAnchor:box.contentLayoutGuide.bottomAnchor],
+    [list.leadingAnchor constraintEqualToAnchor:box.frameLayoutGuide.leadingAnchor constant:18],
+    [list.trailingAnchor constraintEqualToAnchor:box.frameLayoutGuide.trailingAnchor constant:-18],
+    [box.widthAnchor constraintEqualToConstant:MIN(320, game.bounds.size.width - 24)],
+    [box.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-16],
+    all,
+    side ? [box.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8]
+         : [box.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+    side ? [box.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor]
+         : [box.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+  ]];
+  UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, title);
+  return page;
+}
 
 + (BOOL)coresInstalled
 {

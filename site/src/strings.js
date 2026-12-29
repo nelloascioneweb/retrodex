@@ -181,6 +181,7 @@ export const STRINGS = {
   cred2: ['Traduzioni, video e divulgazione', 'Translations, videos and outreach', 'Traducciones, vídeos y divulgación', 'Traductions, vidéos et diffusion'],
   cred3: ['Motore di gioco', 'Game engine', 'Motor de juego', 'Moteur de jeu'],
   cred4: ['Giochi GBA e DS', 'GBA and DS games', 'Juegos de GBA y DS', 'Jeux GBA et DS'],
+  credFilters: ['Filtri grafici', 'Picture filters', 'Filtros gráficos', 'Filtres graphiques'],
   cred5: ['Musica MIDI', 'MIDI music', 'Música MIDI', 'Musique MIDI'],
   cred6: ['Copertine', 'Covers', 'Portadas', 'Jaquettes'],
   cred7: ['Codice scritto insieme a', 'Code written together with', 'Código escrito junto con', 'Code écrit avec'],
