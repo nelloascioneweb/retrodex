@@ -29,9 +29,22 @@ b.fill_rect(0, 0, 512, 384, Color.new(91, 63, 217))
 60.times { |y| w = Math.sqrt(900 - (y - 29.5)**2).round; b.fill_rect((128 - w) * 2, 60 + y * 2, w * 4, 2, Color.new(124, 255, 196)) }
 b.font.size = 32
 b.draw_text(0, 200, 512, 50, 'Words stay as they are', 1)
-loop { Graphics.update; Input.update }
+# How long the pictures take from a change of filter on: the first ones prepare it.
+clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+was, times, at = '', [], clock.call
+loop do
+  Graphics.update
+  Input.update
+  took, at = ((clock.call - at) * 1000).round, clock.call
+  now = Graphics.retrodex_filter
+  was, times = now, [] if now != was
+  next if times.size == 15
+  times << took
+  File.open('times.txt', 'a') { |f| f.puts "#{was}: pictures of #{times.join(' ')} ms" } if times.size == 15
+end
 `;
 
+const times = () => sh(`cat ${GAMES}/FilterGame/times.txt 2>/dev/null || true`);
 function look() {
   const raw = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 1 << 27 });
   const points = raw.readUInt32LE(0) * raw.readUInt32LE(4);
@@ -130,7 +143,7 @@ try {
   await round('rpg', true, ['smooth', 'lcd', 'crt', 'sharp', 'none']);
   await pick('none', 'crt', true);
   await rpg(true);
-  await round('rpg-upright', true, ['crt', 'smooth', 'none']);
+  await round('rpg-upright', true, ['crt', 'smooth', 'none', 'smooth', 'none']);
   await pick('none', 'lcd', true);
   await rom('FilterGba', 'game.gba', 'gba');
   await round('gba', false, ['lcd', 'smooth', 'crt', 'sharp', 'none']);
@@ -138,8 +151,10 @@ try {
   await rom('FilterDs', 'game.nds', 'nds');
   await round('ds', false, ['smooth', 'lcd', 'none']);
   console.log('The filters work from the Settings to the games.');
+  console.log(times());
 } catch (e) {
   console.log(`FAILED ${e.stack}`);
+  console.log(times());
   shot('failed');
   console.log(sh(`tail -c 3000 ${FILES}/.engine-stderr 2>/dev/null || true`));
   console.log(adb('logcat', '-d').split('\n').filter((l) => /Retrodex|Handheld|mkxp|filter|ReactNativeJS|FATAL|AndroidRuntime: (?!Calling|Using|Leaving|Shutting|>>>)/.test(l)).slice(-60).join('\n'));
