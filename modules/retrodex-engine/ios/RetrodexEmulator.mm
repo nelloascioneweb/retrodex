@@ -1675,7 +1675,10 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       // On a screen less wide than usual (iPad, iPhone SE) the picture is lower, and
       // so is the touch screen: L, SELECT and the swap button need room above it, and
       // so do the two of the quick state, beside L and R as on a long phone.
-      CGFloat top = controller ? 0 : MIN(MAX(frame / 4 < 150 * s ? 46 * s : 0, 112 * s - fh / 3), MAX(0, h - fh));
+      // Where the d-pad fits in the column of the touch screen (iPad mini, iPhone SE),
+      // the picture is in the middle of the height, as Nello placed it on his iPad.
+      BOOL narrow = frame / 4 < 150 * s, padInColumn = frame / 4 >= 106 * s;
+      CGFloat top = controller ? 0 : MIN(MAX(narrow ? (padInColumn ? MAX(46 * s, (h - fh) / 2) : 46 * s) : 0, 112 * s - fh / 3), MAX(0, h - fh));
       // The big screen, and the touch screen in the middle of the column at its left.
       _dsHome = retrodex::DsScreens(w, h, s, 0);
       _dsHome.setHome(retrodex::DsScreens::kUpper, frame / 4, top, frame * 0.75);
@@ -1694,13 +1697,15 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
       CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s), padX = 22 * s;
-      if (column >= 106 * s) {
-        // Under the touch screen, in its column (an iPad mini has just room).
-        padX = MIN(22 * s, column - 104 * s);
-      } else {
-        // An iPad whose column is narrower than the d-pad: under the picture, where
-        // the screen is empty, rather than over the game. X Y A B follow it.
-        padTop = MIN(top + fh + 6 * s, h - 106 * s);
+      if (narrow && padInColumn) {
+        // iPad mini, iPhone SE: at the bottom of the column of the touch screen, as on
+        // Nello's iPad; X Y A B at the same height on the other side.
+        padX = MIN(22 * s, frame / 4 - 104 * s);
+        padTop = MAX(top + fh * 2 / 3 + 4 * s, h - 106 * s);
+      } else if (narrow) {
+        // iPad 11 and 13 inches, whose column is narrower than the d-pad: under the
+        // picture, where the screen is empty, rather than over the game.
+        padTop = MIN(top + fh + 4 * s, h - 102 * s);
       }
       [self dpad:CGRectMake(ox + padX, oy + padTop, 102 * s, 102 * s)];
       CGFloat dy = oy + padTop - 20 * s;
