@@ -1079,6 +1079,31 @@ class RetrodexGamesTest < Minitest::Test
   end
 
 
+  # The words after the key are in the language of the scripts: Spanish as the
+  # game is made, or a translation's.
+  def test_pokemon_z_keys_in_any_language
+    [%w[Curar Viajar Br\u00fajula], %w[Cura Viaggia Bussola]].each do |heal, travel, compass|
+      menu = "      break if Input.trigger?(Input::B) || @done\n" \
+             "    [\"[A] #{heal}\", 1],\n    [\"[S] #{travel}\", 2],\n    [\"[D] #{compass}\", 3],\n    [\"F1: Cambia\", 4],\n"
+      out = RetrodexSource.apply(menu, RetrodexPokeZ::MENU, "test")
+      assert_includes out, "[\"[\#{RetrodexControls.label('SELECT')}] #{heal}\", 1]"
+      assert_includes out, "[\"[\#{RetrodexControls.label('R')}] #{travel}\", 2]"
+      assert_includes out, "[\"[\#{RetrodexControls.label('L')}] #{compass}\", 3]"
+      assert_includes out, "[\"\", 4]"
+    end
+    item = "       Kernel.pbMessage(\"Puoi cambiare i comandi premendo F1.\")\n"
+    assert_includes RetrodexSource.apply(item, RetrodexPokeZ::CONTROLS_ITEM, "test"), "RetrodexPokeZ::AFTER_PAGE"
+    assert_nil RetrodexSource.apply("Kernel.pbMessage(\"altro\")", RetrodexPokeZ::CONTROLS_ITEM, "test")
+    tip = "e premi Z (o il tasto che hai assegnato al tasto Z) durante"
+    RetrodexPokeZ::TEXTS.each { |re, to| tip = tip.gsub(re, RetrodexControls.keys(to)) }
+    assert_equal "e premi #{RetrodexControls.label('X')} durante", tip
+  end
+
+  def test_pokemon_z_bag_picture
+    ["bag1", "bag8f", "bag3.png"].each { |f| assert_match RetrodexPokeZ::BAG_PICTURE, "Graphics/Pictures/#{f}" }
+    %w[bag bagSel bagbg1 bag9 bag12].each { |f| refute_match RetrodexPokeZ::BAG_PICTURE, "Graphics/Pictures/#{f}" }
+  end
+
   # Pokemon Z battle: the quick Poke Ball box names its key (S on PC, R here).
   def test_pokez_ball_key_picture
     assert_match RetrodexPokeZ::BALL_PICTURE, "Graphics/Pictures/shortBall.png"
