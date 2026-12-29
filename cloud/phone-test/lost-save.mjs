@@ -112,24 +112,18 @@ try {
   await opened('a half written save is not offered');
   check(on('game.sav') === later, 'and the save in use stays');
 
-  // The phone turns off half a second after a save got its name, with no time to
-  // tidy up: what was on the storage is all there is. Three times, on nothing and
-  // then over a save.
+  // The phone turns off just after a save got its name, with no time to tidy up:
+  // what was on the storage is all there is. Three times, on nothing and then over a save.
   sh(`am force-stop ${APP}`);
   sh(`rm -f ${SAVES}/game.sav* ${SAVES}/resume.state*`);
-  // First without the app: a file put in place the old way, its name not flushed,
-  // is lost. Otherwise the rounds after this one would prove nothing.
-  sh(`mkdir -p ${SAVES}; cp ${FILES}/games/LostDs/retrodex.json ${SAVES}/old.part`);
-  sh(`nohup sh -c 'fsync ${SAVES}/old.part && mv ${SAVES}/old.part ${SAVES}/old && sleep 0.5; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 &`);
-  await turnedOn();
-  check(!on('old') && on('old.part'), 'a name that was not flushed is lost with the phone');
+  console.log(sh('mount | grep " /data " || true').trim());
   for (let i = 1; i <= 3; i++) {
     const wanted = leave('game.sav.cloudpart', 524288);
     const before = on('game.sav');
     await library();
     await tap(PLAY);
     await find(en.library.lostTitle, 30);
-    const off = `while [ "$(sha256sum ${SAVES}/game.sav 2>/dev/null | cut -c1-64)" != ${wanted} ]; do sleep 0.05; done; sleep 0.5; echo b > /proc/sysrq-trigger`;
+    const off = `while [ "$(sha256sum ${SAVES}/game.sav 2>/dev/null | cut -c1-64)" != ${wanted} ]; do sleep 0.02; done; sleep 0.2; echo b > /proc/sysrq-trigger`;
     sh(`nohup sh -c '${off}' >/dev/null 2>&1 &`);
     await tap(en.library.lostYes);
     await turnedOn();
@@ -137,6 +131,27 @@ try {
     console.log(`after turning off ${i}: ${now === wanted ? 'the new save' : now === before ? 'the save before' : now || 'nothing'}`);
     check(now === wanted, `a save survives the phone turning off (${i})`);
   }
+
+  // Would it have been lost otherwise? Names given one after the other without
+  // flushing them, up to the moment the phone turns off: the last ones must be
+  // missing. Anything the phone flushes meanwhile takes along those before it, so
+  // how many are missing says how long a name stays in danger.
+  const names = `${FILES}/names`;
+  const rename = 'i=0; while [ $i -lt 200 ]; do mv $i.part $i; i=$((i+1)); done';
+  const fresh = `rm -rf ${names}; mkdir ${names}; cd ${names}; i=0; while [ $i -lt 200 ]; do echo $i > $i.part; i=$((i+1)); done; sync`;
+  sh(`am force-stop ${APP}`);
+  const took = Number(sh(`${fresh}; a=$(date +%s%N); ${rename}; b=$(date +%s%N); echo $(((b-a)/1000000))`).trim());
+  let most = 0;
+  for (let i = 1; i <= 4; i++) {
+    sh(fresh);
+    sh(`cd ${names}; nohup sh -c '${rename}; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 &`);
+    await turnedOn();
+    const missing = Number(sh(`ls ${names} | grep -c part || true`).trim());
+    console.log(`names not flushed ${i}: ${missing} of 200 lost, about the last ${Math.round((missing * took) / 200)} ms`);
+    most = Math.max(most, (missing * took) / 200);
+  }
+  sh(`rm -rf ${names}`);
+  check(most >= 200, 'a name that is not flushed can be lost 0.2 s later');
 } catch (e) {
   console.log(`FAILED ${e.stack}`);
   shot('failed');
