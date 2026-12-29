@@ -92,9 +92,9 @@ async function rom(folder, file, system) {
 }
 
 await install(apk);
-// The pictures are drawn by the processor here, which can take so long for a
-// whole screen that Android closes the app: a quarter of the points.
-sh('wm size 540x1200; wm density 210');
+// The pictures are drawn by the processor here: a slightly smaller screen, but
+// not less than this, or lcd and crt fade away because their lines have no room.
+sh('wm size 900x2000; wm density 350');
 await wait(3000);
 try {
   mkdirSync(join(dir, 'FilterGame/Data'), { recursive: true });
