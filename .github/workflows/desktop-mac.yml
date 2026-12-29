@@ -1,13 +1,9 @@
-# The Mac app (Apple chip and Intel): tests, then the .dmg as a workflow
-# artifact, tried with the real engine on both kinds of Mac. Nothing is
-# published: the .dmg is attached by hand to the GitHub release.
-#
-# Signing and Apple's check ("notarization") start by themselves when these
-# repository secrets exist; without them the app works but a Mac asks to allow
-# it in Settings the first time.
-#   MAC_CERT_P12       "Developer ID Application" certificate with its key (.p12, base64)
-#   MAC_CERT_PASSWORD  password of the .p12
-#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   the same as for TestFlight
+# Only on this branch, never in main: Retrodex for a Mac that stops at macOS 12.
+# The normal program needs macOS 13 (Electron 44 and later); this one is made
+# with Electron 43, the last that opens on macOS 12, and never offers the normal
+# version. Started by hand (Run workflow, this branch). It leaves the .dmg in a
+# DRAFT release "macos12-<version>", which nobody sees until it is published.
+# Bring main in before a new version; commits here carry [skip ci].
 name: Mac app
 
 on:
@@ -16,15 +12,6 @@ on:
       cloud_url:
         description: "Address of the cloud saves server (empty: the one in src/cloud/config.ts)"
         required: false
-  push:
-    # Those only publish a correction (desktop-update.yml).
-    branches-ignore: ["ota/**"]
-    paths:
-      - "desktop/**"
-      - "src/**"
-      - "modules/**"
-      - ".github/workflows/desktop-mac.yml"
-      - ".github/scripts/last-build.sh"
 
 permissions:
   contents: read
@@ -36,34 +23,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # GitHub has few Macs, and most pushes only correct a game (the preload and
-  # its tests) or the phones' own code: on a branch those do not take a Mac.
-  # The preload has its own tests (preload-test.yml), and main builds always.
-  needed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      mac: ${{ steps.look.outputs.mac }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - id: look
-        run: |
-          MAC=true
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ] && git fetch -q origin main; then
-            # All that the branch changes, not only this push: an earlier push may have been cancelled.
-            CHANGED=$(git diff --name-only origin/main...HEAD -- desktop src modules .github/workflows/desktop-mac.yml .github/scripts/last-build.sh |
-              grep -vE '^modules/retrodex-engine/(test/[^/]+\.rb$|ios/|android/src/main/(java|res)/|android/src/main/assets/retrodex/win32_wrap\.rb$|android/build\.gradle$)' || true)
-            [ -n "$CHANGED" ] || MAC=false
-            echo "For the Mac app this branch changes: ${CHANGED:-nothing}"
-          fi
-          echo "mac=$MAC" >> "$GITHUB_OUTPUT"
-
   # On Intel: GitHub often has no Mac with the Apple chip free for a long time.
   mac:
-    needs: needed
-    if: needs.needed.outputs.mac == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 90
     defaults:
@@ -104,13 +65,13 @@ jobs:
         run: npm test
       - name: Engine of the last good build
         run: |
-          ../.github/scripts/last-build.sh engine-macos.yml engine-macos "$RUNNER_TEMP/engine"
+          GITHUB_REF=refs/heads/main ../.github/scripts/last-build.sh engine-macos.yml engine-macos "$RUNNER_TEMP/engine"
           mkdir -p resources/engine
           tar -xzf "$RUNNER_TEMP/engine/engine-macos.tar.gz" -C resources/engine
           cat resources/engine/engine-commit.txt
       - name: GBA and DS player of the last good build
         run: |
-          ../.github/scripts/last-build.sh handheld.yml handheld-macos "$RUNNER_TEMP/handheld"
+          GITHUB_REF=refs/heads/main ../.github/scripts/last-build.sh handheld.yml handheld-macos "$RUNNER_TEMP/handheld"
           mkdir -p resources/handheld
           tar -xzf "$RUNNER_TEMP/handheld/handheld-macos.tar.gz" -C resources/handheld
       - name: Icon and licences
@@ -146,43 +107,27 @@ jobs:
           lipo -info out/mac-universal/Retrodex.app/Contents/MacOS/Retrodex
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: retrodex-mac
-          path: |
-            desktop/out/Retrodex-*.dmg
-            desktop/out/Retrodex-*.zip
-            desktop/out/Retrodex-*.zip.blockmap
-            desktop/out/latest-mac.yml
-      # A real update, only when the program changed (it takes ten minutes) and
-      # with the certificate: a Mac refuses an update that is not signed.
-      - name: Has the program changed?
-        id: changed
+          name: retrodex-macos12
+          path: desktop/out/Retrodex-*-macOS12.dmg
+      # No GitHub machine has macOS 12: every program inside must at least declare it.
+      - name: Everything inside opens on macOS 12
         run: |
-          if [ "$GITHUB_REF" = refs/heads/main ]; then BASE=HEAD^1; else git fetch --depth=1 origin main; BASE=FETCH_HEAD; fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && git diff --quiet "$BASE" HEAD -- . ../.github/workflows/desktop-mac.yml; then echo "yes=" >> "$GITHUB_OUTPUT"; else echo "yes=1" >> "$GITHUB_OUTPUT"; fi
-      - name: A newer version
-        if: steps.changed.outputs.yes
-        env:
-          CSC_LINK: ${{ secrets.MAC_CERT_P12 }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
-        run: |
-          [ -n "$CSC_LINK" ] || { echo "No certificate"; exit 0; }
-          npx electron-builder --mac zip --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=newer -c.mac.notarize=false
-      - name: The app updates itself
-        if: steps.changed.outputs.yes
+          APP=out/mac-universal/Retrodex.app
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" | grep -x 12.0
+          find "$APP" -type f | while read -r f; do
+            file -b "$f" | grep -q Mach-O || continue
+            for arch in $(lipo -archs "$f"); do
+              echo "$(vtool -arch "$arch" -show-build "$f" | awk '$1=="minos"||$1=="version"{print $2; exit}') $arch ${f#"$APP"/}"
+            done
+          done | sort -V | tee "$RUNNER_TEMP/minos.txt"
+          [ "$(wc -l < "$RUNNER_TEMP/minos.txt")" -gt 20 ]
+          if awk '{split($1,v,"."); if (v[1]=="" || v[1]>12 || (v[1]==12 && v[2]>0)) bad=1} END{exit bad}' "$RUNNER_TEMP/minos.txt"; then exit 0; fi
+          echo "::error::Something needs a newer macOS"; exit 1
+      - name: Corrections arrive, the normal version is never offered
         timeout-minutes: 12
-        env:
-          NEWER: newer
-          NEWER_VERSION: 99.0.0
         run: |
-          [ -f newer/latest-mac.yml ] || { echo "::warning::Not tried: no certificate"; exit 0; }
           npm install --no-save playwright-core@1
-          mkdir -p "$HOME/Applications"
-          cp -R out/mac-universal/Retrodex.app "$HOME/Applications/"
-          node test/updates.mjs "$HOME/Applications/Retrodex.app/Contents/MacOS/Retrodex"
-          codesign --verify --deep --strict "$HOME/Applications/Retrodex.app"
-          defaults read "$HOME/Applications/Retrodex.app/Contents/Info" CFBundleShortVersionString | grep -x 99.0.0
-          pkill -x Retrodex || true
-          rm -rf newer "$HOME/Applications/Retrodex.app"
+          node test/updates.mjs out/mac-universal/Retrodex.app/Contents/MacOS/Retrodex
       - name: Play a game with the finished app
         timeout-minutes: 12
         run: |
@@ -198,7 +143,11 @@ jobs:
 
   apple-chip:
     needs: mac
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26, macos-latest]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -207,7 +156,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: retrodex-mac
+          name: retrodex-macos12
           path: dmg
       - name: Install from the .dmg, as a player does
         run: |
@@ -224,3 +173,25 @@ jobs:
           npm install --no-save --ignore-scripts playwright-core@1
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/Free game.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/save/sram.gba
           GBA_ROM="$RUNNER_TEMP/Free game.gba" node test/window.mjs "$HOME/Applications/Retrodex.app/Contents/MacOS/Retrodex"
+
+  # A draft: seen only by who can write in this repository.
+  draft:
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: retrodex-macos12
+          path: dmg
+      - run: |
+          F=$(ls dmg/Retrodex-*-macOS12.dmg)
+          V=$(basename "$F" | sed 's/^Retrodex-\(.*\)-macOS12.dmg$/\1/')
+          shasum -a 256 "$F"
+          gh release create "macos12-$V" "$F" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Retrodex $V per macOS 12" --notes "Solo per i Mac fermi a macOS 12 (Monterey). Con macOS 13 o successivo usa la versione normale."

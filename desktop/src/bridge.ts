@@ -64,7 +64,8 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
   canSyncSaves: () => true,
   canManageSaves: () => true,
   canManageArt: () => true,
-  apkUpdatesAllowed: () => true,
+  // This program is for macOS 12 only: the normal one, which would be offered here, does not open there.
+  apkUpdatesAllowed: () => false,
   desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound pageWaiting pageWorks checkPage restartPage downloadApp installApp', later), pageRunning: now('pageRunning'), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());

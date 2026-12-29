@@ -17,7 +17,7 @@
   "devDependencies": {
     "@types/node": "^22.20.8",
     "7zip-bin": "^5.2.0",
-    "electron": "^45.8.2",
+    "electron": "^43.10.1",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",

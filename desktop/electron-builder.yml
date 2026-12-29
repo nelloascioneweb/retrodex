@@ -41,9 +41,6 @@ mac:
   target:
     - target: dmg
       arch: universal
-    # The system updates an app only from a .zip.
-    - target: zip
-      arch: universal
   # Without a certificate the workflow signs with "-" (no name): Macs refuse
   # programs with no signature at all.
   hardenedRuntime: true
@@ -56,8 +53,8 @@ mac:
   extendInfo:
     NSHumanReadableCopyright: GPL-3.0-or-later, niohammer
 dmg:
-  artifactName: Retrodex-${version}.${ext}
-  title: Retrodex ${version}
+  artifactName: Retrodex-${version}-macOS12.${ext}
+  title: Retrodex ${version} macOS 12
   contents:
     - { x: 140, y: 200 }
     - { x: 400, y: 200, type: link, path: /Applications }

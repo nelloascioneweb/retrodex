@@ -66,7 +66,8 @@ try {
   // Nothing of this test may reach the players' counter or the error reports.
   await page.route(/^https:\/\/[^/]+\.supabase\.co\//, (r) => r.abort());
   let releases = [];
-  await page.route(/^https:\/\/api\.github\.com\//, (r) => r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  let releasesAsked = 0;
+  await page.route(/^https:\/\/api\.github\.com\//, (r) => (releasesAsked++, r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } })));
   // The app may have asked GitHub before the route above was in place: when
   // a newer version is out (a correction for 0.2.18 after 0.2.19), its popup
   // covers the first page. Only that popup, the one with "Download and
@@ -130,56 +131,18 @@ try {
     const assets = [{ name, size: 200e6, browser_download_url: 'https://example.org/' + name }];
     return { tag_name: 'v' + v, html_url: 'https://example.org', body: '- A test', draft: false, assets };
   };
-  // "Later" closes the popup; the offer stays in Settings.
-  const refused = '98.0.0';
-  releases = [release(refused)];
+  // The program for macOS 12 never offers the normal one, which would not open there.
+  releases = [release('98.0.0')];
+  await page.evaluate(() => localStorage.removeItem('retrodex.updates.apkCheck'));
+  await page.reload();
   await press(/^(Impostazioni|Settings)$/);
   await press(/^(Cerca aggiornamenti|Check for updates)$/);
-  const later = page.getByText(/^(Più tardi|Later)$/);
-  await later.first().click();
-  await later.first().waitFor({ state: 'detached' });
-  console.log('"Later" closes the popup.');
-
-  if (NEWER) {
-    if (!mac) {
-      // An installer that Windows does not start, as when an antivirus holds it.
-      const name = `Retrodex-Setup-${refused}.exe`;
-      const bytes = Buffer.from('not a program');
-      const sha512 = createHash('sha512').update(bytes).digest('base64');
-      mkdirSync(join(files, 'v' + refused), { recursive: true });
-      writeFileSync(join(files, 'v' + refused, name), bytes);
-      writeFileSync(
-        join(files, 'v' + refused, 'latest.yml'),
-        `version: ${refused}\nfiles:\n  - url: ${name}\n    sha512: ${sha512}\n    size: ${bytes.length}\npath: ${name}\nsha512: ${sha512}\nreleaseDate: '2026-01-01T00:00:00.000Z'\n`
-      );
-      await page.getByText(/^(Scarica e installa|Download and install)$/).last().click();
-      await page.getByText(/^(Riavvia e installa|Restart and install)$/).last().click();
-      await page.getByText(/^(Scarica dal browser|Download in the browser)$/).first().waitFor();
-      await picture('update-refused');
-      await wait(3000);
-      if (app.process().exitCode !== null) throw new Error('The app closed without an installer');
-      console.log('With the installer refused the app stays open and offers the browser.');
-    }
-    // The app's own folder, not the test's: the system opens the new version without the test's settings.
-    const own = mac ? join(homedir(), 'Library', 'Application Support', 'Retrodex') : join(process.env.LOCALAPPDATA, 'Retrodex');
-    if (existsSync(own) && !process.env.CI) throw new Error('Only on a computer without Retrodex: ' + own);
-    rmSync(join(own, 'updates.log'), { force: true });
-    // As when the app is opened after the new version has come out.
-    releases = [release(NEWER_VERSION)];
-    await page.evaluate(() => localStorage.removeItem('retrodex.updates.apkCheck'));
-    await page.reload();
-    await page.getByText(NEWER_VERSION).first().waitFor();
-    await page.getByText(/^(Scarica e installa|Download and install)$/).first().waitFor();
-    await picture('update-3-new-version');
-    await page.getByText(/^(Scarica e installa|Download and install)$/).last().click();
-    await page.getByText(/^(Riavvia e installa|Restart and install)$/).last().waitFor({ timeout: 240_000 });
-    await picture('update-4-ready');
-    const closed = new Promise((r) => app.process().once('exit', r));
-    await page.getByText(/^(Riavvia e installa|Restart and install)$/).last().click().catch(() => {});
-    await Promise.race([closed, wait(120_000).then(() => Promise.reject(new Error('The app did not close')))]);
-    await until('the new version open', () => existsSync(join(own, 'updates.log')) && readFileSync(join(own, 'updates.log'), 'utf8').includes('Retrodex ' + NEWER_VERSION), 240);
-    console.log('The new version is installed and open.');
-  }
+  await page.getByText(/(Hai l'ultima versione|You have the latest version)/).first().waitFor();
+  await wait(3000);
+  await picture('update-3-not-offered');
+  if (await page.getByText(/98\.0\.0/).count()) throw new Error('The normal version was offered');
+  if (releasesAsked) throw new Error('The normal versions were looked for');
+  console.log('The normal version is never offered.');
 } catch (e) {
   failed = e;
   await page.screenshot({ path: join(pictures, 'update-failed.png'), timeout: 5000 }).catch(() => {});
