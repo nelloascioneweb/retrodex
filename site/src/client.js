@@ -111,9 +111,9 @@ let syncTimer;
 /** The save goes around by itself until the visitor chooses a device. */
 function showSync() {
   if (!$('[data-sync]') || calm.matches) return;
-  const order = ['play', 'win', 'mac'];
+  const order = $$('[data-sync]').map((b) => b.dataset.sync);
   let n = 0;
-  syncTimer = setInterval(() => { if (!document.hidden) syncTo(order[++n % 3]); }, 5500);
+  syncTimer = setInterval(() => { if (!document.hidden) syncTo(order[++n % order.length]); }, 5500);
   undo.push(() => clearInterval(syncTimer));
 }
 
