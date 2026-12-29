@@ -56,7 +56,7 @@ header .btn{min-height:42px;padding:8px 16px 9px}.burger{display:none}
 .how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,4vw,56px);margin-top:36px}
 .how .scene{background:var(--surface);margin-bottom:20px}.how p{color:var(--soft);margin-top:8px}
 .plain{display:grid;gap:12px;margin-top:24px}.plain li{padding-left:26px;position:relative}.plain li::before,.ticks li::before{content:"";position:absolute;left:0;top:8px;width:12px;height:12px;background:var(--violet)}
-.sync p{font-weight:600;margin:18px 0 12px}.sync .row{gap:10px}
+.sync p{font-weight:600;margin:18px 0 12px}.sync .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:0}.sync .pick{justify-content:center}
 .pick{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:8px 16px;border:3px solid var(--ink);border-radius:10px;background:none;color:var(--ink);font:700 16px/1.2 Silk,monospace}.pick .icon{width:18px;height:18px}.pick:hover{background:#b6ffdf}.pick[aria-pressed=true]{background:#fff;box-shadow:0 4px 0 var(--ink)}
 .mint :focus-visible{outline-color:var(--violet)}
 .facts3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px);margin-top:44px;counter-reset:n}.facts3 li{border-top:4px solid currentColor;padding-top:16px}.facts3 p{margin-top:6px}.count h3::before{counter-increment:n;content:counter(n) ". "}

@@ -79,8 +79,8 @@ export function site({ lang, release, link, asset }) {
       <section class="band mint" id="cloud"><div class="wrap">
         <div class="duo">
           <div>${soonTag}<h2>${t('cloudTitle')}</h2><p class="lead">${t('cloudText')}</p><ul class="plain">${[4, 1, 2, 3].map((n) => `<li>${t('cloud' + n)}</li>`).join('')}</ul></div>
-          <div class="sync">${scene('sync', 320, 176)}<p id="syncask">${t('syncAsk')}</p>
-            <div class="row" role="group" aria-labelledby="syncask">${[['play', 'Android'], ['win', 'Windows'], ['mac', 'Mac']].map(([p, name], n) => `<button class="pick" data-sync="${p}" aria-pressed="${!n}">${icon(p)}${name}</button>`).join('')}</div></div>
+          <div class="sync">${scene('sync', 340, 176)}<p id="syncask">${t('syncAsk')}</p>
+            <div class="row" role="group" aria-labelledby="syncask">${[['play', 'Android'], ['ios', 'iPhone'], ['win', 'Windows'], ['mac', 'Mac']].map(([p, name], n) => `<button class="pick" data-sync="${p}" aria-pressed="${!n}">${icon(p)}${name}</button>`).join('')}</div></div>
         </div>
         <ol class="facts3 count">${[1, 2, 3].map((n) => `<li><h3>${t('sync' + n)}</h3><p>${t(`sync${n}t`)}</p></li>`).join('')}</ol>
       </div></section>
