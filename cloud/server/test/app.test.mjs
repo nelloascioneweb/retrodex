@@ -34,7 +34,7 @@ const { outputFiles } = await build({
 });
 
 /** The app on a phone with one game, and a cloud that has a save of another version of it. */
-async function app() {
+async function app(account = { token: 'x', provider: 'dev', email: null }) {
   const cloudSave = 'the game played in English';
   const save = {
     slot: 'fireash~english', game: 'fireash', title: 'Fire Ash', fp: 'english', label: '', system: 'rgss',
@@ -68,20 +68,21 @@ async function app() {
     i18next: { __esModule: true, default: { language: 'it' }, t },
     react: {},
     'react-native': {
-      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+      AppState: { currentState: 'active', addEventListener: (_, f) => (phone.back = f, { remove() {} }) },
       Platform: { OS: 'android' },
       ToastAndroid: { show() {} },
     },
     '../../modules/retrodex-engine': { cloudNative: () => native, desktopBridge: () => null, listGames: () => [game] },
     '@/lib/alert': {},
     '@/lib/error-report': { reportError() {} },
-    '@/lib/play-history': {},
+    '@/lib/play-history': { loadPlayHistory: async () => ({}) },
     './config': { CLOUD_URL: 'https://cloud.test' },
-    './login': { resumeSignIn: async () => null },
-    './secrets': { getSecret: async () => JSON.stringify({ token: 'x', provider: 'dev', email: null }), setSecret: async () => {} },
+    './login': { resumeSignIn: async () => null, signIn: async () => ({ token: 'x', provider: 'dev', email: null }) },
+    './secrets': { getSecret: async () => account && JSON.stringify(account), setSecret: async () => {} },
   };
   const fetch = async (url, { method, body }) => {
     const path = new URL(url).pathname.replace('/v1/', '');
+    if (path === 'status') return Response.json({ providers: ['dev'] });
     if (path === 'saves' && phone.list) return phone.list();
     if (path === 'saves') return Response.json({ saves: phone.saves });
     if (path.startsWith('blobs/')) {
@@ -173,4 +174,19 @@ test('the same answer pressed twice counts once', async () => {
   await soon();
   assert.equal(phone.replaced, 1);
   assert.equal(phone.started.length, 1);
+});
+
+test('the first sign-in asks before copying, also when the app comes back to the front meanwhile', async () => {
+  const { cloud, phone } = await app(null);
+  phone.saves = [];
+  phone.files = { 'Game.rxdata': 'mine' };
+  // Android says that the app is back when it likes: here at every step.
+  const beat = setInterval(() => phone.back('active'), 1);
+  phone.slowDisk = 20;
+  await cloud.startSignIn('dev');
+  await soon();
+  clearInterval(beat);
+  assert.deepEqual(phone.commits, []);
+  await cloud.copyFirst(true);
+  assert.equal(phone.commits.length, 1);
 });
