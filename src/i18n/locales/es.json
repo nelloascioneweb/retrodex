@@ -16,6 +16,8 @@
     "waitingVersion": "Versión {{version}}",
     "play": "Jugar",
     "launchError": "No se pudo iniciar el juego: {{message}}",
+    "stillOpenTitle": "Un juego sigue abierto",
+    "stillOpenText": "Retrodex no ha terminado de abrir o de cerrar un juego. Cierra Retrodex del todo, desde la pantalla de las apps abiertas, vuelve a abrirlo y pulsa Jugar otra vez. Tus partidas guardadas siguen en su sitio.",
     "archiveTitle": "Retrodex no puede abrir este juego",
     "archiveText": "Los archivos del juego están en un paquete que Retrodex no sabe leer. Normalmente es el autor quien los ha protegido con un sistema propio, y mientras siga así el juego no puede arrancar aquí. También puede ser una descarga dañada: para estar seguro, descárgalo de nuevo.",
     "archiveSpace": "No hay suficiente espacio libre para preparar los archivos de este juego. Libera espacio y vuelve a intentarlo.",
