@@ -168,7 +168,7 @@ $(LIBDIR)/libfreetype.a: $(LIBDIR)/libpng.a
 # --- SDL2 -----------------------------------------------------------------
 # Retrodex changes to SDL for iOS (engine/ios/sdl-patches). Bump the stamp's
 # number when a patch changes, so a cached SDL build is rebuilt.
-SDL_PATCH_STAMP := $(BUILD_PREFIX)/.sdl-patches-2
+SDL_PATCH_STAMP := $(BUILD_PREFIX)/.sdl-patches-3
 $(SDL_PATCH_STAMP): | init_dirs
 	touch $@
 $(LIBDIR)/libSDL2.a: $(SDL_PATCH_STAMP) | init_dirs
