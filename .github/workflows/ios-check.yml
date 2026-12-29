@@ -391,6 +391,7 @@ jobs:
           find "$DATA/Library/Application Support/retrodex" -name "Lanterns*.rxdata" || true
           grep -q "lanterns test: finished" shots/demo.txt || { echo "::error::the demo game was not played to the end"; tail -40 shots/demo.txt; exit 1; }
       - name: Moving the on-screen buttons
+        if: ${{ !inputs.only }}
         run: engine/ios/test/pad.sh "$DEVICE" iphone
       - name: Smooth movement
         if: ${{ !cancelled() && !inputs.only }}
