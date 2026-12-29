@@ -242,7 +242,7 @@ async function redraw(): Promise<void> {
 
 /** Asks the cloud for news and sends what waits. Never shows anything by itself. */
 export function refreshCloud(force = false, every = REFRESH_EVERY): Promise<void> {
-  if (!active() || playing) return Promise.resolve();
+  if (!active() || playing || entering || state.dialog?.kind === 'first') return Promise.resolve();
   if (!force && Date.now() - lastRefresh < every) return redraw();
   return (refreshing ??= (async () => {
     try {
@@ -271,9 +271,21 @@ function open(a: SavedAccount | null) {
   set({ account: a && { provider: a.provider, email: a.email }, expired: !!a?.expired });
 }
 
-async function entered(a: Account) {
+/** Signing in for the first time: nothing is copied before the player says so, not even when the app comes back to the front. */
+let entering = false;
+
+async function entered(a: Account): Promise<void> {
   const again = state.expired;
   await setSecret(ACCOUNT_KEY, JSON.stringify(a));
+  entering = !again;
+  try {
+    await welcome(a, again);
+  } finally {
+    entering = false;
+  }
+}
+
+async function welcome(a: Account, again: boolean) {
   open(a);
   await setAutoFlag(true);
   if (!again) await sync.forget();
