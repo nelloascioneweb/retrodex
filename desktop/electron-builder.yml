@@ -37,7 +37,8 @@ nsis:
 mac:
   icon: build/icon-mac.png
   category: public.app-category.games
-  minimumSystemVersion: "13.0"
+  # 13.0 in main: a merge brings that back.
+  minimumSystemVersion: "12.0"
   target:
     - target: dmg
       arch: universal
