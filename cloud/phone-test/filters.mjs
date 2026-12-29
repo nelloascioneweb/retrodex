@@ -92,6 +92,10 @@ async function rom(folder, file, system) {
 }
 
 await install(apk);
+// The pictures are drawn by the processor here, which can take so long for a
+// whole screen that Android closes the app: a quarter of the points.
+sh('wm size 540x1200; wm density 210');
+await wait(3000);
 try {
   mkdirSync(join(dir, 'FilterGame/Data'), { recursive: true });
   writeFileSync(join(dir, 'FilterGame/Game.ini'), '[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=FilterGame\r\n');

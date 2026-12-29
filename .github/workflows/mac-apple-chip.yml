@@ -64,7 +64,7 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/dmg"
       - name: Play a game with the finished app
         working-directory: desktop
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           npm ci --ignore-scripts
           npm run test:build

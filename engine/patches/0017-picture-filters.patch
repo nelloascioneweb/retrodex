@@ -201,10 +201,10 @@ index ac5ab55..e98177b 100644
      DECL_ATTR( Threadsafe, bool )
 diff --git a/src/display/picture-filter.h b/src/display/picture-filter.h
 new file mode 100644
-index 0000000..b5aa10e
+index 0000000..34742f6
 --- /dev/null
 +++ b/src/display/picture-filter.h
-@@ -0,0 +1,737 @@
+@@ -0,0 +1,768 @@
 +/*
 +** picture-filter.h
 +**
@@ -233,6 +233,7 @@ index 0000000..b5aa10e
 +#include <cstdlib>
 +#include <cstring>
 +#include <memory>
++#include <string>
 +
 +namespace PictureFilter
 +{
@@ -269,6 +270,8 @@ index 0000000..b5aa10e
 +float whole(vec2 texel, vec2 phase) {
 +  vec2 b = -mod(texel - phase, 2.0);
 +  float r = T(b).r;
++  if (r < 0.5)
++    return 0.0;
 +  r *= T(b + vec2(2.0, 0.0)).r * T(b + vec2(-2.0, 0.0)).r;
 +  r *= T(b + vec2(0.0, 2.0)).r * T(b + vec2(0.0, -2.0)).r;
 +  r *= T(b + vec2(2.0, 2.0)).r * T(b + vec2(-2.0, -2.0)).r;
@@ -295,9 +298,11 @@ index 0000000..b5aa10e
 +}
 +)GLSL";
 +
-+static const char kSmooth[] = R"GLSL(// Retrodex: xBRZ for pixel art drawn twice its size, as in almost every
++static const char kXbrz[] = R"GLSL(// Retrodex: xBRZ for pixel art drawn twice its size, as in almost every
 +// Pokemon Essentials game: the doubled pixels are rounded as one, and what is
-+// finer (text, battle sprites) stays as it is. doubledGrid.frag finds them.
++// finer (text, battle sprites) stays as it is. The grid pass finds them.
++// How the corners are rounded is worked out once for each pixel of the game
++// (kCorners), not for each one of the screen (kSmooth): those are many more.
 +//
 +// From https://github.com/bsnes-emu/bsnes/tree/c0c60c83a84a49d4a2b822a0491cb258a3c5b98a/shaders/xBRZ.shader
 +// Copyright bsnes contributors.
@@ -350,6 +355,7 @@ index 0000000..b5aa10e
 +
 +uniform sampler2D texture;
 +uniform sampler2D grid;
++uniform sampler2D corners;
 +uniform vec2 texSizeInv;
 +uniform vec2 sourceSize;
 +uniform vec2 targetScale;
@@ -402,11 +408,23 @@ index 0000000..b5aa10e
 +#define P(x,y) texture2D(texture, texSizeInv * (gBlock + 0.5 + 2.0 * vec2(x, y))).rgb
 +#define P4(x,y) texture2D(texture, texSizeInv * (gBlock + 0.5 + 2.0 * vec2(x, y)))
 +
-+// Set in main(): the corner of the doubled pixel, and where in it, -0.5 to 0.5.
++// Set by block(): the corner of the doubled pixel.
 +vec2 gBlock;
-+vec2 gPos;
 +
-+vec4 pass0() {
++// False where the picture is finer than doubled pixels.
++bool block(vec2 texel) {
++  // 1 to 4: which of the four grids the doubled pixels are on here.
++  float found = floor(texture2D(grid, texSizeInv * (texel + 0.5)).r * 255.0 + 0.5);
++  if (found < 0.5)
++    return false;
++  vec2 phase = vec2(mod(found - 1.0, 2.0), floor((found - 1.0) / 2.0));
++  gBlock = texel - mod(texel - phase, 2.0);
++  return true;
++}
++
++)GLSL";
++
++static const char kCorners[] = R"GLSL(vec4 pass0() {
 +  vec4 fragColor;
 +
 +  //---------------------------------------
@@ -579,7 +597,13 @@ index 0000000..b5aa10e
 +  return fragColor;
 +}
 +
-+vec4 pass1() {
++void main() {
++  gl_FragColor = block(floor(v_texCoord * sourceSize)) ? pass0() : vec4(0.0);
++}
++)GLSL";
++
++static const char kSmooth[] = R"GLSL(// info: from kCorners. pos: where in the doubled pixel, -0.5 to 0.5.
++vec4 pass1(vec4 info, vec2 pos) {
 +  vec4 fragColor;
 +
 +  //---------------------------------------
@@ -588,15 +612,12 @@ index 0000000..b5aa10e
 +  //                      -|H|-
 +
 +  vec2 scale = targetScale;
-+  vec2 pos = gPos;
 +
 +  vec4 B = P4( 0,-1);
 +  vec4 D = P4(-1, 0);
 +  vec4 E = P4( 0, 0);
 +  vec4 F = P4( 1, 0);
 +  vec4 H = P4( 0, 1);
-+
-+  vec4 info = floor(pass0() * 255.0 + 0.5);
 +
 +  // info Mapping: x|y|
 +  //               w|z|
@@ -703,16 +724,16 @@ index 0000000..b5aa10e
 +void main() {
 +  vec2 at = v_texCoord * sourceSize;
 +  vec2 texel = floor(at);
-+  float found = floor(texture2D(grid, texSizeInv * (texel + 0.5)).r * 255.0 + 0.5);
-+  if (found < 0.5) {
++  if (!block(texel)) {
 +    gl_FragColor = plain(at);
 +    return;
 +  }
-+  // 1 to 4: which of the four grids the doubled pixels are on here.
-+  vec2 phase = vec2(mod(found - 1.0, 2.0), floor((found - 1.0) / 2.0));
-+  gBlock = texel - mod(texel - phase, 2.0);
-+  gPos = (at - gBlock) / 2.0 - 0.5;
-+  gl_FragColor = pass1();
++  vec4 info = floor(texture2D(corners, texSizeInv * (texel + 0.5)) * 255.0 + 0.5);
++  // Most of a picture has no corner to round.
++  if (info == vec4(0.0))
++    gl_FragColor = P4(0, 0);
++  else
++    gl_FragColor = pass1(info, (at - gBlock) / 2.0 - 0.5);
 +}
 +)GLSL";
 +
@@ -814,6 +835,7 @@ index 0000000..b5aa10e
 +		u_targetScale = gl.GetUniformLocation(program, "targetScale");
 +		u_which = gl.GetUniformLocation(program, strstr(fragment, "uniform float second") ? "second" : "lines");
 +		u_grid = gl.GetUniformLocation(program, "grid");
++		u_corners = gl.GetUniformLocation(program, "corners");
 +	}
 +
 +	void use(const Vec2i &source, const Vec2 &scale, bool which)
@@ -831,12 +853,13 @@ index 0000000..b5aa10e
 +
 +	/* Not one of the units of the transitions, which last more than a frame */
 +	void setGrid(TEX::ID tex) { setTexUniform(u_grid, 5, tex); }
++	void setCorners(TEX::ID tex) { setTexUniform(u_corners, 6, tex); }
 +
 +protected:
 +	bool framebufferScalingAllowed() { return false; }
 +
 +private:
-+	GLint u_sourceSize, u_targetScale, u_which, u_grid;
++	GLint u_sourceSize, u_targetScale, u_which, u_grid, u_corners;
 +};
 +
 +/* One for each run of the engine: what it makes belongs to the GL context */
@@ -845,9 +868,9 @@ index 0000000..b5aa10e
 +public:
 +	~Screen()
 +	{
-+		for (int i = 0; i < 2; ++i)
-+			if (grid[i].width)
-+				TEXFBO::fini(grid[i]);
++		for (int i = 0; i < 3; ++i)
++			if (steps[i].width)
++				TEXFBO::fini(steps[i]);
 +	}
 +
 +	/* Draws the game's picture on the screen, in [at] (upside down: its height
@@ -876,22 +899,23 @@ index 0000000..b5aa10e
 +	}
 +
 +private:
-+	TEXFBO grid[2];
-+	std::unique_ptr<FilterShader> grids, smooth, sharp, glow;
++	/* The two passes of the grid, then the corners: as big as the game's picture */
++	TEXFBO steps[3];
++	std::unique_ptr<FilterShader> grids, corners, smooth, sharp, glow;
 +	bool broken = false;
 +	int last = None;
 +
-+	static FilterShader &made(std::unique_ptr<FilterShader> &shader, const char *source, const char *name)
++	static FilterShader &made(std::unique_ptr<FilterShader> &shader, const std::string &source, const char *name)
 +	{
 +		if (!shader)
-+			shader.reset(new FilterShader(source, name));
++			shader.reset(new FilterShader(source.c_str(), name));
 +
 +		return *shader;
 +	}
 +
 +	void draw(int now, TEXFBO &from, const Vec2i &size, const Vec2i &window, const IntRect &at)
 +	{
-+		FilterShader &shader = now == Smooth ? made(smooth, kSmooth, "smooth")
++		FilterShader &shader = now == Smooth ? made(smooth, std::string(kXbrz) + kSmooth, "smooth")
 +		                     : now == Sharp ? made(sharp, kSharp, "sharp")
 +		                     : made(glow, kGlow, "glow");
 +		const Vec2i source(from.width, from.height);
@@ -901,23 +925,28 @@ index 0000000..b5aa10e
 +		Quad &quad = shState->gpQuad();
 +
 +		/* What may fail comes before any change of state */
-+		if (now == Smooth)
++		if (now == Smooth) {
 +			made(grids, kGrid, "grid");
++			made(corners, std::string(kXbrz) + kCorners, "corners");
++		}
 +
 +		glState.blend.pushSet(false);
 +
 +		if (now == Smooth) {
 +			glState.viewport.pushSet(IntRect(0, 0, source.x, source.y));
-+			for (int i = 0; i < 2; ++i) {
-+				if (grid[i].width != source.x || grid[i].height != source.y) {
-+					if (!grid[i].width)
-+						TEXFBO::init(grid[i]);
-+					TEXFBO::allocEmpty(grid[i], source.x, source.y);
-+					TEXFBO::linkFBO(grid[i]);
++			for (int i = 0; i < 3; ++i) {
++				if (steps[i].width != source.x || steps[i].height != source.y) {
++					if (!steps[i].width)
++						TEXFBO::init(steps[i]);
++					TEXFBO::allocEmpty(steps[i], source.x, source.y);
++					TEXFBO::linkFBO(steps[i]);
 +				}
-+				FBO::bind(grid[i].fbo);
-+				grids->use(source, scale, i);
-+				TEX::bind(i ? grid[0].tex : from.tex);
++				FBO::bind(steps[i].fbo);
++				FilterShader &step = i < 2 ? *grids : *corners;
++				step.use(source, scale, i == 1);
++				if (i == 2)
++					step.setGrid(steps[1].tex);
++				TEX::bind(i == 1 ? steps[0].tex : from.tex);
 +				quad.setTexPosRect(all, all);
 +				quad.draw();
 +			}
@@ -928,8 +957,10 @@ index 0000000..b5aa10e
 +		glState.viewport.pushSet(IntRect(0, 0, window.x, window.y));
 +		FBO::clear();
 +		shader.use(source, scale, now == CRT);
-+		if (now == Smooth)
-+			shader.setGrid(grid[1].tex);
++		if (now == Smooth) {
++			shader.setGrid(steps[1].tex);
++			shader.setCorners(steps[2].tex);
++		}
 +		TEX::bind(from.tex);
 +		quad.setTexPosRect(all, at);
 +		quad.draw();
