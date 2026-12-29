@@ -1,5 +1,5 @@
 // Every page as text. The build uses it to write the site, the preview to draw it in the browser.
-import { APP_STORE, icon, MAIL, PLAY, POLICY, REPO } from './pages-shared.js';
+import { appStore, icon, MAIL, PLAY, POLICY, REPO } from './pages-shared.js';
 import { COMPONENTS, CREDITS } from './credits.js';
 import { CREATURES } from './sprites.js';
 import { FAQ, LANGS, LANG_NAMES, NEWS, SLUGS, textIn } from './strings.js';
@@ -46,7 +46,7 @@ export function site({ lang, release, link, asset }) {
   function button(p) {
     const label = t('btn' + cap(p));
     if (p === 'play') return `<a class="btn quiet" href="${PLAY}" ${outside}>${label}</a>`;
-    if (p === 'ios') return `<a class="btn quiet" href="${APP_STORE}" ${outside}>${label}</a>`;
+    if (p === 'ios') return `<a class="btn quiet" href="${appStore(lang)}" ${outside}>${label}</a>`;
     return files[p] ? `<a class="btn quiet" href="${files[p].url}" data-get="${p}">${label}</a>` : `<span class="btn off">${t('soon')}</span>`;
   }
   const card = (h) => (p) => `<li class="card" data-platform="${p}"><span class="tile">${icon(p)}</span>
@@ -207,7 +207,7 @@ export function site({ lang, release, link, asset }) {
     const [w, h, drawnW, drawnH] = BADGES[file][i];
     return `<a href="${address}" ${outside} style="width:${(drawnW / drawnH).toFixed(3)}em"><img src="${asset(`/img/badges/${file.replace('.', `-${lang}.`)}`)}" width="${w}" height="${h}" style="height:${(100 * h / drawnH).toFixed(1)}%" alt="${t(key)}" decoding="async"></a>`;
   };
-  const stores = `<div class="stores" role="group" aria-label="${t('footStores')}">${badge('app-store.svg', APP_STORE, 'badgeIos')}${badge('google-play.png', PLAY, 'badgePlay')}</div>`;
+  const stores = `<div class="stores" role="group" aria-label="${t('footStores')}">${badge('app-store.svg', appStore(lang), 'badgeIos')}${badge('google-play.png', PLAY, 'badgePlay')}</div>`;
 
   const footer = (page) => `${scene('camp', 400, 90)}
     <div class="ground"><div class="wrap">
