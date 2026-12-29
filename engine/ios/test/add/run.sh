@@ -16,6 +16,8 @@ TESTS=(-only-testing:AddGameTests/AddGameTests/test0Handheld -only-testing:AddGa
   -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9Fast -only-testing:AddGameTests/AddGameTests/test9PadSetup
   -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
+# ADD_TEST=test0Handheld runs just that one: minutes, to look into something.
+[ -n "${ADD_TEST:-}" ] && TESTS=("-only-testing:AddGameTests/AddGameTests/$ADD_TEST")
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
 mkdir -p "$WORK/patch/Data" && echo "a translation" > "$WORK/patch/Data/patch-test.txt"
@@ -87,6 +89,12 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
         r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
+    if [ -n "${ADD_TEST:-}" ]; then
+      xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -150
+      [ $CODE -eq 0 ] || { echo "::error::$NAME: $ADD_TEST failed"; FAILED=1; }
+      xcrun simctl delete "$DEVICE"
+      continue
+    fi
     for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-pad.png "$OUT/$NAME"-speed*.png "$OUT/$NAME"-upright*.png; do
       [ -f "$P" ] || continue
       sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&

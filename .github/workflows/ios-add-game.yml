@@ -18,6 +18,9 @@ on:
       only:
         description: Only on devices with this in their name (iPad), for a quick look
         default: ""
+      test:
+        description: Only this test (test0Handheld), with what the app wrote
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -33,7 +36,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ios-add-game-${{ github.ref }}-${{ inputs.main }}-${{ inputs.only }}
+  group: ios-add-game-${{ github.ref }}-${{ inputs.main }}-${{ inputs.only }}-${{ inputs.test }}
   cancel-in-progress: true
 
 jobs:
@@ -105,6 +108,7 @@ jobs:
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
           ADD_ONLY: ${{ matrix.device }}
+          ADD_TEST: ${{ inputs.test }}
           ADD_DS_ROM: rom/RetrodexDS.nds
         run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
