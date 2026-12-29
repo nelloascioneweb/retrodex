@@ -16,6 +16,7 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
+        "CFBundleLocalizations": ["en", "it", "es", "fr"],
         "NSBluetoothAlwaysUsageDescription": "Retrodex uses Bluetooth only to connect wireless game controllers."
       },
       "privacyManifests": {
@@ -39,6 +40,12 @@
           }
         ]
       }
+    },
+    "locales": {
+      "en": { "ios": { "NSBluetoothAlwaysUsageDescription": "Retrodex uses Bluetooth only to connect wireless game controllers." } },
+      "it": { "ios": { "NSBluetoothAlwaysUsageDescription": "Retrodex usa il Bluetooth solo per collegare i controller senza fili." } },
+      "es": { "ios": { "NSBluetoothAlwaysUsageDescription": "Retrodex usa el Bluetooth solo para conectar mandos inalámbricos." } },
+      "fr": { "ios": { "NSBluetoothAlwaysUsageDescription": "Retrodex utilise le Bluetooth uniquement pour connecter des manettes sans fil." } }
     },
     "android": {
       "package": "io.github.nelloascioneweb.retrodex",
