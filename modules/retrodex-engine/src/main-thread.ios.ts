@@ -8,15 +8,15 @@ import { runOnUISync } from 'react-native-worklets';
  * startsOnMainThread in RetrodexEngine.ts), so this is only for those.
  */
 export function onMainThread(call: (path: string) => void, path: string): void {
-  const done = runOnUISync(() => {
+  const wrong = runOnUISync(() => {
     'worklet';
     try {
       call(path);
-      return true;
-    } catch {
-      // What was thrown belongs to the other JavaScript: not to be looked at here.
-      return false;
+      return '';
+    } catch (e) {
+      const { name, message, stack } = (e ?? {}) as Error;
+      return `${typeof e} ${name}: ${message} ${stack}`;
     }
   });
-  if (!done) throw new Error('The emulator could not start');
+  if (wrong !== '') throw new Error(`The emulator could not start [${wrong}]`);
 }
