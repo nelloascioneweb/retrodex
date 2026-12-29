@@ -2679,6 +2679,8 @@ static void WarnNotSaved(void)
 //   RETRODEX_TEST_EMU_STATES = seconds after the start: save state 3, load it;
 //   RETRODEX_TEST_EMU_SPEED = seconds after the start: the speed button, twice (3x);
 //   RETRODEX_TEST_EMU_QUICK = seconds after the start: the quick state buttons' saves, load and undo;
+//   RETRODEX_TEST_EMU_MANY = seconds after the start: 150 quick states, one after the
+//     other, half of them at 3x; every fifth is loaded back;
 //   RETRODEX_TEST_EMU_FILTERS = seconds after the start: the page of the filters
 //     over the stopped game, each of them for 4 seconds, then none again;
 //   RETRODEX_TEST_EMU_EXIT = seconds after the start: back to the Library;
@@ -2941,6 +2943,23 @@ static RetrodexPadEditor *PageIn(UIView *view)
         }
         EmuLog(@"quick test: undo %s", !me->_canUndoLoad ? "ok" : "WRONG");
         [t invalidate];
+      }];
+    });
+  }
+  if (double many = [env[@"RETRODEX_TEST_EMU_MANY"] doubleValue]) {
+    __block int step = 0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(many * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      [NSTimer scheduledTimerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *t) {
+        RetrodexEmuViewController *me = weak;
+        if (!me) { [t invalidate]; return; }
+        if (me->_stateBusy) return;
+        const int n = ++step;
+        if (n == 75) for (int i = 0; i < 2; i++) [me changeSpeed:retrodex::nextSpeed(gSpeed.load())];
+        if (n > 150) {
+          EmuLog(@"many test: done at %dx", gSpeed.load());
+          [t invalidate];
+        } else if (n % 5) [me saveState:kQuick];
+        else [me loadState:kQuick];
       }];
     });
   }

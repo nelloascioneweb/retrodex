@@ -1,0 +1,144 @@
+diff --git a/cmake/RetrodexMelonDS.cmake b/cmake/RetrodexMelonDS.cmake
+index c11f2e5..f2daab5 100644
+--- a/cmake/RetrodexMelonDS.cmake
++++ b/cmake/RetrodexMelonDS.cmake
+@@ -55,3 +55,20 @@ retrodex_correct("${melonds_SOURCE_DIR}/src/NDSCart/CartRetail.cpp"
+     }
+ 
+     // SPI status shito]])
++
++# The longer corrections, as patches. Saving or loading a state waited for the end of a
++# picture that the drawing thread had already told of, and the game stopped for good.
++find_package(Git REQUIRED)
++file(GLOB RETRODEX_PATCHES "${CMAKE_CURRENT_LIST_DIR}/patches/melonDS-*.patch")
++foreach (RETRODEX_PATCH IN LISTS RETRODEX_PATCHES)
++    execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${RETRODEX_PATCH}"
++        WORKING_DIRECTORY "${melonds_SOURCE_DIR}" RESULT_VARIABLE RETRODEX_MISSING OUTPUT_QUIET ERROR_QUIET)
++    if (RETRODEX_MISSING)
++        execute_process(COMMAND "${GIT_EXECUTABLE}" apply "${RETRODEX_PATCH}"
++            WORKING_DIRECTORY "${melonds_SOURCE_DIR}" RESULT_VARIABLE RETRODEX_FAILED)
++        if (RETRODEX_FAILED)
++            message(FATAL_ERROR "Retrodex: ${RETRODEX_PATCH} does not fit this melonDS")
++        endif ()
++        message(STATUS "Retrodex: applied ${RETRODEX_PATCH}")
++    endif ()
++endforeach ()
+diff --git a/cmake/patches/melonDS-render-thread.patch b/cmake/patches/melonDS-render-thread.patch
+new file mode 100644
+index 0000000..5227d72
+--- /dev/null
++++ b/cmake/patches/melonDS-render-thread.patch
+@@ -0,0 +1,113 @@
++diff --git a/src/GPU3D_Soft.cpp b/src/GPU3D_Soft.cpp
++index e6202700..1b29f427 100644
++--- a/src/GPU3D_Soft.cpp
+++++ b/src/GPU3D_Soft.cpp
++@@ -42,9 +42,21 @@ void SoftRenderer3D::StopRenderThread()
++         Platform::Thread_Wait(RenderThread);
++         Platform::Thread_Free(RenderThread);
++         RenderThread = nullptr;
+++
+++        // Whatever was still asked for, nobody is there to draw it.
+++        Platform::Semaphore_Reset(Sema_RenderStart);
+++        FramesAsked = 0;
++     }
++ }
++ 
+++void SoftRenderer3D::AskForFrame()
+++{
+++    // Counted here and not by the render thread when it starts: between the signal and
+++    // its first instruction it would look idle.
+++    FramesAsked++;
+++    Platform::Semaphore_Post(Sema_RenderStart);
+++}
+++
++ void SoftRenderer3D::SetupRenderThread()
++ {
++     if (Threaded)
++@@ -58,12 +70,15 @@ void SoftRenderer3D::SetupRenderThread()
++         }
++ 
++         // "Be on standby, but don't start rendering until I tell you to!"
++-        Platform::Semaphore_Reset(Sema_RenderStart);
+++        while (Platform::Semaphore_TryWait(Sema_RenderStart, 0))
+++            FramesAsked--;
++ 
++         // "Oh, sorry, were you already in the middle of a frame from the last iteration?"
++-        if (RenderThreadRendering)
++-            // "Tell me when you're done, I'll wait here."
++-            Platform::Semaphore_Wait(Sema_RenderDone);
+++        // Not with Sema_RenderDone: FinishRendering may have taken the signal of that frame
+++        // already, and the wait would never end (the game froze while it saved a state).
+++        while (FramesAsked > 0)
+++            // "I'll wait here."
+++            Platform::Sleep(100);
++ 
++         // "All good? Okay, let me give you your training."
++         // "(Maybe you're still the same thread, but I have to tell you this stuff anyway.)"
++@@ -91,7 +106,7 @@ void SoftRenderer3D::EnableRenderThread()
++ {
++     if (Threaded && Sema_RenderStart)
++     {
++-        Platform::Semaphore_Post(Sema_RenderStart);
+++        AskForFrame();
++     }
++ }
++ 
++@@ -103,7 +118,7 @@ SoftRenderer3D::SoftRenderer3D(melonDS::GPU3D& gpu3D, SoftRenderer& parent) noex
++     Sema_ScanlineCount = Platform::Semaphore_Create();
++ 
++     RenderThreadRunning = false;
++-    RenderThreadRendering = false;
+++    FramesAsked = 0;
++     RenderThread = nullptr;
++ }
++ 
++@@ -1756,7 +1771,7 @@ void SoftRenderer3D::RenderFrame()
++     if (RenderThreadRunning.load(std::memory_order_relaxed))
++     {
++         // "Render thread, you're up! Get moving."
++-        Platform::Semaphore_Post(Sema_RenderStart);
+++        AskForFrame();
++     }
++     else if (!FrameIdentical)
++     {
++@@ -1785,7 +1800,7 @@ void SoftRenderer3D::RenderThreadFunc()
++         // if they do so while the render thread is busy here,
++         // the ensuing race conditions may cause a crash
++         // (since some of the GPU state includes pointers).
++-        RenderThreadRendering = true;
+++        // (FramesAsked stays above zero until the end of the frame.)
++         if (FrameIdentical)
++         { // If no rendering is needed, just say we're done.
++             Platform::Semaphore_Post(Sema_ScanlineCount, 192);
++@@ -1800,7 +1815,7 @@ void SoftRenderer3D::RenderThreadFunc()
++         // and that it's safe to access the GPU state again.
++         Platform::Semaphore_Post(Sema_RenderDone);
++ 
++-        RenderThreadRendering = false;
+++        FramesAsked--;
++     }
++ }
++ 
++diff --git a/src/GPU3D_Soft.h b/src/GPU3D_Soft.h
++index f6034f26..855ff675 100644
++--- a/src/GPU3D_Soft.h
+++++ b/src/GPU3D_Soft.h
++@@ -45,6 +45,7 @@ public:
++     u32* GetLine(int line) override;
++ 
++     void SetupRenderThread();
+++    void AskForFrame();
++     void EnableRenderThread();
++     void StopRenderThread();
++ 
++@@ -499,7 +500,8 @@ private:
++     bool Threaded = false;
++     Platform::Thread* RenderThread;
++     std::atomic_bool RenderThreadRunning;
++-    std::atomic_bool RenderThreadRendering;
+++    // Frames asked of the render thread and not finished yet.
+++    std::atomic_int FramesAsked;
++ 
++     // Used by the main thread to tell the render thread to start rendering a frame
++     Platform::Semaphore* Sema_RenderStart;
