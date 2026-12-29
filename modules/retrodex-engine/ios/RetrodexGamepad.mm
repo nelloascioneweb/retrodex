@@ -2,7 +2,6 @@
 #import "RetrodexEmulator.h"
 #import "RetrodexGameLauncher.h"
 #import "RetrodexPadEditor.h"
-#import "RetrodexPadLook.h"
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -127,21 +126,38 @@ static CGFloat RetrodexGameScale(CGSize size)
     return;
   _pressed = pressed;
   SDL_SendKeyboardKey(pressed ? 1 : 0, _scancode);
-  // As on Android: a pressed button is half as visible.
-  self.alpha = (_lit ? 0.9 : kOpacity) * (pressed ? 0.5 : 1);
+  [self setNeedsDisplay];
 }
 
 - (void)setLit:(BOOL)lit
 {
   _lit = lit;
-  self.alpha = (lit ? 0.9 : kOpacity) * (_pressed ? 0.5 : 1);
+  self.alpha = lit ? 0.9 : kOpacity;
   [self setNeedsDisplay];
 }
 
 - (void)drawRect:(CGRect)rect
 {
-  RdxDrawButtonBack(self.bounds, _round, _lit);
-  RdxDrawLabel(_label, self.bounds);
+  UIColor *violet = [UIColor colorWithRed:91 / 255.0 green:63 / 255.0 blue:217 / 255.0 alpha:0.9];
+  UIColor *mint = [UIColor colorWithRed:124 / 255.0 green:1 blue:196 / 255.0 alpha:1];
+  CGRect r = CGRectInset(self.bounds, 1.5, 1.5);
+  UIBezierPath *shape = _round
+    ? [UIBezierPath bezierPathWithOvalInRect:r]
+    : [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:r.size.height / 2];
+  [_lit && !_pressed ? violet : [UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
+  [shape fill];
+  [_lit ? mint : [UIColor colorWithWhite:1 alpha:0.9] setStroke];
+  shape.lineWidth = 2;
+  [shape stroke];
+
+  CGFloat size = _round ? r.size.height * 0.42 : r.size.height * 0.5;
+  NSDictionary *attrs = @{
+    NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold],
+    NSForegroundColorAttributeName: _lit ? mint : UIColor.whiteColor,
+  };
+  CGSize text = [_label sizeWithAttributes:attrs];
+  [_label drawAtPoint:CGPointMake(CGRectGetMidX(r) - text.width / 2, CGRectGetMidY(r) - text.height / 2)
+       withAttributes:attrs];
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { self.pressed = YES; }
@@ -202,7 +218,45 @@ static CGFloat RetrodexGameScale(CGSize size)
 
 - (void)drawRect:(CGRect)rect
 {
-  RdxDrawDPad(self.bounds);
+  CGFloat s = self.bounds.size.width, arm = s / 3;
+  CGRect h = CGRectMake(1.5, arm, s - 3, arm), v = CGRectMake(arm, 1.5, arm, s - 3);
+  UIBezierPath *cross = [UIBezierPath bezierPathWithRoundedRect:h cornerRadius:6];
+  [cross appendPath:[UIBezierPath bezierPathWithRoundedRect:v cornerRadius:6]];
+  cross.usesEvenOddFillRule = NO;
+  [[UIColor colorWithWhite:0.15 alpha:0.85] setFill];
+  [cross fill];
+
+  CGRect lit = CGRectZero;
+  switch (_held) {
+    case kScanUp: lit = CGRectMake(arm, 0, arm, arm); break;
+    case kScanDown: lit = CGRectMake(arm, 2 * arm, arm, arm); break;
+    case kScanLeft: lit = CGRectMake(0, arm, arm, arm); break;
+    case kScanRight: lit = CGRectMake(2 * arm, arm, arm, arm); break;
+  }
+  if (!CGRectIsEmpty(lit)) {
+    [[UIColor colorWithWhite:0.55 alpha:0.9] setFill];
+    UIRectFill(CGRectInset(lit, 2, 2));
+  }
+
+  // Outline of the cross.
+  UIBezierPath *outline = [UIBezierPath bezierPath];
+  CGFloat a = arm, b = 2 * arm, e = s - 1.5, o = 1.5;
+  [outline moveToPoint:CGPointMake(a, o)];
+  [outline addLineToPoint:CGPointMake(b, o)];
+  [outline addLineToPoint:CGPointMake(b, a)];
+  [outline addLineToPoint:CGPointMake(e, a)];
+  [outline addLineToPoint:CGPointMake(e, b)];
+  [outline addLineToPoint:CGPointMake(b, b)];
+  [outline addLineToPoint:CGPointMake(b, e)];
+  [outline addLineToPoint:CGPointMake(a, e)];
+  [outline addLineToPoint:CGPointMake(a, b)];
+  [outline addLineToPoint:CGPointMake(o, b)];
+  [outline addLineToPoint:CGPointMake(o, a)];
+  [outline addLineToPoint:CGPointMake(a, a)];
+  [outline closePath];
+  outline.lineWidth = 2;
+  [[UIColor colorWithWhite:1 alpha:0.9] setStroke];
+  [outline stroke];
 }
 
 @end
@@ -282,8 +336,9 @@ static CGFloat RetrodexGameScale(CGSize size)
     }
     // Opens the in-game menu (like the Android side menu): back to the
     // library and the saves.
-    _menuButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    [_menuButton setBackgroundImage:RdxMenuImage() forState:UIControlStateNormal];
+    _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
+    _menuButton.tintColor = UIColor.whiteColor;
     _menuButton.alpha = kOpacity;
     _menuButton.accessibilityLabel = MenuText(@"title");
     [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
