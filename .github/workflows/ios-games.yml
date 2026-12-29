@@ -40,6 +40,11 @@ on:
         required: false
         default: ""
 
+      mac:
+        description: "With app_run, the kind of Mac: another one if GitHub has none free of this"
+        type: choice
+        options: ["macos-15", "macos-latest", "macos-26", "xcode-27"]
+        default: "macos-15"
       macs:
         description: "Macs at once"
         type: choice
@@ -132,7 +137,7 @@ jobs:
     if: ${{ !cancelled() && needs.list.result == 'success' && needs.list.outputs.games != '[]' && (needs.build.result == 'success' || inputs.app_run) }}
     # Only a build needs macos-26, whose Macs are often all taken: GitHub cancels
     # a job that waits too long for one.
-    runs-on: ${{ inputs.app_run && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ inputs.app_run && (inputs.mac || 'macos-15') || 'macos-26' }}
     timeout-minutes: 355
     strategy:
       fail-fast: false
@@ -159,6 +164,11 @@ jobs:
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
+          # A Mac that takes no pictures can judge no game: say why, at once.
+          xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/first.png" || {
+            sleep 20; xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/first.png" || {
+              xcrun simctl io "$DEVICE" enumerate | head -60; xcrun simctl help io | head -60
+              echo "::error::no pictures of the simulator on this Mac"; exit 1; }; }
       - name: Check the games (${{ matrix.games }})
         env:
           GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}

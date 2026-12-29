@@ -81,11 +81,13 @@ SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70
 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
   xcrun simctl launch --stdout="$SHOTS/stdout.txt" --stderr="$SHOTS/stderr.txt" "$DEVICE" $APP
 # Wait for the import (big games take minutes), then watch the game.
-for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 5; done
+for i in $(seq 1 900); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 1; done
 grep "import\|archive\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
 if grep -q "import ok" "$SHOTS/stdout.txt"; then
-  for i in $(seq -w 1 ${QA_SHOTS:-30}); do
-    sleep 4
+  # The first ones close together: some games change their page only in the first
+  # seconds, and with one every four the same game was at times "still".
+  for i in $(seq -w 1 ${QA_SHOTS:-40}); do
+    if [ -z "${QA_SHOTS:-}" ] && [ "$((10#$i))" -le 12 ]; then sleep 1; else sleep 4; fi
     echo "$i $(grep -c '^\[retrodex-emu\] ready:' "$SHOTS/stdout.txt") $(grep -c '^\[retrodex-emu\] game closed' "$SHOTS/stdout.txt")" >> "$SHOTS/plays.txt"
     xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true
   done
@@ -152,7 +154,8 @@ if [ $IMPORTED = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.
   if grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
     python3 "$(dirname "$0")/handheld.py" "$GAME" "$SHOTS" || RESULT=1
-    if [ -f "$DATA/tmp/$GAME-test.tar" ]; then bash engine/ios/test/emu_play.sh "$GAME" "$GAME_PATH" "$DATA" "$OUT/play" || RESULT=1; fi
+    # QA_ONLY=start: without the long scripts.
+    if [ -f "$DATA/tmp/$GAME-test.tar" ] && [ "${QA_ONLY:-}" != start ]; then bash engine/ios/test/emu_play.sh "$GAME" "$GAME_PATH" "$DATA" "$OUT/play" || RESULT=1; fi
   else
     xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/qa-app.log" 2>&1 &
     LOGPID=$!

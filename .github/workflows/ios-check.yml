@@ -11,6 +11,15 @@ on:
         description: "Run of this workflow whose app to use, instead of building one (only the tests changed)"
         required: false
         default: ""
+      mac:
+        description: "With app_run, the kind of Mac: another one if GitHub has none free of this"
+        type: choice
+        options: ["macos-15", "macos-latest", "macos-26", "xcode-27"]
+        default: "macos-15"
+      only:
+        description: "With app_run: only the picture filters of GBA and DS games"
+        type: boolean
+        default: false
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -111,9 +120,8 @@ jobs:
   simulator:
     needs: [ds-rom, build]
     if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run) }}
-    # A ready app also runs on the older system, a line of its own at GitHub
-    # (macos-26 is often without a free Mac).
-    runs-on: ${{ inputs.app_run && 'macos-15' || 'macos-26' }}
+    # As in ios-games.yml: only a build needs macos-26, whose Macs are often all taken.
+    runs-on: ${{ inputs.app_run && (inputs.mac || 'macos-15') || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -135,6 +143,7 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" ios/build/Build/Products/Release-iphonesimulator/Retrodex.app
       - name: Test game
+        if: ${{ !inputs.only }}
         run: |
           mkdir -p shots
           ruby engine/ios/test/make_test_game.rb testgame
@@ -180,6 +189,7 @@ jobs:
           grep -vE "\((CoreFoundation|AudioToolbox|AudioToolboxCore|libEmbeddedSystemAUs.dylib|CoreAudio|caulk|UIKitCore|FrontBoardServices|RunningBoardServices|BaseBoard|CFNetwork|libsystem_info.dylib|Network|CoreMotion|GameController)\)" app.log | tail -150 || true
           [ -z "$FAILED" ]
       - name: Error dialog becomes a report
+        if: ${{ !inputs.only }}
         run: |
           # A Ruby error that stops the game shows the engine's error dialog;
           # the app must save it as an error report (engine/ios/patches/0108).
@@ -193,6 +203,7 @@ jobs:
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
           grep -h "error report saved" shots/report-stdout.txt || { echo "::error::no error report for the engine dialog"; tail -60 shots/report-stdout.txt; exit 1; }
       - name: Updates reach the app
+        if: ${{ !inputs.only }}
         run: |
           # Without a channel the update server answers 400 and the app never
           # gets an update (TestFlight 216.x until 22/12): the request needs
@@ -209,6 +220,7 @@ jobs:
           name: ds-rom
           path: hb
       - name: GBA and DS emulators
+        if: ${{ !inputs.only }}
         run: |
           # GBA: jsmolka's CPU test ROM (MIT), zipped like a download; DS: our
           # own program from the ds-rom job. Each one runs with the test script
@@ -281,25 +293,6 @@ jobs:
           PY
             rm -f shots/emu-cheats-*.bmp
           fi
-          # The picture filters, from the page in the menu over the stopped game: each gives a bigger
-          # picture of the screen, none the game's own again. Then a second start, with the one left on.
-          for ROM in $(find "$GAMES/games" -name '*.gba' -o -name '*.nds'); do
-            GAME=$(basename "$(dirname "$ROM")"); L="shots/emu-filters-${ROM##*.}"
-            for RUN in page kept; do
-              xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
-              [ $RUN = kept ] && xcrun simctl spawn "$DEVICE" defaults write io.github.nelloascioneweb.retrodex RetrodexPictureFilter smooth
-              SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME" SIMCTL_CHILD_RETRODEX_TEST_EMU_FILTERS=$([ $RUN = page ] && echo 3 || echo 0) \
-              SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=$([ $RUN = page ] && echo 32 || echo 12) SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
-                xcrun simctl launch --terminate-running-process --stdout="$PWD/$L-$RUN.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
-              for i in $(seq -w 1 $([ $RUN = page ] && echo 12 || echo 5)); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "$L-$RUN-$i.png" >/dev/null 2>&1 || true; done
-              cat "$L-$RUN.txt"
-            done
-            for F in smooth lcd crt; do grep -q "filter test: $F, picture [0-9]" "$L-page.txt" || { echo "::error::no $F filter"; exit 1; }; done
-            grep -qE "filter test: none, picture (240x160|256x192)" "$L-page.txt" || { echo "::error::the filter does not turn off"; exit 1; }
-            [ "$(sed -n 's/.*filter test: .* picture //p' "$L-page.txt" | sort -u | wc -l)" -ge 2 ] || { echo "::error::the filters change nothing"; exit 1; }
-            grep -q "filter smooth" "$L-kept.txt" && grep -q "retrodex-emu.*fps" "$L-kept.txt" || { echo "::error::the filter is not kept"; exit 1; }
-          done
-          xcrun simctl spawn "$DEVICE" defaults delete io.github.nelloascioneweb.retrodex RetrodexPictureFilter || true
           # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
           cp hb/slow-save.gba "$DATA/tmp/slow-save.gba"
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
@@ -328,8 +321,56 @@ jobs:
           print("flash: %d bytes, first half %d changed, second half %d of 300" % (len(b), first, second))
           sys.exit(len(b) != 0x20000 or first or second != 300)
           PY
-      - name: Demo game for the App Store review
+      - name: Picture filters in GBA and DS games
         if: ${{ !cancelled() }}
+        run: |
+          DATA=$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)
+          GAMES="$DATA/Library/Application Support/retrodex"
+          # Alone (input only), or after a step above that failed early: the two games are not there yet.
+          mkdir -p hb "$DATA/tmp"
+          [ -f hb/arm.gba ] || curl -sSfL -o hb/arm.gba https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba
+          for ROM in arm.gba RetrodexDS.nds; do
+            [ -z "$(find "$GAMES/games" -name "*.${ROM##*.}" 2>/dev/null)" ] || continue
+            cp "hb/$ROM" "$DATA/tmp/$ROM"
+            xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+            SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/$ROM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
+            SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=5 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
+              xcrun simctl launch "$DEVICE" io.github.nelloascioneweb.retrodex
+            for i in $(seq 30); do sleep 3; [ -z "$(find "$GAMES/games" -name "*.${ROM##*.}" 2>/dev/null)" ] || break; done
+            sleep 12
+          done
+          # The picture filters, from the page in the menu over the stopped game: each gives a bigger
+          # picture of the screen, none the game's own again. Then a second start, with the one left on.
+          # Left on by a check that fails, it would slow down all the steps after this one.
+          PREFS="$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)/Library/Preferences/io.github.nelloascioneweb.retrodex"
+          # The last choice of the page, as the app wrote it in its own settings.
+          KEPT() { sleep 2; [ "$(xcrun simctl spawn "$DEVICE" defaults read "$PREFS" RetrodexPictureFilter)" = none ] || { echo "::error::the app does not write the choice"; exit 1; }; }
+          FILTER_OFF() { xcrun simctl spawn "$DEVICE" defaults delete "$PREFS" RetrodexPictureFilter 2>/dev/null || true; }
+          trap FILTER_OFF EXIT
+          # Line by line: the folder is under "Application Support", with a space.
+          # One of each: the checks above import others too.
+          for KIND in gba nds; do find "$GAMES/games" -name "*.$KIND" | sort | head -1; done >/tmp/filter-roms
+          [ "$(wc -l </tmp/filter-roms)" -ge 2 ] || { echo "::error::no GBA and DS games to try the filters with"; exit 1; }
+          while read -r ROM <&3; do
+            FILTER_OFF
+            GAME=$(basename "$(dirname "$ROM")"); L="shots/emu-filters-${ROM##*.}"
+            for RUN in page kept; do
+              xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+              [ $RUN = page ] || { KEPT; xcrun simctl spawn "$DEVICE" defaults write "$PREFS" RetrodexPictureFilter smooth; }
+              SIMCTL_CHILD_RETRODEX_AUTOPLAY="$GAME" SIMCTL_CHILD_RETRODEX_TEST_EMU_FILTERS=$([ $RUN = page ] && echo 3 || echo 0) \
+              SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=$([ $RUN = page ] && echo 32 || echo 12) SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=1 \
+                xcrun simctl launch --terminate-running-process --stdout="$PWD/$L-$RUN.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
+              for i in $(seq -w 1 $([ $RUN = page ] && echo 12 || echo 5)); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "$L-$RUN-$i.png" >/dev/null 2>&1 || true; done
+              cat "$L-$RUN.txt"
+            done
+            for F in smooth lcd crt; do grep -q "filter test: $F, picture [0-9]" "$L-page.txt" || { echo "::error::no $F filter"; exit 1; }; done
+            grep -qE "filter test: none, picture (240x160|256x192)" "$L-page.txt" || { echo "::error::the filter does not turn off"; exit 1; }
+            [ "$(sed -n 's/.*filter test: .* picture //p' "$L-page.txt" | sort -u | wc -l)" -ge 2 ] || { echo "::error::the filters change nothing"; exit 1; }
+            grep -q "filter smooth" "$L-kept.txt" && grep -q "retrodex-emu.*fps" "$L-kept.txt" || { echo "::error::the filter is not kept"; exit 1; }
+          done 3</tmp/filter-roms
+          FILTER_OFF
+      - name: Demo game for the App Store review
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           # Three Lanterns (engine/ios/test/demo), imported and played to the end by itself.
           ruby engine/ios/test/demo/test.rb
@@ -350,9 +391,10 @@ jobs:
           find "$DATA/Library/Application Support/retrodex" -name "Lanterns*.rxdata" || true
           grep -q "lanterns test: finished" shots/demo.txt || { echo "::error::the demo game was not played to the end"; tail -40 shots/demo.txt; exit 1; }
       - name: Moving the on-screen buttons
+        if: ${{ !inputs.only }}
         run: engine/ios/test/pad.sh "$DEVICE" iphone
       - name: Smooth movement
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           # The test game runs at 40 frames per second on a 60 Hz screen: the
           # engine draws what moves at every refresh (engine/ios/patches/0112),
@@ -375,7 +417,7 @@ jobs:
           SMOOTH=$(sed -n 's/.*smooth \([0-9]*\),.*/\1/p' <<<"$LINE")
           [ "${SMOOTH:-0}" -gt 2600 ] || { echo "::error::the movement does not follow the screen"; tail -40 shots/smooth-stdout.txt shots/smooth-stderr.txt; exit 1; }
       - name: Pictures in between, to the pixel
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           # A map as the games make it (the ground one scrolled picture, trees
           # one sprite per tile): every picture the engine draws in between two
@@ -399,36 +441,42 @@ jobs:
           [[ "$LINE" =~ ^between:\ ([0-9]+)\ pictures,\ 0\ wrong,\ 0\ not\ drawn$ ]] && [ "${BASH_REMATCH[1]}" -ge 700 ] || {
             echo "::error::a picture in between is not the map a few pixels back"; tail -30 shots/between-stdout.txt shots/between-stderr.txt; exit 1; }
       - name: Picture filters in an RPG game
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           # From the page in the side menu, over the game that goes on: the
           # engine (engine/patches/0017) must take each one, and draw with it.
-          # Then a second start, with the one left on. Our own test game: its
+          # Then other starts, each with one left on: on a slow Mac the first Smooth
+          # takes longer than the page stays on LCD, and the engine skips it there.
+          # Our own test game: its
           # pictures may be in the log.
-          for RUN in page kept; do
+          PREFS="$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)/Library/Preferences/io.github.nelloascioneweb.retrodex"
+          # The last choice of the page, as the app wrote it in its own settings.
+          KEPT() { sleep 2; [ "$(xcrun simctl spawn "$DEVICE" defaults read "$PREFS" RetrodexPictureFilter)" = none ] || { echo "::error::the app does not write the choice"; exit 1; }; }
+          for RUN in page smooth lcd; do
             xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
-            [ $RUN = kept ] && xcrun simctl spawn "$DEVICE" defaults write io.github.nelloascioneweb.retrodex RetrodexPictureFilter smooth
+            [ $RUN != smooth ] || KEPT
+            [ $RUN = page ] || { xcrun simctl spawn "$DEVICE" defaults write "$PREFS" RetrodexPictureFilter $RUN; }
             env SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame SIMCTL_CHILD_RETRODEX_TEST_FRAMES=1800 \
               $([ $RUN = page ] && echo SIMCTL_CHILD_RETRODEX_TEST_FILTERS=6) \
               xcrun simctl launch --stdout="$PWD/shots/rpg-filters-$RUN.txt" --stderr="$PWD/shots/rpg-filters-$RUN-err.txt" \
               "$DEVICE" io.github.nelloascioneweb.retrodex
-            for i in $(seq -w 1 $([ $RUN = page ] && echo 12 || echo 5)); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/rpg-filters-$RUN-$i.png" >/dev/null 2>&1 || true; done
+            for i in $(seq -w 1 $([ $RUN = page ] && echo 14 || echo 10)); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/rpg-filters-$RUN-$i.png" >/dev/null 2>&1 || true; done
             cat shots/rpg-filters-$RUN.txt shots/rpg-filters-$RUN-err.txt | tee shots/rpg-filters-$RUN-all.txt | grep -i filter || true
           done
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
-          xcrun simctl spawn "$DEVICE" defaults delete io.github.nelloascioneweb.retrodex RetrodexPictureFilter || true
-          for i in page-04 page-06 page-08 page-10 page-12 kept-05; do
+          xcrun simctl spawn "$DEVICE" defaults delete "$PREFS" RetrodexPictureFilter || true
+          for i in page-04 page-06 page-08 page-10 page-12 smooth-05 lcd-05; do
             [ -f shots/rpg-filters-$i.png ] || continue
             sips -s format jpeg -s formatOptions 60 -Z 900 shots/rpg-filters-$i.png --out /tmp/f.jpg >/dev/null && echo "picture rpg-filters-$i $(base64 -i /tmp/f.jpg | tr -d '\n')"
           done
           for F in smooth lcd crt none; do
             grep -q "rpg filter test: $F" shots/rpg-filters-page-all.txt || { echo "::error::the page does not reach $F"; exit 1; }
-            grep -qE "^\s*filter $F" shots/rpg-filters-page-all.txt || { echo "::error::the engine does not take $F"; exit 1; }
+            grep -qE "^\s*filter $F" shots/rpg-filters-page-all.txt shots/rpg-filters-lcd-all.txt || { echo "::error::the engine does not take $F"; exit 1; }
           done
-          grep -qE "^\s*filter smooth" shots/rpg-filters-kept-all.txt || { echo "::error::the filter is not kept"; exit 1; }
+          for F in smooth lcd; do grep -qE "^\s*filter $F" shots/rpg-filters-$F-all.txt || { echo "::error::the $F filter is not kept"; exit 1; }; done
           ! grep -h "filter not possible" shots/rpg-filters-*-all.txt || { echo "::error::a shader does not compile"; exit 1; }
       - name: iPad
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         run: |
           # The same test game on an iPad: the game is shrunk so the pad has
           # its own bands at the sides (RetrodexGameScale).
