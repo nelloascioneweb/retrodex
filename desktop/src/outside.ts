@@ -76,13 +76,20 @@ const plain = (s: string) => s.toLowerCase().replace(/[\\/:*?"<>|_\s]/g, '');
 /** Games whose scripts keep the saves in a folder that is not called like the title. */
 const OTHER_FOLDERS: [RegExp, string][] = [[/^Pok[e\u00e9]mon Rejuvenation\b/i, 'rejuv']];
 
+/**
+ * The game's own data (RPG Maker's names) have the ending of a save. A copy left
+ * next to Game.ini by who made the game, in another version of it, is not one.
+ */
+const GAME_DATA =
+  /^(Actors|Animations|Armors|Classes|CommonEvents|Enemies|Items|Map\d+|MapInfos|messages|PluginScripts|Scripts|Skills|States|System|Tilesets|Troops|Weapons)\.(rxdata|rvdata2?)$/i;
+
 /** One playthrough only, the last one: two folders can hold different ones. */
 export async function findRpg(game: Rpg, roots: Root[], until: number): Promise<Found | null> {
   const all: Found[] = [];
   const add = async (dir: string) => {
     const found = new Map<string, string>();
     collect(dir, found, () => true, 2);
-    const g = await group([...found.values()].filter((f) => !game.own(f)));
+    const g = await group([...found.values()].filter((f) => !GAME_DATA.test(basename(f)) && !game.own(f)));
     if (g) all.push(g);
   };
   const names = [plain(game.title), ...OTHER_FOLDERS.filter(([title]) => title.test(game.title)).map(([, name]) => name)];
