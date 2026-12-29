@@ -249,7 +249,7 @@ export default function LibraryScreen() {
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
     prepareSpareSound(game);
     try {
-      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed() });
+      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed(), handheld: isHandheld(game) });
       markLaunched();
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
