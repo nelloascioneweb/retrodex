@@ -28,8 +28,8 @@ def download = { String url, File dest, String sha256 ->
   }
 }
 
-def engineTag = 'engine-0.1.20'
-def engineSha256 = '0df0479072909e9c4abbad384d6e64bcbbe2506c546549c36c2a40177e3a8949'
+def engineTag = 'engine-0.1.21'
+def engineSha256 = 'e262bab5d0144f83038e3d74bd9900ba7b8ada18b57d0e7101ef5bc26f3a7205'
 def engineAsset = 'engine-jnilibs-arm64-v8a.tar.gz'
 def engineUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${engineTag}/${engineAsset}"
 def localJniLibs = file('src/main/jniLibs')
