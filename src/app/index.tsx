@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   addGameEndedListener,
@@ -26,6 +26,7 @@ import {
   extractArchive,
   importSaves,
   isEngineAvailable,
+  handheldNeedsNewApp,
   launchGame,
   listArchives,
   inspectZip,
@@ -108,6 +109,9 @@ import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } 
 let launched = 0;
 const markLaunched = () => { launched = Date.now(); };
 const justLaunched = () => Date.now() - launched < 3000;
+
+// Seen on iOS 18 and 26. Before 18 it was never tried: there the game is started anyway.
+const refusesHandheld = () => handheldNeedsNewApp() && parseInt(String(Platform.Version), 10) >= 18;
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
@@ -237,7 +241,13 @@ export default function LibraryScreen() {
     return !!archive;
   };
 
+  const sayNewApp = () => Alert.alert(t('library.newAppTitle'), t('library.newAppText'));
+
   const start = (game: InstalledGame): boolean => {
+    if (isHandheld(game) && refusesHandheld()) {
+      sayNewApp();
+      return false;
+    }
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
     prepareSpareSound(game);
     try {
@@ -254,6 +264,8 @@ export default function LibraryScreen() {
         // A second tap while the game opens: it is on its way.
         if (justLaunched()) return false;
         Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
+      } else if (isHandheld(game) && handheldNeedsNewApp()) {
+        sayNewApp();
       } else {
         // iPhone: the reason alone, without the name of the function.
         Alert.alert(t('library.launchError', { message: message.replace(/^[^]*Caused by: /, '') }));
@@ -266,7 +278,7 @@ export default function LibraryScreen() {
 
   // With an account the most recent save comes here first.
   const play = (game: InstalledGame) => {
-    if (cloudAvailable) void playWithCloud(game, () => start(game));
+    if (cloudAvailable && !(isHandheld(game) && refusesHandheld())) void playWithCloud(game, () => start(game));
     else start(game);
   };
 

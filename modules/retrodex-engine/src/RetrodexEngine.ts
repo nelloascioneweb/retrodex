@@ -199,6 +199,8 @@ export type NativeEngine = {
   listArchives?(): GameArchive[];
   extractArchive?(path: string): Promise<string>;
   launchGame(path: string): void;
+  /** iPhone, after build 225.39 of 0.2.25: launchGame goes to the main thread by itself. */
+  startsOnMainThread?(): boolean;
   setPreload?(source: string): void;
   /** Phones and tablets from 0.2.22: RPG and GBA games with the device upright. */
   setUpright?(on: boolean): void;
@@ -545,6 +547,15 @@ export function canDeleteGames(): boolean {
 export async function deleteGame(path: string): Promise<void> {
   if (!native?.deleteGame) throw new Error('Engine not available in this build');
   await native.deleteGame(path);
+}
+
+/**
+ * True in the apps for iPhone and iPad that open GBA and DS games on
+ * JavaScript's thread: iOS refuses their screen, so the game goes on with no
+ * picture until the app is closed. Only a new app corrects it.
+ */
+export function handheldNeedsNewApp(): boolean {
+  return Platform.OS === 'ios' && !!native && !native.startsOnMainThread;
 }
 
 /**
