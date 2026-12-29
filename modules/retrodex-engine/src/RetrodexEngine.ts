@@ -43,6 +43,8 @@ export type InstalledGame = {
   renamed?: string;
   /** "1" when its name and language were already looked for. */
   described?: string;
+  /** How many of the player's cheats are on, when there are: 0.2.25 and later. */
+  cheatsOn?: string;
 };
 
 export type GameArchive = {
@@ -213,6 +215,8 @@ export type NativeEngine = {
   saveErrorReport?(json: string): void;
   deleteGame?(path: string): Promise<void>;
   renameGame?(path: string, title: string): Promise<void>;
+  readCheats?(path: string): Promise<string>;
+  writeCheats?(path: string, text: string, copyFirst: boolean): Promise<void>;
   describeRom?(path: string, crc: string, title: string): Promise<void>;
   emulatorsInstalled?(): boolean;
   pickZip?(): Promise<PickedZip | null>;
@@ -534,6 +538,22 @@ export function canRenameGames(): boolean {
 export async function renameGame(path: string, title: string): Promise<void> {
   if (!native?.renameGame) throw new Error('Engine not available in this build');
   await native.renameGame(path, title);
+}
+
+/** True when this build can use cheats in GBA, GB and DS games (0.2.25 and later). */
+export function canUseCheats(): boolean {
+  return !!native?.readCheats && !!native.writeCheats;
+}
+
+/** The text of the game's cheats (src/lib/cheats/core.ts): "" without any. */
+export async function readCheats(path: string): Promise<string> {
+  return (await native?.readCheats?.(path)) ?? '';
+}
+
+/** With [copyFirst] the saves of now become a safety copy first: without it nothing is written. */
+export async function writeCheats(path: string, text: string, copyFirst: boolean): Promise<void> {
+  if (!native?.writeCheats) throw new Error('Engine not available in this build');
+  await native.writeCheats(path, text, copyFirst);
 }
 
 /** True when this build can delete games (0.2 and later). */

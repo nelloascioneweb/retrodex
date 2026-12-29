@@ -15,6 +15,7 @@ import {
   canManageSaves,
   canRenameGames,
   canRestoreSaves,
+  canUseCheats,
   listSaveCopies,
   restoreSaveCopy,
   type SaveCopy,
@@ -59,6 +60,7 @@ import { Card } from '@/components/card';
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { Badge } from '@/components/badge';
 import { Cartridge } from '@/components/cartridge';
+import { CheatsPage } from '@/components/cheats-page';
 import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
 import { GameStarting } from '@/components/game-starting';
@@ -145,6 +147,8 @@ export default function LibraryScreen() {
       session.current = null;
       void addPlayTime(current.path, current.start).then((h) => {
         setHistory(h);
+        // Its cheats may have been turned on or off from the game's menu.
+        setGames(listGames());
         // Not over the box of a report made in it. About versions, not after a game that only opened and closed.
         if (!waitingGameReports().length) {
           const playedAWhile = Date.now() - current.start > 60_000;
@@ -356,6 +360,7 @@ export default function LibraryScreen() {
 
   // Game being renamed.
   const [renameFor, setRenameFor] = useState<InstalledGame | null>(null);
+  const [cheatsFor, setCheatsFor] = useState<InstalledGame | null>(null);
 
   const runRename = async (text: string) => {
     const game = renameFor;
@@ -444,6 +449,7 @@ export default function LibraryScreen() {
 
   const optionActions = (game: InstalledGame): SheetAction[] => [
     ...(canRenameGames() ? [{ label: t('library.rename'), onPress: () => setRenameFor(game) }] : []),
+    ...(canUseCheats() && isHandheld(game) ? [{ label: t('cheats.menu'), onPress: () => setCheatsFor(game) }] : []),
     ...(canManageSaves()
       ? [
           { label: t('library.exportSaves'), onPress: () => saveExport(game) },
@@ -615,11 +621,15 @@ export default function LibraryScreen() {
     return time.hours ? t('library.playTimeHours', time) : t('library.playTimeMinutes', time);
   };
 
+  /** Said here too: a cheat left on explains a game that behaves oddly. */
+  const cheatsText = (game: InstalledGame) => (game.cheatsOn ? t('cheats.onCount', { count: Number(game.cheatsOn) }) : null);
+
   const heroMeta = (game: InstalledGame) =>
     [
       game.patchAuthor && t('library.patchBy', { author: game.patchAuthor }),
       lastPlayedText(game),
       playTimeText(game),
+      cheatsText(game),
     ]
       .filter(Boolean)
       .join(' · ');
@@ -699,7 +709,7 @@ export default function LibraryScreen() {
             <Cartridge
               key={game.path}
               title={game.title}
-              subtitle={lastPlayedText(game)}
+              subtitle={cheatsText(game) ?? lastPlayedText(game)}
               playTime={playTimeText(game)}
               status={
                 cloudStatus(cloud, game.path) ? <CloudStatus status={cloudStatus(cloud, game.path)!} short /> : undefined
@@ -835,6 +845,16 @@ export default function LibraryScreen() {
         onConfirm={sendWaiting}
         onClose={dropWaiting}
       />
+
+      {cheatsFor && (
+        <CheatsPage
+          game={cheatsFor}
+          onClose={() => {
+            setCheatsFor(null);
+            refresh();
+          }}
+        />
+      )}
 
       <ActionSheet
         title={optionsFor?.title ?? null}

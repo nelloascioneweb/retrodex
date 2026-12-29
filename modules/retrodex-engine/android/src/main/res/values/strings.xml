@@ -20,6 +20,16 @@
     <string name="emu_speed">Speed: %1$dx</string>
     <string name="emu_speed_title">Game speed</string>
     <string name="emu_speed_normal">%1$dx (normal)</string>
+    <string name="emu_cheats_title">Cheats</string>
+    <string name="emu_cheats_none">No cheats. To add one go back to the Library: tap ⋯ on the game, then Cheats. The game goes on from here.</string>
+    <string name="emu_cheats">Cheats (on: %1$d)</string>
+    <string name="emu_cheats_on">Cheats on: %1$d</string>
+    <string name="emu_cheats_note">To add more go back to the Library: the game goes on from here.</string>
+    <string name="emu_cheats_back">Back to the game</string>
+    <string name="emu_cheats_warn_title">Before you turn it on</string>
+    <string name="emu_cheats_warn_body">A cheat changes the game while you play: a wrong code can block it or ruin your save.\n\nRetrodex now makes a copy of your save: you find it in the Library, in the game\'s “Safety copies”.\n\nCodes written for the original game may not work on hacks of it.</string>
+    <string name="emu_cheats_warn_go">Make the copy and turn it on</string>
+    <string name="emu_cheats_error">Cheat not changed: is the storage full?</string>
     <string name="emu_swap_screens">Swap screens</string>
     <string name="emu_state_saved">State saved in slot %1$d</string>
     <string name="emu_state_loaded">Slot %1$d loaded</string>

@@ -164,6 +164,11 @@ jobs:
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
+          # A Mac that takes no pictures can judge no game: say why, at once.
+          xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/first.png" || {
+            sleep 20; xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/first.png" || {
+              xcrun simctl io "$DEVICE" enumerate | head -60; xcrun simctl help io | head -60
+              echo "::error::no pictures of the simulator on this Mac"; exit 1; }; }
       - name: Check the games (${{ matrix.games }})
         env:
           GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}

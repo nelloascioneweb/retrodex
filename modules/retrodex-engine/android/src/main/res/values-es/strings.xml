@@ -16,6 +16,16 @@
     <string name="emu_speed">Velocidad: %1$dx</string>
     <string name="emu_speed_title">Velocidad del juego</string>
     <string name="emu_speed_normal">%1$dx (normal)</string>
+    <string name="emu_cheats_title">Trucos</string>
+    <string name="emu_cheats_none">Ningún truco. Para añadir uno vuelve a la Biblioteca: toca ⋯ en el juego y luego Trucos. La partida sigue desde aquí.</string>
+    <string name="emu_cheats">Trucos (activos: %1$d)</string>
+    <string name="emu_cheats_on">Trucos activos: %1$d</string>
+    <string name="emu_cheats_note">Para añadir más vuelve a la Biblioteca: el juego sigue desde aquí.</string>
+    <string name="emu_cheats_back">Volver al juego</string>
+    <string name="emu_cheats_warn_title">Antes de activarlo</string>
+    <string name="emu_cheats_warn_body">Un truco cambia el juego mientras juegas: un código equivocado puede bloquearlo o estropear la partida.\n\nRetrodex hace ahora una copia de la partida: la encuentras en la Biblioteca, en «Copias de seguridad» del juego.\n\nLos códigos del juego original pueden no funcionar en los hacks.</string>
+    <string name="emu_cheats_warn_go">Hacer la copia y activarlo</string>
+    <string name="emu_cheats_error">Truco sin cambiar: ¿memoria llena?</string>
     <string name="emu_swap_screens">Intercambiar pantallas</string>
     <string name="emu_state_saved">Estado guardado en la ranura %1$d</string>
     <string name="emu_state_loaded">Ranura %1$d cargada</string>

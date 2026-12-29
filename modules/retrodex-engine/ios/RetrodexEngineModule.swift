@@ -136,6 +136,9 @@ public class RetrodexEngineModule: Module {
                let header = RetrodexHandheld.checkHeader(dir.appendingPathComponent(rom), system) {
               game["headerCode"] = header.code
             }
+            let cheats = (try? String(contentsOf: RetrodexHandheld.cheatsFile(dir), encoding: .utf8)) ?? ""
+            let on = cheats.split(separator: "\n").filter { $0.hasPrefix("+ ") }.count
+            if on > 0 { game["cheatsOn"] = String(on) }
           }
           return game
         }
@@ -252,6 +255,24 @@ public class RetrodexEngineModule: Module {
           meta["renamed"] = true
         }
       }
+    }
+
+    // The player's cheats for a GBA or DS game (src/lib/cheats/core.ts): '' without any.
+    AsyncFunction("readCheats") { (gamePath: String) -> String in
+      let file = RetrodexHandheld.cheatsFile(URL(fileURLWithPath: gamePath))
+      guard FileManager.default.fileExists(atPath: file.path) else { return "" }
+      return try String(contentsOf: file, encoding: .utf8)
+    }
+
+    // With copyFirst the saves of now become a safety copy before the first
+    // cheat goes on: without it nothing changes.
+    AsyncFunction("writeCheats") { (gamePath: String, text: String, copyFirst: Bool) in
+      let game = URL(fileURLWithPath: gamePath)
+      guard RetrodexHandheld.isHandheldGame(game) else {
+        throw Exception(name: "ERR_NO_GAME", description: "Not a ROM: \(gamePath)", code: "ERR_NO_GAME")
+      }
+      if copyFirst { try RetrodexEngineModule.cloudSaves(gamePath).snapshot() }
+      try Data(text.utf8).write(to: RetrodexHandheld.cheatsFile(game), options: .atomic)
     }
 
     // Keeps the name found by titles.ts, never over the player's, and the

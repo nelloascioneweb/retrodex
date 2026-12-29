@@ -16,6 +16,16 @@
     <string name="emu_speed">Velocità: %1$dx</string>
     <string name="emu_speed_title">Velocità di gioco</string>
     <string name="emu_speed_normal">%1$dx (normale)</string>
+    <string name="emu_cheats_title">Cheat</string>
+    <string name="emu_cheats_none">Nessun cheat. Per aggiungerne uno torna alla Libreria: tocca ⋯ sul gioco e poi Cheat. La partita riprende da qui.</string>
+    <string name="emu_cheats">Cheat (accesi: %1$d)</string>
+    <string name="emu_cheats_on">Cheat accesi: %1$d</string>
+    <string name="emu_cheats_note">Per aggiungerne altri torna alla Libreria: il gioco riprende da qui.</string>
+    <string name="emu_cheats_back">Torna al gioco</string>
+    <string name="emu_cheats_warn_title">Prima di accendere</string>
+    <string name="emu_cheats_warn_body">Un cheat cambia il gioco mentre giochi: un codice sbagliato può bloccarlo o rovinare il salvataggio.\n\nRetrodex fa ora una copia del salvataggio: la trovi nella Libreria, in «Copie di sicurezza» del gioco.\n\nI codici scritti per il gioco originale possono non funzionare sulle hack.</string>
+    <string name="emu_cheats_warn_go">Fai la copia e accendi</string>
+    <string name="emu_cheats_error">Cheat non cambiato: memoria piena?</string>
     <string name="emu_swap_screens">Scambia schermi</string>
     <string name="emu_state_saved">Stato salvato nello slot %1$d</string>
     <string name="emu_state_loaded">Caricato lo slot %1$d</string>
