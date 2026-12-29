@@ -1,5 +1,5 @@
 // What moves and answers on a page that is already complete without it.
-import { APP_STORE, COUNTER, icon, PLAY } from './pages-shared.js';
+import { appStore, COUNTER, icon, PLAY } from './pages-shared.js';
 import { CREATURES, sprite } from './sprites.js';
 import { calm, mountScene } from './world.js';
 
@@ -138,7 +138,7 @@ function suit(device) {
   const cta = $('#cta'), names = { play: 'Android', win: 'Windows', mac: 'Mac' };
   if (!cta) return;
   if (device === 'play') { cta.href = PLAY; cta.textContent = t('getFor', { x: names.play }); }
-  if (device === 'ios') { cta.href = APP_STORE; cta.textContent = t('btnIos'); }
+  if (device === 'ios') { cta.href = appStore(document.documentElement.lang); cta.textContent = t('btnIos'); }
   const file = $(`.card [data-get="${device}"]`);
   if (names[device] && file) { cta.href = file.href; cta.dataset.get = device; cta.textContent = t('getFor', { x: names[device] }); }
 }
