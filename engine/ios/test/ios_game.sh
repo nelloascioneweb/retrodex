@@ -154,7 +154,8 @@ if [ $IMPORTED = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.
   if grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
     python3 "$(dirname "$0")/handheld.py" "$GAME" "$SHOTS" || RESULT=1
-    if [ -f "$DATA/tmp/$GAME-test.tar" ]; then bash engine/ios/test/emu_play.sh "$GAME" "$GAME_PATH" "$DATA" "$OUT/play" || RESULT=1; fi
+    # QA_ONLY=start: without the long scripts.
+    if [ -f "$DATA/tmp/$GAME-test.tar" ] && [ "${QA_ONLY:-}" != start ]; then bash engine/ios/test/emu_play.sh "$GAME" "$GAME_PATH" "$DATA" "$OUT/play" || RESULT=1; fi
   else
     xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/qa-app.log" 2>&1 &
     LOGPID=$!
