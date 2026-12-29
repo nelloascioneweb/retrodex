@@ -828,6 +828,56 @@ class Win32API
 	end
 end
 
+# >>> retrodex-win32-kept (tested by modules/retrodex-engine/test/retrodex_win32_kept_test.rb)
+# Essentials 16-17 make two Win32API objects for every key it reads, at every
+# frame (pbSameThread: 35 a frame in Sevii), and others one a frame for the
+# battery. Away from Windows each is an answer of ours that keeps nothing: the
+# same object serves for the same library, function and arguments. One that
+# keeps something of its own, a function of Windows itself, or a class of the
+# game's made from Win32API, is made each time as before.
+module RetrodexWin32Kept
+	LIMIT = 300
+
+	module New
+		def new(*args, &block)
+			return super unless equal?(::Win32API) && !block
+			key = RetrodexWin32Kept.key(args) or return super
+			kept = RetrodexWin32Kept.kept[key]
+			return kept if kept
+			made = super
+			RetrodexWin32Kept.keep(key, made)
+			made
+		end
+	end
+
+	def self.kept
+		@kept ||= {}
+	end
+
+	def self.key(args)
+		return nil unless args.all? { |a| a.is_a?(String) || a.is_a?(Symbol) || a.is_a?(Integer) || (a.is_a?(Array) && a.all? { |b| b.is_a?(String) || b.is_a?(Symbol) }) }
+		args.inspect
+	rescue StandardError
+		nil
+	end
+
+	def self.keep(key, made)
+		impl = made.instance_variable_get(:@mkxp_wrap_impl)
+		return unless impl && impl.instance_variables.empty?
+		return if (made.instance_variables - %i[@dll @func @called @mkxp_wrap_impl]).any?
+		kept.clear if kept.size >= LIMIT
+		kept[key] = made
+	end
+
+	def self.run
+		::Win32API.singleton_class.prepend(New) if defined?(::Win32API) && !::Win32API.singleton_class.include?(New)
+	rescue StandardError => e
+		System.puts("[Retrodex] Win32API made each time: #{e.class}: #{e.message}") rescue nil
+	end
+end
+RetrodexWin32Kept.run
+# <<< retrodex-win32-kept
+
 # Retrodex: write every Ruby exception raised by the game to the Android log
 # (logcat, tag "mkxp"), so errors that the game only saves to a file in the
 # app's private storage (e.g. traceback.log) can still be read over USB.
@@ -1073,11 +1123,30 @@ module RetrodexPath
 	def self.forget(*paths)
 		@known = {}
 		return if !paths.empty? && paths.none? { |p| /graphics|audio|fonts/i.match?(p.to_s) }
-		@folders = {}
-		@listings = {}
+		forget_folders
 	rescue ArgumentError, EncodingError
+		forget_folders
+	end
+
+	def self.forget_folders
 		@folders = {}
 		@listings = {}
+		@forgotten = (@forgotten || 0) + 1
+	end
+
+	# Dir.chdir with a block comes back to the same folder: what was known of
+	# the game's folders holds again after it, unless something there changed
+	# in the meantime. Essentials enters the temporary folder for every picture
+	# it cannot find, events with no picture included (Sevii: 18 times on a
+	# walk across three maps), and all of the game's folders were listed again.
+	def self.elsewhere
+		kept = [@folders, @listings]
+		forget_folders
+		mark = @forgotten
+		yield
+	ensure
+		@folders, @listings = kept if mark && @forgotten == mark
+		@known = {}
 	end
 
 	# A folder of the game and what was found in it. While its time does not
@@ -1274,10 +1343,12 @@ RetrodexPathForget.on(Graphics.singleton_class, [:screenshot]) if defined?(Graph
 class << Dir
 	alias_method :retrodex_chdir_before_forget, :chdir
 	def chdir(*a, &b)
-		return retrodex_chdir_before_forget(*a) { |*d| RetrodexPath.forget; b.call(*d) } if b
-		retrodex_chdir_before_forget(*a)
-	ensure
-		RetrodexPath.forget
+		return RetrodexPath.elsewhere { retrodex_chdir_before_forget(*a) { |*d| b.call(*d) } } if b
+		begin
+			retrodex_chdir_before_forget(*a)
+		ensure
+			RetrodexPath.forget
+		end
 	end
 end
 
@@ -3877,6 +3948,34 @@ module RetrodexMapLayer
 		end
 	end
 
+	# Trees and roofs, in front of the characters, are one sprite a tile that
+	# shows its piece of the tileset. When the tileset is taller than the
+	# graphics chip takes (Sevii: 17888), the engine sends each piece to the
+	# chip again to draw it: up to 90 a frame on Sevii's routes, and every few
+	# steps a frame waited 50 to 160 thousandths of a second on a PC. They show
+	# the same piece from the pictures of 256 tiles instead, sent once.
+	module Tiles
+		def getRegularTile(sprite, *rest)
+			done = super
+			retrodex_tile_sprite(sprite) unless @retrodex_tiles_off
+			done
+		end
+	end
+
+	def retrodex_tile_sprite(sprite)
+		tall = retrodex_tall or return
+		return unless sprite.bitmap.equal?(tall)
+		at = sprite.src_rect
+		return unless at.width == TILE && at.height == TILE
+		rect = Rect.new(at.x, at.y, TILE, TILE)
+		sheet = retrodex_small(tall, rect)
+		sprite.bitmap = sheet
+		sprite.src_rect.set(rect.x, rect.y, TILE, TILE)
+	rescue StandardError => e
+		@retrodex_tiles_off = true
+		System.puts("[Retrodex] trees and roofs drawn as before: #{e.class}: #{e.message}") rescue nil
+	end
+
 	module Start
 		def new(*args)
 			RetrodexMapLayer.start(self) unless include?(RetrodexMapLayer)
@@ -3889,6 +3988,7 @@ module RetrodexMapLayer
 		return map.include(self) && System.puts("[Retrodex] map ground left as it is: no #{missing.join(', ')}") unless missing.empty?
 		map.include(self)
 		map.prepend(Moves)
+		map.prepend(Tiles) if map.method_defined?(:getRegularTile) || map.private_method_defined?(:getRegularTile)
 		System.puts('[Retrodex] map ground drawn a row at a time')
 	rescue StandardError => e
 		System.puts("[Retrodex] map ground left as it is: #{e.class}: #{e.message}") rescue nil
@@ -14748,6 +14848,17 @@ module RetrodexEssentialsFixes
 		src.gsub(ZERO_DEFENSE) { "#{$1}[defense, 1].max" }
 	end
 
+	# The Lure Ball asks how the Pokemon was met. A battle that starts another way
+	# (a Max Raid, an event) has no answer, and the throw ended in an error (Fire Ash
+	# report 236; the same line in This Gym of Mine RankUp). It is not fishing
+	# then: the later Essentials check it with these same words.
+	LURE_BALL = /\bif (GameData::EncounterType\.get\((\$(?:PokemonTemp\.encounterType|game_temp\.encounter_type))\)\.type == :fishing)/
+
+	def self.fix_lure_ball(src)
+		return nil unless src.is_a?(String) && src =~ LURE_BALL
+		src.gsub(LURE_BALL) { "if #{$2} && #{$1}" }
+	end
+
 	def self.fix_battle_shadow(src)
 		RetrodexLeanShadow.fix(src)
 	end
@@ -14792,6 +14903,10 @@ module RetrodexEssentialsFixes
 		RetrodexDarkness.fix(src)
 	end
 
+	def self.fix_file_char(src)
+		RetrodexFileChar.fix(src)
+	end
+
 	FIXES = [
 		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
 		[:fix_autotile_strips, 'animated tiles drawn a strip at a time'],
@@ -14804,10 +14919,12 @@ module RetrodexEssentialsFixes
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_circle, 'circles drawn in one go'],
 		[:fix_comment_list, 'event comments read without copying the list'],
+		[:fix_file_char, 'missing pictures known at once'],
 		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
 		[:fix_zero_defense, 'damage with a defense of 0'],
+		[:fix_lure_ball, 'Lure Ball in a battle met another way'],
 		[:fix_text_entry, 'A confirms and B cancels typed text'],
 		[:fix_voltorb, 'Voltorb Flip notes on X/START'],
 		[:fix_delete_combo, 'delete save data with Down + B + L'],
@@ -16640,6 +16757,39 @@ module RetrodexQuietEvents
 	end
 end
 # <<< retrodex-quiet-events
+
+# >>> retrodex-file-char (tested by modules/retrodex-engine/test/retrodex_file_char_test.rb)
+# Essentials 16 and 17 look for each picture with five endings, and for each
+# one ask three times whether a file is there by opening it: a missing one
+# was an error raised and caught, three times. Characters were looked for so
+# whenever a map near the player was made (Sevii: 55 searches, a third of the
+# time spent making its characters). A picture or sound of the game that is
+# not there now says so at once, from what the file names know of its folders
+# (asked again when a file is written, renamed or deleted); one that is there
+# is read as before, and so is any other file and any game in an archive. A
+# folder ("Graphics/Characters", what an event with no picture asks for) was
+# never a file: nil as before.
+module RetrodexFileChar
+	HEAD = /^(def pbGetFileChar\(file\)\r?\n([ \t]*)file=canonicalize\(file\)\r?\n)(?=[ \t]*if !\(safeExists\?\("\.\/Game\.rgssad"\) \|\| safeExists\?\("\.\/Game\.rgss2a"\)\)\r?$)/
+
+	OWN = /\A(?:\.\/)?(?:Graphics|Audio)\//i
+
+	def self.missing?(file)
+		return false if File.exist?('Game.rgssad') || File.exist?('Game.rgss2a')
+		return true if file.empty? || file.end_with?('/')
+		return false unless OWN.match?(file)
+		!File.exist?(file) || File.directory?(file)
+	rescue StandardError
+		false
+	end
+
+	def self.fix(src)
+		return nil if !src.is_a?(String) || src.include?('RetrodexFileChar')
+		fixed = src.sub(HEAD) { "#{$1}#{$2}return nil if RetrodexFileChar.missing?(file)\n" }
+		fixed.equal?(src) || fixed == src ? nil : fixed
+	end
+end
+# <<< retrodex-file-char
 
 # >>> retrodex-offline (tested by modules/retrodex-engine/test/retrodex_offline_test.rb)
 # Without a network the engine's HTTPLite raises MKXPError, which is not a

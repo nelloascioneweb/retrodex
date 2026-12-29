@@ -241,6 +241,35 @@ class RetrodexPathTest < Minitest::Test
     assert File.exist?(p)
   end
 
+  # Essentials goes to the temporary folder and back for every picture it does
+  # not find: what is known of the game's folders holds after it.
+  def test_a_visit_elsewhere_keeps_the_folders
+    settle
+    refute File.exist?("Graphics/Pictures/First.png")
+    Dir.mktmpdir do |other|
+      Dir.chdir(other) { File.write("tmp_0.png", "t"); File.delete("tmp_0.png") }
+    end
+    assert_equal 0, disk_calls { refute File.exist?("Graphics/Pictures/Nobody.png") }
+    assert File.exist?("Graphics/Pictures/Guitariste.png")
+  end
+
+  def test_a_visit_elsewhere_that_writes_here_is_seen
+    settle
+    here = Dir.pwd
+    refute File.exist?("Graphics/Pictures/Shot.png")
+    Dir.mktmpdir do |other|
+      Dir.chdir(other) { File.write("#{here}/Graphics/Pictures/shot.png", "x") }
+    end
+    assert File.exist?("Graphics/Pictures/Shot.png")
+  end
+
+  def test_a_visit_elsewhere_that_fails_is_seen_too
+    settle
+    assert File.exist?("Graphics/Pictures/Guitariste.png")
+    assert_raises(RuntimeError) { Dir.mktmpdir { |other| Dir.chdir(other) { refute File.exist?("Graphics/Pictures/Guitariste.png"); raise "stop" } } }
+    assert File.exist?("Graphics/Pictures/Guitariste.png")
+  end
+
   # The quick way and the search give the same answer for every spelling.
   def test_same_answers_as_the_search
     IO.binwrite("Graphics/Pictures/caf\u00e9.png", "x")
