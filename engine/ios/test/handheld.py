@@ -48,7 +48,7 @@ def judge(said, looks):
         rows.append((news > 1 or start == 2, f'{name}: {news} changes of the picture'))
     fast = [float(m[1]) for line in said if (m := re.search(r'fps=([\d.]+) speed=3x', line))]
     rows.append((bool(fast), f'3x: up to {max(fast, default=0):.0f} frames a second'))
-    rows.append((has('save state 3: ok') and has('load state 3: ok'), 'state saved and loaded'))
+    rows.append((has('save state 3: ok') and has('load state state-3.state: ok'), 'state saved and loaded'))
     rows.append((has('game closed'), 'left from the menu'))
     rows.append((has('resume: ok'), 'goes on from where it was left'))
     lost = sum('illegal opcode' in line.lower() for line in said)

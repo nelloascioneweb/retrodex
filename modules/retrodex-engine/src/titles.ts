@@ -25,6 +25,8 @@ const BY_CRC: Record<string, string> = {
   '57FB78BD': 'Boundless Black 2 DEFINITIVE',
   '4457580C': 'Boundless Black 2 STANDARD',
   F2D16EBD: 'Rocket Edition',
+  // The author's patch for Ruby (USA) 1.0.
+  E6CEE6CB: 'Light Platinum',
   // English 1.5 and before, Spanish 3.1, unofficial English 3.1.
   CEC21496: 'Team Rocket Edition',
   '67F564C6': 'Team Rocket Edition',
