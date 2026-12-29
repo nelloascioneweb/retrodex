@@ -4,6 +4,7 @@ export const CREDITS = [
   ['cred2', ['itsDEEZ']],
   ['cred3', ['mkxp-z', 'Ancurio, Struma, warmwinter']],
   ['cred4', ['mGBA', 'endrift'], ['melonDS', 'Arisotura, melonDS team'], ['melonDS DS', 'Jesse Talavera']],
+  ['credFilters', ['xBRZ', 'Zenju, Hyllian, DeSmuME team, bsnes contributors, Splendide Imaginarius'], ['LCD, CRT', 'Filippo Scognamiglio']],
   ['cred5', ['FluidSynth', 'GeneralUser GS, S. Christian Collins']],
   ['cred6', ['SteamGridDB']],
   ['credHelp', ['SDL, Ruby', 'OpenAL Soft, FreeType, Xiph.Org, libarchive, xdelta, XZ Utils']],
@@ -39,9 +40,15 @@ export const COMPONENTS = [
       { name: 'mGBA', by: 'endrift', license: 'MPL-2.0', url: 'https://mgba.io' },
       { name: 'melonDS', by: 'Arisotura, melonDS team', license: 'GPL-3.0+', url: 'https://melonds.kuribo64.net' },
       { name: 'melonDS DS', by: 'Jesse Talavera', license: 'GPL-3.0', url: 'https://github.com/JesseTG/melonds-ds' },
-      { name: 'LibretroDroid', by: 'Filippo Scognamiglio', license: 'GPL-3.0', url: 'https://github.com/Swordfish90/LibretroDroid' },
-      { name: 'xBRZ', by: 'Zenju, Hyllian, DeSmuME team', license: 'GPL-3.0+', url: 'https://sourceforge.net/projects/xbrz' },
+      { name: 'LibretroDroid', by: 'Filippo Scognamiglio', license: 'GPL-3.0+', url: 'https://github.com/Swordfish90/LibretroDroid' },
       { name: 'stb', by: 'Sean Barrett', license: 'MIT', url: 'https://github.com/nothings/stb' },
+    ],
+  },
+  {
+    group: 'credFilters',
+    items: [
+      { name: 'xBRZ', by: 'Zenju, Hyllian, DeSmuME team, bsnes contributors, Splendide Imaginarius', license: 'GPL-3.0+', url: 'https://sourceforge.net/projects/xbrz' },
+      { name: 'LCD, CRT', by: 'Filippo Scognamiglio (LibretroDroid)', license: 'GPL-3.0+', url: 'https://github.com/Swordfish90/LibretroDroid' },
     ],
   },
   {
