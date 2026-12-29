@@ -25,7 +25,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.player.outputs.run }}
-      sha: ${{ steps.player.outputs.sha }}
     steps:
       - name: The newest player of this branch that passed on the Intel Mac
         id: player
@@ -34,11 +33,12 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions"
-          gh api -X GET "$api/workflows/handheld.yml/runs" -f branch="$BRANCH" -f per_page=10 --jq '.workflow_runs[]|"\(.id) \(.head_sha)"' >runs
-          while read -r run sha; do
+          gh api -X GET "$api/workflows/handheld.yml/runs" -f branch="$BRANCH" -f event=push -f per_page=10 --jq '.workflow_runs[].id' >runs
+          # Only of a push here: a copy of the repository may have a branch of the same name.
+          while read -r run; do
             done=$(gh api "$api/runs/$run/jobs" --jq '[.jobs[]|select(.name=="mac" and .conclusion=="success")]|length')
             if [ "$done" -gt 0 ]; then
-              printf 'run=%s\nsha=%s\n' "$run" "$sha" | tee -a "$GITHUB_OUTPUT"
+              echo "run=$run" | tee -a "$GITHUB_OUTPUT"
               exit 0
             fi
           done <runs
@@ -53,10 +53,7 @@ jobs:
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 20
     steps:
-      # The trial that belongs to that player.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.find.outputs.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: handheld-macos
