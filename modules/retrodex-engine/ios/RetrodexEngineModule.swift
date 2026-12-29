@@ -545,12 +545,13 @@ public class RetrodexEngineModule: Module {
 
   static func startGame(path: String, ended: (() -> Void)? = nil) throws {
     let dir = URL(fileURLWithPath: path)
+    // Before anything is touched: the game that runs keeps its state.
+    guard !RetrodexGameLauncher.isRunning, !RetrodexEmulator.isBusy else {
+      throw Exception(name: "ERR_GAME_RUNNING", description: "A game is already running", code: "ERR_GAME_RUNNING")
+    }
     // Whatever happens during the game, the saves of before are kept.
     do { try cloudSaves(path).snapshot() } catch { NSLog("[Retrodex] no safety copy of the saves: %@", "\(error)") }
     if RetrodexHandheld.isHandheldGame(dir) {
-      guard !RetrodexGameLauncher.isRunning else {
-        throw Exception(name: "ERR_GAME_RUNNING", description: "A game is already running", code: "ERR_GAME_RUNNING")
-      }
       RetrodexAppDelegateSubscriber.gameRunning = true
       do {
         try RetrodexHandheld.launch(dir) {
@@ -563,9 +564,6 @@ public class RetrodexEngineModule: Module {
         throw error
       }
       return
-    }
-    guard !RetrodexEmulator.isRunning else {
-      throw Exception(name: "ERR_GAME_RUNNING", description: "A game is already running", code: "ERR_GAME_RUNNING")
     }
     guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("Game.ini").path) else {
       throw Exception(name: "ERR_NO_GAME", description: "Game.ini not found in \(path)", code: "ERR_NO_GAME")

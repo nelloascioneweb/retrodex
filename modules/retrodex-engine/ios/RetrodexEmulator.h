@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// True while a game is running.
 @property (class, readonly) BOOL isRunning;
 
+/// True also while the last game is still closing: another one cannot start.
+@property (class, readonly) BOOL isBusy;
+
 /// The picture filters there are, by name ("none" first), and the player's.
 @property (class, readonly) NSArray<NSString *> *filters;
 @property (class, copy) NSString *filter;
