@@ -1,0 +1,70 @@
+# The DS emulator with our patches (emulators/patches/melondsds) must go on
+# after thousands of save states, however the phone shares its time between the
+# emulator's threads: melonDS could wait for ever for a picture already done.
+name: DS save states check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/ds-states-check.yml"
+      - "emulators/versions.env"
+      - "emulators/patches/melondsds/**"
+      - "engine/handheld/test/ds-states-check.c"
+      - "engine/handheld/test/own-code.s"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ds-states-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q binutils-arm-none-eabi ninja-build
+      - name: Test program and checker
+        run: |
+          arm-none-eabi-as -mcpu=arm946e-s engine/handheld/test/own-code.s -o own-code.o
+          arm-none-eabi-ld -Ttext=0 -e 0 own-code.o -o own-code.elf
+          arm-none-eabi-objcopy -O binary own-code.elf own-code.nds
+          truncate -s 64M own-code.nds
+          cc -rdynamic -O1 -Wall -Werror -o ds-states-check engine/handheld/test/ds-states-check.c -ldl -lpthread
+      - name: melonDS DS, with and without our patches
+        run: |
+          set -a; . emulators/versions.env; set +a
+          for i in 1 2 3; do
+            rm -rf melonds && git init -q melonds && git -C melonds fetch -q --depth 1 "$MELONDSDS_REPO" "$MELONDSDS_REF" && break
+            sleep 15
+          done
+          git -C melonds checkout -q FETCH_HEAD
+          for v in plain ours; do
+            cp -r melonds src-$v
+            if [ $v = ours ]; then
+              for p in emulators/patches/melondsds/*.patch; do
+                echo "Applying $p"; git -C src-$v apply --verbose "$GITHUB_WORKSPACE/$p"
+              done
+            fi
+            cmake -S src-$v -B build-$v -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+              -DENABLE_OPENGL=OFF -DENABLE_OGLRENDERER=OFF
+            cmake --build build-$v
+          done
+      - name: Thousands of states, one after the other
+        run: |
+          uname -m
+          ./ds-states-check build-ours/src/libretro/melondsds_libretro.so own-code.nds 10000 2>&1 | grep -aE "^(ok|FAIL)" | tee out.txt
+          grep -q "^ok" out.txt
+      - name: The check sees the fault in melonDS without our patches
+        run: |
+          ./ds-states-check build-plain/src/libretro/melondsds_libretro.so own-code.nds 10000 2>&1 | grep -aE "^(ok|FAIL)" | tee out.txt || true
+          if ! grep -q "^FAIL the core stopped" out.txt; then
+            echo "::error::plain melonDS passes: the check no longer sees the fault, or it was fixed upstream (then drop 0003-saving-a-state-never-stops-the-game.patch)"
+            exit 1
+          fi

@@ -141,7 +141,10 @@ try {
   const rename = 'i=0; while [ $i -lt 200 ]; do mv $i.part $i; i=$((i+1)); done';
   const fresh = `rm -rf ${names}; mkdir ${names}; cd ${names}; i=0; while [ $i -lt 200 ]; do echo $i > $i.part; i=$((i+1)); done; sync`;
   sh(`am force-stop ${APP}`);
-  const took = Number(sh(`${fresh}; a=$(date +%s%N); ${rename}; b=$(date +%s%N); echo $(((b-a)/1000000))`).trim());
+  // With the time since the start: a phone just turned on sets its clock, also backwards.
+  const [from, to] = sh(`${fresh}; cat /proc/uptime; ${rename}; cat /proc/uptime`).trim().split('\n').map((l) => parseFloat(l) * 1000);
+  const took = to - from;
+  check(took > 0, `200 names take ${Math.round(took)} ms`);
   let most = 0;
   for (let i = 1; i <= 8 && most < 200; i++) {
     sh(fresh);

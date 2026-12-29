@@ -1,7 +1,8 @@
 /**
  * A large DS game whose code is in no list (engine/handheld/test/own-code.s) on an
  * emulator: it writes in the second half of its save and finds it at the next start,
- * also over the 8 KB that the engine before 0.1.9 left.
+ * also over the 8 KB that the engine before 0.1.9 left. Then many quick states, one
+ * after the other, also at 3x: the game never stops.
  *   node cloud/phone-test/own-save.mjs app.apk own-code.nds
  * (.github/workflows/cloud-android.yml)
  */
@@ -10,13 +11,14 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { check } from './pad-tools.mjs';
+import { check, settled } from './pad-tools.mjs';
 import { APP, adb, install, sh, shot, wait } from './phone.mjs';
 import { FILES } from './small-game.mjs';
 
 const [apk, nds] = process.argv.slice(2);
 const GAME = `${FILES}/games/OwnDs`;
 const SAVES = `${FILES}/saves/OwnDs`;
+const KEYS = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
 const read = (from, count) => sh(`dd if=${SAVES}/game.sav bs=1 skip=${from} count=${count} 2>/dev/null | od -An -v -tx1`).replace(/\s/g, '');
 const size = () => Number(sh(`stat -c %s ${SAVES}/game.sav 2>/dev/null || echo 0`));
 
@@ -86,6 +88,26 @@ try {
   check(read(0, 8192) === old.toString('hex'), 'what was in it is still there');
   forget();
   await play('and is found again too', again);
+
+  // melonDS could stop for good while it wrote or read a state (emulators/patches/melondsds/0003).
+  const b = await settled(KEYS, KEYS.length);
+  const touch = (k) => sh(`input tap ${Math.round(k.x)} ${Math.round(k.y)}`);
+  const date = (file) => sh(`stat -c %y ${SAVES}/${file} 2>/dev/null || true`).trim();
+  for (let n = 1; n <= 100; n++) {
+    if (n === 50) for (let i = 0; i < 2; i++) { touch(b.SPEED); await wait(1000); }
+    const [key, file] = n % 5 ? ['SAVE', 'rapid-1.state'] : ['LOAD', 'before-load.state'];
+    const before = date(file);
+    // A touch during the state before is not heard: once more every few seconds.
+    for (let i = 0; ; i++) {
+      if (i % 25 === 0) touch(b[key]);
+      await wait(200);
+      const now = date(file);
+      if (now && now !== before) break;
+      if (i > 200) throw new Error(`the game stopped at state ${n} (${key})`);
+    }
+  }
+  shot('many-states');
+  check(again(colours()), 'a hundred states later the game is still there');
 } catch (e) {
   console.log(`FAILED ${e.stack}`);
   shot('failed');
