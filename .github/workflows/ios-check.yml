@@ -11,6 +11,11 @@ on:
         description: "Run of this workflow whose app to use, instead of building one (only the tests changed)"
         required: false
         default: ""
+      mac:
+        description: "With app_run, the kind of Mac: another one if GitHub has none free of this"
+        type: choice
+        options: ["macos-15", "macos-latest", "macos-26", "xcode-27"]
+        default: "macos-15"
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -112,7 +117,7 @@ jobs:
     needs: [ds-rom, build]
     if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run) }}
     # As in ios-games.yml: only a build needs macos-26, whose Macs are often all taken.
-    runs-on: ${{ inputs.app_run && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ inputs.app_run && (inputs.mac || 'macos-15') || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
