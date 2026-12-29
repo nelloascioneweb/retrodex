@@ -86,7 +86,7 @@
 = text: \bQ [Kk]ey\b: used
 = text: \bla tecla W\b: used
 = text: \b[Tt]he W key\b|\bthe W button\b: finds nothing
-= text: \bla tecla Z\.(?=(?:<\/ac>)?\s*\z): used
+= text: \bla tecla Z\.(?=(?:</ac>)?\s*\z): used
 = text: \bthe Z (?:key|button)\.(?=\s*\z): finds nothing
 = text: \bpulse la tecla C\b: used
 = text: \bpress the C key\b: used
@@ -100,7 +100,7 @@
 = text: \b(?:il )?tasto W\b: finds nothing
 = text: \bC o Spazio\b: finds nothing
 = text: premi il tasto C\b: finds nothing
-= text: \b(?:il )?tasto Z\.(?=(?:<\/ac>)?\s*\z): finds nothing
+= text: \b(?:il )?tasto Z\.(?=(?:</ac>)?\s*\z): finds nothing
 = step: texts: 0 in the maps still name a key of a PC
 = step: texts: 20 in the files still name a key of a PC
 = step: texts: 1 in the scripts still name a key of a PC
