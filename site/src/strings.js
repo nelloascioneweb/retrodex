@@ -194,6 +194,10 @@ export const STRINGS = {
   credEnd: ['E grazie a te che giochi', 'And thank you for playing', 'Y gracias a ti por jugar', 'Et merci à toi qui joues'],
   credOpen: ['Il codice è aperto, licenza GPL v3', 'The code is open, GPL v3 licence', 'El código es abierto, licencia GPL v3', 'Le code est ouvert, licence GPL v3'],
 
+  mac12Title: ['Retrodex per macOS 12', 'Retrodex for macOS 12', 'Retrodex para macOS 12', 'Retrodex pour macOS 12'],
+  mac12Text: ['Solo per i Mac che si fermano a macOS 12 (Monterey), con chip Apple o Intel. Se il tuo Mac può passare a macOS 13 o successivo, aggiornalo e usa la versione normale.', 'Only for Macs that stop at macOS 12 (Monterey), Apple chip or Intel. If your Mac can move to macOS 13 or later, update it and use the normal version.', 'Solo para los Mac que se quedan en macOS 12 (Monterey), con chip Apple o Intel. Si tu Mac puede pasar a macOS 13 o posterior, actualízalo y usa la versión normal.', 'Seulement pour les Mac qui s’arrêtent à macOS 12 (Monterey), puce Apple ou Intel. Si ton Mac peut passer à macOS 13 ou plus récent, mets-le à jour et utilise la version normale.'],
+  mac12Get: ['Scarica la {v} (.dmg, {m} MB)', 'Download {v} (.dmg, {m} MB)', 'Descargar la {v} (.dmg, {m} MB)', 'Télécharger la {v} (.dmg, {m} Mo)'],
+  mac12Note: ['Questa versione non si aggiorna da sola alla successiva: quando ne esce una nuova, torna su questa pagina. Giochi e salvataggi restano dove sono.', 'This version does not move to the next one by itself: when a new one is out, come back to this page. Games and saves stay where they are.', 'Esta versión no pasa sola a la siguiente: cuando salga una nueva, vuelve a esta página. Los juegos y las partidas se quedan donde están.', 'Cette version ne passe pas seule à la suivante : quand une nouvelle sort, reviens sur cette page. Les jeux et les sauvegardes restent en place.'],
   lostTitle: ['Questa strada finisce qui', 'The road ends here', 'El camino termina aquí', 'La route s’arrête ici'],
   lostText: ['La pagina che cerchi non esiste, o si è spostata. Però hai compagnia.', 'The page you’re looking for doesn’t exist, or has moved. You do have company, though.', 'La página que buscas no existe o se ha movido. Pero tienes compañía.', 'La page que tu cherches n’existe pas, ou a changé de place. Mais tu as de la compagnie.'],
   lostBtn: ['Torna all’inizio', 'Back to the start', 'Volver al inicio', 'Retour au début'],
@@ -358,6 +362,9 @@ export const SLUGS = {
   crediti: ['crediti', 'credits', 'creditos', 'credits'],
 };
 
+/** Pages that only who has the address finds: no link leads there, search engines skip them. */
+export const HIDDEN = { mac12: ['macos12', 'macos12', 'macos12', 'macos12'] };
+
 /** What search engines show: title (up to 60 characters) and description (up to 160). */
 export const META = {
   home: [
@@ -400,6 +407,7 @@ export const META = {
     ['Credits: who made Retrodex', 'The people and open-source projects behind Retrodex: niohammer, itsDEEZ, mkxp-z, mGBA, melonDS, FluidSynth and SteamGridDB.'],
     ['Créditos: quién ha creado Retrodex', 'Las personas y los proyectos de código abierto detrás de Retrodex: niohammer, itsDEEZ, mkxp-z, mGBA, melonDS, FluidSynth y SteamGridDB.'],
     ['Crédits : qui a créé Retrodex', 'Les personnes et les projets open source derrière Retrodex : niohammer, itsDEEZ, mkxp-z, mGBA, melonDS, FluidSynth et SteamGridDB.']],
+  mac12: [['Retrodex per macOS 12', ''], ['Retrodex for macOS 12', ''], ['Retrodex para macOS 12', ''], ['Retrodex pour macOS 12', '']],
   persi: [['Pagina non trovata | Retrodex', ''], ['Page not found | Retrodex', ''], ['Página no encontrada | Retrodex', ''], ['Page introuvable | Retrodex', '']],
 };
 

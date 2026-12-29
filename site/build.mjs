@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { site, PAGE_IDS } from './src/pages.js';
 import { PLAY, REPO } from './src/pages-shared.js';
-import { LANGS, META, NEWS, SLUGS } from './src/strings.js';
+import { HIDDEN, LANGS, META, NEWS, SLUGS } from './src/strings.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ORIGIN = 'https://retrodex.it';
@@ -38,7 +38,7 @@ const stamp = createHash('sha256').update(scripts.map((f) => read('src/' + f)).j
 for (const f of scripts) write(`js/${stamp}/${f}`, read('src/' + f));
 const css = read('src/style.css').replace(/\n+/g, '\n').trim();
 
-const link = (page, lang) => '/' + [lang === 'it' ? '' : lang, SLUGS[page][LANGS.indexOf(lang)]].filter(Boolean).join('/');
+const link = (page, lang) => '/' + [lang === 'it' ? '' : lang, (SLUGS[page] ?? HIDDEN[page])[LANGS.indexOf(lang)]].filter(Boolean).join('/');
 const url = (page, lang) => ORIGIN + (link(page, lang) === '/' ? '/' : link(page, lang));
 const attr = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 const LOCALES = { it: 'it_IT', en: 'en_US', es: 'es_ES', fr: 'fr_FR' };
@@ -70,7 +70,7 @@ function html(page, lang) {
   const [title, description] = META[page][LANGS.indexOf(lang)];
   const lost = page === 'persi';
   const words = Object.fromEntries(Object.entries(s.text).filter(([k]) => CLIENT.test(k) || (page === 'home' && GAME.test(k))));
-  const head = lost ? '<meta name="robots" content="noindex">' : `<meta name="description" content="${attr(description)}">
+  const head = lost || HIDDEN[page] ? '<meta name="robots" content="noindex">' : `<meta name="description" content="${attr(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="${url(page, lang)}">
 ${LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${url(page, l)}">`).join('\n')}
@@ -121,6 +121,7 @@ ${['client', 'pages-shared', 'sprites', 'world', ...(page === 'home' ? ['game', 
 
 for (const lang of LANGS) {
   for (const page of PAGE_IDS) write(`${link(page, lang).slice(1)}${page === 'home' ? `${lang === 'it' ? '' : '/'}index` : ''}.html`, html(page, lang));
+  if (release.mac12) for (const page of Object.keys(HIDDEN)) write(`${link(page, lang).slice(1)}.html`, html(page, lang));
   write(`${lang === 'it' ? '' : lang + '/'}404.html`, html('persi', lang));
 }
 
