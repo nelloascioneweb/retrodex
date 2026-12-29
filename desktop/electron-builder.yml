@@ -37,7 +37,7 @@ nsis:
 mac:
   icon: build/icon-mac.png
   category: public.app-category.games
-  minimumSystemVersion: "12.0"
+  minimumSystemVersion: "13.0"
   target:
     - target: dmg
       arch: universal
