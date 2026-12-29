@@ -263,7 +263,8 @@ async function run(part, folder, minutes) {
     console.log(`${part}: colours on the screen with each filter: ${Object.entries(drawn).map(([n, c]) => `${n} ${Math.max(...c)} (${c.filter((x) => x < 4).length} of ${c.length} empty)`).join(', ')}`);
     const refused = sh(`grep -ah 'filter not possible' ${FILES}/.engine-stderr 2>/dev/null || true`).trim() || adb('logcat', '-d').split('\n').filter((l) => l.includes('filter not possible')).join('\n');
     if (refused) problem(`${part}: the engine refuses a filter`), console.log(refused.slice(0, 2000));
-    for (const n of filters) if (part !== 'start' && part !== 'reopen' && !drawn[n]?.some((c) => c > 3)) problem(`${part}: nothing seen with the filter ${n}`);
+    // A quick part ends before every filter had its turn; a loading screen may be black.
+    for (const [n, c] of Object.entries(drawn)) if (c.length > 6 && !c.some((x) => x > 3)) problem(`${part}: nothing seen with the filter ${n}`);
   }
   if (end !== 'done') {
     problem(`${part}: ${end}${part === 'start' ? '' : ` at ${at}`}`);

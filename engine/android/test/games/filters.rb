@@ -6,7 +6,7 @@ Thread.new do
 	%w[smooth lcd crt sharp none].cycle do |name|
 		Graphics.retrodex_filter = name
 		File.write(at, Graphics.retrodex_filter.to_s)
-		sleep 20
+		sleep 12
 	rescue StandardError => e
 		QARound.error('changing the filter', e)
 		break
