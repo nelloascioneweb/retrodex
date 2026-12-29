@@ -248,6 +248,37 @@ jobs:
           done
           fast shots/emu-GBATests.txt 120
           fast shots/emu-RetrodexDS.txt 0
+          # A cheat of the DS program turns its upper screen yellow: list, warning, on; and still on at the second start.
+          ROM=$(find "$GAMES/games" -name '*.nds' | head -1)
+          if [ -n "$ROM" ]; then
+            GAME=$(dirname "$ROM")
+            # As long as the longest: the engine has to read all of it (emulators/patches/melondsds/0002).
+            { printf 'retrodex-cheats 1\n- Yellow\n'; for i in $(seq 400); do echo '02300000 12345678'; done; } > "$GAME/cheats.txt"
+            xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+            SIMCTL_CHILD_RETRODEX_AUTOPLAY="$(basename "$GAME")" SIMCTL_CHILD_RETRODEX_TEST_EMU_CHEATS=3 \
+            SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=34 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
+              xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-cheats.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
+            for i in $(seq -w 1 26); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/emu-cheats-$i.png" >/dev/null 2>&1 || true; done
+            cat shots/emu-cheats.txt; head -3 "$GAME/cheats.txt"
+            [ "$(grep -c "cheats on: 1" shots/emu-cheats.txt)" = 2 ] && grep -q "^+ Yellow" "$GAME/cheats.txt" || { echo "::error::the cheat was not turned on, or not kept"; exit 1; }
+            for f in shots/emu-cheats-*.png; do sips -Z 300 -s format bmp "$f" --out "${f%.png}.bmp" >/dev/null; done
+            python3 - shots/emu-cheats-*.bmp <<'PY' || { echo "::error::the cheat does nothing in the game"; exit 1; }
+          import struct, sys
+          seen = []
+          for name in sys.argv[1:]:
+              b = open(name, "rb").read()
+              at, (w, h), bits = struct.unpack_from("<I", b, 10)[0], struct.unpack_from("<ii", b, 18), struct.unpack_from("<H", b, 28)[0] // 8
+              row = (w * bits + 3) // 4 * 4
+              # blue, green, red
+              hits = sum(b[p] < 90 and b[p + 1] > 190 and b[p + 2] > 190 for y in range(abs(h)) for p in range(at + y * row, at + y * row + w * bits, bits))
+              seen.append(hits * 100 // (w * abs(h)))
+          print("yellow in hundredths of each picture:", seen)
+          # Off, on, the Library, and on again at the second start.
+          on = "".join("1" if n > 8 else "0" for n in seen)
+          sys.exit("1" not in on or "01" not in on[on.index("1"):] or on[0] == "1")
+          PY
+            rm -f shots/emu-cheats-*.bmp
+          fi
           # Back to the Library while the game writes its save (300 bytes "Z"): never half of it.
           cp hb/slow-save.gba "$DATA/tmp/slow-save.gba"
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true

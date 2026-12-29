@@ -150,6 +150,14 @@ object LibretroDroidSession {
         execute { LibretroDroid.setCheat(index, enabled, code) }
     }
 
+    /** Takes away the cheats of before, and gives these. */
+    suspend fun setCheats(codes: List<String>) {
+        execute {
+            LibretroDroid.resetCheat()
+            codes.forEachIndexed { index, code -> LibretroDroid.setCheat(index, true, code) }
+        }
+    }
+
     suspend fun reset() {
         execute { LibretroDroid.reset() }
     }
