@@ -111,7 +111,9 @@ jobs:
   simulator:
     needs: [ds-rom, build]
     if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.app_run) }}
-    runs-on: macos-26
+    # A ready app also runs on the older system, a line of its own at GitHub
+    # (macos-26 is often without a free Mac).
+    runs-on: ${{ inputs.app_run && 'macos-15' || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
