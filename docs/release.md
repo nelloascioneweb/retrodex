@@ -1,6 +1,6 @@
-0.2.24
+0.2.25
 
-- Giochi GBA e DS: due tasti nuovi per salvare e ricaricare lo stato al volo. Tiene gli ultimi 3. Sul computer F5 e F8.
-- Il menu dei giochi GBA e DS ha un tasto sullo schermo, e "Riavvia il gioco" torna al titolo senza toccare i salvataggi.
-- Corretti i giochi RPG in verticale che a volte si aprivano tagliati.
-- Uranium in italiano parte e nomina i tasti del telefono. Corretti Sevii Islands e Insurgence.
+- Giochi GBA e DS: arrivano i cheat. Li aggiungi dalla Libreria e li accendi o spegni anche mentre giochi. Al primo cheat di un gioco Retrodex fa una copia del salvataggio.
+- Filtri grafici in tutti i giochi: Pixel netti, Morbido, LCD e CRT. Si scelgono dalle Impostazioni o dal menu del gioco.
+- Salvataggi più sicuri se il telefono si spegne di colpo. Corretti alcuni giochi DS modificati che non salvavano e un raro blocco dei DS mentre si salva uno stato.
+- Se la connessione cade, l'aggiornamento di Retrodex riprende da dove era arrivato.

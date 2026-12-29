@@ -175,6 +175,13 @@ export function site({ lang, release, link, asset }) {
         <p class="fine">${t('credBrands')}</p>
       </div></section>`,
 
+    mac12: () => `
+      <section class="band night first"><div class="wrap narrow alone">
+        <h1>${t('mac12Title')}</h1><p class="lead">${t('mac12Text')}</p>
+        ${release.mac12 ? `<p class="row go"><a class="btn big" href="${release.mac12.url}">${t('mac12Get', { v: release.mac12.version, m: Math.round(release.mac12.size / 1e6) })}</a></p>` : ''}
+        <h2>${t('installTitle')}</h2>${steps('mac')}<p class="warn">${t('mac12Note')}</p>
+      </div></section>`,
+
     persi: () => `
       <section class="band night first"><div class="wrap lostpage">
         <div class="lostart">${scene('lost', 300, 130)}${critter('glitcho')}</div>

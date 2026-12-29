@@ -26,6 +26,11 @@ node build.mjs --preview  # writes dist-preview/, one page with a bar to try eve
 
 When a visitor clicks a download, the site also asks GitHub for the newest file. Windows, Mac and cloud saves read "coming soon" while `release.json` has no Windows file.
 
+## Retrodex for macOS 12
+
+`/macos12` (and `/en/macos12`…) is for Macs that stop at macOS 12. No page links to it and search engines skip it.
+It exists only while `release.json` has `mac12` (`version`, `url`, `size`): the `.dmg` of the release `macos12-<version>`.
+
 ## The demo game
 
 `static/demo/three-lanterns.zip` is Three Lanterns, our own small game that the App Store reviewer downloads from

@@ -14,7 +14,7 @@ const seen = new Map();
 
 for (const [path, page] of pages) {
   const bad = (m) => problems.push(`${path}: ${m}`);
-  const lost = path.endsWith('404');
+  const lost = path.endsWith('404') || path.endsWith('/macos12');
   if (all(page, /(<h1)/g).length !== 1) bad('needs exactly one h1');
   if (/undefined|NaN|\{[a-z]\}|Pok[eé]mon/.test(page.replace(/<(script|style)[^>]*>.*?<\/\1>/gs, ''))) bad('unfinished text or a name we do not use');
   for (const img of all(page, /(<img[^>]*>)/g)) if (!/ alt="/.test(img) || !/ width="/.test(img)) bad(`image without alt or size: ${img}`);
@@ -23,6 +23,7 @@ for (const [path, page] of pages) {
   for (const h of all(page, /<h([1-6])/g).map(Number)) { if (h > level + 1) bad(`heading jumps from h${level} to h${h}`); level = h; }
   for (const to of all(page, / (?:href|src)="(\/[^"]*)"/g)) {
     const [p, hash] = to.split('#');
+    if (p.endsWith('/macos12') && !path.endsWith('/macos12')) bad('links to the hidden page');
     if (pages.has(p)) { if (hash && !pages.get(p).includes(`id="${hash}"`)) bad(`no such place: ${to}`); } else if (!existsSync(DIST + p)) bad(`broken link: ${to}`);
   }
   if (lost) { if (!page.includes('noindex')) bad('must not be indexed'); continue; }
@@ -38,7 +39,7 @@ for (const [path, page] of pages) {
   for (const json of all(page, /<script type="application\/(?:ld\+)?json"[^>]*>(.*?)<\/script>/g)) JSON.parse(json);
 }
 const map = all(readFileSync(DIST + 'sitemap.xml', 'utf8'), /<loc>(.*?)<\/loc>/g);
-const wanted = [...pages.keys()].filter((p) => !p.endsWith('404'));
+const wanted = [...pages.keys()].filter((p) => !p.endsWith('404') && !p.endsWith('/macos12'));
 if (map.length !== wanted.length || wanted.some((p) => !map.includes(ORIGIN + p))) problems.push('sitemap and pages differ');
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

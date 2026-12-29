@@ -194,6 +194,10 @@ export const STRINGS = {
   credBrands: ['Apple, il logo Apple, App Store, iPhone, iPad, Mac e macOS sono marchi di Apple Inc., registrati negli Stati Uniti e in altri Paesi. Google Play e il logo di Google Play sono marchi di Google LLC.', 'Apple, the Apple logo, App Store, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. Google Play and the Google Play logo are trademarks of Google LLC.', 'Apple, el logotipo de Apple, App Store, iPhone, iPad, Mac y macOS son marcas comerciales de Apple Inc., registradas en EE. UU. y otros países. Google Play y el logotipo de Google Play son marcas de Google LLC.', 'Apple, le logo Apple, App Store, iPhone, iPad, Mac et macOS sont des marques d’Apple Inc., déposées aux États-Unis et dans d’autres pays. Google Play et le logo Google Play sont des marques de Google LLC.'],
   credOpen: ['Il codice è aperto, licenza GPL v3', 'The code is open, GPL v3 licence', 'El código es abierto, licencia GPL v3', 'Le code est ouvert, licence GPL v3'],
 
+  mac12Title: ['Retrodex per macOS 12', 'Retrodex for macOS 12', 'Retrodex para macOS 12', 'Retrodex pour macOS 12'],
+  mac12Text: ['Solo per i Mac che si fermano a macOS 12 (Monterey), con chip Apple o Intel. Se il tuo Mac può passare a macOS 13 o successivo, aggiornalo e usa la versione normale.', 'Only for Macs that stop at macOS 12 (Monterey), Apple chip or Intel. If your Mac can move to macOS 13 or later, update it and use the normal version.', 'Solo para los Mac que se quedan en macOS 12 (Monterey), con chip Apple o Intel. Si tu Mac puede pasar a macOS 13 o posterior, actualízalo y usa la versión normal.', 'Seulement pour les Mac qui s’arrêtent à macOS 12 (Monterey), puce Apple ou Intel. Si ton Mac peut passer à macOS 13 ou plus récent, mets-le à jour et utilise la version normale.'],
+  mac12Get: ['Scarica la {v} (.dmg, {m} MB)', 'Download {v} (.dmg, {m} MB)', 'Descargar la {v} (.dmg, {m} MB)', 'Télécharger la {v} (.dmg, {m} Mo)'],
+  mac12Note: ['Si aggiorna da sola, ma sempre con versioni fatte per macOS 12. Se un giorno passi a macOS 13 o successivo, scarica la versione normale: giochi e salvataggi restano dove sono.', 'It updates itself, always to versions made for macOS 12. If you move to macOS 13 or later one day, download the normal version: games and saves stay where they are.', 'Se actualiza sola, siempre con versiones hechas para macOS 12. Si algún día pasas a macOS 13 o posterior, descarga la versión normal: los juegos y las partidas se quedan donde están.', 'Elle se met à jour toute seule, toujours avec des versions faites pour macOS 12. Si un jour tu passes à macOS 13 ou plus récent, télécharge la version normale : les jeux et les sauvegardes restent en place.'],
   lostTitle: ['Questa strada finisce qui', 'The road ends here', 'El camino termina aquí', 'La route s’arrête ici'],
   lostText: ['La pagina che cerchi non esiste, o si è spostata. Però hai compagnia.', 'The page you’re looking for doesn’t exist, or has moved. You do have company, though.', 'La página que buscas no existe o se ha movido. Pero tienes compañía.', 'La page que tu cherches n’existe pas, ou a changé de place. Mais tu as de la compagnie.'],
   lostBtn: ['Torna all’inizio', 'Back to the start', 'Volver al inicio', 'Retour au début'],
@@ -260,6 +264,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
+  { v: '0.2.25', d: '2026-12-29', items: [
+    ['Giochi GBA e DS: arrivano i cheat, da aggiungere nella Libreria e da accendere o spegnere anche mentre giochi', 'Filtri grafici in tutti i giochi: Pixel netti, Morbido (xBRZ), LCD e CRT, dalle Impostazioni o dal menu del gioco', 'Salvataggi più sicuri se il telefono si spegne di colpo, e corretti alcuni giochi DS modificati che non salvavano', 'Se la connessione cade, l’aggiornamento di Retrodex su Android riprende da dove era arrivato'],
+    ['GBA and DS games: cheats are here, added in the Library and turned on or off while you play', 'Picture filters in every game: Sharp pixels, Smooth (xBRZ), LCD and CRT, from the Settings or the game menu', 'Safer saves if the phone suddenly turns off, and fixes for some modified DS games that did not save', 'If the connection drops, the Retrodex update on Android goes on from where it stopped'],
+    ['Juegos de GBA y DS: llegan los trucos, que se añaden en la Biblioteca y se activan o desactivan mientras juegas', 'Filtros gráficos en todos los juegos: píxeles nítidos, suave (xBRZ), LCD y CRT, desde Ajustes o el menú del juego', 'Partidas más seguras si el teléfono se apaga de golpe, y corregidos algunos juegos de DS modificados que no guardaban', 'Si se corta la conexión, la actualización de Retrodex en Android sigue desde donde estaba'],
+    ['Jeux GBA et DS : les cheats arrivent, à ajouter dans la Bibliothèque et à activer ou non en jouant', 'Filtres graphiques dans tous les jeux : pixels nets, doux (xBRZ), LCD et CRT, depuis les Paramètres ou le menu du jeu', 'Sauvegardes plus sûres si le téléphone s’éteint d’un coup, et correction de certains jeux DS modifiés qui ne sauvegardaient pas', 'Si la connexion est coupée, la mise à jour de Retrodex sur Android reprend où elle en était']] },
   { v: '0.2.24', d: '2026-12-28', items: [
     ['Giochi GBA e DS: due tasti per salvare e ricaricare lo stato al volo, con gli ultimi 3 sempre disponibili (F5 e F8 sul computer)', 'Il menu dei giochi GBA e DS ha un tasto sullo schermo, e «Riavvia il gioco» torna al titolo senza toccare i salvataggi', 'Corretti i giochi RPG in verticale che a volte si aprivano tagliati', 'Uranium in italiano parte e nomina i tasti del telefono; corretti Sevii Islands e Insurgence'],
     ['GBA and DS games: two buttons to save and reload the state on the fly, with the last 3 always at hand (F5 and F8 on a computer)', 'The menu of GBA and DS games has a button on the screen, and “Restart the game” goes back to the title and leaves your saves alone', 'Fixed upright RPG games that sometimes opened cut off', 'Uranium in Italian starts and names the phone’s buttons; fixes for Sevii Islands and Insurgence'],
@@ -361,6 +370,9 @@ export const SLUGS = {
   crediti: ['crediti', 'credits', 'creditos', 'credits'],
 };
 
+/** Pages that only who has the address finds: no link leads there, search engines skip them. */
+export const HIDDEN = { mac12: ['macos12', 'macos12', 'macos12', 'macos12'] };
+
 /** What search engines show: title (up to 60 characters) and description (up to 160). */
 export const META = {
   home: [
@@ -403,6 +415,7 @@ export const META = {
     ['Credits: who made Retrodex', 'The people and open-source projects behind Retrodex: niohammer, itsDEEZ, mkxp-z, mGBA, melonDS, FluidSynth and SteamGridDB.'],
     ['Créditos: quién ha creado Retrodex', 'Las personas y los proyectos de código abierto detrás de Retrodex: niohammer, itsDEEZ, mkxp-z, mGBA, melonDS, FluidSynth y SteamGridDB.'],
     ['Crédits : qui a créé Retrodex', 'Les personnes et les projets open source derrière Retrodex : niohammer, itsDEEZ, mkxp-z, mGBA, melonDS, FluidSynth et SteamGridDB.']],
+  mac12: [['Retrodex per macOS 12', ''], ['Retrodex for macOS 12', ''], ['Retrodex para macOS 12', ''], ['Retrodex pour macOS 12', '']],
   persi: [['Pagina non trovata | Retrodex', ''], ['Page not found | Retrodex', ''], ['Página no encontrada | Retrodex', ''], ['Page introuvable | Retrodex', '']],
 };
 
