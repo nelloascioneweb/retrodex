@@ -12,6 +12,7 @@ on:
       - "engine/handheld/**"
       - "emulators/versions.env"
       - "emulators/patches/mgba/**"
+      - "emulators/patches/melondsds/**"
       - "emulators/xdelta/**"
       - "modules/retrodex-engine/ios/RetrodexRomPatch.*"
       - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
@@ -38,6 +39,10 @@ jobs:
           arm-none-eabi-objcopy -O binary slow-save.o roms/slow-save.gba
           arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/flash-bank.s -o flash-bank.o
           arm-none-eabi-objcopy -O binary flash-bank.o roms/flash-bank.gba
+          arm-none-eabi-as -mcpu=arm946e-s engine/handheld/test/own-code.s -o own-code.o
+          arm-none-eabi-ld -Ttext=0 -e 0 own-code.o -o own-code.elf
+          arm-none-eabi-objcopy -O binary own-code.elf roms/own-code.nds
+          truncate -s 64M roms/own-code.nds
           for f in ppu/hello save/sram; do
             curl -sSfL --retry 5 -o "roms/${f##*/}.gba" "https://raw.githubusercontent.com/jsmolka/gba-tests/master/$f.gba"
           done

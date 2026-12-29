@@ -1,7 +1,8 @@
 /**
  * A phone that turned off while Retrodex put a GBA or DS save in its place: the
  * save is whole, but still under the name of the unfinished file. The Library
- * offers it when the player opens the game.
+ * offers it when the player opens the game. Then the phone turns off at once, right
+ * after a save is put in its place: that save is still there.
  *   node cloud/phone-test/lost-save.mjs app.apk RetrodexDS.nds
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -41,6 +42,25 @@ async function library() {
   if (screen().some(([t]) => t === en.guide.skip)) await tap(en.guide.skip);
   await find(PLAY, 60);
 }
+/** Waits for the phone to turn off and on again. */
+async function turnedOn() {
+  const id = () => { try { return sh('cat /proc/sys/kernel/random/boot_id').trim(); } catch { return ''; } };
+  const before = bootId;
+  for (const end = Date.now() + 240_000; ; await wait(2000)) {
+    const now = id();
+    if (now && now !== before) break;
+    if (Date.now() > end) throw new Error('The phone did not turn off and on');
+  }
+  for (const end = Date.now() + 240_000; ; await wait(2000)) {
+    try { if (sh('getprop sys.boot_completed').trim() === '1') break; } catch {}
+    if (Date.now() > end) throw new Error('The phone did not finish turning on');
+  }
+  try { adb('root'); } catch {}
+  adb('wait-for-device');
+  bootId = id();
+  await wait(15_000);
+  sh('input keyevent 82');
+}
 const running = () => /HandheldActivity/.test(sh('dumpsys activity activities | grep -E "ResumedActivity" || true'));
 async function opened(what) {
   for (const end = Date.now() + 60_000; !running(); await wait(1000)) if (Date.now() > end) throw new Error(what);
@@ -49,6 +69,7 @@ async function opened(what) {
 }
 
 await install(apk);
+let bootId = sh('cat /proc/sys/kernel/random/boot_id').trim();
 try {
   mkdirSync(join(dir, 'LostDs'));
   writeFileSync(join(dir, 'LostDs/game.nds'), readFileSync(nds));
@@ -90,6 +111,48 @@ try {
   await tap(PLAY);
   await opened('a half written save is not offered');
   check(on('game.sav') === later, 'and the save in use stays');
+
+  // The phone turns off just after a save got its name, with no time to tidy up:
+  // what was on the storage is all there is. Five times, on nothing and then over a save.
+  sh(`am force-stop ${APP}`);
+  sh(`rm -f ${SAVES}/game.sav* ${SAVES}/resume.state*`);
+  console.log(sh('mount | grep " /data " || true').trim());
+  for (let i = 1; i <= 5; i++) {
+    const wanted = leave('game.sav.cloudpart', 524288);
+    const before = on('game.sav');
+    await library();
+    await tap(PLAY);
+    await find(en.library.lostTitle, 30);
+    const off = `while [ "$(sha256sum ${SAVES}/game.sav 2>/dev/null | cut -c1-64)" != ${wanted} ]; do sleep 0.02; done; sleep 0.2; echo b > /proc/sysrq-trigger`;
+    sh(`nohup sh -c '${off}' >/dev/null 2>&1 &`);
+    await tap(en.library.lostYes);
+    await turnedOn();
+    const now = on('game.sav');
+    console.log(`after turning off ${i}: ${now === wanted ? 'the new save' : now === before ? 'the save before' : now || 'nothing'}`);
+    check(now === wanted, `a save survives the phone turning off (${i})`);
+  }
+
+  // Would it have been lost otherwise? Names given one after the other without
+  // flushing them, up to the moment the phone turns off: the last ones must be
+  // missing. Anything the phone flushes meanwhile takes along those before it, so
+  // how many are missing says how long a name stays in danger: from nothing to more
+  // than half a second, so it is tried until it is longer than the wait above.
+  const names = `${FILES}/names`;
+  const rename = 'i=0; while [ $i -lt 200 ]; do mv $i.part $i; i=$((i+1)); done';
+  const fresh = `rm -rf ${names}; mkdir ${names}; cd ${names}; i=0; while [ $i -lt 200 ]; do echo $i > $i.part; i=$((i+1)); done; sync`;
+  sh(`am force-stop ${APP}`);
+  const took = Number(sh(`${fresh}; a=$(date +%s%N); ${rename}; b=$(date +%s%N); echo $(((b-a)/1000000))`).trim());
+  let most = 0;
+  for (let i = 1; i <= 8 && most < 200; i++) {
+    sh(fresh);
+    sh(`cd ${names}; nohup sh -c '${rename}; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 &`);
+    await turnedOn();
+    const missing = Number(sh(`ls ${names} | grep -c part || true`).trim());
+    console.log(`names not flushed ${i}: ${missing} of 200 lost, about the last ${Math.round((missing * took) / 200)} ms`);
+    most = Math.max(most, (missing * took) / 200);
+  }
+  sh(`rm -rf ${names}`);
+  check(most >= 200, 'a name that is not flushed can be lost 0.2 s later');
 } catch (e) {
   console.log(`FAILED ${e.stack}`);
   shot('failed');
