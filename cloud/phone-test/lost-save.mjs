@@ -113,11 +113,11 @@ try {
   check(on('game.sav') === later, 'and the save in use stays');
 
   // The phone turns off just after a save got its name, with no time to tidy up:
-  // what was on the storage is all there is. Three times, on nothing and then over a save.
+  // what was on the storage is all there is. Five times, on nothing and then over a save.
   sh(`am force-stop ${APP}`);
   sh(`rm -f ${SAVES}/game.sav* ${SAVES}/resume.state*`);
   console.log(sh('mount | grep " /data " || true').trim());
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 5; i++) {
     const wanted = leave('game.sav.cloudpart', 524288);
     const before = on('game.sav');
     await library();
@@ -135,14 +135,15 @@ try {
   // Would it have been lost otherwise? Names given one after the other without
   // flushing them, up to the moment the phone turns off: the last ones must be
   // missing. Anything the phone flushes meanwhile takes along those before it, so
-  // how many are missing says how long a name stays in danger.
+  // how many are missing says how long a name stays in danger: from nothing to more
+  // than half a second, so it is tried until it is longer than the wait above.
   const names = `${FILES}/names`;
   const rename = 'i=0; while [ $i -lt 200 ]; do mv $i.part $i; i=$((i+1)); done';
   const fresh = `rm -rf ${names}; mkdir ${names}; cd ${names}; i=0; while [ $i -lt 200 ]; do echo $i > $i.part; i=$((i+1)); done; sync`;
   sh(`am force-stop ${APP}`);
   const took = Number(sh(`${fresh}; a=$(date +%s%N); ${rename}; b=$(date +%s%N); echo $(((b-a)/1000000))`).trim());
   let most = 0;
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= 8 && most < 200; i++) {
     sh(fresh);
     sh(`cd ${names}; nohup sh -c '${rename}; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 &`);
     await turnedOn();
