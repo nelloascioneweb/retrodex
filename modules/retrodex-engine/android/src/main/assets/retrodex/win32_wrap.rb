@@ -3366,14 +3366,14 @@ module RetrodexSource
 	rescue Exception
 	end
 
-	# changes: [[old, new], ...]. Returns the changed text, or nil when some
-	# old text is missing. Works on LF and CRLF scripts alike.
+	# changes: [[old, new], ...], old a text or a Regexp. Returns the changed
+	# text, or nil when some old text is missing. Works on LF and CRLF scripts alike.
 	def self.apply(src, changes, what)
 		crlf = src.include?("\r\n")
 		text = crlf ? src.gsub("\r\n", "\n") : src.dup
 		changes.each do |old, new|
-			unless text.include?(old)
-				log("#{what}: script differs (\"#{old.strip[0, 50]}\" not found), left as it is")
+			unless old.is_a?(Regexp) ? text.match?(old) : text.include?(old)
+				log("#{what}: script differs (\"#{(old.is_a?(Regexp) ? old.source : old).strip[0, 50]}\" not found), left as it is")
 				return nil
 			end
 			text = text.sub(old) { new }
@@ -5388,6 +5388,10 @@ module RetrodexPokeZ
 	# Battle: the quick Poke Ball box beside the commands names the S key
 	# (Input::Y, R on the phone) in its corner.
 	BALL_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]shortBall(\.png)?\z}i
+	# Bag: the two plates over the picture of the bag name the S key (sort,
+	# Input::Y) and the D key (search, Input::Z). The word stays the game's.
+	BAG_PICTURE = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]bag[1-8]f?(\.png)?\z}i
+	BAG_KEYS = [[4, 'R'], [34, 'L']]
 	# Letter grid: the labels over the tabs and the DELETE and END buttons
 	# named keyboard keys (F5, X, Z): they become the phone buttons.
 	NAMING_LABELS = [
@@ -5417,23 +5421,26 @@ module RetrodexPokeZ
 		# X/START close the menu they opened, like B.
 		["break if Input.trigger?(Input::B) || @done",
 		 "break if Input.trigger?(Input::B) || Input.trigger?(Input::A) || @done"],
-		['["[A] Heal",', '["[#{RetrodexControls.label(\'SELECT\')}] Heal",'],
-		['["[S] Travel",', '["[#{RetrodexControls.label(\'R\')}] Travel",'],
-		['["[D] Compass",', '["[#{RetrodexControls.label(\'L\')}] Compass",'],
-		['["F1: Change Controls",', '["",'],
+		# Only the key: the word after it is in the language of the scripts
+		# (the game is made in Spanish and English, translations change it).
+		['["[A] ', '["[#{RetrodexControls.label(\'SELECT\')}] '],
+		['["[S] ', '["[#{RetrodexControls.label(\'R\')}] '],
+		['["[D] ', '["[#{RetrodexControls.label(\'L\')}] '],
+		[/\["F1: [^"\n]*",/, '["",'],
 	]
 	# Vsync option: on PC it rewrote mkxp.json and restarted Game.exe. On the
 	# phone the engine paces frames itself and there is no Game.exe: the
 	# game just closed. The option now only keeps the choice.
 	VSYNC = "def update_vsync(vsync_value)\nend\n"
 	CONTROLS_ITEM = [
-		['Kernel.pbMessage("Recuerda que puedes cambiar los controles pulsando F1.")',
+		[/Kernel\.pbMessage\("[^"\n]*\bF1\b[^"\n]*"\)/,
 		 'Kernel.pbMessage(RetrodexControls.pick(RetrodexPokeZ::AFTER_PAGE))'],
 	]
 	# Dialogue texts that name PC keys (the Mega Evolution tip names Z).
 	TEXTS = [
 		[/press Z \(or the key you have assigned to the Z key\)/, 'press {X}'],
 		[/pulsa Z \(o la tecla que\s+tengas asignada a la tecla Z\)/, 'pulsa {X}'],
+		[/premi Z \(o il tasto che\s+hai assegnato al tasto Z\)/, 'premi {X}'],
 	]
 
 	def self.game?
@@ -5490,6 +5497,23 @@ module RetrodexPokeZ
 		b.draw_text(x, y + oy, w, h, RetrodexControls.label('R'), 1)
 	end
 
+	# Each plate, 24 pixels high inside its border: the key and its colon go
+	# under the plate's own colours, row by row, and the right key is written.
+	def self.draw_bag_keys(b)
+		return unless b.width == 128 && b.height == 128
+		b.font.bold = true rescue nil
+		b.font.size = 20
+		oy = RetrodexControls.ink_offset(b, 24)
+		BAG_KEYS.each do |y, key|
+			24.times { |row| b.fill_rect(5, y + row, 23, 1, b.get_pixel(4, y + row)) }
+			text = "#{RetrodexControls.label(key)}:"
+			b.font.color = Color.new(72, 80, 88)
+			b.draw_text(7, y + oy + 1, 22, 24, text)
+			b.font.color = Color.new(248, 248, 248)
+			b.draw_text(6, y + oy, 22, 24, text)
+		end
+	end
+
 	def self.draw_title(b)
 		b.clear
 		b.font.bold = true rescue nil
@@ -5531,6 +5555,7 @@ module RetrodexPokeZ
 		RetrodexControls.modify_picture(TITLE_PICTURE) { |b| draw_title(b) }
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
 		RetrodexControls.modify_picture(BALL_PICTURE) { |b| draw_ball_key(b) }
+		RetrodexControls.modify_picture(BAG_PICTURE) { |b| draw_bag_keys(b) }
 		RetrodexSource.log('Pokemon Z: phone buttons ready, Y = game speed')
 	rescue Exception => e
 		RetrodexSource.log("Pokemon Z controls not set: #{e.class}: #{e.message}")
