@@ -18,7 +18,6 @@
 #import "RetrodexGameLauncher.h"
 #import "RetrodexGamepad.h"
 #import "RetrodexPadEditor.h"
-#import "RetrodexPadLook.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
@@ -971,7 +970,6 @@ static void SaveResumeOnCore(void)
 @property (nonatomic) BOOL pressed;
 @property (nonatomic) BOOL lit; // the speed button while the game goes faster
 @property (nonatomic, copy, nullable) NSString *padId; // its name in the layout, when it is not its label
-@property (nonatomic, copy, nullable) NSString *icon; // "save", "load" or "menu": drawn instead of the label
 @end
 
 @implementation RetrodexEmuButton
@@ -1001,13 +999,6 @@ static void SaveResumeOnCore(void)
   }
   if (pressed)
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
-  // As on Android: a pressed button is half as visible.
-  self.alpha = (_lit ? 0.9 : kButtonAlpha) * (pressed ? 0.5 : 1);
-}
-
-- (void)setIcon:(NSString *)icon
-{
-  _icon = [icon copy];
   [self setNeedsDisplay];
 }
 
@@ -1020,19 +1011,29 @@ static void SaveResumeOnCore(void)
 - (void)setLit:(BOOL)lit
 {
   _lit = lit;
-  self.alpha = (lit ? 0.9 : kButtonAlpha) * (_pressed ? 0.5 : 1);
+  self.alpha = lit ? 0.9 : kButtonAlpha;
   [self setNeedsDisplay];
 }
 
 - (void)drawRect:(CGRect)rect
 {
-  CGRect r = self.bounds;
-  RdxDrawButtonBack(r, _round, _lit);
-  if (_icon) {
-    RdxDrawIcon(_icon, r);
-    return;
-  }
-  RdxDrawLabel(_label, r);
+  CGRect r = CGRectInset(self.bounds, 1.5, 1.5);
+  UIColor *mint = [UIColor colorWithRed:0x7C / 255.0 green:0xFF / 255.0 blue:0xC4 / 255.0 alpha:1];
+  UIColor *violet = [UIColor colorWithRed:0x5B / 255.0 green:0x3F / 255.0 blue:0xD9 / 255.0 alpha:1];
+  UIBezierPath *shape = _round ? [UIBezierPath bezierPathWithOvalInRect:r]
+                               : [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:r.size.height / 2];
+  [_lit && !_pressed ? violet : [UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
+  [shape fill];
+  [_lit ? mint : [UIColor colorWithWhite:1 alpha:0.9] setStroke];
+  shape.lineWidth = 2;
+  [shape stroke];
+  CGFloat size = _round ? r.size.height * 0.42 : MIN(r.size.height * 0.5, r.size.width / MAX(3.0, _label.length * 0.75));
+  NSDictionary *attrs = @{
+    NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold],
+    NSForegroundColorAttributeName: _lit ? mint : UIColor.whiteColor,
+  };
+  CGSize text = [_label sizeWithAttributes:attrs];
+  [_label drawAtPoint:CGPointMake(CGRectGetMidX(r) - text.width / 2, CGRectGetMidY(r) - text.height / 2) withAttributes:attrs];
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { self.pressed = YES; }
@@ -1111,7 +1112,26 @@ static void SaveResumeOnCore(void)
 
 - (void)drawRect:(CGRect)rect
 {
-  RdxDrawDPad(self.bounds);
+  CGFloat s = self.bounds.size.width, arm = s / 3;
+  UIBezierPath *cross = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5, arm, s - 3, arm) cornerRadius:6];
+  [cross appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(arm, 1.5, arm, s - 3) cornerRadius:6]];
+  cross.usesEvenOddFillRule = NO;
+  [[UIColor colorWithWhite:0.15 alpha:0.85] setFill];
+  [cross fill];
+  [[UIColor colorWithWhite:0.55 alpha:0.9] setFill];
+  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_UP)) UIRectFill(CGRectInset(CGRectMake(arm, 0, arm, arm), 2, 2));
+  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_DOWN)) UIRectFill(CGRectInset(CGRectMake(arm, 2 * arm, arm, arm), 2, 2));
+  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_LEFT)) UIRectFill(CGRectInset(CGRectMake(0, arm, arm, arm), 2, 2));
+  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT)) UIRectFill(CGRectInset(CGRectMake(2 * arm, arm, arm, arm), 2, 2));
+  UIBezierPath *outline = [UIBezierPath bezierPath];
+  CGFloat a = arm, b = 2 * arm, e = s - 1.5, o = 1.5;
+  CGPoint pts[] = { {a, o}, {b, o}, {b, a}, {e, a}, {e, b}, {b, b}, {b, e}, {a, e}, {a, b}, {o, b}, {o, a}, {a, a} };
+  [outline moveToPoint:pts[0]];
+  for (int i = 1; i < 12; i++) [outline addLineToPoint:pts[i]];
+  [outline closePath];
+  outline.lineWidth = 2;
+  [[UIColor colorWithWhite:1 alpha:0.9] setStroke];
+  [outline stroke];
 }
 
 @end
@@ -1428,8 +1448,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _controls.multipleTouchEnabled = YES;
   [self.view addSubview:_controls];
 
-  _menuButton = [UIButton buttonWithType:UIButtonTypeCustom];
-  [_menuButton setBackgroundImage:RdxMenuImage() forState:UIControlStateNormal];
+  _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
+  _menuButton.tintColor = UIColor.whiteColor;
   _menuButton.alpha = kButtonAlpha;
   _menuButton.accessibilityLabel = T(@"menu");
   [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
@@ -1589,19 +1610,12 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       CGFloat s = w / 380;
       auto y = ^CGFloat(CGFloat top) { return oy + h - (780 - top) * s; };
       auto right = ^CGFloat(CGFloat x, CGFloat size) { return ox + w - (x + size) * s; };
-      // As HandheldActivity.dsUpright on Android: the two screens as wide as the
-      // phone, in the middle of the room above the buttons. Under a notch (here
-      // the safe area already leaves it out) and with little room they get
-      // slightly smaller rather than going under L and R, down to 90%; on
-      // shorter screens they cover them, as on Android.
-      CGFloat buttons = controller ? h : h - (780 - 584) * s;
-      CGFloat full = MIN(w, h / 1.5);
-      CGFloat fitting = buttons / 1.5;
-      CGFloat wide = oy > 0 && fitting >= full * 0.9 ? MIN(full, fitting) : full;
-      CGFloat top = MAX(0, (buttons - wide * 1.5) / 2);
+      // The two screens fill the width, above the buttons.
+      CGFloat bottom = controller ? oy + h : y(574);
+      CGFloat wide = MIN(w, MAX(bottom - oy, h * 0.4) / 1.5);
       _dsHome = retrodex::DsScreens(w, h, s, 0);
-      _dsHome.setHome(retrodex::DsScreens::kUpper, (w - wide) / 2, top, wide);
-      _dsHome.setHome(retrodex::DsScreens::kTouch, (w - wide) / 2, top + wide * 0.75, wide);
+      _dsHome.setHome(retrodex::DsScreens::kUpper, (w - wide) / 2, 0, wide);
+      _dsHome.setHome(retrodex::DsScreens::kTouch, (w - wide) / 2, wide * 0.75, wide);
       [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, y(584), 84 * s, 30 * s) round:NO];
       [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 84), y(584), 84 * s, 30 * s) round:NO];
       [self dpad:CGRectMake(ox + 24 * s, y(626), 120 * s, 120 * s)];
@@ -1829,12 +1843,10 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   __weak RetrodexEmuViewController *weak = self;
   RetrodexEmuButton *s = [self button:@"↓" key:-1 frame:save round:NO];
   s.padId = @"SAVE";
-  s.icon = @"save";
   s.accessibilityLabel = T(@"quickSave");
   s.action = ^{ [weak saveState:kQuick]; };
   RetrodexEmuButton *l = [self button:@"↺" key:-1 frame:load round:NO];
   l.padId = @"LOAD";
-  l.icon = @"load";
   l.accessibilityLabel = T(@"quickLoad");
   l.action = ^{ [weak loadState:kQuick]; };
 }
