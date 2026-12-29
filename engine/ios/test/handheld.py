@@ -30,9 +30,14 @@ def look(png):
         return points(bmp)
 
 
+def moved(a, b):
+    """How much of the picture is not as before, in hundredths."""
+    return sum(p != q for p, q in zip(a, b)) * 100 / len(a)
+
+
 def changed(a, b):
     """A message of the app over the game is not a new picture: a tenth has to change."""
-    return sum(p != q for p, q in zip(a, b)) * 10 > len(a)
+    return moved(a, b) > 10
 
 
 def judge(said, looks):
@@ -42,13 +47,12 @@ def judge(said, looks):
     for start, name in ((1, 'start'), (2, 'opened again')):
         seen = looks.get(start, [])
         colours = max((len(set(p)) for p in seen), default=0)
-        at = [n for n, (a, b) in enumerate(zip(seen, seen[1:]), 2) if changed(a, b)]
-        news = len(at)
-        # The colours of each picture and where it changes: to compare two runs of a game.
+        news = sum(changed(a, b) for a, b in zip(seen, seen[1:]))
+        # The colours of each picture and how much of it is new: to compare two runs of a game.
         each = ' '.join(str(len(set(p))) for p in seen)
         rows.append((colours > 3, f'{name}: {len(seen)} pictures, up to {colours} colours ({each})'))
         # Opened again it can wait at one page: only said, not judged.
-        rows.append((news > 1 or start == 2, f'{name}: {news} changes of the picture' + (f' (at {" ".join(map(str, at))})' if at else '')))
+        rows.append((news > 1 or start == 2, f'{name}: {news} changes of the picture (%: {" ".join(f"{moved(a, b):.0f}" for a, b in zip(seen, seen[1:]))})'))
     fast = [float(m[1]) for line in said if (m := re.search(r'fps=([\d.]+) speed=3x', line))]
     rows.append((bool(fast), f'3x: up to {max(fast, default=0):.0f} frames a second'))
     rows.append((has('save state 3: ok') and has('load state state-3.state: ok'), 'state saved and loaded'))
