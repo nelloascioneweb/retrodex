@@ -130,6 +130,17 @@ fast() { # name system rom least-fps
 fast gba-fast gba hello.gba 150
 fast nds-fast nds RetrodexDS.nds 61
 
+# Many states of a DS game, one after the other, at 1x and at 3x, some loaded back: the game never stops.
+many="wait 60"
+for n in $(seq 100); do
+  [ "$n" != 50 ] || many+=";key F;key F"
+  if [ $((n % 5)) = 0 ]; then many+=";key F8;wait 3"; else many+=";key F5;wait 3"; fi
+done
+play nds-many nds RetrodexDS.nds "$many;wait 1500;shot $work/nds-many.png;quit"
+grep -q "fps=.* speed=3x" "$work/nds-many.log" || fail "the DS game stopped after many states"
+! grep -q "Impossibile" "$work/nds-many.log" || fail "a DS state not saved or not loaded"
+for n in 1 2 3; do [ -s "$work/sàve ñ nds-RetrodexDS/rapid-$n.state" ] || fail "no DS quick state $n"; done
+
 # The first time the page of the controls is over the game: its button starts it. Then F1 is the
 # panel, the small panel, nothing: over the game, which goes on and gets the keys.
 play first gba hello.gba "wait 30;shot $work/first-keys.png;key Return;wait 1300;shot $work/first-game.png;key F1;wait 5;shot $work/panel.png;down W;wait 5;shot $work/panel-lit.png;up W;key F1;wait 5;shot $work/panel-small.png;key F1;wait 5;shot $work/reminder.png;wait 1000;shot $work/first-back.png;quit" --keys first
