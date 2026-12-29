@@ -72,3 +72,7 @@ jobs:
           [ "$(uname -m)" = arm64 ]
           mkdir out && tar -xzf handheld-macos.tar.gz -C out
           engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"
+      - name: Pictures
+        if: always()
+        run: |
+          for f in try/*.png; do [ -e "$f" ] && echo "picture $(basename "$f" .png): $(base64 -i "$f")"; done; true

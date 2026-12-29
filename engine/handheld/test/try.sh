@@ -164,19 +164,31 @@ grep -q "cheats on: 2" "$work/cheats-4.log" || fail "the cheats did not stay on"
 play cheats-5 gba cheats.gba "wait 60;$open;shot $work/cheats-many.png;key Up;key Up;wait 5;shot $work/cheats-last.png;key Return;wait 5;quit"
 [ "$(grep -n '^+' "$list" | tail -n 1)" = "80:+ Cheat 40" ] || fail "the last of many cheats: $(grep -n '^+' "$list")"
 # DS: the program's upper screen turns yellow with the cheat, here in 400 equal lines.
-corner() { python3 -c '
+# Its colour is looked for in the whole picture: on a small monitor the window is
+# smaller than asked, with black at the sides.
+upper() { python3 -c '
 import struct, sys, zlib
 b = open(sys.argv[1], "rb").read(); at = 8; data = b""
+w, h = struct.unpack(">II", b[16:24]); size = 3 if b[25] == 2 else 4
 while at < len(b):
     n = struct.unpack(">I", b[at:at + 4])[0]
     if b[at + 4:at + 8] == b"IDAT": data += b[at + 8:at + 8 + n]
     at += n + 12
-print(*("on" if c > 200 else "off" for c in zlib.decompress(data)[1:4]))' "$work/$1.png"; }
+rows = zlib.decompress(data); line = w * size + 1; yellow = red = 0
+for y in range(0, h, 4):
+    row = rows[y * line:(y + 1) * line]
+    assert row[0] == 0, "a filtered row"
+    for x in range(1, line, size * 4):
+        r, g, b = row[x:x + 3]
+        yellow += r > 200 and g > 200 and b < 60
+        red += 60 < r < 140 and g < 30 and b < 30
+print("picture", w, h, "yellow", yellow, "red", red, file=sys.stderr)
+print("on" if yellow > 1000 > red else "off" if red > 1000 > yellow else "neither")' "$work/$1.png"; }
 { printf 'retrodex-cheats 1 ok\n+ Yellow\n'; for n in $(seq 400); do echo "02300000 12345678"; done; } >"$list"
 rm -f "$work/sàve ñ nds-RetrodexDS/resume.state"
 play cheats-ds nds RetrodexDS.nds "size 512 768;wait 240;shot $work/cheats-ds-on.png;$open;key Return;wait 5;key Escape;key Escape;wait 60;shot $work/cheats-ds-off.png;quit"
-[ "$(corner cheats-ds-on)" = "on on off" ] || fail "the DS cheat does nothing: $(corner cheats-ds-on)"
-[ "$(corner cheats-ds-off)" = "off off off" ] || fail "the DS cheat does not turn off: $(corner cheats-ds-off)"
+[ "$(upper cheats-ds-on)" = on ] || fail "the DS cheat does nothing: $(upper cheats-ds-on)"
+[ "$(upper cheats-ds-off)" = off ] || fail "the DS cheat does not turn off: $(upper cheats-ds-off)"
 rm "$list"
 
 # "Report a problem" in the menu: one line for the app, with the console and the ROM's name.
