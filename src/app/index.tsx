@@ -15,6 +15,7 @@ import {
   canManageSaves,
   canRenameGames,
   canRestoreSaves,
+  canUseCheats,
   listSaveCopies,
   restoreSaveCopy,
   type SaveCopy,
@@ -59,6 +60,7 @@ import { Card } from '@/components/card';
 import { ActionSheet, type SheetAction } from '@/components/action-sheet';
 import { Badge } from '@/components/badge';
 import { Cartridge } from '@/components/cartridge';
+import { CheatsPage } from '@/components/cheats-page';
 import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
 import { GameStarting } from '@/components/game-starting';
@@ -90,15 +92,18 @@ import { saysUnreadable, unreadableArchive } from '@/lib/game-archive';
 import { guessLanguage } from '@/lib/game-language';
 import {
   addPlayTime,
+  closeOpenSessions,
   daysAgo,
   loadPlayHistory,
   markAdded,
-  markPlayed,
+  markStarted,
   playTime,
   type PlayHistory,
 } from '@/lib/play-history';
 import { gamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
+import { lastWritten } from '@/lib/last-written';
+import { findLostSave, takeLostSave } from '@/lib/lost-save';
 import { askAfterGame, reportSent } from '@/lib/notifications';
 import { markInGame } from '@/lib/online-players';
 import { measuresSpeed } from '@/lib/speed-report';
@@ -142,6 +147,8 @@ export default function LibraryScreen() {
       session.current = null;
       void addPlayTime(current.path, current.start).then((h) => {
         setHistory(h);
+        // Its cheats may have been turned on or off from the game's menu.
+        setGames(listGames());
         // Not over the box of a report made in it. About versions, not after a game that only opened and closed.
         if (!waitingGameReports().length) {
           const playedAWhile = Date.now() - current.start > 60_000;
@@ -194,7 +201,8 @@ export default function LibraryScreen() {
   // Also after a save was brought here: its game was played elsewhere.
   const dialog = cloud.dialog?.kind;
   useEffect(() => {
-    if (!dialog || dialog === 'broughtIn') loadPlayHistory().then(setHistory);
+    if (dialog && dialog !== 'broughtIn') return;
+    void (closing ??= closeOpenSessions(lastWritten)).catch(() => {}).then(loadPlayHistory).then(setHistory);
   }, [dialog]);
 
   // Packed by its author in a way the engine cannot open: Retrodex takes the
@@ -240,7 +248,7 @@ export default function LibraryScreen() {
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);
-      markPlayed(game.path, session.current.start).then(setHistory);
+      markStarted(game.path, session.current.start).then(setHistory);
       return true;
     } catch (e) {
       Alert.alert(t('library.launchError', { message: (e as Error).message }));
@@ -249,9 +257,47 @@ export default function LibraryScreen() {
   };
 
   // With an account the most recent save comes here first.
-  const play = (game: InstalledGame) => {
+  const playNow = (game: InstalledGame) => {
     if (cloudAvailable) void playWithCloud(game, () => start(game));
     else start(game);
+  };
+
+  // Asked before anything else: the next save of the game would write over it.
+  const lostAsked = useRef(new Set<string>());
+  const play = async (game: InstalledGame) => {
+    const lost =
+      isHandheld(game) && !lostAsked.current.has(game.path)
+        ? await findLostSave(game.path).catch((e) => {
+            console.warn('[Retrodex] lost save', e);
+            return null;
+          })
+        : null;
+    if (!lost) return playNow(game);
+    if (lostAsked.current.has(game.path)) return;
+    lostAsked.current.add(game.path);
+    const later = () => void lostAsked.current.delete(game.path);
+    Alert.alert(
+      t('library.lostTitle'),
+      t('library.lostText', { when: when(lost.savedAt) }),
+      [
+        { text: t('library.cancel'), style: 'cancel', onPress: later },
+        { text: t('library.lostNo'), onPress: () => playNow(game) },
+        {
+          text: t('library.lostYes'),
+          onPress: async () => {
+            try {
+              await takeLostSave(game.path, lost);
+              await savesChanged(game);
+              playNow(game);
+            } catch (e) {
+              later();
+              Alert.alert(t('library.savesError', { message: (e as Error).message }));
+            }
+          },
+        },
+      ],
+      { cancelable: true, onDismiss: later }
+    );
   };
 
   // Just added: its save may be waiting in the cloud.
@@ -314,6 +360,7 @@ export default function LibraryScreen() {
 
   // Game being renamed.
   const [renameFor, setRenameFor] = useState<InstalledGame | null>(null);
+  const [cheatsFor, setCheatsFor] = useState<InstalledGame | null>(null);
 
   const runRename = async (text: string) => {
     const game = renameFor;
@@ -402,6 +449,7 @@ export default function LibraryScreen() {
 
   const optionActions = (game: InstalledGame): SheetAction[] => [
     ...(canRenameGames() ? [{ label: t('library.rename'), onPress: () => setRenameFor(game) }] : []),
+    ...(canUseCheats() && isHandheld(game) ? [{ label: t('cheats.menu'), onPress: () => setCheatsFor(game) }] : []),
     ...(canManageSaves()
       ? [
           { label: t('library.exportSaves'), onPress: () => saveExport(game) },
@@ -573,11 +621,15 @@ export default function LibraryScreen() {
     return time.hours ? t('library.playTimeHours', time) : t('library.playTimeMinutes', time);
   };
 
+  /** Said here too: a cheat left on explains a game that behaves oddly. */
+  const cheatsText = (game: InstalledGame) => (game.cheatsOn ? t('cheats.onCount', { count: Number(game.cheatsOn) }) : null);
+
   const heroMeta = (game: InstalledGame) =>
     [
       game.patchAuthor && t('library.patchBy', { author: game.patchAuthor }),
       lastPlayedText(game),
       playTimeText(game),
+      cheatsText(game),
     ]
       .filter(Boolean)
       .join(' · ');
@@ -657,7 +709,7 @@ export default function LibraryScreen() {
             <Cartridge
               key={game.path}
               title={game.title}
-              subtitle={lastPlayedText(game)}
+              subtitle={cheatsText(game) ?? lastPlayedText(game)}
               playTime={playTimeText(game)}
               status={
                 cloudStatus(cloud, game.path) ? <CloudStatus status={cloudStatus(cloud, game.path)!} short /> : undefined
@@ -794,6 +846,16 @@ export default function LibraryScreen() {
         onClose={dropWaiting}
       />
 
+      {cheatsFor && (
+        <CheatsPage
+          game={cheatsFor}
+          onClose={() => {
+            setCheatsFor(null);
+            refresh();
+          }}
+        />
+      )}
+
       <ActionSheet
         title={optionsFor?.title ?? null}
         actions={optionsFor ? optionActions(optionsFor) : []}
@@ -844,6 +906,9 @@ function LanguageBadge({ game }: { game: InstalledGame }) {
   const label = languageOf(game);
   return label ? <Badge label={label} /> : null;
 }
+
+/** The sessions of the last time the app was open, counted once. */
+let closing: Promise<void> | undefined;
 
 function startSession(path: string) {
   return { path, start: Date.now(), left: false };

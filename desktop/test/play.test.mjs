@@ -1,7 +1,7 @@
 // Saves, start of a game and sign-in.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
@@ -192,12 +192,39 @@ test('saves of Game.exe are offered once, and only to a game without saves', asy
   assert.equal(await app.engine.outsideSaves(game), null);
 });
 
+test("Rejuvenation's saves are found in the folder its scripts use, and only copied", async () => {
+  const app = make();
+  const ini = (title) => GAME().map(([n, d]) => [n, n === 'Game.ini' ? `[Game]\nTitle=${title}\n` : d]);
+  const game = await install(app, ini('Pokemon Rejuvenation 14.0'), 'Rejuvenation.zip');
+  const other = await install(app, ini('Pokemon Rejuvenated'), 'Other.zip');
+  put(join(app.outside, 'Pokemon Reborn/Game.rxdata'), 'of another game');
+  assert.equal(await app.engine.outsideSaves(game), null);
+  const files = ['one', 'two'].map((text, i) => {
+    const file = put(join(app.outside, 'Rejuv', i ? 'Game_2.rxdata' : 'Game.rxdata'), text);
+    utimesSync(file, new Date(1e12 + i), new Date(1e12 + i));
+    return file;
+  });
+  const settings = put(join(app.outside, 'Rejuv/Settings.dat'), 'settings');
+  assert.equal(await app.engine.outsideSaves(other), null);
+  assert.ok(await app.engine.outsideSaves(game));
+  await app.engine.takeOutsideSaves(game);
+  assert.deepEqual((await app.engine.listSaves(game)).map((s) => s.name).sort(), ['Game.rxdata', 'Game_2.rxdata']);
+  assert.equal(await text(app, game, 'Game.rxdata'), 'one');
+  // The originals stay as they were.
+  assert.deepEqual(files.map((f) => [readFileSync(f, 'utf8'), Math.round(statSync(f).mtimeMs)]), [['one', 1e12], ['two', 1e12 + 1]]);
+  assert.equal(readFileSync(settings, 'utf8'), 'settings');
+  // A game with a save here is never offered another one, also when that is newer.
+  put(files[0], 'newer');
+  for (const when of ['play', 'added']) assert.equal(await app.engine.outsideSaves(game, when), null);
+  assert.equal(await text(app, game, 'Game.rxdata'), 'one');
+});
+
 test('a game starts with its own folders and says when it ends', { skip: process.platform === 'win32' }, async () => {
   const engine = join(root, 'engine');
   put(
     join(engine, ENGINE_EXE),
     // The app makes room (started) only when the game's window is open.
-    '#!/bin/sh\necho "$RETRODEX_GAME_DIR" > "$RETRODEX_SAVE_DIR/seen"\necho "[Retrodex] preload active: x"\necho boom >&2\nexit $(cat "$RETRODEX_GAME_DIR/code")\n'
+    '#!/bin/sh\necho "$RETRODEX_GAME_DIR" > "$RETRODEX_SAVE_DIR/seen"\necho "$RETRODEX_FILTER" > "$RETRODEX_SAVE_DIR/filter"\nprintf crt > "$RETRODEX_FILTER_FILE"\necho "[Retrodex] preload active: x"\necho boom >&2\nexit $(cat "$RETRODEX_GAME_DIR/code")\n'
   );
   chmodSync(join(engine, ENGINE_EXE), 0o755);
   const app = make({ engine });
@@ -213,6 +240,9 @@ test('a game starts with its own folders and says when it ends', { skip: process
   await run();
   assert.deepEqual(app.host.events, [['started'], ['onGameOpened', { path: game }], ['ended'], ['onGameEnded', { path: game }]]);
   assert.equal(readFileSync(join(app.dir, 'data/saves/Prova/seen'), 'utf8').trim(), game);
+  // The picture filter goes in, and the one chosen in the game comes out.
+  assert.equal(readFileSync(join(app.dir, 'data/saves/Prova/filter'), 'utf8').trim(), 'none');
+  assert.equal(app.engine.getFilter(), 'crt');
   assert.match(
     readFileSync(join(app.dir, 'data/retrodex-preload.rb'), 'utf8'),
     /^\$RETRODEX_DESKTOP = true\n\$RETRODEX_SCREEN = \[1920, 1040\]\n\$RETRODEX_LANG = 'it'\n/

@@ -10,10 +10,14 @@ on:
     paths:
       - ".github/workflows/handheld.yml"
       - "engine/handheld/**"
+      - "engine/ios/test/handheld/ds/**"
       - "emulators/versions.env"
       - "emulators/patches/mgba/**"
+      - "emulators/patches/melondsds/**"
       - "emulators/xdelta/**"
       - "modules/retrodex-engine/ios/RetrodexRomPatch.*"
+      - "modules/retrodex-engine/ios/RetrodexCheats.h"
+      - "modules/retrodex-engine/ios/RetrodexFilter.h"
       - "modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
 
 permissions:
@@ -38,6 +42,13 @@ jobs:
           arm-none-eabi-objcopy -O binary slow-save.o roms/slow-save.gba
           arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/flash-bank.s -o flash-bank.o
           arm-none-eabi-objcopy -O binary flash-bank.o roms/flash-bank.gba
+          arm-none-eabi-as -mcpu=arm946e-s engine/handheld/test/own-code.s -o own-code.o
+          arm-none-eabi-ld -Ttext=0 -e 0 own-code.o -o own-code.elf
+          arm-none-eabi-objcopy -O binary own-code.elf roms/own-code.nds
+          truncate -s 64M roms/own-code.nds
+          arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/cheats.s -o cheats.o
+          arm-none-eabi-ld -Ttext=0x08000000 cheats.o -o cheats.elf
+          arm-none-eabi-objcopy -O binary cheats.elf roms/cheats.gba
           for f in ppu/hello save/sram; do
             curl -sSfL --retry 5 -o "roms/${f##*/}.gba" "https://raw.githubusercontent.com/jsmolka/gba-tests/master/$f.gba"
           done
@@ -84,7 +95,7 @@ jobs:
             ! ldd "$f" | grep -i "/mingw64/"
           done
       - name: Sources (GPL)
-        run: tar --exclude=.git -czf handheld-src.tar.gz src build/*/_deps/*-src engine/handheld emulators modules/retrodex-engine/ios/libretro.h modules/retrodex-engine/ios/RetrodexRomPatch.c modules/retrodex-engine/ios/RetrodexRomPatch.h modules/retrodex-engine/ios/RetrodexEmuSpeed.h
+        run: tar --exclude=.git -czf handheld-src.tar.gz src build/*/_deps/*-src engine/handheld emulators modules/retrodex-engine/ios/libretro.h modules/retrodex-engine/ios/RetrodexRomPatch.c modules/retrodex-engine/ios/RetrodexRomPatch.h modules/retrodex-engine/ios/RetrodexEmuSpeed.h modules/retrodex-engine/ios/RetrodexCheats.h modules/retrodex-engine/ios/RetrodexFilter.h
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: handheld-src
@@ -94,7 +105,7 @@ jobs:
           name: handheld-test-roms
           path: roms
       - name: Try it
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: engine/handheld/test/try.sh "$(cygpath -m "$PWD")/out/handheld.exe" roms "$(cygpath -m "$PWD")/try"
       # Only a player that passed the trial: the apps' workflows take the newest one.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -133,7 +144,7 @@ jobs:
           name: handheld-test-roms
           path: roms
       - name: Try it
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"
       # Only a player that passed the trial: the apps' workflows take the newest one.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -159,7 +170,7 @@ jobs:
           name: handheld-test-roms
           path: roms
       - name: Try it on a Mac with an Apple chip
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
           mkdir out && tar -xzf handheld-macos.tar.gz -C out
           engine/handheld/test/try.sh "$PWD/out/Retrodex.app/Contents/MacOS/Retrodex" roms "$PWD/try"

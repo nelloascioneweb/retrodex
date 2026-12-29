@@ -96,13 +96,33 @@ function ds4(b: Uint8Array): string | null {
       const major = u32(b, half + size - 20);
       const minor = u32(b, half + size - 16);
       const count = major === 0xffffffff ? 0 : major * 0x100000000 + minor;
-      // The game of the middle keeps the player four bytes later.
-      if (count > best) id = number(u32(b, half + (size === 0xcf2c ? 0x78 : 0x74)));
+      if (count > best) id = number(u32(b, half + ds4Name(b, half, size) + 0x10));
       best = Math.max(best, count);
       break;
     }
   }
   return id;
+}
+
+/**
+ * Where the player's name is, with the number 16 bytes after it. The game of the
+ * middle keeps both four bytes later, and so do its hacks, whose block may have
+ * any size: there the letters tell. Read four bytes too early the "number" would
+ * be the end of the name, the same in two playthroughs.
+ */
+function ds4Name(b: Uint8Array, half: number, size: number): number {
+  if (size === 0xcf2c) return 0x68;
+  return !isDs4Name(b, half + 0x64) && isDs4Name(b, half + 0x68) ? 0x68 : 0x64;
+}
+
+/** One to seven letters, never 0, then the 0xffff that ends them. */
+function isDs4Name(b: Uint8Array, at: number): boolean {
+  for (let i = 0; i < 8; i++) {
+    const letter = u16(b, at + i * 2);
+    if (letter === 0xffff) return i > 0;
+    if (letter === 0) return false;
+  }
+  return false;
 }
 
 /** DS, fifth generation: the player's block has its own checksum, at a distance that depends on the game. */

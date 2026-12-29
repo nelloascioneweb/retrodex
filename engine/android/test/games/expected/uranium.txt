@@ -83,10 +83,7 @@
 = step: texts: 1 in the maps still name a key of a PC
 = step: texts: 0 in the files still name a key of a PC
 = step: texts: 12 in the scripts still name a key of a PC
-# Not known yet: the title does not offer the save made by the tool. Whether it is the
-# way the tool saves or the game is to be seen by hand (save from the menu, close, reopen).
-~ step: reopen: the save goes on from where it was
-~ step: reopen: the save goes on from ANOTHER place
+= step: reopen: the save goes on from where it was
 = step: play wild_CHYINMUNK: done
 = step: play wild_GYARADOS: done
 = step: play trainer_0: done

@@ -10,22 +10,28 @@ end
 
 class Bitmap
   attr_reader :gone
+  alias disposed? gone
   def initialize(*) = nil
   def fill_rect(*) = nil
   def clear = nil
+  def font = (@font ||= Struct.new(:name, :size, :bold, :color).new)
+  def draw_text(*) = nil
+  def text_size(text) = Struct.new(:width).new(text.length * 8)
   def dispose = @gone = true
 end
 
 class Sprite
   LIVE = []
-  attr_accessor :bitmap, :x, :y, :z, :zoom_x, :zoom_y
+  attr_accessor :bitmap, :x, :y, :z, :zoom_x, :zoom_y, :visible, :opacity
   def initialize(_viewport = nil) = LIVE << self
+  def disposed? = !LIVE.include?(self)
   def dispose = LIVE.delete(self)
 end
 
 class Viewport
-  attr_accessor :z
+  attr_accessor :z, :visible
   def initialize(*) = Sprite::LIVE << self
+  def disposed? = !Sprite::LIVE.include?(self)
   def dispose = Sprite::LIVE.delete(self)
 end
 
@@ -49,6 +55,7 @@ module Graphics
     def update = win32wrap_update
     def freeze = nil
     def transition(*) = nil
+    def snap_to_bitmap = Sprite::LIVE.grep(Viewport).map(&:visible)
     def width = 1024
     def height = 768
   end
@@ -60,11 +67,13 @@ module RetrodexScreen
 end
 
 module Input
+  C = 13
+  B = 12
   MOUSELEFT = 38
   LEFT = 4
   RIGHT = 6
   class << self
-    attr_accessor :hands, :held, :seen, :mouse_y
+    attr_accessor :hands, :held, :seen, :mouse_x, :mouse_y
     def retrodex_native_update = self.held = hands
     def update = retrodex_native_update
     def pressex?(key) = held.include?(key)
@@ -78,7 +87,7 @@ module System
     attr_accessor :window_title
     def set_window_title(text) = @window_title = text
     def show_settings = raise('the window of the engine')
-    def puts(text) = raise(text)
+    def puts(text) = (warn(text); raise(text))
   end
 end
 
@@ -98,6 +107,16 @@ module RetrodexSpeed
     attr_accessor :speed, :free
     def available? = free
     def step(by) = self.speed = (speed - 1 + by) % 3 + 1
+  end
+end
+
+# The picture filter too: here only its row among the keys.
+module RetrodexFilter
+  KEY = :F3
+  class << self
+    attr_accessor :available, :name
+    alias available? available
+    def texts = { row: 'Picture filter' }
   end
 end
 
@@ -122,7 +141,18 @@ class KeysPageTest < Minitest::Test
     @drawn = []
     RetrodexSpeed.speed = 1
     RetrodexSpeed.free = false
-    Input.mouse_y = 0
+    RetrodexFilter.available = false
+    Input.mouse_x = Input.mouse_y = 0
+    %i[@mode @until @mouse @down @off].each { |v| RetrodexKeysPanel.instance_variable_set(v, nil) }
+    RetrodexKeysPage.instance_variable_set(:@asked, false)
+  end
+
+  # The side menu of a phone sends F1.
+  def on_a_phone
+    $RETRODEX_DESKTOP = false
+    yield
+  ensure
+    $RETRODEX_DESKTOP = true
   end
 
   # The game's loop, with what the player holds in each frame.
@@ -137,6 +167,7 @@ class KeysPageTest < Minitest::Test
         seen |= Input.held
       end
     end
+    RetrodexKeysPanel.close
     assert_empty Sprite::LIVE, 'nothing is left on the screen'
     seen
   end
@@ -156,11 +187,13 @@ class KeysPageTest < Minitest::Test
   end
 
   def test_f1_opens_and_closes_it
-    play([], [:F1], [:F1], [], [:F1], [:F1], [], [], [])
-    assert_equal 1, @drawn.size
-    assert_nil @drawn[0][2]
-    play([:F1], [], [], [:X], [], [], [:F1], [], [], [:ESCAPE], [], [])
-    assert_equal 3, @drawn.size
+    on_a_phone do
+      play([], [:F1], [:F1], [], [:F1], [:F1], [], [], [])
+      assert_equal 1, @drawn.size
+      assert_nil @drawn[0][2]
+      play([:F1], [], [], [:X], [], [], [:F1], [], [], [:ESCAPE], [], [])
+      assert_equal 3, @drawn.size
+    end
   end
 
   def test_not_while_the_picture_is_frozen
@@ -174,29 +207,34 @@ class KeysPageTest < Minitest::Test
   end
 
   def test_the_speed_with_the_arrows
-    RetrodexSpeed.free = true
-    play([:F1], [:F1], [], [6], [6], [], [6], [], [4], [], [:C], [], [])
-    assert_equal 2, RetrodexSpeed.speed
-    assert_equal 4, @drawn.size, 'drawn again at each change'
-    assert_equal :speed, @drawn[0][0].last[0]
+    on_a_phone do
+      RetrodexSpeed.free = true
+      play([:F1], [:F1], [], [6], [6], [], [6], [], [4], [], [:C], [], [])
+      assert_equal 2, RetrodexSpeed.speed
+      assert_equal 4, @drawn.size, 'drawn again at each change'
+      assert_equal :speed, @drawn[0][0].last[0]
+    end
   end
 
   def test_the_speed_with_a_finger_which_elsewhere_closes_the_page
-    RetrodexSpeed.free = true
-    # 9 rows of 31 from 60, twice as big: the last from 616 to 678.
-    Input.mouse_y = 640
-    play([:F1], [:F1], [], [38], [38], [38], [], [38], [], [:C], [], [])
-    assert_equal 3, RetrodexSpeed.speed
-    Input.mouse_y = 200
-    play([:F1], [:F1], [], [], [38], [], [])
-    assert_equal 3, RetrodexSpeed.speed
+    on_a_phone do
+      RetrodexSpeed.free = true
+      # 9 rows of 31 from 60, twice as big: the last from 616 to 678.
+      Input.mouse_y = 640
+      play([:F1], [:F1], [], [38], [38], [38], [], [38], [], [:C], [], [])
+      assert_equal 3, RetrodexSpeed.speed
+      Input.mouse_y = 200
+      play([:F1], [:F1], [], [], [38], [], [])
+      assert_equal 3, RetrodexSpeed.speed
+    end
   end
 
   # The engine measures the finger again only when the aspect ratio is set.
   def test_a_phone_measures_the_finger_again_after_the_game_changed_its_size
     Graphics.measured = 0
     RetrodexSpeed.free = true
-    play([:F1], [], [], [:C], [], [])
+    Graphics.script = [[], [], [:C], [], []]
+    RetrodexControls.stub(:draw_page, ->(*, **) {}) { System.show_settings }
     assert_equal 0, Graphics.measured, 'a window changes size by itself'
     $RETRODEX_DESKTOP = false
     play([:F1], [], [], [:C], [], [])
@@ -207,21 +245,132 @@ class KeysPageTest < Minitest::Test
   end
 
   def test_a_game_with_its_own_speed_has_no_row_and_no_arrows
-    play([:F1], [], [6], [], [:C], [], [])
-    assert_equal 1, RetrodexSpeed.speed
-    refute_includes @drawn[0][0].map(&:first), :speed
+    on_a_phone do
+      play([:F1], [], [6], [], [:C], [], [])
+      assert_equal 1, RetrodexSpeed.speed
+      refute_includes @drawn[0][0].map(&:first), :speed
+    end
   end
 
   def test_a_game_that_nobody_knows
-    $game = nil
-    play([:F1], [:F1], [], [], [:C], [], [])
-    assert_equal 'Menu or special action', @drawn[0][0][3][1]
+    on_a_phone do
+      $game = nil
+      play([:F1], [:F1], [], [], [:C], [], [])
+      assert_equal 'Menu or special action', @drawn[0][0][3][1]
+    end
   end
 
   def test_the_games_own_controls_entry_opens_it_too
     Graphics.script = [[], [], [:C], [], []]
     RetrodexControls.stub(:draw_page, ->(*, **) { @drawn << 1 }) { System.show_settings }
     assert_equal [1], @drawn
+  end
+
+  # One frame of the game after another, with the panel drawn by nobody.
+  def panel(*script)
+    drawn = []
+    RetrodexControls.stub(:draw_panel, ->(_, rows, small, hint) { drawn << [rows, small, hint] }) do
+      script.each do |hands|
+        Graphics.script = [hands]
+        Graphics.update
+        Input.update
+        yield if block_given?
+      end
+    end
+    drawn
+  end
+
+  def lit
+    RetrodexKeysPanel.instance_variable_get(:@rows).select { |row| row[1].visible }.map(&:first)
+  end
+
+  def test_f1_on_a_computer_is_a_panel_over_the_game_that_goes_on
+    RetrodexSpeed.free = true
+    seen = []
+    drawn = panel([], [:F1], [:F1], [], [:Z], []) { seen |= Input.held }
+    assert_equal :full, RetrodexKeysPanel.mode
+    assert_includes seen, :Z, 'the game gets the keys'
+    assert_equal 106, Graphics.frame_count, 'the game was never stopped'
+    assert_equal [[false, 'F1: smaller']], drawn.map { |d| d[1, 2] }
+    assert_equal [:speed, 'Speed 1x, 2x, 3x'], drawn[0][0].last
+    assert_equal [[true, 'F1: close']], panel([:F1], []).map { |d| d[1, 2] }
+    panel([:F1], [])
+    assert_nil RetrodexKeysPanel.mode
+    panel([:F1], [])
+    assert_equal :full, RetrodexKeysPanel.mode
+  end
+
+  def test_the_row_of_a_key_lights_up
+    panel([:F1], [])
+    panel([Input::C], [Input::C])
+    assert_equal ['A'], lit
+    panel([Input::LEFT, Input::B], [Input::LEFT, Input::B])
+    assert_equal [:dpad, 'B'], lit
+    panel([], [])
+    assert_empty lit
+  end
+
+  def test_the_filter_has_a_row_of_its_own_with_a_keyboard
+    RetrodexFilter.available = true
+    RetrodexFilter.name = 'none'
+    assert_equal [:filter, 'Picture filter'], panel([:F1], [])[0][0].last
+    panel([:F3], [:F3])
+    assert_equal [:filter], lit
+    RetrodexFilter.name = 'crt'
+    assert_equal 1, panel([], []).size, 'drawn again with the new one'
+    RetrodexControls.stub(:keyboard?, false) { refute_includes panel([])[0][0].map(&:first), :filter }
+  end
+
+  def test_the_pictures_a_game_takes_do_not_have_it
+    panel([:F1], [])
+    assert_equal [false], Graphics.snap_to_bitmap
+    assert_equal [true], Sprite::LIVE.grep(Viewport).map(&:visible)
+  end
+
+  def test_a_game_that_starts_again_throws_it_away_and_it_comes_back
+    panel([:F1], [])
+    Sprite::LIVE.clear
+    assert_equal 1, panel([]).size
+    refute RetrodexKeysPanel.off?
+  end
+
+  def test_the_reminder_goes_away_and_comes_back_with_the_mouse
+    clock = 50.0
+    RetrodexKeysPanel.stub(:now, -> { clock }) do
+      panel([], [])
+      refute_empty Sprite::LIVE
+      clock += 7
+      panel([], [])
+      assert_empty Sprite::LIVE
+      Input.mouse_x = 30
+      panel([], [])
+      refute_empty Sprite::LIVE
+      # 164x30 in the corner, twice as big.
+      Input.mouse_x = 900
+      Input.mouse_y = 40
+      panel([], [Input::MOUSELEFT], [Input::MOUSELEFT], [])
+      assert_equal :full, RetrodexKeysPanel.mode
+      Input.mouse_x = 100
+      panel([Input::MOUSELEFT], [])
+      assert_equal :full, RetrodexKeysPanel.mode, 'elsewhere the click is only the game\'s'
+    end
+  end
+
+  def test_with_a_controller_there_is_no_small_one
+    RetrodexControls.stub(:keyboard?, false) do
+      RetrodexSpeed.free = true
+      drawn = panel([:F1], [])
+      assert_equal 'F1: close', drawn[0][2]
+      refute_includes drawn[0][0].map(&:first), :speed
+      panel([:F1], [])
+      assert_nil RetrodexKeysPanel.mode
+    end
+  end
+
+  def test_if_the_panel_fails_f1_opens_the_page
+    RetrodexKeysPanel.instance_variable_set(:@off, true)
+    play([:F1], [:F1], [], [], [:C], [], [])
+    assert_equal 1, @drawn.size
   end
 
   def test_the_window_says_which_key
@@ -241,7 +390,7 @@ class KeysPageTest < Minitest::Test
   def test_every_language_has_every_text
     tables = [RetrodexKeysPage::GENERIC, RetrodexXeno::ROWS]
     tables.each { |t| assert_equal [t['en'].map(&:first)], t.values.map { |rows| rows.map(&:first) }.uniq }
-    (tables + [RetrodexKeysPage::FIRST, RetrodexKeysPage::TITLE, RetrodexKeysPage::SPEED, RetrodexControls::PC_COLUMNS, RetrodexControls::PC_LONG]).each do |t|
+    (tables + [RetrodexKeysPage::FIRST, RetrodexKeysPage::TITLE, RetrodexKeysPage::SPEED, RetrodexKeysPanel::NEXT, RetrodexControls::PC_COLUMNS, RetrodexControls::PC_LONG]).each do |t|
       assert_equal %w[it en es fr], t.keys
     end
     assert_equal [%i[pc pad android ios]], RetrodexKeysPage::FIRST.values.map(&:keys).uniq

@@ -388,10 +388,27 @@ class RetrodexEngineModule : Module() {
     if (AdaptivePatch.dataPrefix(names) != null) return "files"
     // Any other Windows installer (e.g. a .bat + a PowerShell script)
     // instead of files to copy: it can't be run on the phone.
-    val hasInstaller = base.any { it.endsWith(".bat") || it.endsWith(".ps1") || it.endsWith(".cmd") || it.endsWith(".exe") }
+    return if (onlyInstaller(names) && ownPatchFolder(names) == null) "installer" else "files"
+  }
+
+  /** A Windows installer without the usual game folders beside it. */
+  private fun onlyInstaller(names: List<String>): Boolean {
+    val lower = names.map { it.lowercase() }
+    val hasInstaller = lower.any { it.endsWith(".bat") || it.endsWith(".ps1") || it.endsWith(".cmd") || it.endsWith(".exe") }
     val top = setOf("data", "graphics", "audio", "fonts", "plugins")
-    val hasGameFolders = lower.any { n -> n.split('/').dropLast(1).any { it in top } }
-    return if (hasInstaller && !hasGameFolders) "installer" else "files"
+    return hasInstaller && lower.none { n -> n.split('/').dropLast(1).any { it in top } }
+  }
+
+  /**
+   * Some games (Reborn, Rejuvenation) load the Ruby files of their own "patch"
+   * folder, from "Init" and "Mods". A translation made for it comes with an
+   * installer that only copies that folder: this is the folder it is in ("" =
+   * top), null when the archive is anything else.
+   */
+  private fun ownPatchFolder(names: List<String>): String? {
+    if (!onlyInstaller(names)) return null
+    val file = Regex("((?:.*/)?)patch/(?:init|mods)/[^/]+\\.rb", RegexOption.IGNORE_CASE)
+    return names.filter { !Handheld.isJunk(it) }.mapNotNull { file.matchEntire(it)?.groupValues?.get(1) }.minByOrNull { it.length }
   }
 
   /** ERR_ZIP_PASSWORD for a password-protected zip, ERR_ZIP_UNSUPPORTED for a rare method. */
@@ -776,9 +793,13 @@ class RetrodexEngineModule : Module() {
       val parts = n.split('/').dropLast(1)
       (0..parts.size).map { i -> parts.take(i).joinToString("") { "$it/" } }
     }.toSet()
+    val archive = Regex("[^/]+\\.rgss(ad|2a|3a)", RegexOption.IGNORE_CASE)
     return prefixes.maxByOrNull { prefix ->
-      names.count { it.startsWith(prefix) && it.removePrefix(prefix).substringBefore('/').lowercase() in top } * 1000 -
-        prefix.length
+      val here = names.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+        .filter { it.substringBefore('/').lowercase() in top }
+      // The game's archive says where the game folder is, also when a folder of the
+      // patch beside it ("Italiano/Graphics") holds more pictures than "Graphics".
+      here.size * 1000 - prefix.length + if (here.any { archive.matches(it) }) names.size * 1000 else 0
     } ?: ""
   }
 
@@ -1006,7 +1027,8 @@ class RetrodexEngineModule : Module() {
     return listOf("romCrc", "romTitle", "source", "patchName", "patchSource")
       .filter { meta.optString(it).isNotEmpty() }.associateWith { meta.optString(it) } +
       listOf("renamed", "described").filter { meta.optBoolean(it) }.associateWith { "1" } +
-      (code?.let { mapOf("headerCode" to it) } ?: emptyMap())
+      (code?.let { mapOf("headerCode" to it) } ?: emptyMap()) +
+      (Cheats.of(game).on().takeIf { it > 0 }?.let { mapOf("cheatsOn" to "$it") } ?: emptyMap())
   }
 
   private fun gameInfo(game: File): Map<String, String?> {
@@ -1247,7 +1269,8 @@ class RetrodexEngineModule : Module() {
     if (classify(names) == "installer") {
       throw CodedException("ERR_PATCH_INSTALLER", "The patch is a Windows installer", null)
     }
-    val prefix = patchRoot(names, game)
+    val own = ownPatchFolder(names)
+    val prefix = own ?: patchRoot(names, game)
     val cache = mutableMapOf<File, Map<String, String>>()
     var written = 0
     for (charset in charsetsFor(uri)) {
@@ -1264,6 +1287,8 @@ class RetrodexEngineModule : Module() {
             if (entry.isDirectory || !entryName.startsWith(prefix)) continue
             val relative = entryName.removePrefix(prefix)
             if (relative.isEmpty()) continue
+            // Not the installer and its papers.
+            if (own != null && !relative.startsWith("patch/", ignoreCase = true)) continue
             val out = resolveCaseInsensitive(game, relative, cache).canonicalFile
             if (!out.path.startsWith(game.path + File.separator)) {
               throw IOException("Invalid path in archive: $entryName")
@@ -1684,6 +1709,18 @@ class RetrodexEngineModule : Module() {
       }
     }
 
+    // The player's cheats for a GBA or DS game (src/lib/cheats/core.ts): "" without any.
+    AsyncFunction("readCheats") { gamePath: String -> Cheats.read(File(gamePath)) }
+
+    // With [copyFirst] the saves of now become a safety copy before the first
+    // cheat goes on: without it nothing changes.
+    AsyncFunction("writeCheats") { gamePath: String, text: String, copyFirst: Boolean ->
+      val game = File(gamePath)
+      if (!isHandheldGame(game)) throw IllegalArgumentException("Not a ROM: $gamePath")
+      if (copyFirst) cloudSaves(game).snapshot()
+      Cheats.write(game, text)
+    }
+
     // Keeps the name found by titles.ts, never over the player's, and the
     // language of games added by older versions.
     AsyncFunction("describeRom") { gamePath: String, crc: String, title: String ->
@@ -1966,6 +2003,11 @@ class RetrodexEngineModule : Module() {
 
     // Settings, "Games screen": RPG and GBA games with the phone upright. Said before each launchGame.
     Function("setUpright") { on: Boolean -> upright = on && canStand() }
+
+    // The picture filter of GBA and DS games, also in a game's menu.
+    Function("listFilters") { PictureFilter.entries.map { it.id } }
+    Function("getFilter") { PictureFilter.chosen(context).id }
+    Function("setFilter") { name: String -> PictureFilter.choose(context, PictureFilter.named(name)) }
 
     // Where the Settings offer it.
     Function("canPlayUpright") { canStand() }

@@ -6,7 +6,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
-  cpSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -19,7 +18,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { copyFile, open, rename } from 'node:fs/promises';
+import { copyFile, cp, open, rename } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -36,6 +35,7 @@ import {
   guessAuthor,
   guessLanguage,
   innerArchives,
+  ownPatchFolder,
   patchRoot,
   SevenZip,
 } from './archives';
@@ -63,8 +63,9 @@ import {
 } from './handheld';
 import { adoptNames, gameIni } from './names';
 import { findCartridge, findRpg, placeOf, type Root } from './outside';
-import { isSaveName, Saves, sha256 } from './saves';
+import { isSaveName, Saves, sha256, writeWhole } from './saves';
 import { hasVoidArchive, openVoidArchive } from './void-archive';
+import { parseCheats } from '../../src/lib/cheats/core';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
 
 export type Paths = {
@@ -129,6 +130,10 @@ function withoutSettings(file: string): void {
   }
 }
 
+/** The names in modules/retrodex-engine/ios/RetrodexFilter.h. */
+const FILTERS = ['none', 'smooth', 'lcd', 'crt'];
+/** The player's cheats, in the game's folder: engine/handheld reads it too. */
+const CHEATS_FILE = 'cheats.txt';
 const ART = ['custom', 'hero', 'grid'] as const;
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
@@ -233,7 +238,7 @@ export class Engine {
           gridCredit: art.gridCredit,
           patchLanguage: meta.patchLanguage as string | undefined,
           patchAuthor: meta.patchAuthor as string | undefined,
-          ...(system && this.romFacts(path, system, meta)),
+          ...(system && { ...this.romFacts(path, system, meta), cheatsOn: this.cheatsOn(path) }),
         };
         return {
           folder,
@@ -305,6 +310,29 @@ export class Engine {
   async renameGame(path: string, title: string): Promise<void> {
     const clean = title.trim().slice(0, 80);
     this.writeMeta(this.game(path), clean ? { title: clean, renamed: true } : { title: undefined, renamed: undefined });
+  }
+
+  /** The player's cheats for a GBA or DS game (src/lib/cheats/core.ts): "" without any. */
+  async readCheats(path: string): Promise<string> {
+    const file = join(this.game(path), CHEATS_FILE);
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+
+  /** With [copyFirst] the saves of now become a safety copy before the first cheat goes on: without it nothing changes. */
+  async writeCheats(path: string, text: string, copyFirst: boolean): Promise<void> {
+    const game = this.game(path);
+    if (!this.system(game)) throw new Error('Not a ROM: ' + path);
+    if (copyFirst) this.saves(game).snapshot();
+    writeWhole(join(game, CHEATS_FILE), Buffer.from(text));
+  }
+
+  private cheatsOn(game: string): string | undefined {
+    try {
+      const on = parseCheats(readFileSync(join(game, CHEATS_FILE), 'utf8')).cheats.filter((c) => c.on).length;
+      return on ? String(on) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async setPatchInfo(path: string, patchName: string, language: string | null, author: string | null): Promise<void> {
@@ -616,8 +644,13 @@ export class Engine {
           throw e;
         }
       } else {
-        const root = join(work, ...patchRoot(names, game).split('/'));
-        const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+        const own = ownPatchFolder(names);
+        const root = join(work, ...(own ?? patchRoot(names, game)).split('/'));
+        // Of a translation with its installer, not the installer and its papers.
+        const wanted = (path: string) => own === null || /^patch[\\/]/i.test(relative(root, path));
+        const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter(
+          (f) => f.isFile() && wanted(join(f.parentPath, f.name))
+        );
         const now = new Date();
         for (const f of files) {
           const from = join(f.parentPath, f.name);
@@ -1020,7 +1053,7 @@ export class Engine {
     }
     const system = this.system(game);
     if (system) {
-      const own = join(this.paths.data, 'handheld');
+      const own = this.handheldData();
       mkdirSync(own, { recursive: true });
       const title = String(this.meta(game).title || basename(game));
       const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '' };
@@ -1033,6 +1066,7 @@ export class Engine {
       return;
     }
     const { exe, ruby } = this.program();
+    mkdirSync(this.handheldData(), { recursive: true }); // for the filter chosen in the game
     const { width, height } = this.host.screen();
     const preload = join(this.paths.data, 'retrodex-preload.rb');
     writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${this.preload}`);
@@ -1060,6 +1094,8 @@ export class Engine {
           RETRODEX_SAVE_DIR: saves,
           RETRODEX_PRELOAD: preload,
           RETRODEX_RUBYLIB: ruby,
+          RETRODEX_FILTER: this.getFilter(),
+          RETRODEX_FILTER_FILE: this.filterFile(),
         },
       },
       {
@@ -1122,6 +1158,35 @@ export class Engine {
     };
     this.running = { path: game };
     start(program, keep, end);
+  }
+
+  // ---------- the picture filter ----------
+
+  /** Where engine/handheld keeps its settings, the filter among them: its menu changes it too. */
+  private handheldData(): string {
+    return join(this.paths.data, 'handheld');
+  }
+
+  /** One for all games: the RPG ones read and write it too (retrodex-filter in the preload). */
+  private filterFile = () => join(this.handheldData(), 'filter.txt');
+
+  listFilters(): string[] {
+    return FILTERS;
+  }
+
+  getFilter(): string {
+    try {
+      const name = readFileSync(this.filterFile(), 'utf8').trim();
+      return FILTERS.includes(name) ? name : 'none';
+    } catch {
+      return 'none'; // never chosen
+    }
+  }
+
+  setFilter(name: string): void {
+    if (!FILTERS.includes(name)) return;
+    mkdirSync(this.handheldData(), { recursive: true });
+    writeFileSync(this.filterFile(), name);
   }
 
   /** "Players online": here the app's page stays open during a game and does the counting. */
@@ -1258,7 +1323,8 @@ async function move(from: string, to: string): Promise<void> {
       await new Promise((r) => setTimeout(r, 250));
     }
   }
-  cpSync(from, to, { recursive: true, preserveTimestamps: true });
+  // Not cpSync: the window would stop answering for minutes with a big game.
+  await cp(from, to, { recursive: true, preserveTimestamps: true });
 }
 
 /** The plugin updater of some games would download files over the patched ones. */

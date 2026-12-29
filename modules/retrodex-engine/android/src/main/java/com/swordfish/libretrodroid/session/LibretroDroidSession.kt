@@ -13,6 +13,7 @@ import com.swordfish.libretrodroid.KtUtils.runOnUIThread
 import com.swordfish.libretrodroid.LibretroDroid
 import com.swordfish.libretrodroid.RumbleEvent
 import com.swordfish.libretrodroid.Variable
+import com.swordfish.libretrodroid.ShaderConfig
 import com.swordfish.libretrodroid.toNativeShader
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -47,6 +48,14 @@ object LibretroDroidSession {
 
     var frameSpeed: Int by Delegates.observable(1) { _, _, value ->
         send { LibretroDroid.setFrameSpeed(value) }
+    }
+
+    /** Retrodex: the picture filter. Seen at once, also while the game is stopped. */
+    fun setShader(shader: ShaderConfig) {
+        send {
+            LibretroDroid.setShaderConfig(shader.toNativeShader())
+            activeRenderer?.showNow()
+        }
     }
 
     var viewport: RectF by Delegates.observable(RectF(0f, 0f, 1f, 1f)) { _, _, value ->
@@ -148,6 +157,14 @@ object LibretroDroidSession {
 
     suspend fun setCheat(index: Int, enabled: Boolean, code: String) {
         execute { LibretroDroid.setCheat(index, enabled, code) }
+    }
+
+    /** Takes away the cheats of before, and gives these. */
+    suspend fun setCheats(codes: List<String>) {
+        execute {
+            LibretroDroid.resetCheat()
+            codes.forEachIndexed { index, code -> LibretroDroid.setCheat(index, true, code) }
+        }
     }
 
     suspend fun reset() {

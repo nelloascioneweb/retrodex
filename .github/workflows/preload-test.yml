@@ -34,9 +34,14 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_speed_log_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_shape_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_filter_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_far_sprites_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_quiet_events_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_file_char_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_win32_kept_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_map_layer_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_darkness_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_perspective_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_stalls_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_offline_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_steady_waiter_test.rb
@@ -45,6 +50,8 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_bush_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_battle_pictures_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_outline_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_circle_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_saved_language_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_badge_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_typing_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_whole_save_test.rb

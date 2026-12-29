@@ -99,7 +99,7 @@ export const STRINGS = {
   win: ['Windows', 'Windows', 'Windows', 'Windows'],
   winT: ['Windows a 64 bit. Un solo file, nessuna domanda.', '64-bit Windows. One file, no questions asked.', 'Windows de 64 bits. Un solo archivo, sin preguntas.', 'Windows 64 bits. Un seul fichier, aucune question.'],
   mac: ['Mac', 'Mac', 'Mac', 'Mac'],
-  macT: ['Da macOS 12, con chip Apple o Intel.', 'macOS 12 or later, Apple chip or Intel.', 'Desde macOS 12, con chip Apple o Intel.', 'À partir de macOS 12, puce Apple ou Intel.'],
+  macT: ['Da macOS 13, con chip Apple o Intel.', 'macOS 13 or later, Apple chip or Intel.', 'Desde macOS 13, con chip Apple o Intel.', 'À partir de macOS 13, puce Apple ou Intel.'],
   btnPlay: ['Apri Google Play', 'Open Google Play', 'Abrir Google Play', 'Ouvrir Google Play'],
   btnApk: ['Scarica APK', 'Download APK', 'Descargar APK', 'Télécharger l’APK'],
   btnIos: ['Apri App Store', 'Open App Store', 'Abrir App Store', 'Ouvrir l’App Store'],
@@ -180,6 +180,7 @@ export const STRINGS = {
   cred2: ['Traduzioni, video e divulgazione', 'Translations, videos and outreach', 'Traducciones, vídeos y divulgación', 'Traductions, vidéos et diffusion'],
   cred3: ['Motore di gioco', 'Game engine', 'Motor de juego', 'Moteur de jeu'],
   cred4: ['Giochi GBA e DS', 'GBA and DS games', 'Juegos de GBA y DS', 'Jeux GBA et DS'],
+  credFilters: ['Filtri grafici', 'Picture filters', 'Filtros gráficos', 'Filtres graphiques'],
   cred5: ['Musica MIDI', 'MIDI music', 'Música MIDI', 'Musique MIDI'],
   cred6: ['Copertine', 'Covers', 'Portadas', 'Jaquettes'],
   cred7: ['Codice scritto insieme a', 'Code written together with', 'Código escrito junto con', 'Code écrit avec'],
@@ -259,6 +260,11 @@ export const CREATURE_HINT = {
 };
 
 export const NEWS = [
+  { v: '0.2.24', d: '2026-12-28', items: [
+    ['Giochi GBA e DS: due tasti per salvare e ricaricare lo stato al volo, con gli ultimi 3 sempre disponibili (F5 e F8 sul computer)', 'Il menu dei giochi GBA e DS ha un tasto sullo schermo, e «Riavvia il gioco» torna al titolo senza toccare i salvataggi', 'Corretti i giochi RPG in verticale che a volte si aprivano tagliati', 'Uranium in italiano parte e nomina i tasti del telefono; corretti Sevii Islands e Insurgence'],
+    ['GBA and DS games: two buttons to save and reload the state on the fly, with the last 3 always at hand (F5 and F8 on a computer)', 'The menu of GBA and DS games has a button on the screen, and “Restart the game” goes back to the title and leaves your saves alone', 'Fixed upright RPG games that sometimes opened cut off', 'Uranium in Italian starts and names the phone’s buttons; fixes for Sevii Islands and Insurgence'],
+    ['Juegos de GBA y DS: dos botones para guardar y cargar el estado al instante, con los 3 últimos siempre a mano (F5 y F8 en el ordenador)', 'El menú de los juegos de GBA y DS tiene un botón en la pantalla, y «Reiniciar el juego» vuelve al título sin tocar tus partidas', 'Corregidos los juegos RPG en vertical que a veces se abrían cortados', 'Uranium en italiano arranca y nombra los botones del teléfono; corregidos Sevii Islands e Insurgence'],
+    ['Jeux GBA et DS : deux boutons pour sauvegarder et charger l’état à la volée, avec les 3 derniers toujours disponibles (F5 et F8 sur ordinateur)', 'Le menu des jeux GBA et DS a un bouton à l’écran, et « Redémarrer le jeu » revient au titre sans toucher aux sauvegardes', 'Correction des jeux RPG en vertical qui s’ouvraient parfois coupés', 'Uranium en italien démarre et nomme les boutons du téléphone ; corrections pour Sevii Islands et Insurgence']] },
   { v: '0.2.23', d: '2026-12-27', items: [
     ['Il tasto 1x, 2x, 3x ora c’è anche nei giochi RPG Maker che hanno già una loro velocità', 'Tasti e schermo si spostano dalle Impostazioni, senza avviare un gioco', 'Corretti i giochi che si chiudevano senza internet, come GS Vitro', 'Retrodex conta in forma anonima quanto sono fluidi i giochi, per correggere quelli lenti: si spegne nelle Impostazioni'],
     ['The 1x, 2x, 3x button is now also in RPG Maker games with a speed option of their own', 'Move buttons and screen from Settings, without starting a game', 'Fixed games that closed when there was no internet, such as GS Vitro', 'Retrodex counts anonymously how smoothly games run, so slow ones can be fixed: you can turn it off in Settings'],

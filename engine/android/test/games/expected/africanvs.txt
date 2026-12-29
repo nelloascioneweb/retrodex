@@ -27,6 +27,8 @@
 = fix: Africanvs: R changes who follows: changed
 = fix: Africanvs: X/START close the menu: changed
 = fix: Africanvs: one picture of the turbo: changed
+= fix: Africanvs: saved map with the tileset of today: changed
+= fix: Africanvs: achievement notice in the language played: changed
 = fix: Africanvs: errors of pantalla de titulo luka: changed
 = fix: Africanvs: errors of Random pokes: changed
 = fix: Africanvs: errors of Ruby Utilities: changed
@@ -48,9 +50,13 @@
 = fix: PokeBattle_Move: damage with a defense of 0
 = fix: PokeBattle_AI: damage with a defense of 0
 = fix: PField_Field: dark of the caves ready to be painted only when it changes
+= fix: PScreen_Load: a saved language the game does not have is left out
 = fix: PScreen_Load: game fonts come from its Fonts folder
 = fix: PMinigame_VoltorbFlip: Voltorb Flip notes on X/START
+= fix: PSystem_System: a saved language the game does not have is left out
+= fix: Compiler: a saved language the game does not have is left out
 = fix: Luka Scripting Utilities: battle shadows drawn only when they change
+= fix: Luka Scripting Utilities: circles drawn in one go
 = fix: MKXP_Compatibility: map ground ready to be drawn a row at a time
 = fix: BES-T_AnimatedSprites: battle pictures copied once for each step
 = fix: pantalla de titulo luka: battle pictures copied once for each step
@@ -72,9 +78,14 @@
 = text: Press A to do scroll: used
 = text: PULSA A(?=\s+PARA VOLVER): used
 = text: PRESS A(?=\s+TO RETURN): used
+= text: premi il tasto CTRL(?=\s): finds nothing
+= text: Premi il tasto C per fermare: finds nothing
+= text: Premi A per scorrere la descrizione: finds nothing
+= text: PREMI A(?=\s+PER (?:RI)?TORNARE): finds nothing
+= text: (?<=Presione |Press |Premi )ESC(?= (?:para cancelar|to cance: used
 = step: texts: 0 in the maps still name a key of a PC
-= step: texts: 25 in the files still name a key of a PC
-= step: texts: 1 in the scripts still name a key of a PC
+= step: texts: 22 in the files still name a key of a PC
+= step: texts: 0 in the scripts still name a key of a PC
 = step: reopen: the save goes on from where it was
 = step: play wild_RATTATA: done
 = step: play wild_GYARADOS: done

@@ -7,6 +7,7 @@
  *   play    battles, menus, shop, PC, names, egg, evolution
  * What it did is compared with expected/<game>.txt. The log is public: no
  * picture, no file and no words of the game go in it (lines.mjs).
+ * With FILTERS=1 the picture filters are on, one after the other (filters.rb).
  *   node engine/android/test/games/run.mjs app.apk <slug> <source folder>
  */
 import { execFileSync } from 'node:child_process';
@@ -63,6 +64,13 @@ async function pick(name, boxes) {
   console.log(`file ${boxes} chosen`);
 }
 
+/** The filter as if chosen in the Settings (PictureFilter.kt reads this file). */
+const filters = process.env.FILTERS ? ['smooth', 'lcd', 'crt', 'sharp'] : [];
+function choose(name) {
+  const owner = sh(`stat -c %U ${FILES}`).trim();
+  sh(`echo ${name} > ${FILES}/picture-filter; chown ${owner}:${owner} ${FILES}/picture-filter; restorecon ${FILES}/picture-filter`);
+}
+
 /** What the screen looks like, without keeping it: colours in a grid of points. */
 function look() {
   const raw = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 1 << 27 });
@@ -79,18 +87,23 @@ function look() {
 
 /** A GBA or DS game: it draws, answers to the buttons, and goes on from where it was left. */
 async function handheld(folder, info) {
-  const key = async (k) => { sh(`input keyevent KEYCODE_BUTTON_${k}`); await wait(700); };
+  // Held for a moment, as a finger does: "input keyevent" presses and releases
+  // at once, and a slow machine draws no frame between the two, so the game
+  // never sees the button. The command wants two keys: MUTE is not the game's.
+  const hold = (k) => sh(`input keycombination -t 200 KEYCODE_MUTE KEYCODE_${k}`);
+  const key = async (k) => { hold(`BUTTON_${k}`); await wait(500); };
   const emu = () => sh(`pidof ${APP}:emu || true`).trim();
   const open = () => sh(`am start -n ${APP}/io.github.nelloascioneweb.retrodex.engine.HandheldActivity --es gamePath '${folder}' --es rom '${folder}/${info.rom}' --es system ${info.system} --es title Test${info.system === 'nds' ? " --es variables 'melonds_jit_enable=disabled'" : ''}`);
   const resume = () => sh(`find ${FILES}/saves -name resume.state -size +0 2>/dev/null || true`).trim();
   for (const part of ['start', 'reopen']) {
     console.log(`--- ${part}`);
+    if (filters.length) choose(part === 'start' ? 'smooth' : 'crt');
     sh('logcat -c -b all');
     open();
     const looks = [];
     for (let i = 0; i < 24; i++) {
-      await key(part === 'start' ? (i % 4 === 3 ? 'START' : 'A') : ['A', 'B', 'START', 'A'][i % 4]);
-      if (part === 'reopen') sh(`input keyevent KEYCODE_DPAD_${['DOWN', 'RIGHT', 'UP', 'LEFT'][i % 4]}`);
+      await key(part === 'start' ? (i % 4 === 3 ? 'START' : 'A') : ['A', 'B', 'START', 'R1'][i % 4]);
+      if (part === 'reopen') hold(`DPAD_${['DOWN', 'RIGHT', 'UP', 'LEFT'][i % 4]}`);
       await wait(1800);
       looks.push(look());
     }
@@ -167,6 +180,7 @@ function preload(part) {
     if (part === 'play') all.push(read('y_play.rb'));
     all.push(...game.own.map(read), mine('round.rb'));
   }
+  if (filters.length) all.push(mine('filters.rb'));
   return all.join('\n');
 }
 
@@ -196,7 +210,10 @@ async function run(part, folder, minutes) {
   adb('push', 'cfg.rb', `${QA}/cfg.rb`);
   const owner = sh(`stat -c %U ${FILES}`).trim();
   sh(`chown -R ${owner}:${owner} ${QA} ${FILES}/retrodex; restorecon -R ${QA} ${FILES}/retrodex; logcat -c -b all`);
+  if (filters.length) choose('smooth');
+  sh(`rm -f ${QA}/filter.txt`);
   sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath '${folder}'`);
+  const drawn = {};
   let raw = '';
   let last = '';
   let moved = Date.now();
@@ -208,6 +225,13 @@ async function run(part, folder, minutes) {
   while (!end) {
     await wait(4000);
     raw = sh(`cat ${QA}/round.txt 2>/dev/null || true`);
+    if (filters.length) {
+      // What reaches the screen: the scripts only see the picture before the filter.
+      const now = () => sh(`cat ${QA}/filter.txt 2>/dev/null || true`).trim();
+      const name = now();
+      const colors = new Set(look()).size;
+      if (name && name === now()) (drawn[name] ??= []).push(colors);
+    }
     // The app's own lines go on also while the game waits for something.
     const mark = raw.split('\n').filter((l) => !l.startsWith('fix\t')).length + sh(`cat ${QA}/${game.name}/*.txt 2>/dev/null | wc -c`);
     if (mark !== last) moved = Date.now();
@@ -235,6 +259,13 @@ async function run(part, folder, minutes) {
   if (end !== 'done') console.log(`written by the tools: ${growing}`);
   console.log(`${part}: ${end} after ${Math.round((Date.now() - started) / 1000)} s, last ${at}`);
   rows.push(...raw.split('\n'));
+  if (filters.length) {
+    console.log(`${part}: colours on the screen with each filter: ${Object.entries(drawn).map(([n, c]) => `${n} ${Math.max(...c)} (${c.filter((x) => x < 4).length} of ${c.length} empty)`).join(', ')}`);
+    const refused = sh(`grep -ah 'filter not possible' ${FILES}/.engine-stderr 2>/dev/null || true`).trim() || adb('logcat', '-d').split('\n').filter((l) => l.includes('filter not possible')).join('\n');
+    if (refused) problem(`${part}: the engine refuses a filter`), console.log(refused.slice(0, 2000));
+    // A quick part ends before every filter had its turn; a loading screen may be black.
+    for (const [n, c] of Object.entries(drawn)) if (c.length > 6 && !c.some((x) => x > 3)) problem(`${part}: nothing seen with the filter ${n}`);
+  }
   if (end !== 'done') {
     problem(`${part}: ${end}${part === 'start' ? '' : ` at ${at}`}`);
     why();

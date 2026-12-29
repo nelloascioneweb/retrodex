@@ -16,6 +16,10 @@ on:
         description: "Games to try (slugs separated by spaces, empty = all)"
         required: false
         default: ""
+      filters:
+        description: "With the picture filters on, changing as the game goes"
+        type: boolean
+        default: false
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -32,7 +36,7 @@ env:
   GAMES_REPO: nelloascioneweb/retrodex-test-files
 
 concurrency:
-  group: android-games-${{ github.ref }}
+  group: android-games-${{ github.ref }}${{ inputs.filters && '-filters' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -163,6 +167,8 @@ jobs:
       # No name server: the emulator only reaches this machine, so the round
       # never counts as a player nor sends error reports.
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          FILTERS: ${{ inputs.filters && '1' || '' }}
         with:
           api-level: 34
           target: google_apis

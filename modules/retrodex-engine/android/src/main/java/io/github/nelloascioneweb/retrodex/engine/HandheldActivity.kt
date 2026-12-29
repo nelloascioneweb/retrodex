@@ -27,8 +27,11 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -43,7 +46,6 @@ import com.mkxpz.gamepad.SampleGame
 import com.mkxpz.gamepad.DsScreens
 import com.mkxpz.gamepad.PadLayout
 import com.mkxpz.gamepad.PadStore
-import com.swordfish.libretrodroid.ShaderConfig
 import com.swordfish.libretrodroid.Variable
 import com.swordfish.libretrodroid.ViewportAlignment
 import com.swordfish.libretrodroid.session.LibretroDroidSession
@@ -58,6 +60,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -116,8 +120,24 @@ class HandheldActivity : Activity() {
   private val saveRoom get() = File(filesDir, "save-room")
   private val sramFile get() = File(saveDir, SRAM_FILE)
   /** Slot 1 keeps the name of the single quick save of 0.2.15, so it is not lost. */
-  private fun stateFile(slot: Int) = File(saveDir, if (slot == 1) "quick.state" else "state-$slot.state")
-  private fun thumbFile(slot: Int) = File(saveDir, "state-$slot.png")
+  private fun stateFile(slot: Int) = File(saveDir, when (slot) {
+    1 -> "quick.state"
+    in QUICKS -> "rapid-${1 - slot}.state"
+    else -> "state-$slot.state"
+  })
+  private fun thumbFile(slot: Int) = File(saveDir, if (slot in QUICKS) "rapid-${1 - slot}.png" else "state-$slot.png")
+  private fun slotName(slot: Int) = when (slot) {
+    QUICK -> getString(R.string.emu_slot_quick)
+    in QUICKS -> getString(R.string.emu_slot_quick_before, -slot)
+    else -> getString(R.string.emu_slot_name, slot)
+  }
+  /** The moment before the last state was loaded, to go back to after a wrong touch. Only of this run of the game. */
+  private val beforeLoadFile get() = File(saveDir, "before-load.state")
+  private var canUndoLoad = false
+  /** A state is being written or read: a second touch of the quick buttons waits for the next one. */
+  private var stateBusy = false
+  private val quickKeys get() = getSharedPreferences("handheld", MODE_PRIVATE).getBoolean("quick-keys", true)
+  private var filter = PictureFilter.NONE
   private val resumeFile get() = File(saveDir, RESUME_FILE)
   private var resumeChecked = false
 
@@ -217,6 +237,8 @@ class HandheldActivity : Activity() {
       return
     }
     saveDir = if (setup) cacheDir else MainActivity.saveDirFor(this, gamePath).apply { mkdirs() }
+    // Of the run before: its way back is not offered any more.
+    if (!setup) beforeLoadFile.delete()
 
     upright = system != "nds" && intent.getBooleanExtra(EXTRA_UPRIGHT, false)
     requestedOrientation = when {
@@ -262,6 +284,8 @@ class HandheldActivity : Activity() {
       return
     }
 
+    filter = PictureFilter.chosen(this)
+    Log.i(TAG, "filter ${filter.id}")
     val core = if (system == "nds") "libmelondsds_libretro.so" else "libmgba_libretro.so"
     val config = SessionConfig(
       coreFilePath = File(applicationInfo.nativeLibraryDir, core).absolutePath,
@@ -269,7 +293,7 @@ class HandheldActivity : Activity() {
       systemDirectory = File(filesDir, "emu/system").apply { mkdirs() }.absolutePath,
       savesDirectory = saveDir.absolutePath,
       variables = coreVariables() + trialVariables(),
-      shader = ShaderConfig.Default,
+      shader = filter.shader(system),
       viewportAlignment = if (system == "nds") ViewportAlignment.TOP else ViewportAlignment.CENTER,
       rumbleEventsEnabled = false,
       preferLowLatencyAudio = true,
@@ -548,7 +572,20 @@ class HandheldActivity : Activity() {
         button("R", KeyEvent.KEYCODE_BUTTON_R1, right(14f, 96f), 12 * s, 96 * s, 30 * s, square = true)
         button("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT, 18 * s, 50 * s, 90 * s, 26 * s, square = true)
         button("START", KeyEvent.KEYCODE_BUTTON_START, right(18f, 90f), 50 * s, 90 * s, 26 * s, square = true)
-        swapButton(5 * s, top + fh / 3f - 36 * s, column - 10 * s, 30 * s)
+        val row = top + fh / 3f - 36 * s
+        if (column >= DS_QUICK_COLUMN * s) {
+          // The quick state beside L and R, as far from them as the picture allows.
+          val x = (minOf(column, w - frame) - 41 * s).coerceIn(114 * s, 120 * s)
+          swapButton(5 * s, row, column - 10 * s, 30 * s)
+          menuButton(w - 90 * s, 92 * s, s)
+          quickButtons(x, w - x - 40 * s, 12 * s, 40 * s, 30 * s)
+        } else {
+          // Shorter screens (16:9, tablets) have the picture there: at the two
+          // edges, in the row of the swap button, which starts after the first.
+          swapButton(60 * s, row, maxOf(40 * s, column - 65 * s), 30 * s)
+          menuButton(w - 90 * s, row, s)
+          quickButtons(14 * s, w - 54 * s, row, 40 * s, 30 * s)
+        }
         val padTop = minOf(top + fh * 2f / 3f + 11 * s, h - 110 * s)
         dpad(22 * s, padTop, 102 * s)
         // Compact diamond (40) so it fits in the band at the right of the
@@ -565,6 +602,22 @@ class HandheldActivity : Activity() {
       Mode.GBA -> speedButton(w - 92 * h / 380f, 60 * h / 380f, h / 380f, 60f)
       Mode.GBA_PORTRAIT, Mode.DS_PORTRAIT -> speedButton(162 * w / 380f, h - 140 * w / 380f, w / 380f, 56f)
       Mode.DS_LANDSCAPE -> speedButton(w - 105 * h / 380f, 136 * h / 380f, h / 380f, 60f)
+    }
+    // The menu where the iPhone has it (the Back gesture opens it too), and the two
+    // of the quick state at the outer edges, far from the buttons pressed without looking.
+    when (mode) {
+      Mode.GBA -> {
+        val s = h / 380f
+        menuButton(w / 2 - 15 * s, 4 * s, s)
+        quickButtons(14 * s, w - 58 * s, 104 * s, 44 * s, 40 * s)
+      }
+      Mode.GBA_PORTRAIT, Mode.DS_PORTRAIT -> {
+        val s = w / 380f
+        val y = h - (780f - DS_BUTTONS_TOP) * s
+        menuButton(w / 2 - 15 * s, y, s)
+        quickButtons(106 * s, w - 146 * s, y, 40 * s, 30 * s)
+      }
+      Mode.DS_LANDSCAPE -> {} // above, with the swap button
     }
     putButtons(w, h, if (mode == Mode.DS_PORTRAIT || mode == Mode.GBA_PORTRAIT) w / 380f else h / 380f)
   }
@@ -583,16 +636,17 @@ class HandheldActivity : Activity() {
   private fun putButtons(w: Float, h: Float, unit: Float) {
     val home = PadLayout(w.toDouble(), h.toDouble(), unit.toDouble())
     for (b in placed) {
-      home.add(b.id, b.x.toDouble(), b.y.toDouble(), b.width.toDouble(), b.height.toDouble(), b.id.length == 1 && b.id in "ABXY")
+      home.add(b.id, b.x.toDouble(), b.y.toDouble(), b.width.toDouble(), b.height.toDouble(), b.id == PadLayout.MENU || (b.id.length == 1 && b.id in "ABXY"))
     }
     padHome = home
     val saved = padStore.load(padKind())
     home.load(saved)
     // Where the player had moved another button before there was this one: the
     // menu has the speed too, and "Button layout" shows both to part them.
-    val hidden = saved.isNotEmpty() && home.clashes().any { PadLayout.SPEED in it.split('|') }
+    // The same for the menu button and the two of the quick state, newer still.
+    val over = if (saved.isEmpty()) emptySet<String>() else home.clashes().flatMap { it.split('|') }.toSet()
     for (b in placed) {
-      if (hidden && b.id == PadLayout.SPEED) continue
+      if (b.id in ADDED && b.id in over) continue
       val k = home.key(b.id)
       if (saved.isEmpty()) {
         put(b.view, b.x, b.y, b.width, b.height)
@@ -696,6 +750,29 @@ class HandheldActivity : Activity() {
     placed.add(Placed(PadLayout.SPEED, b, x, y, width * s, 26 * s))
   }
 
+  private fun menuButton(x: Float, y: Float, s: Float) {
+    val b = GamepadButton(this)
+    b.setBackgroundResource(R.drawable.gamepad_button_circle)
+    b.setForegroundResource(R.drawable.gamepad_menu)
+    b.contentDescription = getString(R.string.emu_menu)
+    b.setOnKeyUpListener { openMenu() }
+    placed.add(Placed(PadLayout.MENU, b, x, y, 30 * s, 30 * s))
+  }
+
+  /** Save at the left and load at the right, unless the player turned them off in the menu. */
+  private fun quickButtons(saveX: Float, loadX: Float, y: Float, width: Float, height: Float) {
+    if (!quickKeys) return
+    for ((id, x) in listOf(PadLayout.SAVE to saveX, PadLayout.LOAD to loadX)) {
+      val save = id == PadLayout.SAVE
+      val b = GamepadButton(this)
+      b.setBackgroundResource(R.drawable.gamepad_button_square)
+      b.setForegroundResource(if (save) R.drawable.gamepad_quick_save else R.drawable.gamepad_quick_load)
+      b.contentDescription = getString(if (save) R.string.emu_quick_save else R.string.emu_quick_load)
+      b.setOnKeyUpListener { if (save) saveState(QUICK) else loadState(QUICK) }
+      placed.add(Placed(id, b, x, y, width, height))
+    }
+  }
+
   private fun swapScreens() {
     val at = screens ?: return
     at.flip()
@@ -782,10 +859,15 @@ class HandheldActivity : Activity() {
       getString(R.string.emu_continue) to { },
       getString(R.string.emu_save_state) to { showSlots(saving = true) },
       getString(R.string.emu_load_state) to {
-        if ((1..SLOTS).any { stateFile(it).isFile }) showSlots(saving = false) else toast(getString(R.string.emu_no_state))
+        if (LOADABLE.any { stateFile(it).isFile }) showSlots(saving = false) else toast(getString(R.string.emu_no_state))
       },
     )
+    if (canUndoLoad && beforeLoadFile.isFile) items.add(getString(R.string.emu_undo_load) to { undoLoad() })
     items.add(getString(R.string.emu_speed, speed) to { pickSpeed() })
+    items.add(cheatsTitle(Cheats.of(gameDir)) to { showCheats() })
+    items.add(
+      (if (filter == PictureFilter.NONE) getString(R.string.emu_filter) else getString(R.string.emu_filter_on, getString(filter.title))) to { pickFilter() }
+    )
     if (mode == Mode.DS_LANDSCAPE) items.add(getString(R.string.emu_swap_screens) to { swapScreens() })
     if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
       val ds = placesScreens
@@ -793,6 +875,10 @@ class HandheldActivity : Activity() {
       if (padStore.isChanged(padKind()) || (ds && padStore.isChanged(PadStore.screens(padKind())))) {
         items.add(getString(if (ds) R.string.pad_screens_restore_menu else R.string.pad_restore_menu) to { askRestoreButtons() })
       }
+      items.add(getString(if (quickKeys) R.string.emu_quick_keys_on else R.string.emu_quick_keys_off) to {
+        getSharedPreferences("handheld", MODE_PRIVATE).edit().putBoolean("quick-keys", !quickKeys).apply()
+        relayout()
+      })
     }
     items.add(getString(R.string.emu_restart) to { confirmRestart() })
     items.add(getString(R.string.report_problem) to { reportProblem() })
@@ -815,6 +901,124 @@ class HandheldActivity : Activity() {
         }
         .setNegativeButton(R.string.emu_cancel, null),
     )
+  }
+
+  /**
+   * The picture filter, each with a few words on what it does. A touch shows it
+   * at once on the game behind, which stays bright, and the list stays open to
+   * try another.
+   */
+  private fun pickFilter() {
+    val d = PictureFilter.dialog(this, filter, ::changeFilter)
+    show(d)
+    PictureFilter.aside(d, root.width, root.height)
+  }
+
+  private fun changeFilter(to: PictureFilter) {
+    if (to == filter) return
+    filter = to
+    PictureFilter.choose(this, to)
+    LibretroDroidSession.setShader(to.shader(system))
+    Log.i(TAG, "filter ${to.id}")
+  }
+
+  // ---------------------------------------------------------------- cheats
+
+  private val gameDir get() = File(intent.getStringExtra(EXTRA_GAME_PATH)!!)
+
+  private fun cheatsTitle(cheats: Cheats) =
+    if (cheats.on() > 0) getString(R.string.emu_cheats, cheats.on()) else getString(R.string.emu_cheats_title)
+
+  /** The player's cheats, to turn on and off: they are written in the Library. */
+  private fun showCheats() {
+    val cheats = Cheats.of(gameDir)
+    val dp = resources.displayMetrics.density
+    val rows = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+    }
+    lateinit var d: AlertDialog
+    cheats.list.forEachIndexed { index, cheat ->
+      rows.addView(Switch(this).apply {
+        text = cheat.name
+        isChecked = cheat.on
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        minHeight = (52 * dp).toInt()
+        setOnCheckedChangeListener { v, on ->
+          val now = Cheats.of(gameDir)
+          if (now.list.getOrNull(index)?.on != !on) return@setOnCheckedChangeListener
+          if (on && !now.accepted) {
+            d.dismiss()
+            warnCheats(index)
+          } else {
+            turnCheat(index, on, copyFirst = false) { ok ->
+              if (ok) d.setTitle(cheatsTitle(Cheats.of(gameDir))) else v.isChecked = !on
+            }
+          }
+        }
+      }, LinearLayout.LayoutParams(-1, -2))
+    }
+    rows.addView(TextView(this).apply {
+      setText(if (cheats.list.isEmpty()) R.string.emu_cheats_none else R.string.emu_cheats_note)
+      setTextColor(0xFFB9B0E0.toInt())
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setPadding(0, (12 * dp).toInt(), 0, (8 * dp).toInt())
+    })
+    d = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+      .setTitle(cheatsTitle(cheats))
+      .setView(ScrollView(this).apply { addView(rows) })
+      .setPositiveButton(R.string.emu_cheats_back, null)
+      .create()
+    show(d)
+  }
+
+  /** Once for each game: what a cheat can do, and a copy of the save as it is. */
+  private fun warnCheats(index: Int) {
+    show(
+      AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle(R.string.emu_cheats_warn_title)
+        .setMessage(R.string.emu_cheats_warn_body)
+        .setNegativeButton(R.string.emu_cancel) { _, _ -> showCheats() }
+        .setPositiveButton(R.string.emu_cheats_warn_go) { _, _ ->
+          turnCheat(index, true, copyFirst = true) { ok ->
+            if (ok) toast(getString(R.string.emu_cheats_on, Cheats.of(gameDir).on()))
+          }
+        },
+    )
+  }
+
+  /** One at a time: each starts from the list the one before left. */
+  private val cheatsLock = Mutex()
+
+  /** In the file first, then in the game. */
+  private fun turnCheat(index: Int, on: Boolean, copyFirst: Boolean, done: (Boolean) -> Unit) {
+    scope.launch {
+      val ok = try {
+        cheatsLock.withLock {
+          val sram = if (copyFirst) LibretroDroidSession.serializeSRAM() else ByteArray(0)
+          val now = withContext(Dispatchers.IO) {
+            if (copyFirst) {
+              if (sram.isNotEmpty() && !isWriting(sram)) writeIfChanged(sramFile, sram)
+              GameSaves.of(this@HandheldActivity, gameDir).snapshot()
+            }
+            val before = Cheats.of(gameDir)
+            if (before.list[index].on == on) before else before.turned(index).also { Cheats.write(gameDir, it.text()) }
+          }
+          applyCheats(now)
+        }
+        true
+      } catch (e: Throwable) {
+        Log.e(TAG, "Cheat not changed", e)
+        toast(getString(R.string.emu_cheats_error))
+        false
+      }
+      done(ok)
+    }
+  }
+
+  private suspend fun applyCheats(cheats: Cheats) {
+    LibretroDroidSession.setCheats(cheats.list.filter { it.on }.map { it.line() })
+    Log.i(TAG, "cheats on: ${cheats.on()}")
   }
 
   /**
@@ -849,7 +1053,11 @@ class HandheldActivity : Activity() {
       setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), 0)
     }
     lateinit var d: AlertDialog
-    for (slot in 1..SLOTS) {
+    // To load: also the quick state of the two buttons and the one before it, when there are.
+    val shown = if (saving) (1..SLOTS).toList() else QUICKS.filter { stateFile(it).isFile } + (1..SLOTS)
+    // More than fit: sideways they slide, the quick ones first; upright the list scrolls.
+    val many = shown.size > SLOTS
+    for (slot in shown) {
       val file = stateFile(slot)
       val full = file.isFile
       val enabled = saving || full
@@ -883,7 +1091,7 @@ class HandheldActivity : Activity() {
         if (landscape) setPadding(0, (6 * dp).toInt(), 0, 0) else setPadding((12 * dp).toInt(), 0, 0, 0)
       }
       texts.addView(TextView(this).apply {
-        text = getString(R.string.emu_slot_name, slot)
+        text = slotName(slot)
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -902,14 +1110,14 @@ class HandheldActivity : Activity() {
           else saveState(slot)
         }
       }
-      val lp = if (landscape) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
+      val lp = if (!landscape) LinearLayout.LayoutParams(-1, -2) else if (many) LinearLayout.LayoutParams(-2, -2) else LinearLayout.LayoutParams(0, -2, 1f)
       val gap = (6 * dp).toInt()
       lp.setMargins(gap, gap, gap, gap)
       row.addView(card, lp)
     }
     val builder = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
       .setTitle(getString(if (saving) R.string.emu_slot_save_title else R.string.emu_slot_load_title))
-      .setView(row)
+      .setView(if (!landscape) ScrollView(this).apply { addView(row) } else if (many) HorizontalScrollView(this).apply { addView(row) } else row)
       .setNegativeButton(R.string.emu_cancel) { _, _ -> showMainMenu() }
     d = builder.create()
     show(d)
@@ -933,6 +1141,8 @@ class HandheldActivity : Activity() {
   }
 
   private fun saveState(slot: Int) {
+    if (stateBusy || !started || leaving) return
+    stateBusy = true
     scope.launch {
       val ok = try {
         val data = LibretroDroidSession.serializeState()
@@ -943,12 +1153,21 @@ class HandheldActivity : Activity() {
           null
         }
         withContext(Dispatchers.IO) {
+          // The last quick states stay behind the new one: a touch at the wrong moment does not lose the good one.
+          if (slot == QUICK) {
+            for (older in QUICKS.reversed().dropLast(1)) {
+              val newer = older + 1
+              if (!stateFile(newer).isFile) continue
+              move(stateFile(newer), stateFile(older))
+              if (thumbFile(newer).isFile) move(thumbFile(newer), thumbFile(older)) else thumbFile(older).delete()
+            }
+          }
           CloudSaves.write(stateFile(slot), data)
           val png = thumbFile(slot)
           if (shot != null) {
             val tmp = File(png.path + ".part")
             tmp.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            if (!tmp.renameTo(png)) { png.delete(); tmp.renameTo(png) }
+            move(tmp, png)
           } else {
             png.delete()
           }
@@ -958,31 +1177,66 @@ class HandheldActivity : Activity() {
         Log.e(TAG, "Save state failed", e)
         false
       }
-      toast(if (ok) getString(R.string.emu_state_saved, slot) else getString(R.string.emu_state_error))
+      stateBusy = false
+      toast(when {
+        !ok -> getString(R.string.emu_state_error)
+        slot == QUICK -> getString(R.string.emu_quick_saved)
+        else -> getString(R.string.emu_state_saved, slot)
+      })
     }
   }
 
+  private fun move(from: File, to: File) {
+    if (!from.renameTo(to)) { to.delete(); from.renameTo(to) }
+  }
+
   private fun loadState(slot: Int) {
-    val file = stateFile(slot)
-    if (!file.isFile) {
-      toast(getString(R.string.emu_no_state))
+    if (!stateFile(slot).isFile) {
+      toast(getString(if (slot == QUICK) R.string.emu_quick_none else R.string.emu_no_state))
       return
     }
+    loadFrom(stateFile(slot), when (slot) {
+      in QUICKS -> getString(R.string.emu_quick_loaded)
+      else -> getString(R.string.emu_state_loaded, slot)
+    })
+  }
+
+  /** Back to the moment before the last state was loaded. */
+  private fun undoLoad() = loadFrom(beforeLoadFile, getString(R.string.emu_load_undone), undo = true)
+
+  private fun loadFrom(file: File, done: String, undo: Boolean = false) {
+    if (stateBusy || !started || leaving) return
+    stateBusy = true
     scope.launch {
       val ok = try {
         // An older state brings its own cartridge save with it: the one of now stays as a safety copy.
         val sram = LibretroDroidSession.serializeSRAM()
+        // And the moment of now stays too, for "Undo the last load".
+        val now = if (undo) null else LibretroDroidSession.serializeState()
         val data = withContext(Dispatchers.IO) {
           if (sram.isNotEmpty() && !isWriting(sram)) writeIfChanged(sramFile, sram)
           GameSaves.of(this@HandheldActivity, File(intent.getStringExtra(EXTRA_GAME_PATH)!!)).snapshot()
-          file.readBytes()
+          val data = file.readBytes()
+          if (now != null && now.isNotEmpty()) {
+            canUndoLoad = try {
+              CloudSaves.write(beforeLoadFile, now)
+              true
+            } catch (e: IOException) {
+              // No room: the state is loaded all the same, without the way back.
+              Log.w(TAG, "The moment before the load is not kept", e)
+              false
+            }
+          }
+          data
         }
         LibretroDroidSession.unserializeState(data)
       } catch (e: Throwable) {
         Log.e(TAG, "Load state failed", e)
         false
       }
-      toast(if (ok) getString(R.string.emu_state_loaded, slot) else getString(R.string.emu_state_error))
+      if (ok && undo) canUndoLoad = false
+      stateBusy = false
+      toast(if (ok) done else getString(R.string.emu_state_error))
     }
   }
 
@@ -1007,6 +1261,8 @@ class HandheldActivity : Activity() {
       put("screen", "${root.width}x${root.height}")
       put("played_ms", ran())
       put("speed", speed)
+      put("filter", filter.id)
+      put("cheats_on", Cheats.of(gameDir).on())
       if (speed > 1) put("speed_reached", Math.round(reached * 100) / 100.0)
     }
     scope.launch(Dispatchers.IO) {
@@ -1025,17 +1281,25 @@ class HandheldActivity : Activity() {
       it.isFile && !it.name.endsWith(".state") && !it.name.endsWith(".png") && !it.name.endsWith("part")
     }?.maxOfOrNull { it.lastModified() } ?: 0L
 
-  /** At start: goes on from where the player left, unless the game saved after. */
+  /** At start: goes on from where the player left, unless the game saved after, with the cheats left on. */
   private fun resume() {
-    if (!resumeFile.isFile) return
     scope.launch {
-      val ok = try {
+      val ok = resumeFile.isFile && try {
         val data = withContext(Dispatchers.IO) { ResumePoint.open(resumeFile, sramFile, newestCartridgeSave()) }
         if (data == null) Log.i(TAG, "Resume state older than the cartridge save: starting normally")
         data != null && LibretroDroidSession.unserializeState(data)
       } catch (e: Throwable) {
         Log.e(TAG, "Resume failed", e)
         false
+      }
+      val cheats = withContext(Dispatchers.IO) { Cheats.of(gameDir) }
+      if (cheats.on() > 0) {
+        try {
+          applyCheats(cheats)
+          toast(getString(R.string.emu_cheats_on, cheats.on()))
+        } catch (e: Throwable) {
+          Log.e(TAG, "Cheats not turned on", e)
+        }
       }
       if (ok) toast(getString(R.string.emu_resumed))
     }
@@ -1311,6 +1575,12 @@ class HandheldActivity : Activity() {
     private const val AUTOSAVE_MS = 3_000L
     private const val SAVING_MAX_MS = 30_000L
     private const val SLOTS = 3
+    /** The states of the two buttons on the screen: the last one, which the button loads, and the two before it. */
+    private const val QUICK = 0
+    private val QUICKS = listOf(0, -1, -2)
+    private val LOADABLE = QUICKS + (1..SLOTS)
+    /** Buttons newer than the layouts players saved: see putButtons. */
+    private val ADDED = setOf(PadLayout.SPEED, PadLayout.MENU, PadLayout.SAVE, PadLayout.LOAD)
     private const val MAX_SPEED = 3
     /** Largest side of a slot's picture, in pixels. */
     private const val THUMB_MAX = 320
@@ -1325,6 +1595,8 @@ class HandheldActivity : Activity() {
     private const val DS_SMALLEST = 0.9f
     /** Height of L, SELECT and the swap button above the DS touch screen in landscape. */
     private const val DS_ABOVE_TOUCH = 112f
+    /** The narrowest DS column in landscape with room for a quick state button beside L. */
+    private const val DS_QUICK_COLUMN = 150f
     /** Width kept free on each side of the GBA picture. */
     private const val GBA_SIDE_BAND = 124f
   }

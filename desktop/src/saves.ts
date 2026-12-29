@@ -321,7 +321,7 @@ export class Saves {
 }
 
 /** Returns only once the file is on the disk. */
-function writeWhole(path: string, data: Buffer): void {
+export function writeWhole(path: string, data: Buffer): void {
   const fd = openSync(path, 'w');
   try {
     writeFileSync(fd, data);

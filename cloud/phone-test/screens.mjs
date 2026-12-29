@@ -19,8 +19,8 @@ const FILES = `/data/data/${APP}/files`;
 const GAME = `${FILES}/games/PadDs`;
 const UP = 'ds-portrait-screens';
 const SIDE = 'ds-landscape-screens';
-const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED'];
-const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
+const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
+const DS_SIDE = ['L', 'R', 'SELECT', 'START', 'SWAP', 'MENU', 'SAVE', 'LOAD', '+', 'X', 'Y', 'A', 'B', 'SPEED'];
 
 // ---------------------------------------------------------- what is drawn
 
@@ -313,9 +313,9 @@ try {
 
   await turn(0);
   await open();
-  const up = await trial(UP, DS_UP, 10);
+  const up = await trial(UP, DS_UP, 13);
   await turn(1);
-  const side = await trial(SIDE, DS_SIDE, 11);
+  const side = await trial(SIDE, DS_SIDE, 14);
 
   // ------------------------------------------------------------- turns
   console.log('--- turns');
@@ -409,7 +409,7 @@ try {
     await wait(4000);
     await open();
     await follow(0);
-    const b = await settled(DS_UP, 10);
+    const b = await settled(DS_UP, 13);
     const now = await drawn(`${name}-upright`, false);
     // Never under the camera, nor under L and R where there is room for both.
     const camera = Math.max(0, ...[...sh('dumpsys window displays').matchAll(/DisplayCutout\{insets=Rect\(\d+, (\d+)/g)].map((m) => Number(m[1])));

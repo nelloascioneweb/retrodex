@@ -31,7 +31,7 @@ step() { echo; echo "::group::$GAME: $1"; }
 endstep() { echo "::endgroup::"; }
 
 step "decrypt"
-GH_TOKEN=$GAMES_TOKEN gh release download ios-test-games -R "$GAMES_REPO" -D enc -p "$GAME.zip.enc*" -p "$GAME.rar.enc*" -p "$GAME-patch.zip.enc*" || exit 1
+GH_TOKEN=$GAMES_TOKEN gh release download ios-test-games -R "$GAMES_REPO" -D enc -p "$GAME.zip.enc*" -p "$GAME.rar.enc*" -p "$GAME-patch.zip.enc*" -p "$GAME-test.tar.enc" || exit 1
 ls -l enc
 OPENSSL=$(brew --prefix openssl@3)/bin/openssl
 # Games added later may use the second key (IOS_GAMES_KEY2): try both.
@@ -41,7 +41,8 @@ printf '%s' "$KEY2" > key2.txt
 # newline: also try each key without them.
 for k in key key2; do perl -0777 -pe 's/^\xEF\xBB\xBF//; s/[\r\n \t]//g' "$k.txt" > "$k-clean.txt"; done
 # A game is a zip, or a rar as players have it (imported as it is).
-for item in "$GAME.zip" "$GAME.rar" "$GAME-patch.zip"; do
+# <slug>-test.tar: save states and scripts for a longer test of a GBA game.
+for item in "$GAME.zip" "$GAME.rar" "$GAME-patch.zip" "$GAME-test.tar"; do
   if ls enc/"$item".enc.part* >/dev/null 2>&1; then cat enc/"$item".enc.part* > enc/"$item".enc; fi
   [ -f enc/"$item".enc ] || continue
   ok=no
@@ -72,18 +73,24 @@ ITEM="$DATA/tmp/$GAME.zip"
 SHOTS=$OUT/shots
 xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/app.log" 2>&1 &
 LOGPID=$!
-# GBA/DS games (the RPG engine ignores these): START/A pressed for 40 s,
-# save state 3 at 70 s and load it back, back to the Library at 100 s, then
-# the game starts a second time.
+# GBA/DS games (the RPG engine ignores these): START/A pressed for 40 s, 3x
+# from 45 s, save state 3 at 70 s and load it back, back to the Library at
+# 100 s, then the game starts a second time. handheld.py judges it.
 SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$ITEM" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
-SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 \
+SIMCTL_CHILD_RETRODEX_TEST_EMU_PRESS=40 SIMCTL_CHILD_RETRODEX_TEST_EMU_STATES=70 SIMCTL_CHILD_RETRODEX_TEST_EMU_SPEED=45 \
 SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=100 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
   xcrun simctl launch --stdout="$SHOTS/stdout.txt" --stderr="$SHOTS/stderr.txt" "$DEVICE" $APP
 # Wait for the import (big games take minutes), then watch the game.
-for i in $(seq 1 180); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 5; done
+for i in $(seq 1 900); do grep -q "import ok\|import failed" "$SHOTS/stdout.txt" 2>/dev/null && break; sleep 1; done
 grep "import\|archive\|patch\|retrodex-emu" "$SHOTS/stdout.txt" || true
 if grep -q "import ok" "$SHOTS/stdout.txt"; then
-  for i in $(seq -w 1 ${QA_SHOTS:-30}); do sleep 4; xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true; done
+  # The first ones close together: some games change their page only in the first
+  # seconds, and with one every four the same game was at times "still".
+  for i in $(seq -w 1 ${QA_SHOTS:-40}); do
+    if [ -z "${QA_SHOTS:-}" ] && [ "$((10#$i))" -le 12 ]; then sleep 1; else sleep 4; fi
+    echo "$i $(grep -c '^\[retrodex-emu\] ready:' "$SHOTS/stdout.txt") $(grep -c '^\[retrodex-emu\] game closed' "$SHOTS/stdout.txt")" >> "$SHOTS/plays.txt"
+    xcrun simctl io "$DEVICE" screenshot "$SHOTS/play-$i.png" >/dev/null 2>&1 || true
+  done
   # Two minutes later the app must still be open: closed, the pictures only show
   # the Home screen and the parts below, each with its own launch, can pass.
   pgrep -f "Retrodex.app/Retrodex" >/dev/null || CLOSED=yes
@@ -108,6 +115,7 @@ endstep
 grep -q "import ok" "$SHOTS/stdout.txt" || { echo "$GAME: import failed"; RESULT=1; }
 
 RESULT=${RESULT:-0}
+IMPORTED=$RESULT # 0 = the game is there: a part that fails does not hide the next ones
 # The player leaves the game from its menu and opens it again from the Library:
 # on iPhone the same Ruby runs every start. A is pressed, so the game gets past
 # its title. Nello's iPad closed the app here (26/12): no test had done it.
@@ -140,12 +148,14 @@ if [ $RESULT = 0 ] && { [ -z "${QA_ONLY:-}" ] || [[ " $QA_ONLY " == *" reopen "*
   xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1 || true
   endstep
 fi
-if [ $RESULT = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
+if [ $IMPORTED = 0 ] && [ "${ONLY_REOPEN:-}" != true ]; then
   step "compatibility check (maps, battles, menus, sounds, images)"
   mkdir -p "$OUT/qa"
   # The map/battle tools are for RPG Maker games only: GBA/DS are checked above.
   if grep -q '"system"' "$GAME_PATH/retrodex.json" 2>/dev/null; then
-    echo "GBA/DS game: checked in the step above"
+    python3 "$(dirname "$0")/handheld.py" "$GAME" "$SHOTS" || RESULT=1
+    # QA_ONLY=start: without the long scripts.
+    if [ -f "$DATA/tmp/$GAME-test.tar" ] && [ "${QA_ONLY:-}" != start ]; then bash engine/ios/test/emu_play.sh "$GAME" "$GAME_PATH" "$DATA" "$OUT/play" || RESULT=1; fi
   else
     xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/qa-app.log" 2>&1 &
     LOGPID=$!

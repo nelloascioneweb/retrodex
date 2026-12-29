@@ -1,5 +1,6 @@
 import { gameKey, related, slotId, versionLabel, type GameInfo } from './identity.ts';
 import { isBlank, matchOf } from './match.ts';
+import { inUse, oldCopies } from './old-copies.ts';
 import {
   CloudError,
   ExpiredError,
@@ -58,17 +59,27 @@ type Look = {
 /** How long to wait for the cloud when the save is only there. */
 const AWAY_WAIT = 20_000;
 const KEEP_MATCHES = 300;
+/** Old copies that stay next to a save arriving from the cloud: they go through memory, a phone has little. */
+const KEEP_OLD_BYTES = 24 * 1024 * 1024;
 
-/** Same files, same text: tells whether two saves are identical. */
+/** Same files, same text: tells whether two saves are identical. An older app may have sent the game's old copies too. */
 export function setHash(files: CloudFile[]): string {
-  return files
+  return inUse(files)
     .map((f) => `${f.name}:${f.sha}`)
     .sort()
     .join('|');
 }
 
+/** The same of a hash made by [setHash]: names have no "|", what follows the last ":" is the text. */
+function withoutOldCopies(hash: string): string {
+  const files = hash.split('|').map((text) => ({ name: text.slice(0, text.lastIndexOf(':')), text }));
+  return inUse(files)
+    .map((f) => f.text)
+    .join('|');
+}
+
 function matchesOf(files: CloudFile[]): string[] {
-  return [...new Set(files.flatMap((f) => (f.match ? [f.match] : [])))].sort();
+  return [...new Set(inUse(files).flatMap((f) => (f.match ? [f.match] : [])))].sort();
 }
 
 /** Remembers that the save here is the one of [e]. */
@@ -108,7 +119,10 @@ export class Sync {
 
   private ready(): Promise<void> {
     return (this.loaded ??= this.store.load().then((m) => {
-      if (m) this.memory = m;
+      if (!m) return;
+      this.memory = m;
+      // Written down by an older app, that counted the game's old copies too.
+      for (const { base } of Object.values(m.games)) if (base) base.hash = withoutOldCopies(base.hash);
     }));
   }
 
@@ -178,7 +192,7 @@ export class Sync {
     const files: LocalFile[] = [];
     const key = gameKey(info, game.title);
     const memory = this.memory.games[game.path] ?? { playMs: 0, ignore: [] };
-    for (const f of all) {
+    for (const f of inUse(all)) {
       const match = await this.matchOf(game.path, f);
       if (match === BLANK) continue;
       files.push(f);
@@ -190,7 +204,7 @@ export class Sync {
   }
 
   private async matchOf(path: string, f: LocalFile): Promise<string> {
-    const seen = (this.memory.numbers ??= {});
+    const seen = (this.memory.playthroughs ??= {});
     if (seen[f.sha] === undefined) {
       const data = await this.device.read(path, f.name);
       seen[f.sha] = isBlank(f.name, data) ? BLANK : (matchOf(f.name, data) ?? '');
@@ -395,6 +409,15 @@ export class Sync {
   private async download(path: string, files: CloudFile[], skipped = () => false): Promise<void> {
     const full: { name: string; sha: string; data: string }[] = [];
     for (const f of files) full.push({ name: f.name, sha: f.sha, data: await this.cloud.get(f.sha) });
+    // What is not in the new set is removed from the game: its old copies are not in the cloud and stay,
+    // the newest first. All of them are in the safety copy that the native side makes.
+    const names = new Set(files.map((f) => f.name.toLowerCase()));
+    let room = KEEP_OLD_BYTES;
+    for (const f of [...oldCopies(await this.device.saves(path))].sort((a, b) => b.mtime - a.mtime)) {
+      if (names.has(f.name.toLowerCase())) continue;
+      if ((room -= f.size) < 0) break;
+      full.push({ name: f.name, sha: f.sha, data: await this.device.read(path, f.name) });
+    }
     // The game may have been opened in the meantime: its saves are not touched.
     if (skipped()) throw new OfflineError('skipped');
     const write = this.device.replace(path, full);

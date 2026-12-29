@@ -33,6 +33,8 @@ internal class LibretroDroidRenderer(
 
     private var running = false
     private var framePending = false
+    /** Stopped, but one picture is wanted: what is on the screen must change. */
+    private var pictureWanted = false
     private var surfaceWidth = 0
     private var surfaceHeight = 0
 
@@ -112,7 +114,16 @@ internal class LibretroDroidRenderer(
             }
 
             override fun onDrawFrame(eglManager: EGLManager) {
-                if (renderTarget == null || !running) return
+                if (renderTarget == null) return
+                if (!running) {
+                    if (pictureWanted) try {
+                        pictureWanted = false
+                        egl.swapRequested = LibretroDroid.step(callbacks)
+                    } catch (error: Throwable) {
+                        onError(error)
+                    }
+                    return
+                }
                 try {
                     egl.swapRequested = LibretroDroid.step(callbacks)
                     steps++
@@ -140,7 +151,15 @@ internal class LibretroDroidRenderer(
     fun resume() {
         LibretroDroid.resume()
         running = true
+        pictureWanted = false
         requestFrame()
+    }
+
+    /** While the game is stopped: one frame of it, so that the picture is drawn again. */
+    fun showNow() {
+        if (running) return
+        pictureWanted = true
+        renderTarget?.requestRender()
     }
 
     fun pause() {

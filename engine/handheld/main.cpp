@@ -45,7 +45,9 @@
 #include <windows.h>
 #endif
 
+#include "../../modules/retrodex-engine/ios/RetrodexCheats.h"
 #include "../../modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
+#include "../../modules/retrodex-engine/ios/RetrodexFilter.h"
 #include "../../modules/retrodex-engine/ios/RetrodexRomPatch.h"
 #include "../../modules/retrodex-engine/ios/libretro.h"
 #include "ui.h"
@@ -53,6 +55,9 @@
 using std::string;
 
 static const int SLOTS = 3;
+// The quick states of F5 and F8, as slots after those of the menu: the last one,
+// which F8 loads, and the two before it. The same files as on the phones.
+static const int QUICKS = 3, QUICK = SLOTS + 1;
 static const int THUMB = 320;
 static const Uint32 AUTOSAVE_MS = 2 * 1000;
 
@@ -82,9 +87,27 @@ static bool writeFile(const string &path, const void *data, size_t size) {
   ok = ok && MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 #else
   ok = ok && rename(part.c_str(), path.c_str()) == 0;
+  if (ok) {
+    // Without this a computer that loses power can come back with the old file.
+    const size_t slash = path.rfind('/');
+    const int dir = open(slash == string::npos ? "." : path.substr(0, slash + 1).c_str(), O_RDONLY);
+    if (dir >= 0) {
+      fsync(dir);
+      close(dir);
+    }
+  }
 #endif
   if (!ok) unlink(part.c_str());
   return ok;
+}
+
+/** Takes the place of the file that was there; false without the file to move. */
+static bool moveFile(const string &from, const string &to) {
+#ifdef _WIN32
+  return MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+  return rename(from.c_str(), to.c_str()) == 0;
+#endif
 }
 
 static time_t fileTime(const string &path) {
@@ -115,6 +138,8 @@ static struct {
   X(bool, unserialize, (const void *, size_t)) \
   X(bool, load_game, (const struct retro_game_info *)) \
   X(void, unload_game, (void)) \
+  X(void, cheat_reset, (void)) \
+  X(void, cheat_set, (unsigned, bool, const char *)) \
   X(void *, get_memory_data, (unsigned)) \
   X(size_t, get_memory_size, (unsigned))
 #define X(ret, name, args) ret(*name) args;
@@ -407,15 +432,37 @@ static void saveCartridge() {
 }
 
 /** Before a quick state brings back an older save: the current one becomes a safety copy of the app (desktop/src/saves.ts). */
-static void keepCopy() {
+static bool keepCopy() {
   std::vector<uint8_t> data;
-  if (gCopies.empty() || !readFile(sramFile(), data) || data.empty()) return;
+  if (gCopies.empty() || !readFile(sramFile(), data) || data.empty()) return true; // nothing to lose
   const auto now = std::chrono::system_clock::now().time_since_epoch();
   const std::filesystem::path dir = std::filesystem::u8path(gCopies);
   std::error_code e;
   std::filesystem::create_directories(dir / "part", e);
-  if (!writeFile((dir / "part" / "game.sav").u8string(), data.data(), data.size())) return;
+  if (!writeFile((dir / "part" / "game.sav").u8string(), data.data(), data.size())) return false;
   std::filesystem::rename(dir / "part", dir / std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now).count()), e);
+  return !e;
+}
+
+// ---- the cheats of the player, in the game's folder (RetrodexCheats.h)
+
+static string gCheatsFile;
+
+static retrodex::Cheats readCheats() {
+  std::vector<uint8_t> data;
+  readFile(gCheatsFile, data);
+  return retrodex::Cheats::parse(string(data.begin(), data.end()));
+}
+
+static bool writeCheats(const retrodex::Cheats &cheats) {
+  const string text = cheats.text();
+  return writeFile(gCheatsFile, text.data(), text.size());
+}
+
+/** Core thread. */
+static void applyCheats(const retrodex::Cheats &cheats) {
+  cheats.apply(core.cheat_reset, core.cheat_set);
+  say("cheats on: %d", cheats.on());
 }
 
 // A game takes seconds to write its save: a file copied half way through is a
@@ -778,10 +825,44 @@ static const char *t(const char *key) {
       {"today", {"oggi", "today", "hoy", "aujourd’hui"}},
       {"replaceTitle", {"Sostituire lo slot %d?", "Replace slot %d?", "¿Reemplazar la ranura %d?", "Remplacer l’emplacement %d ?"}},
       {"replace", {"Sostituisci", "Replace", "Reemplazar", "Remplacer"}},
+      {"cheats", {"Cheat (accesi: %d)", "Cheats (on: %d)", "Trucos (activos: %d)", "Cheats (activés : %d)"}},
+      {"cheatsNo", {"Cheat", "Cheats", "Trucos", "Cheats"}},
+      {"cheatsNone1", {"Nessun cheat. Per aggiungerne uno torna alla Libreria:", "No cheats. To add one go back to the Library:", "Ningún truco. Para añadir uno vuelve a la Biblioteca:", "Aucun cheat. Pour en ajouter un, retourne à la Bibliothèque :"}},
+      {"cheatsNone2", {"⋯ sul gioco, poi Cheat. La partita riprende da qui.", "⋯ on the game, then Cheats. You go on from here.", "⋯ en el juego y luego Trucos. Sigues desde aquí.", "⋯ sur le jeu, puis Cheats. Tu reprendras d’ici."}},
+      {"cheatsOn", {"Cheat accesi: %d", "Cheats on: %d", "Trucos activos: %d", "Cheats activés : %d"}},
+      {"cheatOn", {"Acceso", "On", "Activo", "Activé"}},
+      {"cheatOff", {"Spento", "Off", "Apagado", "Désactivé"}},
+      {"cheatsNote", {"Per aggiungerne torna alla Libreria: il gioco riprende da qui", "To add more go back to the Library: the game goes on from here", "Para añadir más vuelve a la Biblioteca: el juego sigue desde aquí", "Pour en ajouter, retourne à la Bibliothèque : le jeu reprendra d’ici"}},
+      {"cheatsWarnTitle", {"Prima di accendere", "Before you turn it on", "Antes de activarlo", "Avant de l’activer"}},
+      {"cheatsWarn1", {"Un cheat cambia il gioco: un codice sbagliato può rovinarlo.", "A cheat changes the game: a wrong code can ruin it.", "Un truco cambia el juego: un código equivocado puede estropearlo.", "Un cheat modifie le jeu : un mauvais code peut l’abîmer."}},
+      {"cheatsWarn2", {"Retrodex fa ora una copia del salvataggio, in «Copie di sicurezza».", "Retrodex now makes a copy of your save, in “Safety copies”.", "Retrodex hace ahora una copia de la partida, en «Copias de seguridad».", "Retrodex fait maintenant une copie de la sauvegarde, dans « Copies de sécurité »."}},
+      {"cheatsWarn3", {"I codici del gioco originale possono non andare su una hack.", "Codes for the original game may not work on a hack.", "Los códigos del juego original pueden no funcionar en un hack.", "Les codes du jeu original peuvent ne pas marcher sur un hack."}},
+      {"cheatsWarnGo", {"Fai la copia e accendi", "Make the copy and turn it on", "Hacer la copia y activarlo", "Faire la copie et l’activer"}},
+      {"cheatError", {"Cheat non cambiato: disco pieno?", "Cheat not changed: is the disk full?", "Truco sin cambiar: ¿disco lleno?", "Cheat non modifié : disque plein ?"}},
+      // The same words as in the Settings (settings.filter…).
+      {"filter", {"Filtro", "Filter", "Filtro", "Filtre"}},
+      {"filter-none", {"Nessuno", "None", "Ninguno", "Aucun"}},
+      {"filter-smooth", {"Morbido (xBRZ)", "Smooth (xBRZ)", "Suave (xBRZ)", "Doux (xBRZ)"}},
+      {"filter-lcd", {"LCD", "LCD", "LCD", "LCD"}},
+      {"filter-crt", {"CRT", "CRT", "CRT", "CRT"}},
+      {"note-none", {"L’immagine del gioco, così com’è", "The game’s picture, just as it is", "La imagen del juego, tal como es", "L’image du jeu, telle quelle"}},
+      {"note-smooth", {"Arrotonda le scalette, come un disegno", "Rounds the jagged edges, like a drawing", "Redondea los bordes, como un dibujo", "Arrondit les contours, comme un dessin"}},
+      {"note-lcd", {"La griglia di una console portatile", "The grid of a handheld console", "La rejilla de una consola portátil", "La grille d’une console portable"}},
+      {"note-crt", {"Le righe di una vecchia TV", "The lines of an old TV", "Las líneas de una tele antigua", "Les lignes d’une vieille télé"}},
       {"cancel", {"Annulla", "Cancel", "Cancelar", "Annuler"}},
-      {"restart", {"Ricomincia da capo", "Start over", "Empezar de nuevo", "Recommencer"}},
-      {"restartTitle", {"Ricominciare il gioco?", "Start the game over?", "¿Empezar el juego de nuevo?", "Recommencer le jeu ?"}},
-      {"restartBody", {"I salvataggi e gli slot restano come sono", "Your saves and the slots stay as they are", "Tus partidas y las ranuras se quedan como están", "Tes sauvegardes et les emplacements restent tels quels"}},
+      {"restart", {"Riavvia il gioco", "Restart the game", "Reiniciar el juego", "Redémarrer le jeu"}},
+      {"restartTitle", {"Riavviare il gioco?", "Restart the game?", "¿Reiniciar el juego?", "Redémarrer le jeu ?"}},
+      {"restartBody", {"Riparte dal titolo, come spegnere e riaccendere la console", "Back to the title screen, like turning the console off and on", "Vuelve al título, como apagar y encender la consola", "Retour à l’écran titre, comme éteindre et rallumer la console"}},
+      {"restartBody2", {"Il salvataggio fatto nel gioco e gli slot restano", "Your in-game save and the slots stay", "Tu partida guardada y las ranuras se quedan", "Ta sauvegarde du jeu et les emplacements restent"}},
+      {"quickSave", {"Salva stato rapido", "Save quick state", "Guardar estado rápido", "Sauvegarder l’état rapide"}},
+      {"quickLoad", {"Carica stato rapido", "Load quick state", "Cargar estado rápido", "Charger l’état rapide"}},
+      {"quickSaved", {"Stato rapido salvato. F8 lo ricarica", "Quick state saved. F8 loads it", "Estado rápido guardado. F8 lo carga", "État rapide sauvegardé. F8 le charge"}},
+      {"quickLoaded", {"Stato rapido caricato", "Quick state loaded", "Estado rápido cargado", "État rapide chargé"}},
+      {"quickNone", {"Nessuno stato rapido: premi prima F5", "No quick state yet: press F5 first", "Aún no hay estado rápido: pulsa antes F5", "Pas encore d’état rapide : appuie d’abord sur F5"}},
+      {"slotQuick", {"Rapido", "Quick", "Rápido", "Rapide"}},
+      {"slotQuickBefore", {"Rapido −%d", "Quick −%d", "Rápido −%d", "Rapide −%d"}},
+      {"undoLoad", {"Annulla l’ultimo caricamento", "Undo the last load", "Deshacer la última carga", "Annuler le dernier chargement"}},
+      {"loadUndone", {"Sei tornato a prima del caricamento", "Back to before the load", "Has vuelto a antes de la carga", "Tu es revenu à avant le chargement"}},
       {"resumed", {"Ripreso da dove eri. Esc: menu e comandi", "Back where you left off. Esc: menu and controls", "Has vuelto a donde lo dejaste. Esc: menú", "De retour là où tu étais. Échap : menu"}},
       {"resumedPad", {"Ripreso da dove eri. Levetta destra premuta: menu", "Back where you left off. Click the right stick: menu", "Has vuelto a donde lo dejaste. Pulsa el stick derecho: menú", "De retour là où tu étais. Clic du stick droit : menu"}},
       {"finishing", {"Finisco di salvare la partita…", "Finishing your save…", "Terminando de guardar la partida…", "Fin de la sauvegarde en cours…"}},
@@ -806,6 +887,9 @@ static const char *t(const char *key) {
       {"space", {"Spazio", "Space", "Espacio", "Espace"}},
       {"touch", {"Schermo touch", "Touch screen", "Pantalla táctil", "Écran tactile"}},
       {"mouse", {"Mouse", "Mouse", "Ratón", "Souris"}},
+      {"button", {"Tasto", "Button", "Botón", "Bouton"}},
+      {"smaller", {"piccolo", "smaller", "pequeño", "petit"}},
+      {"close", {"chiudi", "close", "cerrar", "fermer"}},
       {"swapKey", {"Scambia schermi", "Swap screens", "Cambiar pantallas", "Inverser"}},
   };
   const int lang = gLang == "it" ? 0 : gLang == "es" ? 2 : gLang == "fr" ? 3 : 1;
@@ -841,13 +925,22 @@ class Window {
   void finish(const std::atomic<bool> &done);
 
  private:
-  enum class Page { None, Main, Keys, Save, Load, Replace, Restart };
+  enum class Page { None, Main, Keys, Save, Load, Replace, Restart, Cheats, CheatsWarn, Filter };
+  /** The keys over the game, which goes on: what each does, or only which button it is. */
+  enum class Panel { None, Full, Small };
+  struct Key {
+    string what, key;
+    uint32_t bits = 0; // the console's buttons that light its row
+    string badge;      // the console's button, when it is just one
+  };
   struct Item {
     string text;
     std::function<void()> action;
     bool on = true;
     int slot = 0;
+    bool lastOfRow = false; // a card: the next one starts a row
     SDL_Rect box = {0, 0, 0, 0};
+    string value = ""; // a cheat: whether it is on, at the end of its row
   };
 
   SDL_Window *window = nullptr;
@@ -856,17 +949,37 @@ class Window {
   int frameW = 0, frameH = 0, sharpW = 0, sharpH = 0;
   int w = 0, h = 0;
   SDL_Rect game = {0, 0, 0, 0};
+  retrodex::Filter filter = retrodex::Filter::None;
+  /** With a filter each screen of the game is worked out on its own, at the console's size. */
+  struct Part {
+    SDL_Rect from; // in the emulator's picture
+    int step;      // how many times bigger the emulator already made it
+    SDL_Rect at = {0, 0, 0, 0};
+    retrodex::FilteredPicture picture;
+    std::vector<uint32_t> pixels;
+    SDL_Texture *texture = nullptr;
+    int w = 0, h = 0;
+  };
+  std::vector<Part> parts;
+  bool partsOld = true;
   SDL_GameController *pad = nullptr;
   Ui ui;
   bool quit = false, swapped = false;
   string layout = "top-bottom";
   Page page = Page::None;
+  Panel panel = Panel::None;
+  SDL_Rect panelBox = {0, 0, 0, 0}; // the panel, or the reminder of F1 in its place
+  Uint32 remindUntil = 0;
   bool keysOnly = false; // the page of the keys opened over the game, not from the menu
   int chosen = 0, replacing = 0;
   std::vector<Item> items;
-  Slot slots[SLOTS + 1];
-  string toast;
+  Slot slots[SLOTS + QUICKS + 1];
+  bool canUndoLoad = false; // before-load.state is of this run
+  string toast, toastNext;
   Uint32 toastUntil = 0;
+  retrodex::Cheats cheats;
+  int cheatWanted = 0;     // the one that waits behind the warning
+  int firstShown = 0;      // where a list longer than the window starts
   int stickX = 0, stickY = 0;
 
   // A script instead of a player, for the automatic trials: "wait 60;key c;shot a.png;quit".
@@ -886,24 +999,46 @@ class Window {
   void place();
   void draw();
   void drawMenu();
+  std::vector<Key> keyRows();
+  void nextPanel();
+  void drawPanel();
+  void remind(Uint32 ms) { remindUntil = SDL_GetTicks() + ms; }
   void pointer(int x, int y, bool down);
   void setLayout();
   void fullscreen();
   void changeSpeed();
+  void turnCheat(int index);
+  void pickFilter(retrodex::Filter f);
+  void placeParts();
+  void drawParts();
+  string filterTitle() const { return string(t("filter")) + ": " + t((string("filter-") + retrodex::filterName(filter)).c_str()); }
+  string cheatsTitle() const { return cheats.on() ? t("cheats", cheats.on()) : string(t("cheatsNo")); }
   void report();
   void say(const string &text, Uint32 ms = 2500) {
     toast = text;
+    toastNext.clear();
     toastUntil = SDL_GetTicks() + ms;
   }
-  string stateFile(int slot) const { return gSaves + (slot == 1 ? "/quick.state" : "/state-" + std::to_string(slot) + ".state"); }
-  string pictureFile(int slot) const { return gSaves + "/state-" + std::to_string(slot) + ".png"; }
+  string stateFile(int slot) const {
+    if (slot >= QUICK) return gSaves + "/rapid-" + std::to_string(slot - SLOTS) + ".state";
+    return gSaves + (slot == 1 ? "/quick.state" : "/state-" + std::to_string(slot) + ".state");
+  }
+  string pictureFile(int slot) const {
+    return gSaves + (slot >= QUICK ? "/rapid-" + std::to_string(slot - SLOTS) : "/state-" + std::to_string(slot)) + ".png";
+  }
+  /** The moment before the last state was loaded, to go back to after a wrong press. Only of this run of the game. */
+  string beforeLoadFile() const { return gSaves + "/before-load.state"; }
+  string slotName(int slot) const { return slot == QUICK ? string(t("slotQuick")) : slot > QUICK ? t("slotQuickBefore", slot - QUICK) : t("slot", slot); }
   void readSlots();
   void saveState(int slot);
   void loadState(int slot);
+  void loadFrom(const string &file, const string &done, bool undo = false);
   string when(time_t time) const;
   bool shot(const string &file);
   void runScript();
   string settings() const { return gData + "/window.txt"; }
+  /** The app's Settings write it too (desktop/src/engine.ts). */
+  string filterFile() const { return gData + "/filter.txt"; }
 };
 
 bool Window::askAgain() {
@@ -916,6 +1051,7 @@ bool Window::askAgain() {
 }
 
 bool Window::open(bool resumed) {
+  cheats = readCheats();
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
   SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
@@ -928,6 +1064,8 @@ bool Window::open(bool resumed) {
   int scale = std::max(1, std::min(room.w * 85 / 100 / (int)gFrameW, room.h * 90 / 100 / (int)gFrameH));
   int ww = gFrameW * scale, wh = gFrameH * scale, full = 0;
   std::vector<uint8_t> saved;
+  if (readFile(filterFile(), saved)) filter = retrodex::filterNamed(string(saved.begin(), std::find(saved.begin(), saved.end(), '\n')));
+  if (filter != retrodex::Filter::None) ::say("filter %s", retrodex::filterName(filter));
   if (readFile(settings(), saved)) {
     saved.push_back(0);
     int a = 0, b = 0;
@@ -964,7 +1102,13 @@ bool Window::open(bool resumed) {
     }
   }
   openPad();
-  say(t(pad ? (resumed ? "resumedPad" : "hintPad") : (resumed ? "resumed" : "hint")), 5000);
+  const string hint = t(pad ? (resumed ? "resumedPad" : "hintPad") : (resumed ? "resumed" : "hint"));
+  // First of all why the game is not as it was made.
+  if (cheats.on()) {
+    say(t("cheatsOn", cheats.on()), 3000);
+    toastNext = hint;
+  } else say(hint, 5000);
+  remind(6000);
   return true;
 }
 
@@ -1018,6 +1162,7 @@ void Window::place() {
     }
     SDL_UpdateTexture(frame, nullptr, gFrame.data(), frameW * 4);
     gFrameNew = false;
+    partsOld = true;
   }
   if (!frameW) return;
   double scale = std::min((double)w / frameW, (double)h / frameH);
@@ -1025,12 +1170,80 @@ void Window::place() {
   game.h = (int)(frameH * scale + 0.5);
   game.x = (w - game.w) / 2;
   game.y = (h - game.h) / 2;
+  if (filter != retrodex::Filter::None) placeParts();
+}
+
+/** The screens in the emulator's picture, and where they go. The caller holds gVideoLock. */
+void Window::placeParts() {
+  std::vector<std::pair<SDL_Rect, int>> want;
+  if (ds() && frameW == 256 && frameH == 384) want = {{{0, 0, 256, 192}, 1}, {{0, 192, 256, 192}, 1}};
+  // The big screen is three times the small one, which has its column at the left.
+  else if (ds() && frameW == 1024 && frameH == 576) want = {{{0, 0, 256, 576}, 1}, {{256, 0, 768, 576}, 3}};
+  else want = {{{0, 0, frameW, frameH}, 1}};
+  bool same = want.size() == parts.size();
+  for (size_t i = 0; same && i < want.size(); i++) same = SDL_RectEquals(&want[i].first, &parts[i].from);
+  if (!same) {
+    for (Part &p : parts)
+      if (p.texture) SDL_DestroyTexture(p.texture);
+    parts.clear();
+    for (auto &[from, step] : want) {
+      parts.emplace_back();
+      parts.back().from = from;
+      parts.back().step = step;
+    }
+  }
+  auto across = [&](int x) { return game.x + (int)((double)x * game.w / frameW + 0.5); };
+  auto down = [&](int y) { return game.y + (int)((double)y * game.h / frameH + 0.5); };
+  for (Part &p : parts) {
+    const SDL_Rect at = {across(p.from.x), down(p.from.y), across(p.from.x + p.from.w) - across(p.from.x), down(p.from.y + p.from.h) - down(p.from.y)};
+    if (!SDL_RectEquals(&at, &p.at)) partsOld = true;
+    p.at = at;
+  }
+  if (!partsOld) return;
+  partsOld = false;
+  if (gFrame.size() < (size_t)frameW * frameH || (int)gFrameW != frameW || (int)gFrameH != frameH) return;
+  for (Part &p : parts) {
+    const int pw = p.from.w / p.step, ph = p.from.h / p.step;
+    const int k = retrodex::filterScale(filter, pw, p.at.w, 6);
+    if (!p.picture.take(filter, gFrame.data() + (size_t)p.from.y * frameW + p.from.x, pw, ph, frameW, p.step, k)) continue;
+    const int tw = p.picture.width(), th = p.picture.height(), from = p.picture.from(), rows = p.picture.to() - from;
+    p.pixels.resize((size_t)tw * th);
+    p.picture.draw(p.pixels.data(), from, from + rows);
+    if (!p.texture || p.w != tw || p.h != th) {
+      if (p.texture) SDL_DestroyTexture(p.texture);
+      p.texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STATIC, p.w = tw, p.h = th);
+      SDL_SetTextureScaleMode(p.texture, SDL_ScaleModeLinear);
+      SDL_SetTextureBlendMode(p.texture, SDL_BLENDMODE_NONE);
+    }
+    const SDL_Rect changed = {0, from * k, tw, rows * k};
+    SDL_UpdateTexture(p.texture, &changed, p.pixels.data() + (size_t)from * k * tw, tw * 4);
+  }
+}
+
+void Window::drawParts() {
+  SDL_RenderClear(renderer);
+  for (Part &p : parts)
+    if (p.texture) SDL_RenderCopy(renderer, p.texture, nullptr, &p.at);
+}
+
+/** Seen at once behind the page, which stays. */
+void Window::pickFilter(retrodex::Filter f) {
+  filter = f;
+  partsOld = true;
+  const string name = retrodex::filterName(f);
+  writeFile(filterFile(), name.data(), name.size());
+  ::say("filter %s", name.c_str());
+  const int at = chosen;
+  show(Page::Filter);
+  chosen = at;
 }
 
 void Window::draw() {
   if (gWarnNotSaved.exchange(false)) say(t("notWritten"), 10000);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-  if (frame && game.w) {
+  if (frame && game.w && filter != retrodex::Filter::None) {
+    drawParts();
+  } else if (frame && game.w) {
     // Square pixels of the same size at any window size: first enlarged a
     // whole number of times, then brought to the right size softly.
     int k = std::max(1, (game.w + frameW - 1) / frameW);
@@ -1055,9 +1268,12 @@ void Window::draw() {
     SDL_RenderClear(renderer);
   }
   if (page != Page::None) drawMenu();
+  else drawPanel();
   if (!toast.empty() && page == Page::None) {
-    if (SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) toast.clear();
-    else {
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), toastUntil)) {
+      toast.clear();
+      if (!toastNext.empty()) say(string(toastNext), 5000);
+    } else {
       int size = ui.unit(h, w);
       int tw = ui.width(toast, size) + size * 2;
       SDL_Rect r = {(w - tw) / 2, h - size * 4, tw, size * 5 / 2};
@@ -1083,7 +1299,7 @@ string Window::when(time_t time) const {
 }
 
 void Window::readSlots() {
-  for (int s = 1; s <= SLOTS; s++) {
+  for (int s = 1; s <= SLOTS + QUICKS; s++) {
     Slot &slot = slots[s];
     if (slot.picture) SDL_DestroyTexture(slot.picture);
     slot = Slot();
@@ -1097,7 +1313,7 @@ void Window::show(Page p) {
   page = p;
   if (p != Page::Keys) keysOnly = false;
   items.clear();
-  chosen = 0;
+  chosen = firstShown = 0;
   // Nothing stays pressed in the game while the menu is open.
   gKeys = 0;
   gPad = 0;
@@ -1111,11 +1327,16 @@ void Window::show(Page p) {
       items.push_back({t("continue"), [this] { show(Page::None); }});
       items.push_back({t("save"), [this] { show(Page::Save); }});
       items.push_back({t("load"), [this] { show(Page::Load); }});
+      if (canUndoLoad && fileTime(beforeLoadFile()))
+        items.push_back({t("undoLoad"), [this] { loadFrom(beforeLoadFile(), t("loadUndone"), true); }});
       // The menu stays: the next press is the next speed.
       items.push_back({t("speed", gSpeed), [this] {
         changeSpeed();
         items[chosen].text = t("speed", gSpeed);
       }});
+      cheats = readCheats();
+      items.push_back({cheatsTitle(), [this] { show(Page::Cheats); }});
+      items.push_back({filterTitle(), [this] { show(Page::Filter); }});
       if (ds() && layout != "top-bottom")
         items.push_back({t("swap"), [this] {
           swapped = !swapped;
@@ -1140,9 +1361,14 @@ void Window::show(Page p) {
     case Page::Save:
     case Page::Load:
       readSlots();
-      for (int s = 1; s <= SLOTS; s++) {
+      // To load: first the quick states of F5, when there are, in a row of their own.
+      for (int n = p == Page::Load ? 0 : QUICKS; n < QUICKS + SLOTS; n++) {
+        const int s = n < QUICKS ? QUICK + n : n - QUICKS + 1;
+        if (s >= QUICK && !slots[s].time) continue;
+        if (s == 1 && !items.empty()) items.back().lastOfRow = true;
         Item i;
         i.slot = s;
+        i.lastOfRow = s == SLOTS;
         i.on = p == Page::Save || slots[s].time;
         i.action = [this, s, p] {
           if (p == Page::Load) loadState(s);
@@ -1156,6 +1382,17 @@ void Window::show(Page p) {
       items.push_back({t("cancel"), cancel});
       while (!items[chosen].on) chosen++;
       break;
+    case Page::Filter:
+      for (retrodex::Filter f : {retrodex::Filter::None, retrodex::Filter::Smooth, retrodex::Filter::LCD, retrodex::Filter::CRT}) {
+        Item it;
+        it.text = t((string("filter-") + retrodex::filterName(f)).c_str());
+        it.value = f == filter ? t("cheatOn") : " ";
+        it.action = [this, f] { pickFilter(f); };
+        if (f == filter) chosen = (int)items.size();
+        items.push_back(it);
+      }
+      items.push_back({t("back"), cancel});
+      break;
     case Page::Restart:
       items.push_back({t("restart"), [this] {
         unlink(resumeFile().c_str());
@@ -1168,11 +1405,60 @@ void Window::show(Page p) {
       items.push_back({t("cancel"), cancel});
       chosen = 1;
       break;
+    case Page::Cheats:
+      for (size_t i = 0; i < cheats.list.size(); i++) {
+        Item it;
+        it.text = cheats.list[i].name;
+        it.value = t(cheats.list[i].on ? "cheatOn" : "cheatOff");
+        it.action = [this, i] {
+          if (cheats.accepted || cheats.list[i].on) return turnCheat((int)i);
+          cheatWanted = (int)i;
+          show(Page::CheatsWarn);
+        };
+        items.push_back(it);
+      }
+      items.push_back({t("back"), cancel});
+      break;
+    case Page::CheatsWarn:
+      items.push_back({t("cheatsWarnGo"), [this] {
+        const int index = cheatWanted;
+        bool ok = false;
+        onCore([&] {
+          if (!cartridgeWriting()) saveCartridge();
+          ok = keepCopy();
+        });
+        if (ok) cheats.accepted = true;
+        show(Page::Cheats);
+        chosen = index;
+        if (ok) turnCheat(index);
+        else {
+          show(Page::None);
+          say(t("cheatError"), 5000);
+        }
+      }});
+      items.push_back({t("cancel"), [this] {
+        show(Page::Cheats);
+        chosen = cheatWanted;
+      }});
+      break;
     case Page::Replace:
       items.push_back({t("replace"), [this] { saveState(replacing); }});
       items.push_back({t("cancel"), [this] { show(Page::Save); }});
       break;
   }
+}
+
+/** The page stays: on or off, in the file first and then in the game. */
+void Window::turnCheat(int index) {
+  retrodex::Cheat &cheat = cheats.list[index];
+  cheat.on = !cheat.on;
+  if (!writeCheats(cheats)) {
+    cheat.on = !cheat.on;
+    show(Page::None);
+    return say(t("cheatError"), 5000);
+  }
+  onCore([this] { applyCheats(cheats); });
+  items[index].value = t(cheat.on ? "cheatOn" : "cheatOff");
 }
 
 // "Report a problem": one line for the app, which saves it as a report of
@@ -1202,7 +1488,7 @@ void Window::report() {
                 ",\"layout\":" + jsonText(ds() ? layout : "single") + ",\"screens_swapped\":" + (swapped ? "true" : "false") +
                 ",\"fullscreen\":" + (full ? "true" : "false") + ",\"window\":" + jsonText(std::to_string(ww) + "x" + std::to_string(wh)) +
                 ",\"renderer\":" + jsonText(info.name ? info.name : "") + ",\"video_driver\":" + jsonText(SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "") +
-                ",\"fps\":" + std::to_string((double)gFps) + ",\"speed\":" + std::to_string((int)gSpeed) + "}";
+                ",\"fps\":" + std::to_string((double)gFps) + ",\"speed\":" + std::to_string((int)gSpeed) + ",\"cheats_on\":" + std::to_string(cheats.on()) + ",\"filter\":" + jsonText(retrodex::filterName(filter)) + "}";
   puts(line.c_str());
   fflush(stdout);
 }
@@ -1229,12 +1515,109 @@ void Window::showKeys() {
 }
 
 void Window::menuBack() {
-  if (keysOnly) return show(Page::None);
-  show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : Page::Main);
+  if (keysOnly) {
+    remind(3000);
+    return show(Page::None);
+  }
+  show(page == Page::Main ? Page::None : page == Page::Replace ? Page::Save : page == Page::CheatsWarn ? Page::Cheats : Page::Main);
+}
+
+#ifdef __APPLE__
+static const char *const KEYS_KEY = "Fn + F1"; // F1 alone changes the brightness
+#else
+static const char *const KEYS_KEY = "F1";
+#endif
+
+/** The keyboard's keys, or with a controller only what is not written on it. */
+std::vector<Window::Key> Window::keyRows() {
+  auto bit = [](int button) { return 1u << button; };
+  std::vector<Key> keys;
+  keys.push_back({t("move"), t(pad ? "stick" : "arrows"),
+                  bit(RETRO_DEVICE_ID_JOYPAD_UP) | bit(RETRO_DEVICE_ID_JOYPAD_DOWN) | bit(RETRO_DEVICE_ID_JOYPAD_LEFT) | bit(RETRO_DEVICE_ID_JOYPAD_RIGHT)});
+  auto button = [&](const char *name, const string &key, int id) { keys.push_back({name, key, bit(id), name}); };
+  if (!pad) {
+    button("A", t("a"), RETRO_DEVICE_ID_JOYPAD_A);
+    button("B", "X", RETRO_DEVICE_ID_JOYPAD_B);
+    if (ds()) {
+      button("X", "S", RETRO_DEVICE_ID_JOYPAD_X);
+      button("Y", ui.keyName(SDL_SCANCODE_Z), RETRO_DEVICE_ID_JOYPAD_Y);
+    }
+  }
+  if (ds() || gSystem == "gba") {
+    button("L", pad ? "L1, L2" : ui.keyName(SDL_SCANCODE_Q), RETRO_DEVICE_ID_JOYPAD_L);
+    button("R", pad ? "R1, R2" : ui.keyName(SDL_SCANCODE_W), RETRO_DEVICE_ID_JOYPAD_R);
+  }
+  if (!pad) button("START", t("space"), RETRO_DEVICE_ID_JOYPAD_START);
+  button("SELECT", pad ? "Back / Share" : "Backspace", RETRO_DEVICE_ID_JOYPAD_SELECT);
+  if (ds()) {
+    keys.push_back({t("touch"), t("mouse")});
+    keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
+  }
+  if (!pad) keys.push_back({t("speedKey"), ui.keyName(SDL_SCANCODE_F)});
+  return keys;
+}
+
+/** F1: the full panel, the small one, none. A controller's buttons have the console's names: no small one. */
+void Window::nextPanel() {
+  panel = panel == Panel::None ? Panel::Full : panel == Panel::Full && !pad ? Panel::Small : Panel::None;
+  if (panel == Panel::None) remind(3000);
+}
+
+/** In the top right corner, over the game: glass, and the row of a key lights up while it is held. */
+void Window::drawPanel() {
+  const int u = ui.unit(h, w);
+  panelBox = {0, 0, 0, 0};
+  if (panel == Panel::Small && pad) panel = Panel::Full;
+  const string name = t("keys");
+  if (panel == Panel::None) {
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), remindUntil)) return;
+    const int cap = ui.width(KEYS_KEY, u) + u, wide = cap + ui.width(name, u) + u * 2;
+    panelBox = {w - wide - u, u, wide, u * 2};
+    ui.glass(panelBox, 0x1B1340, 215, 0x7CFFC4);
+    ui.cap({panelBox.x + u / 2, panelBox.y + u * 3 / 8, cap, u * 5 / 4}, 0xF8F8F8, 0x8F83C9);
+    ui.text(KEYS_KEY, panelBox.x + u / 2 + cap / 2, panelBox.y + u, u * 4 / 5, 0x160B3A, Ui::Center);
+    ui.text(name, panelBox.x + cap + u, panelBox.y + u, u, 0xFFFFFF, Ui::Left);
+    return;
+  }
+  const bool full = panel == Panel::Full;
+  std::vector<Key> rows = keyRows();
+  if (full) rows.push_back({"Menu", pad ? t("stickR") : "Esc"});
+  else rows.erase(std::remove_if(rows.begin(), rows.end(), [](const Key &k) { return !k.bits; }), rows.end());
+  const int line = std::min(u * 9 / 5, (h - u * 5) / (int)rows.size());
+  const int size = std::min(u * 9 / 10, line * 3 / 5);
+  const int cap = u * (pad ? 9 : 6), mark = u * 3;
+  const int wide = full ? cap + mark + u * 11 : cap + mark + u * 3 / 2;
+  panelBox = {w - wide - u, u, wide, line * (int)rows.size() + u * 5 / 2};
+  ui.glass(panelBox, 0x1B1340, 166, 0x7A62F0);
+  const string next = string(KEYS_KEY) + ": " + t(full && !pad ? "smaller" : "close");
+  int y = panelBox.y + u / 4;
+  if (full) {
+    ui.text(name, panelBox.x + u / 2, y + u, u * 6 / 5, 0x7CFFC4, Ui::Left);
+    ui.text(next, panelBox.x + wide - u / 2, y + u, size, 0xFFFFFF, Ui::Right);
+    y += u * 2;
+  } else ui.text(next, panelBox.x + wide / 2, panelBox.y + panelBox.h - u, size, 0xFFFFFF, Ui::Center);
+  const uint32_t held = gKeys | gPad;
+  const int x = panelBox.x + u / 2;
+  for (const Key &k : rows) {
+    if (held & k.bits) ui.tint({panelBox.x + 3, y, wide - 6, line}, 0x7CFFC4, 120);
+    ui.cap({x, y + line / 10, cap, line * 4 / 5}, 0xF8F8F8, 0x8F83C9);
+    ui.text(k.key, x + cap / 2, y + line / 2 - line / 20, size, 0x160B3A, Ui::Center, cap - u / 2);
+    const int middle = x + cap + mark / 2;
+    if (!k.badge.empty()) {
+      const uint32_t color = k.badge == "A" ? 0x7CFFC4 : k.badge == "B" ? 0xFF7AA8 : k.badge == "X" ? 0x7A62F0 : k.badge == "Y" ? 0xFFD166 : 0x5646A0;
+      const int d = line * 4 / 5, badge = k.badge.size() > 1 ? mark - u / 4 : d;
+      ui.cap({middle - badge / 2, y + line / 10, badge, d}, color, color);
+      ui.text(k.badge, middle, y + line / 2, k.badge.size() > 1 ? size * 2 / 3 : size, k.badge == "A" || k.badge == "B" || k.badge == "Y" ? 0x160B3A : 0xFFFFFF, Ui::Center, badge - 4);
+    }
+    if (full) ui.text(k.badge.empty() ? k.what : string(t("button")) + " " + k.badge, x + cap + mark + u / 4, y + line / 2, size, 0xFFFFFF, Ui::Left, wide - cap - mark - u * 5 / 4);
+    else if (k.badge.empty()) ui.text("+", middle, y + line / 2, size, 0xFFFFFF, Ui::Center);
+    y += line;
+  }
 }
 
 void Window::drawMenu() {
-  SDL_SetRenderDrawColor(renderer, 7, 5, 26, 190);
+  // The page of the filters lets the game be seen: it is there to choose how it looks.
+  SDL_SetRenderDrawColor(renderer, 7, 5, 26, page == Page::Filter ? 0 : 190);
   SDL_RenderFillRect(renderer, nullptr);
   const int u = ui.unit(h, w);
   const bool cards = page == Page::Save || page == Page::Load;
@@ -1243,52 +1626,52 @@ void Window::drawMenu() {
                        : page == Page::Replace ? t("replaceTitle", replacing)
                        : page == Page::Keys    ? string(t("keys"))
                        : page == Page::Restart ? string(t("restartTitle"))
+                       : page == Page::Cheats  ? cheatsTitle()
+                       : page == Page::Filter  ? string(t("filter"))
+                       : page == Page::CheatsWarn ? string(t("cheatsWarnTitle"))
                                                : gTitle;
   // Closer together when the window is low: the main menu is long.
   const int line = page == Page::Main ? std::min(u * 5 / 2, (h - u * 6) / (int)items.size() - u / 3) : u * 5 / 2;
-  int bw = std::min(w - u * 2, u * (cards ? 38 : 26));
+  int bw = std::min(w - u * 2, u * (cards || page == Page::CheatsWarn ? 38 : page == Page::Cheats ? 32 : 26));
 
+  // The page has L and R in one row and ours at the end: it is all there is to read.
   std::vector<std::pair<string, string>> keys;
   if (page == Page::Keys) {
-    // The keyboard's keys, or with a controller only what is not written on it.
-    keys = {{t("move"), t(pad ? "stick" : "arrows")}};
-    if (!pad) {
-      keys.push_back({"A", t("a")});
-      keys.push_back({"B", "X"});
-      if (ds()) {
-        keys.push_back({"X", "S"});
-        keys.push_back({"Y", ui.keyName(SDL_SCANCODE_Z)});
-      }
-      if (ds() || gSystem == "gba") keys.push_back({"L / R", ui.keyName(SDL_SCANCODE_Q) + " / " + ui.keyName(SDL_SCANCODE_W)});
-      keys.push_back({"START", t("space")});
-      keys.push_back({"SELECT", "Backspace"});
-    } else {
-      if (ds() || gSystem == "gba") keys.push_back({"L / R", "L1 / R1, L2 / R2"});
-      keys.push_back({"SELECT", "Back / Share"});
+    for (const Key &k : keyRows()) {
+      if (k.badge == "R") keys.back() = {"L / R", keys.back().second + " / " + k.key};
+      else keys.push_back({k.what, k.key});
     }
-    if (ds()) {
-      keys.push_back({t("touch"), t("mouse")});
-      keys.push_back({t("swapKey"), pad ? t("stickL") : "Tab"});
-    }
-    if (!pad) keys.push_back({t("speedKey"), ui.keyName(SDL_SCANCODE_F)});
+    keys.push_back({t("quickSave"), "F5"});
+    keys.push_back({t("quickLoad"), "F8"});
     keys.push_back({t("full"), "F11"});
-#ifdef __APPLE__
-    keys.push_back({t("keys"), "Fn + F1"}); // F1 alone changes the brightness
-#else
-    keys.push_back({t("keys"), "F1"});
-#endif
+    keys.push_back({t("keys"), KEYS_KEY});
     keys.push_back({"Menu", pad ? t("stickR") : "Esc"});
   }
 
   const int gap = u * 2 / 3;
   const int cardW = (bw - u * 2 - gap * (SLOTS - 1)) / SLOTS;
   const int cardH = cardW * 2 / 3 + u * 4;
-  const bool note = page == Page::Restart;
+  std::vector<string> notes;
+  if (page == Page::Restart) notes = {t("restartBody"), t("restartBody2")};
+  if (page == Page::Cheats) notes = cheats.list.empty() ? std::vector<string>{t("cheatsNone1"), t("cheatsNone2")} : std::vector<string>{t("cheatsNote")};
+  if (page == Page::CheatsWarn) notes = {t("cheatsWarn1"), t("cheatsWarn2"), t("cheatsWarn3")};
+  if (page == Page::Filter) {
+    // Of the one under the cursor; on "Back", of the one in use.
+    static const char *const NAMES[] = {"none", "smooth", "lcd", "crt"};
+    notes = {t((string("note-") + (chosen < 4 ? NAMES[chosen] : retrodex::filterName(filter))).c_str())};
+  }
+  const int noteH = notes.empty() ? 0 : u + (int)notes.size() * u * 3 / 2;
   // Closer together when the window is low: the DS has many.
   const int row = keys.empty() ? 0 : std::min(u * 2, (h - u * 9) / (int)keys.size());
-  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + (note ? u * 5 / 2 : 0) + u;
-  bh += cards ? cardH + gap + line : (int)items.size() * (line + gap / 2);
-  SDL_Rect box = {(w - bw) / 2, std::max(0, (h - bh) / 2), bw, bh};
+  int bh = u * 4 + (int)keys.size() * row + (keys.empty() ? 0 : u) + noteH + u;
+  int cardRows = 0;
+  for (const Item &it : items) cardRows += it.lastOfRow;
+  // The cheats can be more than fit: the list follows the chosen one.
+  int shown = (int)items.size();
+  if (page == Page::Cheats) shown = std::max(1, std::min(shown, (h - bh) / (line + gap / 2)));
+  firstShown = std::max(chosen - shown + 1, std::min(firstShown, std::min(chosen, (int)items.size() - shown)));
+  bh += cards ? cardRows * (cardH + gap) + line : shown * (line + gap / 2);
+  SDL_Rect box = {(w - bw) / 2, std::max(0, page == Page::Filter ? h - bh - u : (h - bh) / 2), bw, bh};
   ui.panel(box, 0x1B1340, 0x5B3FD9);
   ui.text(title, w / 2, box.y + u * 2, u * 5 / 4, 0xFFFFFF, Ui::Center, bw - u * 2);
   int y = box.y + u * 4;
@@ -1298,14 +1681,20 @@ void Window::drawMenu() {
     y += row;
   }
   if (!keys.empty()) y += u;
-  if (note) {
-    ui.text(t("restartBody"), w / 2, y + u / 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
-    y += u * 5 / 2;
+  for (size_t i = 0; i < notes.size(); i++) ui.text(notes[i], w / 2, y + u / 2 + (int)i * u * 3 / 2, u, 0xB9B0E0, Ui::Center, bw - u * 2);
+  y += noteH;
+  if (shown < (int)items.size()) {
+    const int all = shown * (line + gap / 2) - gap / 2, n = (int)items.size();
+    ui.fill({box.x + bw - u * 3 / 4, y + all * firstShown / n, u / 4, all * shown / n}, 0x7A62F0);
   }
   int x = box.x + u;
   for (size_t i = 0; i < items.size(); i++) {
     Item &it = items[i];
     const bool now = (int)i == chosen;
+    if ((int)i < firstShown || (int)i >= firstShown + shown) {
+      it.box = {0, 0, 0, 0};
+      continue;
+    }
     if (it.slot) {
       const Slot &s = slots[it.slot];
       it.box = {x, y, cardW, cardH};
@@ -1319,14 +1708,23 @@ void Window::drawMenu() {
         at.y = view.y + (view.h - at.h) / 2;
         SDL_RenderCopy(renderer, s.picture, nullptr, &at);
       }
-      ui.text(t("slot", it.slot), x + u / 2, view.y + view.h + u, u, it.on ? 0xFFFFFF : 0x6E63A0, Ui::Left, cardW - u);
+      ui.text(slotName(it.slot), x + u / 2, view.y + view.h + u, u, it.on ? 0xFFFFFF : 0x6E63A0, Ui::Left, cardW - u);
       ui.text(s.time ? when(s.time) : string(t("empty")), x + u / 2, view.y + view.h + u * 5 / 2, u * 4 / 5, 0xB9B0E0, Ui::Left, cardW - u);
       x += cardW + gap;
-      if (it.slot == SLOTS) y += cardH + gap;
+      if (it.lastOfRow) {
+        x = box.x + u;
+        y += cardH + gap;
+      }
     } else {
       it.box = {box.x + u, y, bw - u * 2, line};
       ui.panel(it.box, now ? 0x5B3FD9 : 0x261B57, now ? 0x7CFFC4 : 0x261B57);
-      ui.text(it.text, w / 2, y + line / 2, u, 0xFFFFFF, Ui::Center, bw - u * 3);
+      if (it.value.empty()) ui.text(it.text, w / 2, y + line / 2, u, 0xFFFFFF, Ui::Center, bw - u * 3);
+      else {
+        const bool on = it.value == t("cheatOn");
+        const int wide = ui.width(it.value, u);
+        ui.text(it.text, it.box.x + u, y + line / 2, u, 0xFFFFFF, Ui::Left, it.box.w - wide - u * 3);
+        ui.text(it.value, it.box.x + it.box.w - u, y + line / 2, u, on ? 0x7CFFC4 : 0xB9B0E0, Ui::Right);
+      }
       y += line + gap / 2;
     }
   }
@@ -1341,6 +1739,13 @@ void Window::saveState(int slot) {
     if (data.empty() || !core.serialize(data.data(), data.size())) data.clear();
     saveCartridge();
   });
+  // The last quick states stay behind the new one: a press at the wrong moment does not lose the good one.
+  if (!data.empty() && slot == QUICK) {
+    for (int older = QUICK + QUICKS - 1; older > QUICK; older--) {
+      if (!moveFile(stateFile(older - 1), stateFile(older))) continue;
+      if (!moveFile(pictureFile(older - 1), pictureFile(older))) unlink(pictureFile(older).c_str());
+    }
+  }
   bool ok = !data.empty() && writeFile(stateFile(slot), data.data(), data.size());
   if (ok) {
     std::vector<uint32_t> pixels;
@@ -1355,20 +1760,33 @@ void Window::saveState(int slot) {
     if (png.empty() || !writeFile(pictureFile(slot), png.data(), png.size())) unlink(pictureFile(slot).c_str());
   }
   show(Page::None);
-  say(ok ? t("saved", slot) : string(t("error")));
+  say(!ok ? string(t("error")) : slot == QUICK ? string(t("quickSaved")) : t("saved", slot));
 }
 
 void Window::loadState(int slot) {
-  std::vector<uint8_t> data;
-  bool ok = readFile(stateFile(slot), data) && !data.empty();
+  if (!fileTime(stateFile(slot))) return say(t(slot == QUICK ? "quickNone" : "none"));
+  loadFrom(stateFile(slot), slot >= QUICK ? string(t("quickLoaded")) : t("loaded", slot));
+}
+
+/** [undo]: back to the moment before the last state was loaded. */
+void Window::loadFrom(const string &file, const string &done, bool undo) {
+  std::vector<uint8_t> data, now;
+  bool ok = readFile(file, data) && !data.empty();
   if (ok) onCore([&] {
     // The save of the game as it was: a copy, in case the state was picked by mistake.
     if (!cartridgeWriting()) saveCartridge();
     keepCopy();
+    // And the moment of now, for "Undo the last load".
+    if (!undo) {
+      now.resize(core.serialize_size());
+      if (now.empty() || !core.serialize(now.data(), now.size())) now.clear();
+    }
     ok = core.unserialize(data.data(), data.size());
   });
+  // Without room the state is loaded all the same, without the way back.
+  if (ok) canUndoLoad = !undo && !now.empty() && writeFile(beforeLoadFile(), now.data(), now.size());
   show(Page::None);
-  say(ok ? t("loaded", slot) : string(t("error")));
+  say(ok ? done : string(t("error")));
 }
 
 // ---------------------------------------------------------------- input
@@ -1398,7 +1816,7 @@ void Window::press(SDL_Keysym key, bool down) {
   if (down) {
     const bool alt = key.mod & (KMOD_ALT | KMOD_GUI);
     if (key.scancode == SDL_SCANCODE_F11 || (alt && key.scancode == SDL_SCANCODE_RETURN)) return fullscreen();
-    if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : showKeys();
+    if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : page == Page::None ? nextPanel() : showKeys();
     if (page != Page::None) {
       switch (key.scancode) {
         case SDL_SCANCODE_UP:
@@ -1421,6 +1839,9 @@ void Window::press(SDL_Keysym key, bool down) {
     }
     if (alt) return;
     if (key.scancode == SDL_SCANCODE_F) return changeSpeed();
+    // Apart from each other and from the keys of the game: neither is pressed by mistake for the other.
+    if (key.scancode == SDL_SCANCODE_F5) return saveState(QUICK);
+    if (key.scancode == SDL_SCANCODE_F8) return loadState(QUICK);
   }
   int b = buttonOf(key.scancode);
   if (b < 0) return;
@@ -1490,7 +1911,13 @@ void Window::pointer(int x, int y, bool down) {
     }
     return;
   }
-  if (!ds() || !game.w || !game.h) return;
+  if (!ds()) {
+    // On a DS the mouse is the touch screen: there only F1.
+    SDL_Point p = {x, y};
+    if (down && SDL_PointInRect(&p, &panelBox)) nextPanel();
+    return;
+  }
+  if (!game.w || !game.h) return;
   auto scaled = [](int at, int size) { return std::max(-32767, std::min(32767, (int)((2.0 * at / size - 1) * 32767))); };
   gPointerX = scaled(x - game.x, game.w);
   gPointerY = scaled(y - game.y, game.h);
@@ -1513,12 +1940,16 @@ void Window::events() {
       case SDL_MOUSEBUTTONDOWN:
         if (e.button.button == SDL_BUTTON_LEFT) pointer(e.button.x, e.button.y, true);
         break;
+      case SDL_MOUSEWHEEL:
+        if (page == Page::Cheats && e.wheel.y) menuMove(e.wheel.y > 0 ? -1 : 1);
+        break;
       case SDL_MOUSEBUTTONUP:
         if (e.button.button == SDL_BUTTON_LEFT && page == Page::None) gPointerDown = false;
         break;
       case SDL_MOUSEMOTION:
         if (page != Page::None) pointer(e.motion.x, e.motion.y, false);
         else if (gPointerDown) pointer(e.motion.x, e.motion.y, true);
+        else if (!ds()) remind(3000);
         break;
       case SDL_CONTROLLERDEVICEADDED:
         if (!pad) {
@@ -1657,6 +2088,8 @@ void Window::loop() {
 
 void Window::finish(const std::atomic<bool> &done) {
   page = Page::None;
+  panel = Panel::None;
+  remindUntil = 0;
   say(t("finishing"), 60000);
   while (!done) {
     SDL_PumpEvents();
@@ -1714,6 +2147,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   gRomName = rom.substr(rom.find_last_of("/\\") + 1);
+  gCheatsFile = rom.substr(0, rom.size() - gRomName.size()) + "cheats.txt";
   struct stat romInfo;
   if (stat(rom.c_str(), &romInfo) == 0) gRomSize = (long long)romInfo.st_size;
   string error;
@@ -1723,7 +2157,10 @@ int main(int argc, char **argv) {
   }
   // Some cores load a state only once they have run.
   for (int i = 0; i < 3; i++) core.run();
+  // Of the run before: its way back is not offered any more.
+  unlink((gSaves + "/before-load.state").c_str());
   const bool resumed = loadResume();
+  applyCheats(readCheats());
   Window window;
   if (!window.open(resumed)) {
     say("cannot open the window: %s", SDL_GetError());

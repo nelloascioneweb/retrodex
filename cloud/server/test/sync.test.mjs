@@ -123,6 +123,104 @@ test('a cartridge that was never saved is not a save', async () => {
   assert.equal(String(phone.content(p, 'game.sav')), 'a real save');
 });
 
+test('old copies made by the game stay on the device, however many they are', async () => {
+  const phone = await device('copies', 'Phone');
+  const pc = await device('copies', 'PC');
+  const p = phone.install('Copies', '1');
+  const c = pc.install('Copies', '1');
+  const old = (slot, n) => `${slot} - ${n} - Ann - 1h ${n}m - 2 badges - Town.rxdata`;
+  for (let n = 1; n <= 50; n++) {
+    phone.write(p, `one ${n}`, old('Game', n));
+    phone.write(p, `two ${n}`, old('Game_2', n));
+  }
+  phone.write(p, 'one');
+  phone.write(p, 'two', 'Game_2.rxdata');
+  // The save of this one is gone: the copy is all that is left.
+  phone.write(p, 'three', old('Game_3', 1));
+  assert.equal(await phone.sync.send(p), 'sent');
+  const sent = (await phone.sync.known())[0].files.map((f) => f.name).sort();
+  assert.deepEqual(sent, ['Game.rxdata', old('Game_3', 1), 'Game_2.rxdata'].sort());
+
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  // The game renames the save in use and writes a new one.
+  pc.write(c, 'one', old('Game', 51));
+  pc.write(c, 'one, later');
+  assert.equal(await pc.sync.send(c), 'sent');
+  // Only an old copy went away: nothing new to say.
+  delete pc.games.get(c.path).files[old('Game', 51)];
+  assert.equal(await pc.sync.send(c), 'same');
+
+  assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
+  assert.equal(phone.content(p), 'one, later');
+  assert.equal(phone.content(p, old('Game', 1)), 'one 1');
+  assert.equal(phone.content(p, old('Game_2', 50)), 'two 50');
+  assert.equal(Object.keys(phone.games.get(p.path).files).length, 103);
+  assert.equal(await phone.sync.send(p), 'same');
+  assert.deepEqual([...phone.errors, ...pc.errors], []);
+});
+
+test('old copies sent by an older app are not a different save', async () => {
+  const phone = await device('copies-older', 'Phone');
+  const p = phone.install('Older', '1');
+  const copy = 'Game - 1 - Ann - 0h 1m - 0 badges - Town.rxdata';
+  phone.write(p, 'now');
+  assert.equal(await phone.sync.send(p), 'sent');
+  // The same save, sent again with its copy by the app of before.
+  const e = (await phone.sync.known())[0];
+  await phone.api.put(sha('before'), Buffer.from('before').toString('base64'));
+  const files = [...e.files, { name: copy, size: 6, sha: sha('before') }];
+  const { game, title, fp, label, system, savedAt, playMs } = e;
+  assert.ok((await phone.api.commit(e.slot, { base: e.rev, files, game, title, fp, label, system, savedAt, playMs })).ok);
+  assert.deepEqual(await phone.sync.beforePlay(p), { kind: 'go' });
+  assert.equal(phone.content(p), 'now');
+  // Where there is nothing yet, they still arrive.
+  const pc = await device('copies-older', 'PC');
+  const c = pc.install('Older', '1');
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  assert.equal(pc.content(c, copy), 'before');
+});
+
+test('two playthroughs, a cloud filled by the older app, then one device goes on: no question, nothing lost', async () => {
+  const pc = await device('copies-update', 'PC');
+  const phone = await device('copies-update', 'Phone');
+  const c = pc.install('Update', '1');
+  const p = phone.install('Update', '1');
+  const old = (slot, n) => `${slot} - ${n} - Ann - 1h ${n}m - 2 badges - Town.rxdata`;
+  pc.write(c, 'one');
+  pc.write(c, 'two', 'Game_2.rxdata');
+  assert.equal(await pc.sync.send(c), 'sent');
+  // What the older app had sent and written down: the old copies too.
+  for (const [file, text] of [[old('Game', 1), 'before one'], [old('Game_2', 1), 'before two']]) pc.write(c, text, file);
+  const e = (await pc.sync.known())[0];
+  const files = [...e.files];
+  for (const name of [old('Game', 1), old('Game_2', 1)]) {
+    const text = pc.content(c, name);
+    await pc.api.put(sha(text), Buffer.from(text).toString('base64'));
+    files.push({ name, size: text.length, sha: sha(text) });
+  }
+  const { game, title, fp, label, system, savedAt, playMs } = e;
+  const r = await pc.api.commit(e.slot, { base: e.rev, files, game, title, fp, label, system, savedAt, playMs });
+  const m = JSON.parse(pc.memory.text);
+  m.games[c.path].base = {
+    rev: r.current.rev, savedAt, playMs, matches: [],
+    hash: files.map((f) => `${f.name}:${f.sha}`).sort().join('|'),
+  };
+  pc.memory.text = JSON.stringify(m);
+
+  // The phone, already updated, takes everything and goes on.
+  assert.equal((await phone.sync.beforePlay(p)).note, 'resumed');
+  phone.write(p, 'one, later');
+  assert.equal(await phone.sync.send(p), 'sent');
+
+  // The PC is updated now.
+  pc.restart();
+  assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
+  assert.equal(pc.content(c), 'one, later');
+  assert.equal(pc.content(c, 'Game_2.rxdata'), 'two');
+  assert.equal(pc.content(c, old('Game', 1)), 'before one');
+  assert.equal(pc.content(c, old('Game_2', 1)), 'before two');
+});
+
 test('phone → PC → phone, without questions', async () => {
   const phone = await device('a', 'Phone');
   const pc = await device('a', 'PC');
@@ -339,6 +437,24 @@ test('the playthrough is read from the cartridges', () => {
     // The very first save fills only the second half.
     assert.equal(read(half(blank(0x80000), 1, 0x1234, 1, size, at)), '1234');
   }
+  // A hack of the game of the middle with a longer block (Leggende S-A): the number is still four bytes later,
+  // and never the last letters of the name.
+  for (const name of ['\u012b', '\u012b\u012c\u012d\u012e\u012f\u0130\u0131']) {
+    const long = (id) => {
+      const b = ds(id, 8, 0xd6c4, 0x78);
+      for (const from of [0, 0x40000]) {
+        b.writeUInt32LE(2, from + 0x64); // the options, just before the name
+        b.write(name + '\uffff', from + 0x68, 'utf16le');
+      }
+      return b;
+    };
+    assert.equal(read(long(0x241a0785)), '241a0785');
+    assert.equal(read(long(0x1234)), '1234');
+  }
+  // The other games with a longer block and a name: as before.
+  const named = ds(0x89a86a36, 8, 0xf7cc);
+  for (const from of [0, 0x40000]) named.write('\u012b\u012c\uffff', from + 0x64, 'utf16le');
+  assert.equal(read(named), '89a86a36');
   assert.equal(read(randomBytes(0x80000)), null);
   assert.equal(read(Buffer.alloc(0x80000)), null);
   for (const size of [0x68, 0xb0]) {
@@ -383,7 +499,7 @@ test('Black 2 only started on the PC: the save of the phone comes, without quest
   assert.equal(await phone.sync.send(p), 'sent');
   pc.write(c, ds5(0, 1), 'game.sav');
   // An older app had already read that file, and could not tell.
-  pc.memory.text = JSON.stringify({ games: {}, cloud: [], players: { [sha(ds5(0, 1))]: '' } });
+  pc.memory.text = JSON.stringify({ games: {}, cloud: [], numbers: { [sha(ds5(0, 1))]: '' } });
   pc.restart();
   assert.equal((await pc.sync.beforePlay(c)).note, 'resumed');
   assert.deepEqual(pc.content(c, 'game.sav'), ds5(0x1111, 2));

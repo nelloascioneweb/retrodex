@@ -3,8 +3,9 @@
 # save, loads it and finishes. mGBA as the phones build it (with
 # emulators/patches/mgba) must keep the save in the right half of the flash,
 # and the same mGBA without our patches must fail, so the check is known to
-# see the fault. If a new mGBA fixes it upstream, the second part tells.
-name: GBA flash save check (ARM64)
+# see the fault. The same for the cheats (cheats.gba): one turned off must leave
+# nothing in the game. If a new mGBA fixes it upstream, the second part tells.
+name: GBA flash save and cheats check (ARM64)
 
 on:
   workflow_dispatch:
@@ -14,6 +15,8 @@ on:
       - "emulators/versions.env"
       - "emulators/patches/mgba/**"
       - "engine/handheld/test/flash-bank*"
+      - "engine/handheld/test/cheats*"
+      - "modules/retrodex-engine/ios/RetrodexCheats.h"
 
 permissions:
   contents: read
@@ -37,6 +40,12 @@ jobs:
           arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/flash-bank.s -o flash-bank.o
           arm-none-eabi-objcopy -O binary flash-bank.o flash-bank.gba
           cc -O1 -Wall -Werror -o flash-bank-check engine/handheld/test/flash-bank-check.c -ldl
+          arm-none-eabi-as -mcpu=arm7tdmi engine/handheld/test/cheats.s -o cheats.o
+          arm-none-eabi-ld -Ttext=0x08000000 cheats.o -o cheats.elf
+          arm-none-eabi-objcopy -O binary cheats.elf cheats.gba
+          cc -O1 -Wall -Werror -o cheats-check engine/handheld/test/cheats-check.c -ldl
+          c++ -std=c++17 -Wall -Werror -o cheats-list engine/handheld/test/cheats-list.cpp
+          ./cheats-list
       - name: mGBA, with and without our patches
         run: |
           set -a; . emulators/versions.env; set +a
@@ -67,9 +76,15 @@ jobs:
         run: |
           uname -m
           ./flash-bank-check build-ours/mgba_libretro.so flash-bank.gba
+      - name: A cheat turned off leaves nothing behind
+        run: timeout 120 ./cheats-check build-ours/mgba_libretro.so cheats.gba
       - name: The check sees the fault in mGBA without our patches
         run: |
           if ./flash-bank-check build-plain/mgba_libretro.so flash-bank.gba; then
             echo "::error::plain mGBA passes: the check no longer sees the fault, or mGBA fixed it upstream (then drop 0001-flash-bank-after-a-state.patch)"
+            exit 1
+          fi
+          if timeout 120 ./cheats-check build-plain/mgba_libretro.so cheats.gba; then
+            echo "::error::plain mGBA passes: the check no longer sees the fault, or mGBA fixed it upstream (then drop 0002-cheats-can-be-turned-off.patch)"
             exit 1
           fi

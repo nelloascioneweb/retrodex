@@ -1,0 +1,134 @@
+= step: import: the patch changed 3 files, 0 notes, 0 unknown sentences
+= fix: Rejuvenation: phone buttons ready, Y = turbo
+= fix: Rejuvenation: sounds that changed name: changed
+= fix: Scene_Intro.rb: delete save data with Down + B + L
+= fix: RejuvIntro.rb: delete save data with Down + B + L
+= fix: Rejuvenation: no Portable Mode: changed
+= fix: Rejuvenation: no Autorunning: changed
+= fix: Rejuvenation: no Update Prompts: changed
+= fix: Rejuvenation: no translation of a missing text: changed
+= fix: Rejuvenation: name of a currency: changed
+= fix: Compiler.rb: a saved language the game does not have is left out
+= fix: Rejuvenation: language at the first start: changed
+= fix: Rejuvenation: no update of its own: changed
+= fix: RPG_Sprite.rb: characters in tall grass drawn once
+= fix: Rejuvenation: hold B to run: changed
+= fix: Rejuvenation: message log with Y held: changed
+= fix: Rejuvenation: choices in a message: changed
+= fix: Messages.rb: command window closes its message state
+= fix: TextEntry.rb: A confirms and B cancels typed text
+= fix: Rejuvenation: X/START menu, L quick save, R items: changed
+= fix: Field.rb: dark of the caves ready to be painted only when it changes
+= fix: Rejuvenation: name of an ice: changed
+= fix: Rejuvenation: a stat that goes up or down: changed
+= fix: Rejuvenation: why a stat changes: changed
+= fix: Battle_Move.rb: damage with a defense of 0
+= fix: Rejuvenation: words of trainers and bosses: changed
+= fix: Battle_AI.rb: damage with a defense of 0
+= fix: Rejuvenation: article joined to the word before: changed
+= fix: Rejuvenation: Field Notes on SELECT: changed
+= fix: Rejuvenation: battle log with Y held: changed
+= fix: Rejuvenation: Field Notes on SELECT, log with Y held (inspect): changed
+= fix: Rejuvenation: Y moves, SELECT sorts: changed
+= fix: Rejuvenation: a field move from the quick menu: changed
+= fix: Rejuvenation: Y summary: changed
+= fix: Rejuvenation: words about a Pokemon: changed
+= fix: Rejuvenation: name of the region: script differs ("return @defaultRegionName if !$cache.town_map[" not found), left as it is
+= fix: Rejuvenation: a move to pay for: changed
+= fix: Rejuvenation: words of a boss at the start: changed
+= fix: Rejuvenation: title menu: changed
+= fix: Rejuvenation: kinds of save: changed
+= fix: Rejuvenation: phone controls page: changed
+= fix: Rejuvenation: words: changed
+= fix: Rejuvenation: words of the achievements: changed
+= fix: Rejuvenation: quests: script differs (""<c2=#{col}>#{name}</c2>", base, shadow)" not found), left as it is
+= fix: Rejuvenation: quests: changed
+= fix: Rejuvenation: words of trainers and bosses: script differs ("def pbDisplay(msg, color: nil)" not found), left as it is
+= fix: Rejuvenation: name of an ice: script differs ("attrname: "Never Melt Ice"" not found), left as it is
+= fix: Rejuvenation: article joined to the word before: script differs ("def pbHandleMessage(msg, color, log)" not found), left as it is
+= fix: Rejuvenation: Field Notes on SELECT: script differs ("holdZ = false if Input.time?(Input::Z) == 0.0 && !" not found), left as it is
+= fix: Rejuvenation: battle log with Y held: script differs ("elsif Input.trigger?(Input::Y) # Battle log | " not found), left as it is
+= fix: Rejuvenation: name of the region: changed
+= fix: Rejuvenation: blessings on X/START in battle: changed
+= fix: Rejuvenation: hold B to run (speed): changed
+= fix: Discord is not available on Android: rich presence off
+= fix: Rejuvenation: first start in Italian
+= step: start: the page of the controls opens and closes
+= step: start: from the title to the first map
+= fix: Rejuvenation: opening choice is now Phone controls
+= step: maps: 40 of 40 seen
+= step: maps: few or no pictures all black
+= step: save: done
+= fix: TilemapXP.rb: map ground ready to be drawn a row at a time
+= text: then press the C key\.: used
+= text: the Q and W keys: finds nothing
+= text: \bi tasti Q e W\b: finds nothing
+= text: (?<=Press |press )C(?= to ): used
+= text: (?<=Premi )C(?= per ): finds nothing
+= text: press the C key\.: used
+= text: premi il tasto C\.: finds nothing
+= text: Press A(?= to toggle Z-Moves| to switch to ): used
+= text: Premi A(?= per (?:attivare/disattivare|passare a) ): finds nothing
+= text: Press A(?= for hints): used
+= text: Premi A(?= per gli indizi): finds nothing
+= text: \(Press W(?= to edit): used
+= text: \(Premi W(?= per modificare): finds nothing
+= text: press S during any dialogue or in battle, or hold S anywhere: used
+= text: premi S durante qualsiasi dialogo o in battaglia, oppure tie: finds nothing
+= text: Push S while any dialogue box is open, or hold S in(\s+)the : used
+= text: Premi S mentre \u00e8 aperta una finestra di dialogo, oppure: finds nothing
+= text: at any time by pressing\s+F2, and can be reconfigured by pre: used
+= text: premendo F2, e possono essere riconfigurati premendo F1\.: finds nothing
+= text: (?<=press )the "A" key(?: on your keyboard)?: used
+= text: (?<=premi |premere )il tasto "A"(?: sulla tua tastiera)?: finds nothing
+= text: \busando il tasto "A": finds nothing
+= text: using the "A"(\s+)keyboard key: used
+= text: press "A": used
+= text: premi "A": finds nothing
+= text: \[A\] key: used
+= text: il tasto \[A\]: finds nothing
+= text: (?<=to press |di premere )\[A\]: used
+= text: Press the Enter button: used
+= text: Premi il tasto Invio: finds nothing
+= text: the \[X\] button on(\s+)the keyboard: used
+= text: il tasto \[X\] sulla tastiera: finds nothing
+= text: the "Shift" key in battle: used
+= text: il tasto "Shift" in combattimento: finds nothing
+= text: when pressing the "F2" button \("F11" on JoiPlay\): used
+= text: premendo il tasto "F2" \("F11" su JoiPlay\): finds nothing
+# The key texts: the round this list comes from was before three more were
+# corrected (31, 55 and 1 since then, counted on the game's files).
+~ text: at any time by pressing F11\.: used
+~ text: in qualsiasi momento premendo F11\.: finds nothing
+~ text: Press ESC to cancel, or ENTER to confirm\.: used
+~ text: Premi ESC per annullare, o ENTER per confermare\.: finds nothing
+~ step: texts: 32 in the maps still name a key of a PC
+~ step: texts: 31 in the maps still name a key of a PC
+~ step: texts: 56 in the files still name a key of a PC
+~ step: texts: 55 in the files still name a key of a PC
+~ step: texts: 2 in the scripts still name a key of a PC
+~ step: texts: 1 in the scripts still name a key of a PC
+= step: reopen: the save goes on from where it was
+= step: play wild_RATTATA: done
+= step: play wild_GYARADOS: done
+# 4625 frames in 200 s: a long battle on a slow machine, trainer_1 took 146 s.
+~ step: play trainer_0: not finished in its time
+= step: play trainer_1: done
+= step: play menu_0: done
+= step: play menu_1: done
+= step: play menu_2: done
+= step: play menu_3: done
+= step: play menu_4: done
+= step: play menu_5: done
+= step: play menu_6: done
+= step: play menu_7: done
+= step: play menu_8: done
+# The test did not close the last message; since then it does.
+= step: play mart: done
+= step: play map: done
+= step: play pc: done
+# Typed text is confirmed with the real button, which the test does not press.
+~ step: play name: not finished in its time
+~ step: play egg: not finished in its time
+= step: play evo: done
+= step: play: few or no pictures all black

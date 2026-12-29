@@ -16,6 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Sets an environment variable read by the engine (RETRODEX_*).
 + (void)setEngineEnv:(NSString *)name value:(nullable NSString *)value;
 
+/// The player's picture filter (RetrodexEmulator.filter), in the game that runs or the next.
++ (void)useFilter;
+
 /// Runs the game in `path` (the folder with Game.ini). Returns at once; the
 /// engine then runs on the main thread until the game ends, and `completion`
 /// gets the engine's exit code.

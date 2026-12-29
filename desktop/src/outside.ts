@@ -73,6 +73,9 @@ export type Rpg = {
 /** Windows does not allow some characters in a folder's name: games replace or drop them. */
 const plain = (s: string) => s.toLowerCase().replace(/[\\/:*?"<>|_\s]/g, '');
 
+/** Games whose scripts keep the saves in a folder that is not called like the title. */
+const OTHER_FOLDERS: [RegExp, string][] = [[/^Pok[e\u00e9]mon Rejuvenation\b/i, 'rejuv']];
+
 /** One playthrough only, the last one: two folders can hold different ones. */
 export async function findRpg(game: Rpg, roots: Root[], until: number): Promise<Found | null> {
   const all: Found[] = [];
@@ -82,8 +85,9 @@ export async function findRpg(game: Rpg, roots: Root[], until: number): Promise<
     const g = await group([...found.values()].filter((f) => !game.own(f)));
     if (g) all.push(g);
   };
+  const names = [plain(game.title), ...OTHER_FOLDERS.filter(([title]) => title.test(game.title)).map(([, name]) => name)];
   for await (const { path, entries } of folders(game.titled.map((t) => ({ path: t, depth: 0 })), until))
-    for (const e of entries) if (e.isDirectory() && plain(e.name) === plain(game.title)) await add(join(path, e.name));
+    for (const e of entries) if (e.isDirectory() && names.includes(plain(e.name))) await add(join(path, e.name));
   for await (const { path, entries } of folders(roots, until))
     if (entries.some((e) => /\.ini$/i.test(e.name)) && plain(game.titleOf(path) ?? '') === plain(game.title))
       await add(path);

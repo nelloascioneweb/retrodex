@@ -18,7 +18,63 @@ begin
   RetrodexKeysPage.define_singleton_method(:down?) { |_| (ticks += 1).between?(480, 490) }
   Graphics.update
   log << "keys page #{ticks > 480 && !$RETRODEX_FIRST_TIME ? "closed after #{ticks} frames" : "ERROR not shown (#{ticks})"}, brightness #{Graphics.brightness}"
-  320.times do
+  # Then F1, over the game that goes on: the test takes a picture of the screen for
+  # each file it finds, and deletes it.
+  look = lambda do |name|
+    file = File.join(ENV['RETRODEX_SAVE_DIR'], "look-#{name}")
+    File.write(file, '')
+    900.times do
+      Graphics.update
+      Input.update
+      break unless File.exist?(file)
+    end
+    File.delete(file) if File.exist?(file)
+  end
+  4.times { Graphics.update }
+  look['reminder']
+  # As with the keyboard, then with a controller, whatever this computer has; with
+  # the longest texts of a real game.
+  RetrodexControls.singleton_class.send(:alias_method, :real_keyboard?, :keyboard?)
+  RetrodexXeno.singleton_class.send(:alias_method, :real_game?, :game?)
+  RetrodexXeno.define_singleton_method(:game?) { true }
+  lang = $RETRODEX_LANG
+  $RETRODEX_LANG = 'it'
+  want = { 'full' => :full, 'small' => :small, 'none' => nil, 'pad' => :full, 'none again' => nil }
+  want.each do |name, mode|
+    RetrodexControls.define_singleton_method(:keyboard?) { !%w[pad none\ again].include?(name) }
+    RetrodexKeysPanel.cycle
+    Graphics.update
+    corner = Graphics.snap_to_bitmap.get_pixel(480, 100)
+    log << "keys panel #{RetrodexKeysPanel.mode.inspect}#{' ERROR not this one' unless RetrodexKeysPanel.mode == mode}#{' ERROR in the picture of the game' unless corner.red.to_i == 91}#{' ERROR off' if RetrodexKeysPanel.off?}"
+    look[name] if mode
+  end
+  $RETRODEX_LANG = lang
+  RetrodexXeno.singleton_class.send(:alias_method, :game?, :real_game?)
+  RetrodexControls.singleton_class.send(:alias_method, :keyboard?, :real_keyboard?)
+  # The picture filters, each as with F3; a slope and a circle show what they do.
+  if RetrodexFilter.available?
+    started = RetrodexFilter.name
+    dots = Sprite.new
+    dots.bitmap = Bitmap.new(80, 80)
+    40.times do |y|
+      wide = Math.sqrt(400 - (y - 19.5)**2).round
+      dots.bitmap.fill_rect((20 - wide) * 2, y * 2, wide * 4, 2, Color.new(124, 255, 196))
+    end
+    dots.x, dots.y = 60, 230
+    seen = %w[smooth lcd crt none].map do |name|
+      RetrodexFilter.turn
+      Graphics.update
+      look["filter-#{name}"]
+      kept = File.read(ENV['RETRODEX_FILTER_FILE']).strip rescue 'not kept'
+      RetrodexFilter.name == name && kept == name ? name : "ERROR #{RetrodexFilter.name}, kept #{kept}, not #{name}"
+    end
+    log << "filters: at the start #{started}#{' ERROR' unless started == 'none'}, then #{seen.join(', ')}"
+    dots.bitmap.dispose
+    dots.dispose
+  else
+    log << 'filters: this engine has none'
+  end
+  60.times do
     Graphics.update
     Input.update
   end

@@ -54,6 +54,7 @@ import com.mkxpz.gamepad.GamepadConfig;
 import com.mkxpz.gamepad.PadEditor;
 import com.mkxpz.gamepad.PadStore;
 import com.mkxpz.launcher.SideMenu;
+import io.github.nelloascioneweb.retrodex.engine.PictureFilter;
 import com.mkxpz.launcher.ArchiveExtractor;
 import com.mkxpz.launcher.SaveTransfer;
 
@@ -231,8 +232,13 @@ public class MainActivity extends SDLActivity
 
         if (mLayout != null) {
             mGamepad.attachTo(this, mLayout);
-            if (mUpright)
+            if (mUpright) {
+                // Without a surface until its place is known: SDL makes its window
+                // on the first one, and a change of size in that moment was lost
+                // (the game drawn for the whole screen, and cut).
+                mSurface.setVisibility(View.INVISIBLE);
                 mLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.post(this::placePicture));
+            }
         }
 
         mMainHandler.post(mReadSpeed);
@@ -277,6 +283,7 @@ public class MainActivity extends SDLActivity
         installPreloadScript();
         installRubyLib();
         installSaveDir();
+        installFilter();
         ErrorReports.markGame(this, GAME_PATH);
 
         // Restore the FPS overlay toggle.
@@ -289,6 +296,8 @@ public class MainActivity extends SDLActivity
         mSideMenu.setOnFpsOverlayToggleListener(this::setFpsOverlayEnabled);
         mSideMenu.setOnLoadArchiveListener(this::backToLibrary);
         mSideMenu.setOnControlsListener(this::showControls);
+        mSideMenu.setOnFilterListener(this::pickFilter);
+        mSideMenu.setFilterTitle(filterTitle());
         mSideMenu.setOnImportSavesListener(this::pickImportSaves);
         mSideMenu.setOnExportSavesListener(this::pickExportSaves);
         mSideMenu.setOnReportProblemListener(this::reportProblem);
@@ -414,12 +423,18 @@ public class MainActivity extends SDLActivity
         DsScreens.Rect r = at.get(DsScreens.UPPER);
         RelativeLayout.LayoutParams now = (RelativeLayout.LayoutParams) mSurface.getLayoutParams();
         int w = (int) Math.round(r.w), h = (int) Math.round(r.h()), x = (int) Math.round(r.x), y = (int) Math.round(r.y);
-        if (now.width == w && now.height == h && now.leftMargin == x && now.topMargin == y)
-            return;
-        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(w, h);
-        lp.leftMargin = x;
-        lp.topMargin = y;
-        mSurface.setLayoutParams(lp);
+        if (now.width != w || now.height != h || now.leftMargin != x || now.topMargin != y) {
+            RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(w, h);
+            lp.leftMargin = x;
+            lp.topMargin = y;
+            mSurface.setLayoutParams(lp);
+        }
+        // Shown only once laid out there: the surface is made at once, with the size
+        // the view has in that moment. That layout calls this method again.
+        if (mSurface.getVisibility() != View.VISIBLE && !mSurface.isLayoutRequested()) {
+            mSurface.setVisibility(View.VISIBLE);
+            mSurface.requestFocus();
+        }
     }
 
     /** What the game shows now, for the page where the player moves it. */
@@ -523,6 +538,48 @@ public class MainActivity extends SDLActivity
         } catch (UnsatisfiedLinkError e) {
             Log.w(TAG, "nativeSetenv not available", e);
         }
+    }
+
+    // ---- Retrodex: the picture filter (engine/patches/0017) ----
+
+    private PictureFilter mFilter = PictureFilter.NONE;
+
+    private static native void nativePictureFilter(int kind);
+
+    /** The filter chosen by the player: the engine reads it as it starts. */
+    private void installFilter()
+    {
+        mFilter = PictureFilter.Companion.chosen(this);
+        try {
+            setEngineEnv("RETRODEX_FILTER", mFilter.getId());
+        } catch (android.system.ErrnoException e) {
+            Log.w(TAG, "Filter not set", e);
+        }
+    }
+
+    private String filterTitle()
+    {
+        return mFilter == PictureFilter.NONE ? getString(R.string.emu_filter)
+            : getString(R.string.emu_filter_on, getString(mFilter.getTitle()));
+    }
+
+    /** The game goes on behind the list, and shows each filter as it is chosen. */
+    private void pickFilter()
+    {
+        AlertDialog d = PictureFilter.Companion.dialog(this, mFilter, filter -> {
+            if (filter == mFilter)
+                return;
+            mFilter = filter;
+            PictureFilter.Companion.choose(this, filter);
+            mSideMenu.setFilterTitle(filterTitle());
+            try {
+                nativePictureFilter(filter.ordinal());
+            } catch (UnsatisfiedLinkError e) {
+                Log.w(TAG, "The engine has no filters", e);
+            }
+        });
+        d.show();
+        PictureFilter.Companion.aside(d, mLayout.getWidth(), mLayout.getHeight());
     }
 
     /** Name of the preload copy written by the app (see setPreload). */

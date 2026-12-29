@@ -12,6 +12,8 @@ export const CREDITS: { role: string; names: string[] }[] = [
   { role: 'settings.creditsHandheld', names: ['mGBA', 'endrift'] },
   { role: '', names: ['melonDS', 'Arisotura · melonDS team'] },
   { role: '', names: ['melonDS DS', 'Jesse Talavera'] },
+  { role: 'settings.creditsFilters', names: ['xBRZ', 'Zenju · Hyllian · DeSmuME team', 'bsnes · Splendide Imaginarius'] },
+  { role: '', names: ['LCD · CRT', 'Filippo Scognamiglio'] },
   { role: 'settings.creditsMidi', names: ['FluidSynth', 'GeneralUser GS · S. Christian Collins'] },
   { role: 'settings.creditsCovers', names: ['SteamGridDB'] },
   { role: 'settings.creditsLibraries', names: ['SDL · Ruby', 'OpenAL Soft · FreeType · Xiph.Org', 'libarchive · xdelta · XZ Utils'] },
@@ -58,8 +60,15 @@ export const COMPONENTS: { group: string; items: Component[] }[] = [
       { name: 'mGBA', by: 'endrift', license: 'MPL-2.0', url: 'https://mgba.io' },
       { name: 'melonDS', by: 'Arisotura, melonDS team', license: 'GPL-3.0+', url: 'https://melonds.kuribo64.net' },
       { name: 'melonDS DS', by: 'Jesse Talavera', license: 'GPL-3.0', url: 'https://github.com/JesseTG/melonds-ds' },
-      { name: 'LibretroDroid', by: 'Filippo Scognamiglio', license: 'GPL-3.0', url: 'https://github.com/Swordfish90/LibretroDroid', only: ['android'] },
+      { name: 'LibretroDroid', by: 'Filippo Scognamiglio', license: 'GPL-3.0+', url: 'https://github.com/Swordfish90/LibretroDroid', only: ['android'] },
       { name: 'stb', by: 'Sean Barrett', license: 'MIT', url: 'https://github.com/nothings/stb', only: ['desktop'] },
+    ],
+  },
+  {
+    group: 'settings.creditsFilters',
+    items: [
+      { name: 'xBRZ', by: 'Zenju, Hyllian, DeSmuME team, bsnes contributors, Splendide Imaginarius', license: 'GPL-3.0+', url: 'https://sourceforge.net/projects/xbrz' },
+      { name: 'LCD, CRT', by: 'Filippo Scognamiglio (LibretroDroid)', license: 'GPL-3.0+', url: 'https://github.com/Swordfish90/LibretroDroid' },
     ],
   },
   {

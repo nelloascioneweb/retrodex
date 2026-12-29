@@ -16,6 +16,8 @@ test('a tried hack has its name whatever its file is called', () => {
   assert.equal(rom({ romCrc: '4B3D4957', headerCode: 'BPRE', source: 'Fire Red.gba', patchName: 'Pokemon Unbound Official.ups' }), 'Pokemon Unbound');
   assert.equal(rom({ romCrc: 'BD59369C', headerCode: 'IPKJ', source: 'originhg-4.0.3-EN-1.0.0-RC8.nds' }), 'Origin HeartGold');
   assert.equal(rom({ romCrc: 'F2D16EBD', headerCode: 'BPRE', source: 'Fire Red.gba', patchName: 'Rocket_Edition_FINAL_v102.ips' }), 'Rocket Edition');
+  assert.equal(rom({ romCrc: 'E6CEE6CB', headerCode: 'AXVE', source: 'Ruby.gba', patchName: '1.0.ips' }), 'Light Platinum');
+  assert.equal(rom({ romCrc: 'E6CEE6CB', headerCode: 'AXVE', source: 'Ruby.gba', patchName: 'Pokemon Light Platinum (Ruby USA 1.0).ips' }), 'Pokemon Light Platinum');
   assert.equal(rom({ romCrc: 'CEC21496', headerCode: 'BPEE', source: 'Emerald.gba', patchName: 'Pkmn Team Rocket Edition - Dragonsden -.ups' }), 'Pkmn Team Rocket Edition Dragonsden');
   assert.equal(rom({ romCrc: 'D8C8F65F', headerCode: 'BPEE', source: 'PkmnTeamRocket.gba' }), 'Team Rocket Edition');
 });
@@ -29,6 +31,17 @@ test('other games: from the patch or the file, from the header when those say no
   assert.equal(rom({ source: 'Tiny Hero.gba', patchName: 'patch.ups', patchSource: 'Big Adventure (ITA).zip' }), 'Big Adventure');
   assert.equal(rom({ source: 'game.gb', romTitle: '' }), 'Old');
   assert.equal(nameOfFile('Città 2.nds'), 'Città 2');
+});
+
+test('two betas of a game do not get the same name', () => {
+  assert.equal(nameOfFile('tiny-hero-beta30.nds'), 'Tiny hero beta30');
+  assert.equal(nameOfFile('tiny-hero-beta30d.nds'), 'Tiny hero beta30d');
+  assert.equal(nameOfFile('Tiny Hero Beta 3.gba'), 'Tiny Hero Beta3');
+  assert.equal(nameOfFile('Tiny Hero (Beta 3) (U).gba'), 'Tiny Hero Beta3');
+  assert.equal(nameOfFile('Tiny Hero (Beta).gba'), 'Tiny Hero');
+  assert.equal(nameOfFile('Tiny Hero beta v1.2.gba'), 'Tiny Hero');
+  assert.equal(nameOfFile('Alphabeta 2.gba'), 'Alphabeta 2');
+  assert.equal(nameOfFile('beta30.nds'), null);
 });
 
 test('an RPG Maker game whose author left "Untitled" takes the name of its folder', () => {
