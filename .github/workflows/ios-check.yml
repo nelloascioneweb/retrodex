@@ -252,13 +252,14 @@ jobs:
           ROM=$(find "$GAMES/games" -name '*.nds' | head -1)
           if [ -n "$ROM" ]; then
             GAME=$(dirname "$ROM")
-            printf 'retrodex-cheats 1\n- Yellow\n02300000 12345678\n' > "$GAME/cheats.txt"
+            # As long as the longest: the engine has to read all of it (emulators/patches/melondsds/0002).
+            { printf 'retrodex-cheats 1\n- Yellow\n'; for i in $(seq 400); do echo '02300000 12345678'; done; } > "$GAME/cheats.txt"
             xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
             SIMCTL_CHILD_RETRODEX_AUTOPLAY="$(basename "$GAME")" SIMCTL_CHILD_RETRODEX_TEST_EMU_CHEATS=3 \
             SIMCTL_CHILD_RETRODEX_TEST_EMU_EXIT=34 SIMCTL_CHILD_RETRODEX_AUTOPLAY_TIMES=2 \
               xcrun simctl launch --terminate-running-process --stdout="$PWD/shots/emu-cheats.txt" "$DEVICE" io.github.nelloascioneweb.retrodex
             for i in $(seq -w 1 26); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/emu-cheats-$i.png" >/dev/null 2>&1 || true; done
-            cat shots/emu-cheats.txt; cat "$GAME/cheats.txt"
+            cat shots/emu-cheats.txt; head -3 "$GAME/cheats.txt"
             [ "$(grep -c "cheats on: 1" shots/emu-cheats.txt)" = 2 ] && grep -q "^+ Yellow" "$GAME/cheats.txt" || { echo "::error::the cheat was not turned on, or not kept"; exit 1; }
             for f in shots/emu-cheats-*.png; do sips -Z 300 -s format bmp "$f" --out "${f%.png}.bmp" >/dev/null; done
             python3 - shots/emu-cheats-*.bmp <<'PY' || { echo "::error::the cheat does nothing in the game"; exit 1; }
