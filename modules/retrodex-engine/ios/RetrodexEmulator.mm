@@ -970,7 +970,75 @@ static void SaveResumeOnCore(void)
 @property (nonatomic) BOOL pressed;
 @property (nonatomic) BOOL lit; // the speed button while the game goes faster
 @property (nonatomic, copy, nullable) NSString *padId; // its name in the layout, when it is not its label
+@property (nonatomic, copy, nullable) NSString *icon; // "save", "load" or "menu": drawn instead of the label
 @end
+
+// The look of the Android buttons (res/drawable/gamepad_*.xml), drawn the same
+// way: in their 128 x 128 box stretched to the button, as Android stretches them.
+static UIColor *RdxHex(uint32_t rgb)
+{
+  return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0 green:((rgb >> 8) & 0xFF) / 255.0 blue:(rgb & 0xFF) / 255.0 alpha:1];
+}
+
+static void RdxDrawButtonBack(CGRect b, BOOL round, BOOL lit)
+{
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGContextSaveGState(c);
+  CGContextTranslateCTM(c, b.origin.x, b.origin.y);
+  CGContextScaleCTM(c, b.size.width / 128, b.size.height / 128);
+  UIBezierPath *outer = round ? [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 128, 128)]
+                              : [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 128, 128) cornerRadius:16];
+  UIBezierPath *inner = round ? [UIBezierPath bezierPathWithOvalInRect:CGRectMake(6, 6, 116, 116)]
+                              : [UIBezierPath bezierPathWithRoundedRect:CGRectMake(6, 6, 116, 116) cornerRadius:13.53];
+  [RdxHex(lit ? 0x7CFFC4 : 0x606060) setFill];
+  [outer fill];
+  [RdxHex(lit ? 0x5B3FD9 : 0x404040) setFill];
+  [inner fill];
+  CGContextRestoreGState(c);
+}
+
+// gamepad_quick_save, gamepad_quick_load (170 x 128) and gamepad_menu (128 x 128),
+// in the middle 90% of the button, as GamepadButton puts its foreground.
+static void RdxDrawIcon(NSString *icon, CGRect b)
+{
+  BOOL menu = [icon isEqualToString:@"menu"];
+  CGFloat vw = menu ? 128 : 170, vh = 128;
+  CGRect f = CGRectInset(b, b.size.width * 0.05, b.size.height * 0.05);
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGContextSaveGState(c);
+  CGContextTranslateCTM(c, f.origin.x, f.origin.y);
+  CGContextScaleCTM(c, f.size.width / vw, f.size.height / vh);
+  UIBezierPath *p = [UIBezierPath bezierPath];
+  if (menu) {
+    const CGFloat lines[] = {45, 64, 83};
+    for (CGFloat y : lines) { [p moveToPoint:CGPointMake(42, y)]; [p addLineToPoint:CGPointMake(86, y)]; }
+  } else if ([icon isEqualToString:@"save"]) {
+    [p moveToPoint:CGPointMake(85, 30)]; [p addLineToPoint:CGPointMake(85, 82)];
+    [p moveToPoint:CGPointMake(63, 62)]; [p addLineToPoint:CGPointMake(85, 84)]; [p addLineToPoint:CGPointMake(107, 62)];
+    [p moveToPoint:CGPointMake(57, 102)]; [p addLineToPoint:CGPointMake(113, 102)];
+  } else {
+    // A32,32 from (53,64) to (64,40), the long way round.
+    [p moveToPoint:CGPointMake(53, 64)];
+    [p addArcWithCenter:CGPointMake(85, 64.146) radius:32 startAngle:-179.739 * M_PI / 180 endAngle:-131.014 * M_PI / 180 clockwise:NO];
+    [p moveToPoint:CGPointMake(52, 26)]; [p addLineToPoint:CGPointMake(52, 46)]; [p addLineToPoint:CGPointMake(72, 46)];
+  }
+  p.lineWidth = 9;
+  p.lineCapStyle = kCGLineCapRound;
+  p.lineJoinStyle = kCGLineJoinRound;
+  [UIColor.whiteColor setStroke];
+  [p stroke];
+  CGContextRestoreGState(c);
+}
+
+/// The menu button of the Android layout: a round button with three lines.
+static UIImage *RdxMenuImage(void)
+{
+  UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(128, 128)];
+  return [[r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+    RdxDrawButtonBack(CGRectMake(0, 0, 128, 128), YES, NO);
+    RdxDrawIcon(@"menu", CGRectMake(0, 0, 128, 128));
+  }] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
 
 @implementation RetrodexEmuButton
 
@@ -999,6 +1067,13 @@ static void SaveResumeOnCore(void)
   }
   if (pressed)
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+  // As on Android: a pressed button is half as visible.
+  self.alpha = (_lit ? 0.9 : kButtonAlpha) * (pressed ? 0.5 : 1);
+}
+
+- (void)setIcon:(NSString *)icon
+{
+  _icon = [icon copy];
   [self setNeedsDisplay];
 }
 
@@ -1011,28 +1086,28 @@ static void SaveResumeOnCore(void)
 - (void)setLit:(BOOL)lit
 {
   _lit = lit;
-  self.alpha = lit ? 0.9 : kButtonAlpha;
+  self.alpha = (lit ? 0.9 : kButtonAlpha) * (_pressed ? 0.5 : 1);
   [self setNeedsDisplay];
 }
 
 - (void)drawRect:(CGRect)rect
 {
-  CGRect r = CGRectInset(self.bounds, 1.5, 1.5);
-  UIColor *mint = [UIColor colorWithRed:0x7C / 255.0 green:0xFF / 255.0 blue:0xC4 / 255.0 alpha:1];
-  UIColor *violet = [UIColor colorWithRed:0x5B / 255.0 green:0x3F / 255.0 blue:0xD9 / 255.0 alpha:1];
-  UIBezierPath *shape = _round ? [UIBezierPath bezierPathWithOvalInRect:r]
-                               : [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:r.size.height / 2];
-  [_lit && !_pressed ? violet : [UIColor colorWithWhite:_pressed ? 0.55 : 0.15 alpha:0.85] setFill];
-  [shape fill];
-  [_lit ? mint : [UIColor colorWithWhite:1 alpha:0.9] setStroke];
-  shape.lineWidth = 2;
-  [shape stroke];
-  CGFloat size = _round ? r.size.height * 0.42 : MIN(r.size.height * 0.5, r.size.width / MAX(3.0, _label.length * 0.75));
-  NSDictionary *attrs = @{
-    NSFontAttributeName: [UIFont systemFontOfSize:size weight:UIFontWeightBold],
-    NSForegroundColorAttributeName: _lit ? mint : UIColor.whiteColor,
-  };
-  CGSize text = [_label sizeWithAttributes:attrs];
+  CGRect r = self.bounds;
+  RdxDrawButtonBack(r, _round, _lit);
+  if (_icon) {
+    RdxDrawIcon(_icon, r);
+    return;
+  }
+  // White bold text of 36 px, smaller until it fits in 85% of the button (GamepadButton).
+  CGFloat px = UIScreen.mainScreen.scale, size = 36 / px;
+  NSDictionary *attrs;
+  CGSize text;
+  for (;;) {
+    attrs = @{ NSFontAttributeName: [UIFont boldSystemFontOfSize:size], NSForegroundColorAttributeName: UIColor.whiteColor };
+    text = [_label sizeWithAttributes:attrs];
+    if ((text.height <= r.size.height * 0.85 && text.width <= r.size.width * 0.85) || size <= 2 / px) break;
+    size -= 2 / px;
+  }
   [_label drawAtPoint:CGPointMake(CGRectGetMidX(r) - text.width / 2, CGRectGetMidY(r) - text.height / 2) withAttributes:attrs];
 }
 
@@ -1112,26 +1187,41 @@ static void SaveResumeOnCore(void)
 
 - (void)drawRect:(CGRect)rect
 {
-  CGFloat s = self.bounds.size.width, arm = s / 3;
-  UIBezierPath *cross = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5, arm, s - 3, arm) cornerRadius:6];
-  [cross appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(arm, 1.5, arm, s - 3) cornerRadius:6]];
-  cross.usesEvenOddFillRule = NO;
-  [[UIColor colorWithWhite:0.15 alpha:0.85] setFill];
-  [cross fill];
-  [[UIColor colorWithWhite:0.55 alpha:0.9] setFill];
-  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_UP)) UIRectFill(CGRectInset(CGRectMake(arm, 0, arm, arm), 2, 2));
-  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_DOWN)) UIRectFill(CGRectInset(CGRectMake(arm, 2 * arm, arm, arm), 2, 2));
-  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_LEFT)) UIRectFill(CGRectInset(CGRectMake(0, arm, arm, arm), 2, 2));
-  if (_held & (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT)) UIRectFill(CGRectInset(CGRectMake(2 * arm, arm, arm, arm), 2, 2));
-  UIBezierPath *outline = [UIBezierPath bezierPath];
-  CGFloat a = arm, b = 2 * arm, e = s - 1.5, o = 1.5;
-  CGPoint pts[] = { {a, o}, {b, o}, {b, a}, {e, a}, {e, b}, {b, b}, {b, e}, {a, e}, {a, b}, {o, b}, {o, a}, {a, a} };
-  [outline moveToPoint:pts[0]];
-  for (int i = 1; i < 12; i++) [outline addLineToPoint:pts[i]];
-  [outline closePath];
-  outline.lineWidth = 2;
-  [[UIColor colorWithWhite:1 alpha:0.9] setStroke];
-  [outline stroke];
+  // gamepad_dpad_back and gamepad_dpad_front, in their 128 x 128 box.
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGContextSaveGState(c);
+  CGContextScaleCTM(c, self.bounds.size.width / 128, self.bounds.size.height / 128);
+  UIBezierPath *outer = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(40, 0, 48, 128) cornerRadius:4];
+  [outer appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 40, 128, 48) cornerRadius:4]];
+  UIBezierPath *inner = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(42, 2, 44, 124) cornerRadius:2];
+  [inner appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 42, 124, 44) cornerRadius:2]];
+  outer.usesEvenOddFillRule = inner.usesEvenOddFillRule = NO;
+  [RdxHex(0x606060) setFill];
+  [outer fill];
+  [RdxHex(0x404040) setFill];
+  [inner fill];
+  [RdxHex(0x808080) setFill];
+  [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(60, 60, 8, 8)] fill];
+  // The four small arrows at the ends of the arms.
+  UIBezierPath *arrows = [UIBezierPath bezierPath];
+  for (int k = 0; k < 4; k++) {
+    CGAffineTransform t = CGAffineTransformMakeTranslation(64, 64);
+    t = CGAffineTransformRotate(t, k * M_PI_2);
+    t = CGAffineTransformTranslate(t, -64, -64);
+    UIBezierPath *a = [UIBezierPath bezierPath];
+    [a moveToPoint:CGPointMake(64, 10)];
+    [a addLineToPoint:CGPointMake(68.6, 15.7)];
+    [a addLineToPoint:CGPointMake(59.4, 15.7)];
+    [a closePath];
+    [a applyTransform:t];
+    [arrows appendPath:a];
+  }
+  arrows.lineJoinStyle = kCGLineJoinRound;
+  arrows.lineWidth = 1;
+  [UIColor.whiteColor set];
+  [arrows fill];
+  [arrows stroke];
+  CGContextRestoreGState(c);
 }
 
 @end
@@ -1448,9 +1538,8 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _controls.multipleTouchEnabled = YES;
   [self.view addSubview:_controls];
 
-  _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
-  [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
-  _menuButton.tintColor = UIColor.whiteColor;
+  _menuButton = [UIButton buttonWithType:UIButtonTypeCustom];
+  [_menuButton setBackgroundImage:RdxMenuImage() forState:UIControlStateNormal];
   _menuButton.alpha = kButtonAlpha;
   _menuButton.accessibilityLabel = T(@"menu");
   [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
@@ -1847,10 +1936,12 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   __weak RetrodexEmuViewController *weak = self;
   RetrodexEmuButton *s = [self button:@"↓" key:-1 frame:save round:NO];
   s.padId = @"SAVE";
+  s.icon = @"save";
   s.accessibilityLabel = T(@"quickSave");
   s.action = ^{ [weak saveState:kQuick]; };
   RetrodexEmuButton *l = [self button:@"↺" key:-1 frame:load round:NO];
   l.padId = @"LOAD";
+  l.icon = @"load";
   l.accessibilityLabel = T(@"quickLoad");
   l.action = ^{ [weak loadState:kQuick]; };
 }
