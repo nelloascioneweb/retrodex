@@ -3028,6 +3028,7 @@ static BOOL sRunning = NO;
 static UIWindow *sWindow;
 
 + (BOOL)isRunning { return sRunning; }
++ (BOOL)isBusy { return sRunning || !gThreadDone.load(); }
 
 + (NSArray<NSString *> *)filters { return Filters(); }
 + (NSString *)filter { return @(retrodex::filterName(ChosenFilter())); }
@@ -3332,20 +3333,29 @@ static void CoreOptions(NSString *system)
   gThread.stackSize = 8 * 1024 * 1024;
   [gThread start];
 
-  RetrodexEmuViewController *vc = [RetrodexEmuViewController new];
-  vc.system = system;
-  vc.gameTitle = title;
-  vc.saveDir = saveDir;
   // Of the run before: its way back is not offered any more.
   [NSFileManager.defaultManager removeItemAtPath:BeforeLoadPath(saveDir) error:nil];
-  [self show:vc completion:completion];
+  // "Play" comes from the JavaScript thread, and windows and views may only be
+  // made on the main one: UIKit stopped half way there, with the game running
+  // and nothing on the screen, and no other game could start until the app was
+  // closed ("A game is already running"). Not waited for: the main thread may
+  // be waiting for the JavaScript one.
+  sRunning = YES;
+  void (^open)(void) = ^{
+    RetrodexEmuViewController *vc = [RetrodexEmuViewController new];
+    vc.system = system;
+    vc.gameTitle = title;
+    vc.saveDir = saveDir;
+    [self show:vc completion:completion];
+  };
+  if (NSThread.isMainThread) open();
+  else dispatch_async(dispatch_get_main_queue(), open);
 
   // Goes on from where the player left (after a few frames: some cores
   // load a state only once they have run).
   gResumeChecked.store(false);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ KeepSaveRoom(); });
   NSData *resume = UsableResume();
-  __weak RetrodexEmuViewController *weakVc = vc;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
                  dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     __block BOOL ok = NO;
@@ -3361,7 +3371,7 @@ static void CoreOptions(NSString *system)
       RunOnCore(^{ if (gRunning.load()) ApplyCheatsOnCore(cheats); });
       [said addObject:[NSString stringWithFormat:T(@"cheatsOn"), cheats.on()]];
     }
-    if (said.count) dispatch_async(dispatch_get_main_queue(), ^{ [weakVc toast:[said componentsJoinedByString:@"\n"] seconds:cheats.on() ? 3 : 1.8]; });
+    if (said.count) dispatch_async(dispatch_get_main_queue(), ^{ [gScreen toast:[said componentsJoinedByString:@"\n"] seconds:cheats.on() ? 3 : 1.8]; });
   });
   return YES;
 }
