@@ -1451,6 +1451,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
   _menuButton.tintColor = UIColor.whiteColor;
+  // The drawing as big as the button, also on an iPad.
+  _menuButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+  _menuButton.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
   _menuButton.alpha = kButtonAlpha;
   _menuButton.accessibilityLabel = T(@"menu");
   [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
@@ -1657,7 +1660,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:CGRectMake(ox + 5 * s, row, column - 10 * s, 30 * s) round:NO];
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
-      CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
+      // At the bottom, as on a long phone: on an iPad, right under the touch
+      // screen, the d-pad would cover the text of the game.
+      CGFloat padTop = column < 150 * s ? h - 110 * s : MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
       [self dpad:CGRectMake(ox + 22 * s, oy + padTop, 102 * s, 102 * s)];
       CGFloat dy = oy + padTop - 20 * s;
       [self button:@"X" key:RETRO_DEVICE_ID_JOYPAD_X frame:CGRectMake(right(52, 40), dy, 40 * s, 40 * s) round:YES];
