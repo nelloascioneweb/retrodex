@@ -122,7 +122,7 @@ try {
   check(copies() === before + 1, 'and no more copies');
 
   await library();
-  await find(en.cheats.onCount.replace('{{count}}', 1));
+  await find(new RegExp(`${en.cheats.onCount.replace('{{count}}', 1)}$`)); // after the hours played
   shot('library');
   await play();
   await shows(true, 'still on at the next start');
