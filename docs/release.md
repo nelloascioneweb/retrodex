@@ -1,6 +1,6 @@
-0.2.25
+0.2.27
 
-- Giochi GBA e DS: arrivano i cheat. Li aggiungi dalla Libreria e li accendi o spegni anche mentre giochi. Al primo cheat di un gioco Retrodex fa una copia del salvataggio.
-- Filtri grafici in tutti i giochi: Pixel netti, Morbido, LCD e CRT. Si scelgono dalle Impostazioni o dal menu del gioco.
-- Salvataggi più sicuri se il telefono si spegne di colpo. Corretti alcuni giochi DS modificati che non salvavano e un raro blocco dei DS mentre si salva uno stato.
-- Se la connessione cade, l'aggiornamento di Retrodex riprende da dove era arrivato.
+- Una piccola lotta a sorpresa nella Libreria, dopo un po' di partite: alla fine, se ti va, puoi lasciare una recensione.
+- Quando aggiungi un gioco, Retrodex ti avvisa se non c'è abbastanza spazio o se l'importazione si era interrotta.
+- Su Android un gioco RPG fermo per qualche secondo non si chiude più.
+- Pokémon Perseida è pronto da giocare, e in Sevii Islands le stelline dei cromatici si vedono sempre.
