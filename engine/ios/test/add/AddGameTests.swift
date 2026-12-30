@@ -65,8 +65,12 @@ final class AddGameTests: XCTestCase {
       try add(files, files == "ADD_GBA" ? "gba" : "ds")
       tab("Libreria").tap()
       let game = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
+      var place1 = CGRect.zero
       for time in 1...3 {
         reach(game, "\(name), time \(time)", scroll: true)
+        // An iPad that did not turn back shows the Library small, in the middle.
+        if time == 1 { place1 = game.frame }
+        XCTAssertEqual(game.frame.width, place1.width, accuracy: 1, "The Library is of another size after the game")
         // From the corner of the app: the second tap must not look for a card that is already gone.
         let place = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: game.frame.midX, dy: game.frame.midY))
         place.tap()
