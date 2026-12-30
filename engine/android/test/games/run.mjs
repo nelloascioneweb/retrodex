@@ -143,7 +143,10 @@ async function importGame() {
   rmSync('games', { recursive: true });
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await wait(8000);
-  if (screen().some(([t]) => has(t, en.guide.skip))) await tap(en.guide.skip);
+  if (screen().some(([t]) => has(t, en.guide.skip))) {
+    await tap(en.guide.skip);
+    await tap(en.guide.ok);
+  }
   await go(en.tabs.add, en.add.choose);
   await pick(main, 1);
   if (patch) await pick(patch, 2);

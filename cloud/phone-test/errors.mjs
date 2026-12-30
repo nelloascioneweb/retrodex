@@ -98,6 +98,7 @@ try {
   sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}; logcat -c -b all`);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await tap(en.guide.skip, 90);
+  await tap(en.guide.ok);
   await tap(/^\W*play$/i, 60);
   await find(en.library.archiveTitle, 30);
   await find(en.library.archiveText, 10);

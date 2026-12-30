@@ -65,6 +65,7 @@ import { CheatsPage } from '@/components/cheats-page';
 import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
 import { GameStarting } from '@/components/game-starting';
+import { GuideInvite } from '@/components/guide/pages';
 import { ReviewBattle } from '@/components/review-battle';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
@@ -723,6 +724,7 @@ export default function LibraryScreen() {
           }
         />
       }>
+      <GuideInvite />
       {featured && (
         <Pressable
           accessibilityRole="button"
