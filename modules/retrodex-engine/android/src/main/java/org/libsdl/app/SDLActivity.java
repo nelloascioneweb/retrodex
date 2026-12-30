@@ -597,6 +597,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         }
     }
 
+    /** Retrodex: called on the game's thread when SDL_main returns by itself. */
+    protected void onMainEnded() {
+    }
+
     @Override
     protected void onDestroy() {
         Log.v(TAG, "onDestroy()");
@@ -1988,6 +1992,8 @@ class SDLMain implements Runnable {
         Log.v("SDL", "Finished main function");
 
         if (SDLActivity.mSingleton != null && !SDLActivity.mSingleton.isFinishing()) {
+            // Retrodex: the game ended by itself (see MainActivity).
+            SDLActivity.mSingleton.onMainEnded();
             // Let's finish the Activity
             SDLActivity.mSDLThread = null;
             SDLActivity.mSingleton.finish();
