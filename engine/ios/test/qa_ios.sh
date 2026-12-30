@@ -24,12 +24,12 @@ mkdir -p "$SUP/qa_pre" "$QDIR" "$OUT"
 
 # Names the Android tools use for game-specific code.
 case $SLUG in
-  unbreakableties) NAME=ut;; solarlight) NAME=solar;; xenoverse) NAME=xeno;; pokemon-void) NAME=void;; *) NAME=$SLUG;;
+  unbreakableties) NAME=ut;; solarlight) NAME=solar;; xenoverse) NAME=xeno;; pokemon-void) NAME=void;; infinitefusion-test) NAME=infinitefusion;; *) NAME=$SLUG;;
 esac
 # Outdoor map for the play part (as on Android; the others start from the
 # game's start map).
 case $NAME in
-  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; insurgence) BMAP=152;; africanvs) BMAP=33;; perseida) BMAP=48;; reminiscencia) BMAP=2;; void) BMAP=2;; *) BMAP=nil;;
+  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; insurgence) BMAP=152;; africanvs) BMAP=33;; perseida) BMAP=48;; reminiscencia) BMAP=2;; infinitefusion) BMAP=42;; void) BMAP=2;; *) BMAP=nil;;
 esac
 # Extra settings of the play part: wild species where the usual ones are
 # missing, the menu (direction and number of entries).
@@ -63,6 +63,7 @@ build_preload() { # $1 = parts
     [ $NAME = sevii ] && cat "$QA/sevii.rb"
     [ $NAME = rejuvenation ] && cat "$QA/rejuvenation.rb"
     [ $NAME = reminiscencia ] && cat "$QA/reminiscencia.rb"
+    [ $NAME = infinitefusion ] && cat "$QA/infinitefusion.rb"
     [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
   } > "$PRE"
