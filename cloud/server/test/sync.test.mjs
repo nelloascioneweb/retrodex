@@ -888,6 +888,33 @@ test('two sends at once from the same device', async () => {
   assert.equal((await phone.sync.known())[0].files.length, 2);
 });
 
+test('the game saves again while its save is being sent: the new one goes, without an error', async () => {
+  const d = await device('again', 'Phone');
+  const game = d.install('Again', '1');
+  d.write(game, 'first');
+  // The game writes right after the cloud has been told what is coming.
+  const commit = d.api.commit.bind(d.api);
+  let writes = 0;
+  let last = 2;
+  d.api.commit = async (...args) => {
+    const r = await commit(...args);
+    if (!r.ok && writes < last) d.write(game, `later ${++writes}`);
+    return r;
+  };
+  assert.equal(await d.sync.send(game), 'sent');
+  assert.equal(writes, 2);
+  assert.deepEqual(d.errors, []);
+  assert.equal(d.content(game), 'later 2');
+  assert.equal((await d.sync.refresh())[0].files[0].sha, sha('later 2'));
+
+  // A file that never stops changing is said, and what was in the cloud stays.
+  d.write(game, 'more');
+  last = Infinity;
+  assert.equal(await d.sync.send(game), 'failed');
+  assert.equal(d.errors.length, 1);
+  assert.equal((await d.sync.refresh())[0].files[0].sha, sha('later 2'));
+});
+
 test('two hacks of the same ROM are two games, two versions of one hack are not', async () => {
   const phone = await device('hacks', 'Phone');
   const rom = {
