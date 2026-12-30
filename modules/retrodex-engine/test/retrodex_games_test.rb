@@ -2862,6 +2862,19 @@ class RetrodexGamesTest < Minitest::Test
     keys = fix.("Orre: phone buttons in Pika Fly", '[["ENTER - Play Again", 1], ["ESC - Quit", 2]]')
     RetrodexControls.stub(:keyboard?, false) { assert_equal [["A - Play Again", 1], ["B - Quit", 2]], eval(keys) }
     RetrodexControls.stub(:keyboard?, true) { assert_equal [["ENTER - Play Again", 1], ["ESC - Quit", 2]], eval(keys) }
+    # A Pokemon never looked at, on the page where the save is chosen (no switches).
+    calc = "if @shiny.nil?\nd = 100\nif $game_switches[237]\nchance = 2048\nelse\nchance = 16\nend\n@shiny = d < chance\nend\n@shiny"
+    calc = RetrodexSource.apply(calc, RetrodexOrre::PATCHES.assoc("override shiny odds")[2], "test")
+    pkmn = Class.new { class_eval "def shiny?\n#{calc}\nend" }.new
+    saved = $game_switches
+    begin
+      $game_switches = nil
+      refute pkmn.shiny?
+      $game_switches = { 237 => true }
+      assert pkmn.shiny?, "the colour was kept before the save was loaded"
+    ensure
+      $game_switches = saved
+    end
     # Me First against a move that does damage: no error, and the move goes on.
     move = Struct.new(:function_code)
     code = fix.("Orre: Me First", "@moveBlacklist.include?(oppMove.function)")

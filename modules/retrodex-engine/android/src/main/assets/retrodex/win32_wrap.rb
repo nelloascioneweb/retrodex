@@ -13910,7 +13910,29 @@ module RetrodexOrre
 		['UI_ReadyMenu', 'Orre: Ready menu on Y', RetrodexCopper::READY],
 		['UI_Party', 'Orre: Boxes with Y', RetrodexCopper::PARTY],
 		['UI_RegionMap', 'Orre: fly with X', RetrodexCopper::REGION_MAP],
+		# "Continue" closed the game when a Pokemon of the party had never been
+		# looked at before saving: the switches are not there yet on that page.
+		# Its colour is then only worked out, and kept once the game is loaded.
+		['override shiny odds', 'Orre: shiny Pokemon before the save is loaded', [
+			['if $game_switches[237]', 'if $game_switches && $game_switches[237]'],
+			['@shiny = d < chance', "return d < chance if !$game_switches\n      @shiny = d < chance"],
+		]],
 	]
+
+	# Two Pokemon of the maps could not be seen: their pictures are not in the
+	# game. They are made from its own ones.
+	def self.draw_missing
+		RetrodexControls.replace_picture(%r{Graphics[/\\]Characters[/\\]pokemon 19(\.png)?\z}i, 256, 256) do |b|
+			from = Bitmap.new('Graphics/Characters/LICKITUNG')
+			b.blt(0, 0, from, from.rect)
+			from.dispose
+		end
+		RetrodexControls.replace_picture(%r{Graphics[/\\]Characters[/\\]Pokemon_Hooh(\.png)?\z}i, 512, 512) do |b|
+			from = Bitmap.new('Graphics/Pokemon/Front/HOOH')
+			16.times { |i| b.stretch_blt(Rect.new(i % 4 * 128, i / 4 * 128, 128, 128), from, from.rect) }
+			from.dispose
+		end
+	end
 
 	# Pika Fly's last page named keys of a PC. Then the defects of the game: Me
 	# First ended the battle with an error (the move has function_code, not
@@ -13943,6 +13965,7 @@ module RetrodexOrre
 			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
 			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
 		end
+		draw_missing
 		RetrodexSource.log('Orre: phone buttons ready')
 	rescue Exception => e
 		RetrodexSource.log("Orre controls not set: #{e.class}: #{e.message}")
