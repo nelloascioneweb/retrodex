@@ -30,7 +30,7 @@ ruby "$HERE/touch_game.rb" "$WORK/UprightType" type "Upright Type" && (cd "$WORK
 ruby "$HERE/touch_game.rb" "$WORK/FastTest" fast && (cd "$WORK" && zip -qr FastTest.zip FastTest)
 # jsmolka's test ROM (MIT) and, when the workflow built it, our own DS program.
 curl -sSfL -o "$WORK/StartGba.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba || exit 1
-# test10Saves: a game, and saves as other emulators write them, all with the same contents but one.
+# test10Saves: a game, and saves with the names and contents other emulators give them.
 cp "$WORK/StartGba.gba" "$WORK/SaveTrip.gba"
 mkdir "$WORK/saves"
 head -c 1048576 /dev/urandom > "$WORK/saves/SenzaEstensione"
