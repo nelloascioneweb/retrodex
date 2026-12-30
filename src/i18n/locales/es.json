@@ -280,6 +280,8 @@
     "otaTitle": "Actualización lista",
     "otaBody": "Ha llegado una nueva versión de Retrodex y ya está descargada. Reinicia para usarla: solo tarda un segundo.",
     "restartNow": "Reiniciar ahora",
+    "gameOpenTitle": "Primero cierra el juego",
+    "gameOpenBody": "Hay un juego abierto en otra ventana. Guarda la partida, cierra el juego y vuelve a pulsar el botón: así no pierdes nada.",
     "later": "Más tarde",
     "apkTitle": "Nueva versión {{version}}",
     "whatsNew": "Novedades",
