@@ -53,6 +53,8 @@ import {
   type PagePack,
   type PlayUpdateState,
 } from '../../modules/retrodex-engine';
+import i18n from '@/i18n';
+import { Alert } from '@/lib/alert';
 import { reportError } from '@/lib/error-report';
 
 const RELEASES_URL = 'https://api.github.com/repos/nelloascioneweb/retrodex/releases?per_page=20';
@@ -429,7 +431,16 @@ export async function showNewVersion(): Promise<void> {
 /** Reloads the app on the downloaded EAS Update. */
 export function restartOnUpdate(): void {
   const desktop = desktopBridge();
-  (desktop?.restartPage ? desktop.restartPage() : Updates.reloadAsync()).catch((e) => reportError('updates.reload', e));
+  (desktop?.restartPage ? desktop.restartPage() : Updates.reloadAsync()).catch((e) => {
+    if (!closeTheGameFirst(e)) reportError('updates.reload', e);
+  });
+}
+
+/** On a computer the game has its own window: a restart now would lose what it has not saved, so the player is told. */
+function closeTheGameFirst(e: unknown): boolean {
+  if (!desktopBridge() || !(e instanceof Error) || !e.message.includes('A game is open')) return false;
+  Alert.alert(i18n.t('updates.gameOpenTitle'), i18n.t('updates.gameOpenBody'), [{ text: i18n.t('cloud.ok') }]);
+  return true;
 }
 
 /** On a computer: downloads the new version while the player goes on, then installs it with a restart. */
@@ -445,6 +456,8 @@ async function installDesktopUpdate(apk: ApkRelease): Promise<void> {
     await downloadDesktopApp(apk.version, (percent) => setState({ apkDownload: { phase: 'downloading', percent } }));
     setState({ apkDownload: { phase: 'downloaded' } });
   } catch (e) {
+    // Still downloaded: the same button works once the game is closed.
+    if (closeTheGameFirst(e)) return;
     reportError('updates.desktop', e, { version: apk.version });
     setState({ apkDownload: { phase: 'error' } });
   }
