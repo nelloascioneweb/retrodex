@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 // Android SaveTransfer.java, with the iOS file picker.
 enum RetrodexSaves {
   /// The picked files become the game's saves, next to those with other names.
-  /// Nothing changes if a copy of the saves of now cannot be made.
-  static func importFiles(_ urls: [URL], game: URL) -> [String: [String]] {
+  /// Nothing changes if a copy of the saves of now cannot be made: that is an error.
+  static func importFiles(_ urls: [URL], game: URL) throws -> [String: [String]] {
     var files: [(name: String, data: Data)] = []
     var skipped: [String] = []
     for url in urls {
@@ -21,12 +21,8 @@ enum RetrodexSaves {
       }
     }
     if files.isEmpty { return ["imported": [], "skipped": skipped] }
-    do {
-      try RetrodexEngineModule.cloudSaves(game.path).add(files)
-      return ["imported": files.map(\.name), "skipped": skipped]
-    } catch {
-      return ["imported": [], "skipped": skipped + files.map(\.name)]
-    }
+    try RetrodexEngineModule.cloudSaves(game.path).add(files)
+    return ["imported": files.map(\.name), "skipped": skipped]
   }
 }
 
@@ -118,11 +114,15 @@ final class RetrodexSavesPicker: NSObject, UIDocumentPickerDelegate {
       let names = Set(urls.map(\.lastPathComponent))
       promise.resolve(["exported": exporting.filter { names.isEmpty || names.contains($0) }])
     } else {
-      let result = RetrodexHandheld.isHandheldGame(game)
-        ? RetrodexHandheld.importCartridgeSave(urls, game: game)
-        : RetrodexSaves.importFiles(urls, game: game)
-      for u in urls { try? FileManager.default.removeItem(at: u) }
-      promise.resolve(result)
+      defer { for u in urls { try? FileManager.default.removeItem(at: u) } }
+      do {
+        let result = try RetrodexHandheld.isHandheldGame(game)
+          ? RetrodexHandheld.importCartridgeSave(urls, game: game)
+          : RetrodexSaves.importFiles(urls, game: game)
+        promise.resolve(result)
+      } catch {
+        promise.reject("ERR_SAVES", error.localizedDescription)
+      }
     }
   }
 

@@ -488,8 +488,9 @@ enum RetrodexHandheld {
   }
 
   /// Imports one cartridge save made by another emulator. The previous one
-  /// is kept among the safety copies.
-  static func importCartridgeSave(_ urls: [URL], game: URL) -> [String: [String]] {
+  /// is kept among the safety copies. A good file that cannot be written (a full
+  /// phone) is an error of its own, not a wrong file.
+  static func importCartridgeSave(_ urls: [URL], game: URL) throws -> [String: [String]] {
     var imported: [String] = []
     var skipped: [String] = []
     for url in urls {
@@ -499,11 +500,8 @@ enum RetrodexHandheld {
         skipped.append(name)
         continue
       }
-      if (try? RetrodexEngineModule.cloudSaves(game.path).replace([(sramFile, data)])) != nil {
-        imported.append(name)
-      } else {
-        skipped.append(name)
-      }
+      try RetrodexEngineModule.cloudSaves(game.path).replace([(sramFile, data)])
+      imported.append(name)
     }
     return ["imported": imported, "skipped": skipped]
   }
