@@ -1,10 +1,10 @@
 // The tutorial of the first start, touched step by step as a player would: only
 // what is really in sight, at the size of small and large screens.
 //   node desktop/test/guide.mjs <folder of expo export -p web> [language] [WIDTHxHEIGHT] [phone|windows|mac] [pictures folder]
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { extname, join } from 'node:path';
+import { extname, join, relative, sep } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [web, language = 'it', size = '360x660', os = 'phone', pictures] = process.argv.slice(2);
@@ -14,12 +14,14 @@ const words = JSON.parse(readFileSync(new URL(`../../src/i18n/locales/${language
 if (os !== 'phone') Object.assign(words.guide, words.pc.guide, os === 'mac' ? words.mac.guide : {});
 if (pictures) mkdirSync(pictures, { recursive: true });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.ttf': 'font/ttf', '.css': 'text/css', '.svg': 'image/svg+xml' };
+// Only the files of the export are served, by name: an address never becomes a path.
+const files = new Map(readdirSync(web, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
+  .map((f) => join(f.parentPath, f.name)).map((f) => [`/${relative(web, f).split(sep).join('/')}`, f]));
 const server = createServer((q, r) => {
-  const path = join(web, decodeURIComponent(q.url.split('?')[0]));
-  const file = extname(path) && existsSync(path) ? path : join(web, 'index.html');
+  const file = files.get(decodeURIComponent(q.url.split('?')[0])) ?? files.get('/index.html');
   r.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
   r.end(readFileSync(file));
-}).listen(0);
+}).listen(0, 'localhost');
 await new Promise((r) => server.once('listening', r));
 const address = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch();
