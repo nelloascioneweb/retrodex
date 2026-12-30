@@ -175,17 +175,28 @@ enum RetrodexImport {
 
   // MARK: - Writing
 
+  static func isDiskFull(_ error: Error) -> Bool {
+    let e = error as NSError
+    if e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError { return true }
+    if e.domain == NSPOSIXErrorDomain && (e.code == Int(ENOSPC) || e.code == Int(EDQUOT)) { return true }
+    return e.underlyingErrors.contains(where: isDiskFull)
+  }
+
   /// Extracts one entry to [out], creating its folder.
   static func extract(_ archive: Archive, _ entry: ZIPFoundation.Entry, to out: URL) throws {
     let fm = FileManager.default
     try fm.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
     try? fm.removeItem(at: out)
-    fm.createFile(atPath: out.path, contents: nil)
-    let handle = try FileHandle(forWritingTo: out)
-    defer { try? handle.close() }
     do {
-      _ = try archive.extract(entry, skipCRC32: false) { data in handle.write(data) }
+      try Data().write(to: out)
+      let handle = try FileHandle(forWritingTo: out)
+      defer { try? handle.close() }
+      // Not write(_:): on a full disk it raises an exception that closes the app.
+      _ = try archive.extract(entry, skipCRC32: false) { data in try handle.write(contentsOf: data) }
     } catch {
+      if isDiskFull(error) {
+        throw Exception(name: "ERR_NO_SPACE", description: "Not enough space for \(entry.path)", code: "ERR_NO_SPACE")
+      }
       throw Exception(name: "ERR_ZIP_INCOMPLETE", description: "Damaged zip at \(entry.path): \(error)", code: "ERR_ZIP_INCOMPLETE")
     }
   }

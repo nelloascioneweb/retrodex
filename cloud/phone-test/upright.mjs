@@ -240,9 +240,11 @@ try {
   await kill();
 
   // A less tall phone and a tablet: still whole, buttons apart.
-  for (const [name, wm] of [['16-9', 'wm size 1080x1920'], ['tablet', 'wm size 1600x2560; wm density 320']]) {
+  // The last one starts held sideways: the first layout is wide, the picture waits for the turn.
+  const tablet = 'wm size 1600x2560; wm density 320';
+  for (const [name, wm, held] of [['16-9', 'wm size 1080x1920', 0], ['tablet', tablet, 0], ['tablet-sideways', tablet, 1]]) {
     sh(wm);
-    await wait(4000);
+    await turn(held);
     await rpg('PadTest', true)();
     const b = await settled(RPG, 10);
     const [sw, sh2] = size();
@@ -254,7 +256,7 @@ try {
     oneSize(p, name);
     await kill();
     sh('wm size reset; wm density reset');
-    await wait(4000);
+    await turn(0);
   }
 
   // ------------------------------------------------------------------ GBA
