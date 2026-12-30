@@ -75,7 +75,7 @@ export function child(dir: string, path: string): string | null {
   return at;
 }
 
-function scriptsFile(game: string): string | null {
+export function scriptsFile(game: string): string | null {
   const tries: string[] = [];
   const ini = child(game, 'Game.ini');
   if (ini) {
@@ -94,7 +94,7 @@ function scriptsFile(game: string): string | null {
   return null;
 }
 
-function rubyFiles(dir: string, prefix: string, out: [Buffer, string][], depth: number): void {
+export function rubyFiles(dir: string, prefix: string, out: [Buffer, string][], depth: number): void {
   if (depth > 6) return;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const name = prefix + e.name.toLowerCase();
@@ -124,7 +124,7 @@ function ends(path: string, sha: Hash): void {
 
 // ---------- the scripts file: a Ruby Marshal array of [number, name, zlib text] ----------
 
-function scriptCodes(raw: Buffer): Buffer[] | null {
+export function scriptCodes(raw: Buffer): Buffer[] | null {
   try {
     const m = new Marshal(raw);
     if (m.next() !== 4 || m.next() !== 8 || m.next() !== 0x5b) return null;
