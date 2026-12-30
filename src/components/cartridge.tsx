@@ -165,7 +165,8 @@ const styles = StyleSheet.create({
   title: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 15, lineHeight: 20 },
   titleLong: { fontSize: 10, lineHeight: 12 },
   titleLongWide: { fontSize: 12, lineHeight: 15 },
-  version: { color: Colors.accent, fontFamily: Fonts.labelBold, fontSize: 11, lineHeight: 14 },
+  // Not the pixel letters: there a 4 and a 9 look alike, and with the patch it would not fit a phone.
+  version: { color: Colors.accent, fontSize: 12, fontWeight: '700', lineHeight: 15 },
   subtitle: { color: Colors.textSecondary, fontSize: 12 },
   play: {
     width: 36,

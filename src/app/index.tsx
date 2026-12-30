@@ -1058,7 +1058,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   heroTitle: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 24, lineHeight: 30, marginTop: 6 },
-  heroVersion: { color: Colors.accent, fontFamily: Fonts.labelBold, fontSize: 13, lineHeight: 18, marginTop: 2 },
+  heroVersion: { color: Colors.accent, fontSize: 15, fontWeight: '700', lineHeight: 20, marginTop: 2 },
   heroMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
