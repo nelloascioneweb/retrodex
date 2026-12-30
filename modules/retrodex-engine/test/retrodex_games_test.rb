@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-infinitefusion retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1152,6 +1152,89 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "DulceR = rand(6)\nif battler.battle.pbIsOpposing?(battler.index)",
                  RetrodexSource.apply("DulceR = rand(5)\nif scene.pbIsOpposing?(attacker.index)", RetrodexPerseida::BUGS.assoc("PItem_ItemEffects")[1], "test")
     assert_equal "  if false\n    pbCueBGM(bikebgm,0.5)\n", RetrodexSource.apply("  if bikebgm\n    pbCueBGM(bikebgm,0.5)\n", RetrodexPerseida::BUGS.assoc("PField_Field")[1], "test")
+  end
+
+  # Pokemon Infinite Fusion 6.9.5 (Essentials 19.1).
+  def test_infinite_fusion_buttons
+    pad = Class.new { attr_accessor :down; %i[trigger? press? repeat? release?].each { |m| define_method(m) { |b| b == down } } }
+    pad.prepend(RetrodexInfiniteFusion::Buttons)
+    pad = pad.new
+    at = ->(key, ask) { pad.down = key; [pad.trigger?(ask), pad.press?(ask)] }
+    assert_equal [true, true], at.(Input::Z, Input::X)
+    assert_equal [true, true], at.(Input::X, Input::Z)
+    assert_equal [false, false], at.(Input::Z, Input::Z)
+    assert_equal [true, true], at.(Input::B, Input::B)
+    # The Magic Boots: R is Ctrl, only with them on.
+    assert_equal [false, false], at.(Input::R, Input::CTRL)
+    $DEBUG = true
+    assert_equal [false, true], at.(Input::R, Input::CTRL)
+  ensure
+    $DEBUG = false
+  end
+
+  def test_infinite_fusion_data_cover
+    key = [1, 200, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255]
+    [0, 1, 15, 16, 65_535, 65_536, 65_537, 140_003].each do |size|
+      data = Random.new(size).bytes(size)
+      slow = data.bytes.each_with_index.map { |b, i| b ^ key[i % 16] }.pack("C*")
+      assert_equal slow, RetrodexInfiniteFusion.xor(data, key)
+    end
+  end
+
+  def test_infinite_fusion_drawings
+    Dir.mktmpdir do |dir|
+      credits = File.join(dir, "credits.csv")
+      File.binwrite(credits, "1,Ann,main\n1.2,Bob,main,\n1.2a,Cid,alt,\r\n1.25,Dan,main\n11.2,Eva,main\n")
+      assert_equal({ "" => "main", "a" => "alt" }, RetrodexInfiniteFusion.variants(credits, "1.2"))
+      assert_equal "Cid", RetrodexInfiniteFusion.credit(credits, "1.2a")[1]
+      assert_equal false, RetrodexInfiniteFusion.credit(credits, "1.3")
+      assert_nil RetrodexInfiniteFusion.credit(File.join(dir, "none"), "1.3")
+      list = File.join(dir, "drawn")
+      File.binwrite(list, "12.34.png\n12.34a.png\r\n2.1.png\nreadme\n")
+      assert_equal({ B34H12: ["", "a"], B1H2: [""] }, RetrodexInfiniteFusion.drawn(list))
+      assert_equal [34 * 576 + 12, 34 * 576 + 12, 576 + 2], RetrodexInfiniteFusion.fusions(list, 576)
+      assert RetrodexInfiniteFusion.recent?(list)
+      File.utime(Time.now, Time.now - 8 * 24 * 3600, list)
+      refute RetrodexInfiniteFusion.recent?(list)
+    end
+  end
+
+  # A variant that is not in its sheet yet: the main drawing, never nothing.
+  def test_infinite_fusion_no_invisible_pokemon
+    picture = ->(alpha) { Class.new { define_method(:get_pixel) { |*| Color.new(0, 0, 0, alpha) }; def width = 8; def height = 8 }.new }
+    full, blank = picture.(255), picture.(0)
+    sprite = Struct.new(:type, :alt_letter)
+    sheets = Struct.new(:by) { def load_bitmap_from_spritesheet(s) by[s.alt_letter] end }
+    draw = ->(type, letter, by) { RetrodexInfiniteFusion.drawing(sheets.new(by), sprite.new(type, letter)) }
+    assert_same full, draw.(:BASE, "a", { "a" => full })
+    assert_same full, draw.(:BASE, "a", { "a" => blank, "" => full })
+    assert_same blank, draw.(:BASE, "a", { "a" => blank, "" => blank })
+    assert_nil draw.(:CUSTOM, "", { "" => blank })
+  end
+
+  def test_infinite_fusion_dead_network
+    mod = RetrodexInfiniteFusion
+    now = 0
+    mod.stub(:clock, -> { now }) do
+      assert mod.answers?("not an address")
+      mod.silent!
+      refute mod.answers?("https://example.com/a")
+      now = mod::SILENCE + 1
+      assert mod.answers?("not an address")
+    end
+  ensure
+    mod.instance_variable_set(:@silent, nil)
+  end
+
+  def test_infinite_fusion_texts
+    row = ->(s) { RetrodexKeyTexts::GAMES['RetrodexInfiniteFusion'].inject(s) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "Hold B to run or set autorun in the options menu.", row.("Press 'Z' to run or set autorun in the options menu.")
+    assert_equal "Trainer Tips: Hold B to run, press X or START\nfor the menu.", row.("Trainer Tips: You can change the game's control by\npressing F1.")
+    assert_equal "as long as you hold R.", row.("as long as you press the CTRL key.")
+    assert_equal %w[en es fr it], RetrodexInfiniteFusion::ROWS.keys.sort
+    assert_equal [8], RetrodexInfiniteFusion::ROWS.values.map(&:length).uniq
+    refute RetrodexInfiniteFusion.game?
+    RetrodexControls.stub(:game_title, "infinitefusion") { assert RetrodexInfiniteFusion.game? }
   end
 
   # The gym leader renamed only in the dialogues has the battle of the old name.
