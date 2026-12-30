@@ -225,6 +225,23 @@ final class AddGameTests: XCTestCase {
     reach(app.buttons[line].firstMatch, line, scroll: true).tap()
   }
 
+  /// The save goes out to Files, then the game is deleted.
+  func exportAndDelete(_ game: String) throws {
+    act("Esporta salvataggi", on: game)
+    let save = app.buttons.matching(NSPredicate(format: "label IN {'Salva', 'Save', 'Sposta', 'Move'}")).firstMatch
+    XCTAssertTrue(save.waitForExistence(timeout: 30), "No place to export to\n\(app.debugDescription)")
+    try picture("saves-export")
+    save.tap()
+    XCTAssertTrue(try message("export").contains("esportati"))
+
+    act("Elimina gioco", on: game)
+    let sure = app.alerts.buttons["Elimina gioco"].firstMatch
+    XCTAssertTrue(sure.waitForExistence(timeout: 15), "Not asked before deleting")
+    sure.tap()
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", game)).firstMatch
+    XCTAssertTrue(card.waitForNonExistence(timeout: 30), "The game is still there")
+  }
+
   /// A save of another emulator comes in, goes out to Files, the game is deleted
   /// and added again, and the file brings the save back (Nello, 30/12). The files
   /// are as other emulators write them; run.sh compares what is left at the end.
@@ -242,19 +259,7 @@ final class AddGameTests: XCTestCase {
       let said = try take(file)
       XCTAssertTrue(said.contains("✓"), "\(file) is not taken: \(said)")
     }
-    act("Esporta salvataggi", on: game)
-    let save = app.buttons.matching(NSPredicate(format: "label IN {'Salva', 'Save', 'Sposta', 'Move'}")).firstMatch
-    XCTAssertTrue(save.waitForExistence(timeout: 30), "No place to export to\n\(app.debugDescription)")
-    try picture("saves-export")
-    save.tap()
-    XCTAssertTrue(try message("export").contains("esportati"))
-
-    act("Elimina gioco", on: game)
-    let sure = app.alerts.buttons["Elimina gioco"].firstMatch
-    XCTAssertTrue(sure.waitForExistence(timeout: 15), "Not asked before deleting")
-    sure.tap()
-    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", game)).firstMatch
-    XCTAssertTrue(card.waitForNonExistence(timeout: 30), "The game is still there")
+    try exportAndDelete(game)
 
     try add("ADD_SAVES", "saves-again")
     XCTAssertTrue(try take(game).contains("✓"), "The exported save is not taken back")
@@ -267,6 +272,13 @@ final class AddGameTests: XCTestCase {
     act("Importa salvataggi", on: game)
     try pick(file)
     XCTAssertTrue(try message("real").contains("✓"), "The save is not taken")
+  }
+
+  /// The first half of the same trip with a real game (save_import.sh trip).
+  func test12TripOut() throws {
+    guard let game = env["ADD_REAL_GAME"], env["ADD_REAL_FILE"] == nil else { return }
+    open()
+    try exportAndDelete(game)
   }
 
   /// Settings down to its last line, and the page of the account.
