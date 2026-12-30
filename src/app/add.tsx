@@ -28,6 +28,7 @@ import { Screen } from '@/components/screen';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { forgetSpareSound } from '@/lib/spare-sound';
 import { Alert } from '@/lib/alert';
+import { importEnds, importStarts } from '@/lib/cut-import';
 import { reportError } from '@/lib/error-report';
 import { shortOfSpace } from '@/lib/free-space';
 
@@ -306,10 +307,12 @@ export default function AddGameScreen() {
     try {
       if (game) {
         setBusy({ label: t('add.stepGame'), percent: 0 });
+        await importStarts(game.zip.name, listGames().map((g) => g.path));
         gamePath = await importZip(game.zip, (done) =>
           setBusy({ label: t('add.stepGame'), percent: percent(done) })
         );
       }
+      if (game && gamePath) await importEnds(gamePath);
       if (gamePath && !romGame) {
         const label = t('add.stepArchive');
         await openArchive(gamePath, (done, all) => setBusy({ label, percent: all ? Math.floor((done / all) * 100) : 0 })).catch((e) => {
@@ -319,9 +322,11 @@ export default function AddGameScreen() {
       }
       if (patch && gamePath) {
         setBusy({ label: t('add.stepPatch'), percent: percent(offset) });
+        await importStarts(patch.zip.name, [], gamePath);
         await applyPatch(patch.zip, gamePath, (done) =>
           setBusy({ label: t('add.stepPatch'), percent: percent(offset + done) })
         );
+        await importEnds(gamePath);
         forgetSpareSound(gamePath);
       }
       setBusy({ label: t('add.done'), percent: 100 });
@@ -332,6 +337,7 @@ export default function AddGameScreen() {
       setTarget(null);
       router.navigate({ pathname: '/', params: gamePath && game ? { added: gamePath } : {} });
     } catch (e) {
+      await importEnds();
       showError(t('add.importErrorTitle'), e, null, gamePath);
     } finally {
       setBusy(null);
