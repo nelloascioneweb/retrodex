@@ -31,7 +31,7 @@ opened() { # encrypted name -> where; the end of the check tells a right key fro
 }
 opened "$GAME.zip" "$WORK/$GAME.zip" || { echo "no $GAME"; exit 1; }
 opened boundlessblack2-save.dsv "$WORK/$FILE" || { echo "no save"; exit 1; }
-PATCH=; opened "$GAME-patch.zip" "$WORK/patch.zip" && PATCH=yes
+DONE="import ok"; PATCH=; opened "$GAME-patch.zip" "$WORK/patch.zip" && PATCH=yes && DONE="patch ok"
 WANT=$(shasum -a 256 < "$WORK/$FILE")
 
 xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1
@@ -41,7 +41,7 @@ DATA=$(xcrun simctl get_app_container "$DEVICE" $APP data); mkdir -p "$DATA/tmp"
 mv "$WORK/$GAME.zip" "$DATA/tmp/"; ITEM="$DATA/tmp/$GAME.zip"
 [ -n "$PATCH" ] && mv "$WORK/patch.zip" "$DATA/tmp/" && ITEM="$ITEM+$DATA/tmp/patch.zip"
 SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$ITEM" xcrun simctl launch --stdout="$WORK/import.txt" --stderr="$WORK/import-err.txt" "$DEVICE" $APP >/dev/null
-for i in $(seq 600); do grep -q "import ok\|import failed" "$WORK/import.txt" && break; sleep 1; done
+for i in $(seq 600); do grep -q "import failed\|$DONE" "$WORK/import.txt" && break; sleep 1; done
 DIR=$(sed -n 's/^\[retrodex\] import ok: //p' "$WORK/import.txt" | tail -1)
 [ -n "$DIR" ] || { echo "$GAME: import failed"; grep "import" "$WORK/import.txt"; exit 1; }
 xcrun simctl terminate "$DEVICE" $APP; rm -rf "$DATA/tmp"/*.zip
