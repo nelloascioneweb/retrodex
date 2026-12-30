@@ -12,10 +12,12 @@ SRC=$(cd "$1" && pwd)
 mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
-TESTS=(-only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard
+TESTS=(-only-testing:AddGameTests/AddGameTests/test0Handheld -only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard
   -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9Fast -only-testing:AddGameTests/AddGameTests/test9PadSetup
   -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
+# ADD_TEST=test0Handheld runs just that one: minutes, to look into something.
+[ -n "${ADD_TEST:-}" ] && TESTS=("-only-testing:AddGameTests/AddGameTests/$ADD_TEST")
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
 mkdir -p "$WORK/patch/Data" && echo "a translation" > "$WORK/patch/Data/patch-test.txt"
@@ -26,6 +28,9 @@ ruby "$HERE/touch_game.rb" "$WORK/TypeTest" type && (cd "$WORK" && zip -qr TypeT
 ruby "$HERE/touch_game.rb" "$WORK/UprightTouch" touch "Upright Touch" && (cd "$WORK" && zip -qr UprightTouch.zip UprightTouch)
 ruby "$HERE/touch_game.rb" "$WORK/UprightType" type "Upright Type" && (cd "$WORK" && zip -qr UprightType.zip UprightType)
 ruby "$HERE/touch_game.rb" "$WORK/FastTest" fast && (cd "$WORK" && zip -qr FastTest.zip FastTest)
+# jsmolka's test ROM (MIT) and, when the workflow built it, our own DS program.
+curl -sSfL -o "$WORK/StartGba.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba || exit 1
+[ -n "${ADD_DS_ROM:-}" ] && cp "$ADD_DS_ROM" "$WORK/StartDs.nds"
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/build" ARCHS=arm64 > "$OUT/build.log" 2>&1 ||
@@ -51,7 +56,8 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
-    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$DATA/tmp/"
+    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$WORK/StartGba.gba" "$DATA/tmp/"
+    [ -f "$WORK/StartDs.nds" ] && cp "$WORK/StartDs.nds" "$DATA/tmp/" && export TEST_RUNNER_ADD_DS="[$(picked StartDs.nds)]"
     # The first start on a new simulator can take longer than the test waits.
     xcrun simctl launch "$DEVICE" $ID >/dev/null; sleep 20; xcrun simctl terminate "$DEVICE" $ID
     # What the Files app shows as "On My iPhone".
@@ -61,6 +67,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       grep -qa "group.com.apple.FileProvider.LocalStorage" "$G/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null || continue
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && echo "$NAME: a zip in Files"
     done
+    TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
@@ -82,6 +89,12 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
         r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
+    if [ -n "${ADD_TEST:-}" ]; then
+      xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -150
+      [ $CODE -eq 0 ] || { echo "::error::$NAME: $ADD_TEST failed"; FAILED=1; }
+      xcrun simctl delete "$DEVICE"
+      continue
+    fi
     for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-pad.png "$OUT/$NAME"-speed*.png "$OUT/$NAME"-upright*.png; do
       [ -f "$P" ] || continue
       sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&

@@ -16,6 +16,10 @@
     "waitingVersion": "Version {{version}}",
     "play": "Jouer",
     "launchError": "Impossible de lancer le jeu : {{message}}",
+    "stillOpenTitle": "Un jeu est resté ouvert",
+    "stillOpenText": "Retrodex n'a pas fini d'ouvrir ou de fermer un jeu. Ferme complètement Retrodex, depuis l'écran des apps ouvertes, puis rouvre-le et appuie de nouveau sur Jouer. Tes sauvegardes restent à leur place.",
+    "newAppTitle": "L'app doit être mise à jour",
+    "newAppText": "Dans cette version pour iPhone et iPad, les jeux GBA et DS ne s'ouvrent pas : c'est une erreur de notre part. La prochaine version de Retrodex, qui arrive bientôt, la corrige : mets l'app à jour dès sa sortie. Tes jeux et tes sauvegardes restent à leur place.",
     "archiveTitle": "Retrodex ne peut pas ouvrir ce jeu",
     "archiveText": "Les fichiers du jeu sont dans une archive que Retrodex ne sait pas lire. En général, c'est l'auteur qui les a protégés avec son propre système, et tant que c'est le cas le jeu ne peut pas démarrer ici. Il peut aussi s'agir d'un téléchargement abîmé : pour en être sûr, télécharge-le à nouveau.",
     "archiveSpace": "Il n'y a pas assez d'espace libre pour préparer les fichiers de ce jeu. Libère de l'espace et réessaie.",
@@ -709,5 +713,24 @@
       "downloadWarn": "Le fichier doit être sur l'appareil : ouvert directement depuis un cloud ou une discussion, il est très lent ou ne s'ouvre pas.",
       "helpBody": "Si un jeu plante et que tu l'as autorisé, Retrodex nous envoie un rapport anonyme. Nous corrigeons l'erreur et l'app te prévient quand c'est résolu."
     }
+  },
+  "review": {
+    "me5": "Dragonnet",
+    "me25": "Dragon",
+    "me100": "Grand Dragon",
+    "foe5": "Ver",
+    "foe25": "Bug",
+    "foe100": "Roi Bug",
+    "move5": "Petite flamme",
+    "move25": "Souffle de feu",
+    "move100": "Super brasier",
+    "level": "N.{{level}}",
+    "uses": "{{me}} utilise {{move}} !",
+    "hit": "C'est super efficace !",
+    "review": "{{foe}} n'a pas d'argent : il laisse un avis !",
+    "star": "{{foe}} n'a pas d'argent : il laisse une étoile !",
+    "github": "{{foe}} n'a pas d'argent :",
+    "githubLink": "laisse une étoile sur GitHub ›",
+    "rate": "Noter Retrodex"
   }
 }

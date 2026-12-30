@@ -16,6 +16,10 @@
     "waitingVersion": "Versione {{version}}",
     "play": "Gioca",
     "launchError": "Non riesco ad avviare il gioco: {{message}}",
+    "stillOpenTitle": "Un gioco risulta ancora aperto",
+    "stillOpenText": "Retrodex non ha finito di aprire o di chiudere un gioco. Chiudi del tutto Retrodex, dalla schermata delle app aperte, poi riaprilo e premi di nuovo Gioca. I tuoi salvataggi restano al loro posto.",
+    "newAppTitle": "Serve l'aggiornamento dell'app",
+    "newAppText": "In questa versione per iPhone e iPad i giochi GBA e DS non si aprono: è un errore nostro. Lo corregge la prossima versione di Retrodex, in arrivo: aggiorna l'app appena esce. I tuoi giochi e i tuoi salvataggi restano al loro posto.",
     "archiveTitle": "Retrodex non può aprire questo gioco",
     "archiveText": "I file del gioco sono in un archivio che Retrodex non sa leggere. Di solito è l'autore ad averli protetti con un sistema suo, e finché resta così il gioco qui non parte. Può anche essere un download rovinato: se vuoi esserne sicuro, scaricalo di nuovo.",
     "archiveSpace": "Non c'è abbastanza spazio libero per preparare i file di questo gioco. Libera un po' di spazio e riprova.",
@@ -706,5 +710,24 @@
       "downloadWarn": "Il file deve essere sul dispositivo: aperto direttamente da un cloud o da una chat è lentissimo o non si apre.",
       "helpBody": "Se un gioco si blocca e hai dato il permesso, Retrodex ci manda un rapporto anonimo. Noi correggiamo l'errore e l'app ti avvisa quando è risolto."
     }
+  },
+  "review": {
+    "me5": "Draghetto",
+    "me25": "Drago",
+    "me100": "Gran Drago",
+    "foe5": "Baco",
+    "foe25": "Bug",
+    "foe100": "Re Bug",
+    "move5": "Fiammella",
+    "move25": "Fiammata",
+    "move100": "Super Vampata",
+    "level": "Lv.{{level}}",
+    "uses": "{{me}} usa {{move}}!",
+    "hit": "È superefficace!",
+    "review": "{{foe}} non ha soldi: lascia una recensione!",
+    "star": "{{foe}} non ha soldi: lascia una stella!",
+    "github": "{{foe}} non ha soldi:",
+    "githubLink": "lascia una stella su GitHub ›",
+    "rate": "Vota Retrodex"
   }
 }

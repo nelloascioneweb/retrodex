@@ -16,6 +16,10 @@
     "waitingVersion": "Versión {{version}}",
     "play": "Jugar",
     "launchError": "No se pudo iniciar el juego: {{message}}",
+    "stillOpenTitle": "Un juego sigue abierto",
+    "stillOpenText": "Retrodex no ha terminado de abrir o de cerrar un juego. Cierra Retrodex del todo, desde la pantalla de las apps abiertas, vuelve a abrirlo y pulsa Jugar otra vez. Tus partidas guardadas siguen en su sitio.",
+    "newAppTitle": "Hace falta actualizar la app",
+    "newAppText": "En esta versión para iPhone y iPad los juegos de GBA y DS no se abren: es un error nuestro. Lo corrige la próxima versión de Retrodex, que llega pronto: actualiza la app en cuanto salga. Tus juegos y tus partidas guardadas siguen en su sitio.",
     "archiveTitle": "Retrodex no puede abrir este juego",
     "archiveText": "Los archivos del juego están en un paquete que Retrodex no sabe leer. Normalmente es el autor quien los ha protegido con un sistema propio, y mientras siga así el juego no puede arrancar aquí. También puede ser una descarga dañada: para estar seguro, descárgalo de nuevo.",
     "archiveSpace": "No hay suficiente espacio libre para preparar los archivos de este juego. Libera espacio y vuelve a intentarlo.",
@@ -709,5 +713,24 @@
       "downloadWarn": "El archivo debe estar en el dispositivo: abierto directamente desde una nube o un chat va muy lento o no se abre.",
       "helpBody": "Si un juego se bloquea y nos has dado permiso, Retrodex nos envía un informe anónimo. Corregimos el error y la app te avisa cuando está resuelto."
     }
+  },
+  "review": {
+    "me5": "Dragoncito",
+    "me25": "Dragón",
+    "me100": "Gran Dragón",
+    "foe5": "Gusano",
+    "foe25": "Bug",
+    "foe100": "Rey Bug",
+    "move5": "Llamita",
+    "move25": "Aliento de fuego",
+    "move100": "Superfuego",
+    "level": "Nv.{{level}}",
+    "uses": "¡{{me}} usa {{move}}!",
+    "hit": "¡Es supereficaz!",
+    "review": "{{foe}} no tiene dinero: ¡deja una reseña!",
+    "star": "{{foe}} no tiene dinero: ¡deja una estrella!",
+    "github": "{{foe}} no tiene dinero:",
+    "githubLink": "deja una estrella en GitHub ›",
+    "rate": "Valora Retrodex"
   }
 }

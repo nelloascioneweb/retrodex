@@ -1,5 +1,6 @@
 import '@/i18n';
 
+import { Jersey15_400Regular } from '@expo-google-fonts/jersey-15';
 import { PressStart2P_400Regular } from '@expo-google-fonts/press-start-2p';
 import { Silkscreen_400Regular, Silkscreen_700Bold } from '@expo-google-fonts/silkscreen';
 import { useFonts } from 'expo-font';
@@ -63,6 +64,7 @@ export default function RootLayout() {
     PressStart2P_400Regular,
     Silkscreen_400Regular,
     Silkscreen_700Bold,
+    Jersey15_400Regular,
   });
   if (!loaded && !error) return null;
 
