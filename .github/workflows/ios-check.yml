@@ -114,6 +114,17 @@ jobs:
             -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
             COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee ../xcodebuild.log | grep -E "error:|warning: .*Retrodex|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" ../xcodebuild.log || { grep -B5 -A20 "error:" ../xcodebuild.log | head -150; exit 1; }
+      # The App Store lists the languages that the app declares, not those of its
+      # page: without these it said "English" only (0.2.23).
+      - name: Check the languages of the app
+        run: |
+          APP=ios/build/Build/Products/Release-iphonesimulator/Retrodex.app
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleLocalizations' "$APP/Info.plist"
+          for file in src/i18n/locales/*.json; do
+            lang=$(basename "$file" .json)
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleLocalizations' "$APP/Info.plist" | grep -qw "$lang" || { echo "::error::app.json does not declare $lang (ios.infoPlist.CFBundleLocalizations)"; exit 1; }
+            plutil -p "$APP/$lang.lproj/InfoPlist.strings" | grep NSBluetoothAlwaysUsageDescription || { echo "::error::app.json has no Bluetooth text in $lang (locales)"; exit 1; }
+          done
       - name: Pack the app
         run: tar -czf Retrodex.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator Retrodex.app
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
