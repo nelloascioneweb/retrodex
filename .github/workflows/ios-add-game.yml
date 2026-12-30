@@ -58,7 +58,7 @@ jobs:
       - name: The last app built for main
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ inputs.main && 'main' || github.ref_name }}
+          BRANCH: claude/version-0.2.27
           COMMIT: ${{ inputs.main && 'none' || github.sha }}
         run: |
           # Or this branch's own, when ios-check.yml has built one: for a change to the native

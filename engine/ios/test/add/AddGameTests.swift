@@ -122,8 +122,31 @@ final class AddGameTests: XCTestCase {
     app.launch()
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
+    // What is there in their place: a later line of the log only says what was not found.
+    if !skip.exists && !tab("Libreria").exists {
+      try? picture("open-missing")
+      print("add test: no Library after the start, app state \(app.state.rawValue)\n\(app.debugDescription.split(separator: "\n").prefix(60).map { "add test:   \($0)" }.joined(separator: "\n"))")
+    }
     if skip.waitForExistence(timeout: 3) { skip.tap() }
     answerConsent()
+  }
+
+  /// The app started again and again, closed each time in the middle of a game.
+  func test9Reopen() throws {
+    try add("ADD_FAST", "reopen")
+    for time in 1...15 {
+      XCUIDevice.shared.orientation = .portrait
+      let before = Date()
+      open()
+      print("add test: reopened \(time) in \(Int(Date().timeIntervalSince(before))) s, tabs \(tab("Impostazioni").exists)")
+      XCTAssertTrue(tab("Impostazioni").exists, "No tabs, time \(time)")
+      tab("Libreria").tap()
+      let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fast Test'")).firstMatch
+      reach(game, "the game", scroll: true).tap()
+      XCUIDevice.shared.orientation = .landscapeLeft
+      XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 90), "The game has no buttons, time \(time)")
+      sleep(UInt32(time % 4))
+    }
   }
 
   /// In sight and not under something else, after scrolling to it if needed.
