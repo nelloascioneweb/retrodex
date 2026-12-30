@@ -49,6 +49,12 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+    # The tests look for the Italian words, and ask for them each time they start
+    # the app. On iOS 18 an app closed in the middle of a game sometimes came
+    # back without what they asked, in the language of the device: a Library
+    # that was there, in English, and was not found. So the device is Italian too.
+    xcrun simctl spawn "$DEVICE" defaults write -g AppleLanguages -array it
+    xcrun simctl spawn "$DEVICE" defaults write -g AppleLocale -string it_IT
     # A simulator has the Mac's keyboard attached: without this no app ever
     # shows the one on the screen, whatever it does.
     for D in com.apple.keyboard.preferences com.apple.Preferences; do
@@ -89,6 +95,11 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
         r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
+    for P in "$OUT/$NAME"-failed*.png; do
+      [ -f "$P" ] || continue
+      sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
+        echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
+    done
     if [ -n "${ADD_TEST:-}" ]; then
       xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -150
       [ $CODE -eq 0 ] || { echo "::error::$NAME: $ADD_TEST failed"; FAILED=1; }
