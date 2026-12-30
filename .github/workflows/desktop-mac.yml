@@ -131,6 +131,9 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           npm run build
+          # Spotlight reads every disk that appears: with it at work the .dmg could
+          # not be closed ("Resource busy", 30/12) and the whole build was lost.
+          sudo mdutil -a -i off || true
           if [ -n "$MAC_CERT_P12" ]; then
             printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
             export CSC_LINK="$MAC_CERT_P12" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
