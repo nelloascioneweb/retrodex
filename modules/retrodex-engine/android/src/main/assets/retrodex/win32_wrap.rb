@@ -17607,12 +17607,29 @@ end
 # StandardError: the plain "rescue" that the games have around their requests
 # does not catch it, and GS Vitro closed itself before the title. The same
 # failure is now an error that "rescue" catches, and "rescue MKXPError" too.
+#
+# The engine also makes the answer's Hash and Strings without holding Ruby's
+# lock. In a Thread of the game, with the game going on, that closed the game
+# at every answer (report 259: Pokemon Orre looks for its own new version so).
+# Until an engine says that it holds the lock (HTTPLite::LOCKED), a request
+# from such a Thread gets no answer, as without a network, and our own thread
+# (RetrodexStalls) is ended before the others.
 module RetrodexOffline
 	class NoAnswer < StandardError; end
+
+	def self.alone
+		return if ::HTTPLite.const_defined?(:LOCKED)
+		unless Thread.current == Thread.main
+			System.puts('[Retrodex] online request in the background: not made')
+			raise NoAnswer, 'no online requests in the background'
+		end
+		RetrodexStalls.rest if defined?(RetrodexStalls)
+	end
 
 	module Requests
 		%i[get post post_body].each do |name|
 			define_method(name) do |*args|
+				RetrodexOffline.alone
 				super(*args)
 			rescue MKXPError => e
 				raise if e.is_a?(NoAnswer)
@@ -17680,6 +17697,13 @@ module RetrodexStalls
 				end
 			end
 		end
+	end
+
+	# Ends the thread; the next picture starts it again.
+	def self.rest
+		return unless @watcher && @watcher != Thread.current
+		@watcher.kill.join
+		@watcher = nil
 	end
 
 	# The innermost method, and the two of the game's own that led to it.

@@ -285,6 +285,8 @@
     "otaTitle": "Update ready",
     "otaBody": "A new version of Retrodex has arrived and is already downloaded. Restart to use it: it takes a second.",
     "restartNow": "Restart now",
+    "gameOpenTitle": "Close the game first",
+    "gameOpenBody": "A game is open in another window. Save your progress, close the game and press the button again, so you don't lose anything.",
     "later": "Later",
     "apkTitle": "New version {{version}}",
     "whatsNew": "What's new",

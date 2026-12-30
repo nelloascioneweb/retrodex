@@ -288,6 +288,8 @@
     "otaTitle": "Mise à jour prête",
     "otaBody": "Une nouvelle version de Retrodex est arrivée et elle est déjà téléchargée. Redémarre pour l'utiliser : ça prend une seconde.",
     "restartNow": "Redémarrer",
+    "gameOpenTitle": "Ferme d'abord le jeu",
+    "gameOpenBody": "Un jeu est ouvert dans une autre fenêtre. Sauvegarde ta partie, ferme le jeu et appuie de nouveau sur le bouton : ainsi, tu ne perds rien.",
     "later": "Plus tard",
     "apkTitle": "Nouvelle version {{version}}",
     "whatsNew": "Nouveautés",
