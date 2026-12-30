@@ -18215,6 +18215,62 @@ module RetrodexStalls
 end
 # <<< retrodex-stalls
 
+# >>> retrodex-stuck (tested by modules/retrodex-engine/test/retrodex_stuck_test.rb)
+# A game that stops for good on a computer: the player closes the window, and
+# the log has to say where it stood (report 266).
+# - What the game itself writes waited in Ruby until there were 8 KB of it, and
+#   was lost with the program: the last line of the log could be minutes old.
+#   Now each line goes out at once.
+# - retrodex-stalls speaks when the next picture comes. Here there is none, so a
+#   thread of its own tells which of the game's methods is running.
+module RetrodexStuck
+	AFTER = [5, 30, 120] # seconds without a new picture
+	LINES = 6 # in the log, for one run of the game
+	DEPTH = 12
+	@pictures = 0
+
+	def self.picture
+		@pictures += 1
+	end
+
+	# Counts its own seconds: a computer that slept is not a game that stopped.
+	def self.watch(main, second = 1)
+		Thread.new do
+			Thread.current.report_on_exception = false
+			lines = still = 0
+			seen = nil
+			while lines < LINES && main.alive?
+				sleep second
+				still = seen == @pictures ? still + 1 : 0
+				seen = @pictures
+				next unless AFTER.include?(still)
+				lines += 1
+				tell(still, main.backtrace(0, DEPTH) || [])
+			end
+		end
+	end
+
+	def self.tell(seconds, at)
+		at = at.map { |l| l =~ /([^\/]*:\d+):in [`'](.*)'/ ? "#{$1} #{$2}" : l }
+		System.puts("[Retrodex] no new picture for #{seconds} s, the game is at: #{at.join(' < ')}")
+	end
+
+	def self.run
+		STDOUT.sync = true
+		class << Graphics
+			alias_method :retrodex_update_before_stuck, :update
+			def update(*args)
+				RetrodexStuck.picture
+				retrodex_update_before_stuck(*args)
+			end
+		end
+		watch(Thread.current)
+	rescue StandardError => e
+		System.puts("[Retrodex] stuck games not watched: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-stuck
+
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
@@ -18258,4 +18314,5 @@ RetrodexFarSprites.run
 RetrodexQuietEvents.run
 RetrodexSpeedLog.run
 RetrodexStalls.run
+RetrodexStuck.run if $RETRODEX_DESKTOP
 RetrodexOffline.run
