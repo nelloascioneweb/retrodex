@@ -15,6 +15,8 @@ const GAMES = {
   africanvs: { bmap: 33, own: ['africanvs.rb'] },
   gadir: { own: ['gadir.rb'] },
   perseida: { bmap: 48 },
+  // The Pokemon of its first hero never obey: the second one fights.
+  reminiscencia: { bmap: 2, more: 'pl: 1,', own: ['reminiscencia.rb'] },
   copper: { own: ['copper.rb'] },
   sevii: { own: ['sevii.rb'] },
   rejuvenation: { own: ['rejuvenation.rb'] },
