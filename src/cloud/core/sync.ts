@@ -524,13 +524,20 @@ export class Sync {
     return this.alone(game.path, async (): Promise<SendResult> => {
       try {
         await this.ready();
-        const l = await this.look(game);
-        if (!l.files.length) return 'nothing';
-        const e = this.entry(l.slot);
-        const base = l.memory.base;
-        // Nothing new to say, even when another device went on meanwhile.
-        if (e && base?.hash === l.hash) return 'same';
-        return await this.upload(game, l);
+        for (let changed = 0; ; changed++) {
+          const l = await this.look(game);
+          if (!l.files.length) return 'nothing';
+          const e = this.entry(l.slot);
+          const base = l.memory.base;
+          // Nothing new to say, even when another device went on meanwhile.
+          if (e && base?.hash === l.hash) return 'same';
+          try {
+            return await this.upload(game, l);
+          } catch (err) {
+            // The game saved again between the look and the reading: the new save goes instead.
+            if (changed > 1 || !(err instanceof CloudError && err.code === 'sha')) throw err;
+          }
+        }
       } catch (err) {
         const note = noteOf(err);
         if (note === 'failed') this.report(err);
