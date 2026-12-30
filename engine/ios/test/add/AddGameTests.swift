@@ -130,12 +130,21 @@ final class AddGameTests: XCTestCase {
   @discardableResult
   func reach(_ element: XCUIElement, _ what: String, scroll: Bool = false) -> XCUIElement {
     XCTAssertTrue(element.waitForExistence(timeout: 30), "Not on the screen: \(what)\n\(app.debugDescription)")
-    if scroll { for _ in 0..<12 where !element.isHittable { app.swipeUp() } }
-    XCTAssertTrue(element.isHittable, "Covered: \(what) \(element.frame)")
     let bar = app.tabBars.firstMatch
-    if bar.exists && bar.isHittable && bar.frame.minY > app.frame.midY {
-      XCTAssertLessThanOrEqual(element.frame.minY, bar.frame.minY - 20, "Behind the tab bar: \(what)")
+    // Where the bar at the bottom of the screen begins, less 20 points.
+    func limit() -> CGFloat? {
+      bar.exists && bar.isHittable && bar.frame.minY > app.frame.midY ? bar.frame.minY - 20 : nil
     }
+    // On iOS 26 a row still under the see-through bar already counts as in
+    // reach: a page that can still scroll goes on, as a player does.
+    if scroll {
+      for _ in 0..<12 {
+        if element.isHittable, limit().map({ element.frame.minY <= $0 }) ?? true { break }
+        app.swipeUp()
+      }
+    }
+    XCTAssertTrue(element.isHittable, "Covered: \(what) \(element.frame)")
+    if let limit = limit() { XCTAssertLessThanOrEqual(element.frame.minY, limit, "Behind the tab bar: \(what)") }
     print("add test: reached \(what) \(element.frame)")
     return element
   }

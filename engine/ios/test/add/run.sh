@@ -49,6 +49,12 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+    # The tests look for the Italian words, and ask for them each time they start
+    # the app. On iOS 18 an app closed in the middle of a game sometimes came
+    # back without what they asked, in the language of the device: a Library
+    # that was there, in English, and was not found. So the device is Italian too.
+    xcrun simctl spawn "$DEVICE" defaults write -g AppleLanguages -array it
+    xcrun simctl spawn "$DEVICE" defaults write -g AppleLocale -string it_IT
     # A simulator has the Mac's keyboard attached: without this no app ever
     # shows the one on the screen, whatever it does.
     for D in com.apple.keyboard.preferences com.apple.Preferences; do
