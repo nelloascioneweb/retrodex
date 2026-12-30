@@ -4,3 +4,12 @@
 # Engines before 0.1.19 took Android file names for ASCII. From 0.2.22 the
 # engine itself is right (pull request 161).
 Android: games in a folder with an accent open again
+
+# iPhone 0.2.26 came from its own branch: main has the same corrections, written
+# again (pull requests 223, 227, 229 and 232). The look of the buttons was not kept.
+iPhone check: pictures of the battle of the Library and of the stars
+iPhone: every on-screen pad looks like Android's, and DS screens upright sit as there
+iPhone 0.2.26: GBA and DS games open, DS buttons as on Android, four languages
+iPhone: GBA and DS buttons drawn as on Android
+iPhone: DS buttons sideways where Android has them on a phone, iPad too
+iPhone: GBA and DS games open from the main thread in the apps already installed

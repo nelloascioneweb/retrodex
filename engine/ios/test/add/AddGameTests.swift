@@ -10,6 +10,18 @@ final class AddGameTests: XCTestCase {
 
   override func setUp() { continueAfterFailure = false }
 
+  /// What was on the screen when a test failed: its words in one line of the
+  /// log, and a picture that run.sh prints too.
+  override func record(_ issue: XCTIssue) {
+    let shown = app.state == .runningForeground
+      ? app.descendants(matching: .any).matching(NSPredicate(format: "label != ''")).allElementsBoundByIndex.prefix(40).map(\.label) : []
+    let words = shown.map { $0.prefix(40).replacingOccurrences(of: "\n", with: " ") }.joined(separator: " | ")
+    print("add test: failed with the app \(app.state.rawValue) showing: \(words)")
+    let test = name.split(separator: " ").last.map { $0.filter { $0.isLetter || $0.isNumber } } ?? "test"
+    try? picture("failed-\(test)")
+    super.record(issue)
+  }
+
   func picture(_ name: String) throws {
     let file = "\(env["ADD_PICTURES"]!)/\(env["ADD_NAME"]!)-\(name).png"
     try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: file))
@@ -21,8 +33,9 @@ final class AddGameTests: XCTestCase {
     // The guide of the first start.
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
-    if skip.waitForExistence(timeout: 5) { skip.tap() }
-    answerConsent()
+    let first = skip.waitForExistence(timeout: 5)
+    if first { skip.tap() }
+    answerConsent(first: first)
 
     var link = URLComponents(string: "retrodex:///add")!
     link.queryItems = [URLQueryItem(name: "dropped", value: env[files]!), URLQueryItem(name: "at", value: name)]
@@ -111,9 +124,10 @@ final class AddGameTests: XCTestCase {
   }
 
   /// The question about the anonymous data, after the guide of the first start.
-  func answerConsent() {
+  func answerConsent(first: Bool) {
     let no = app.buttons["No, grazie"].firstMatch
-    if no.waitForExistence(timeout: 5) { no.tap() }
+    // Right after the guide it always comes, on a slow simulator later than 5 s.
+    if no.waitForExistence(timeout: first ? 30 : 5) { no.tap() }
   }
 
   /// The app on its Library, with the guide out of the way.
@@ -122,20 +136,30 @@ final class AddGameTests: XCTestCase {
     app.launch()
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
-    if skip.waitForExistence(timeout: 3) { skip.tap() }
-    answerConsent()
+    let first = skip.waitForExistence(timeout: 3)
+    if first { skip.tap() }
+    answerConsent(first: first)
   }
 
   /// In sight and not under something else, after scrolling to it if needed.
   @discardableResult
   func reach(_ element: XCUIElement, _ what: String, scroll: Bool = false) -> XCUIElement {
     XCTAssertTrue(element.waitForExistence(timeout: 30), "Not on the screen: \(what)\n\(app.debugDescription)")
-    if scroll { for _ in 0..<12 where !element.isHittable { app.swipeUp() } }
-    XCTAssertTrue(element.isHittable, "Covered: \(what) \(element.frame)")
     let bar = app.tabBars.firstMatch
-    if bar.exists && bar.isHittable && bar.frame.minY > app.frame.midY {
-      XCTAssertLessThanOrEqual(element.frame.minY, bar.frame.minY - 20, "Behind the tab bar: \(what)")
+    // Where the bar at the bottom of the screen begins, less 20 points.
+    func limit() -> CGFloat? {
+      bar.exists && bar.isHittable && bar.frame.minY > app.frame.midY ? bar.frame.minY - 20 : nil
     }
+    // On iOS 26 a row still under the see-through bar already counts as in
+    // reach: a page that can still scroll goes on, as a player does.
+    if scroll {
+      for _ in 0..<12 {
+        if element.isHittable, limit().map({ element.frame.minY <= $0 }) ?? true { break }
+        app.swipeUp()
+      }
+    }
+    XCTAssertTrue(element.isHittable, "Covered: \(what) \(element.frame)")
+    if let limit = limit() { XCTAssertLessThanOrEqual(element.frame.minY, limit, "Behind the tab bar: \(what)") }
     print("add test: reached \(what) \(element.frame)")
     return element
   }
