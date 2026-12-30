@@ -260,6 +260,15 @@ final class AddGameTests: XCTestCase {
     XCTAssertTrue(try take(game).contains("✓"), "The exported save is not taken back")
   }
 
+  /// A player's own save into a real game (save_import.sh).
+  func test11RealSave() throws {
+    guard let game = env["ADD_REAL_GAME"], let file = env["ADD_REAL_FILE"] else { return }
+    open()
+    act("Importa salvataggi", on: game)
+    try pick(file)
+    XCTAssertTrue(try message("real").contains("✓"), "The save is not taken")
+  }
+
   /// Settings down to its last line, and the page of the account.
   func test5Settings() throws {
     open()

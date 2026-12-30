@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "Only these parts of qa_ios.sh (such as walk) and reopen, empty = all"
+        description: "Only these parts of qa_ios.sh (such as walk) and reopen, empty = all; saves = a player's save into Boundless Black 2"
         required: false
         default: ""
       app_run:
@@ -182,6 +182,10 @@ jobs:
           QA_LINES: ${{ inputs.only && 400 || 60 }}
         run: |
           failed=""
+          if [ "$QA_ONLY" = saves ]; then
+            for GAME in $LANE; do echo "=== $GAME"; bash engine/ios/test/save_import.sh "$GAME" || failed=yes; done
+            [ -z "$failed" ]; exit
+          fi
           for GAME in $LANE; do
             echo "=== $GAME"
             if [ "$PICTURES" = true ]; then
