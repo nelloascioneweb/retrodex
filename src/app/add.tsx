@@ -28,7 +28,9 @@ import { Screen } from '@/components/screen';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { forgetSpareSound } from '@/lib/spare-sound';
 import { Alert } from '@/lib/alert';
+import { importEnds, importStarts } from '@/lib/cut-import';
 import { reportError } from '@/lib/error-report';
+import { shortOfSpace } from '@/lib/free-space';
 
 type Picked = { zip: PickedZip; info: ZipInfo | null };
 
@@ -122,11 +124,14 @@ export default function AddGameScreen() {
     // ("Only owner is able to interact with pending/trashed item"; up to
     // Android 10 it says "pending media" and there is no trash).
     const pending = /Only owner is able to interact with (pending|trashed)/.test(raw);
-    const code = pending
-      ? 'ERR_FILE_PENDING'
-      : lostAccess
-        ? 'ERR_FILE_ACCESS'
-        : (e as { code?: string }).code;
+    const full = /ENOSPC|No space left on device/.test(raw);
+    const code = full
+      ? 'ERR_NO_SPACE'
+      : pending
+        ? 'ERR_FILE_PENDING'
+        : lostAccess
+          ? 'ERR_FILE_ACCESS'
+          : (e as { code?: string }).code;
     const messages: Record<string, string> = {
       ERR_ZIP_INCOMPLETE: t('add.errorIncomplete'),
       ERR_ZIP_PASSWORD: t('add.errorPassword'),
@@ -281,7 +286,20 @@ export default function AddGameScreen() {
     !patchProblem &&
     (game ? true : patchOnly && !!target);
 
-  const start = async () => {
+  const start = async (anyway = false) => {
+    // Up to 0.2.25 a full iPhone closes the app halfway through the import.
+    const space = anyway ? null : shortOfSpace((game?.info?.bytes ?? 0) + (patch?.info?.bytes ?? 0));
+    if (space) {
+      Alert.alert(
+        t('add.spaceTitle'),
+        t('add.spaceBody', { need: formatSize(space.need), free: formatSize(space.free) }),
+        [
+          { text: t('library.cancel'), style: 'cancel' },
+          { text: t('add.spaceAnyway'), onPress: () => void start(true) },
+        ]
+      );
+      return;
+    }
     const total = (game?.zip.size ?? 0) + (patch?.zip.size ?? 0) || 1;
     const offset = game?.zip.size ?? 0;
     const percent = (done: number) => Math.min(100, Math.floor((done / total) * 100));
@@ -289,10 +307,12 @@ export default function AddGameScreen() {
     try {
       if (game) {
         setBusy({ label: t('add.stepGame'), percent: 0 });
+        await importStarts(game.zip.name, listGames().map((g) => g.path));
         gamePath = await importZip(game.zip, (done) =>
           setBusy({ label: t('add.stepGame'), percent: percent(done) })
         );
       }
+      if (game && gamePath) await importEnds(gamePath);
       if (gamePath && !romGame) {
         const label = t('add.stepArchive');
         await openArchive(gamePath, (done, all) => setBusy({ label, percent: all ? Math.floor((done / all) * 100) : 0 })).catch((e) => {
@@ -302,9 +322,11 @@ export default function AddGameScreen() {
       }
       if (patch && gamePath) {
         setBusy({ label: t('add.stepPatch'), percent: percent(offset) });
+        await importStarts(patch.zip.name, [], gamePath);
         await applyPatch(patch.zip, gamePath, (done) =>
           setBusy({ label: t('add.stepPatch'), percent: percent(offset + done) })
         );
+        await importEnds(gamePath);
         forgetSpareSound(gamePath);
       }
       setBusy({ label: t('add.done'), percent: 100 });
@@ -315,6 +337,7 @@ export default function AddGameScreen() {
       setTarget(null);
       router.navigate({ pathname: '/', params: gamePath && game ? { added: gamePath } : {} });
     } catch (e) {
+      await importEnds();
       showError(t('add.importErrorTitle'), e, null, gamePath);
     } finally {
       setBusy(null);
@@ -334,7 +357,7 @@ export default function AddGameScreen() {
     <Button
       label={checking ? t('add.checkingButton') : patchOnly ? t('add.applyPatch') : t('add.import')}
       disabled={!canStart}
-      onPress={start}
+      onPress={() => void start()}
     />
   ) : null;
 
