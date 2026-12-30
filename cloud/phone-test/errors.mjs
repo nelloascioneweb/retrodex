@@ -7,7 +7,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP, adb, find, install, sh, shot, tap, wait } from './phone.mjs';
+import { APP, adb, find, install, sh, shot, slowDevice, tap, wait } from './phone.mjs';
 
 const { scripts } = await import('../../desktop/test/zip.mjs');
 const { makeGame } = await import('../../modules/retrodex-engine/test/void/make-game.mjs');
@@ -18,24 +18,6 @@ const ERRORS = [
   ['ErrMemory', '"a" * (1 << 46)', /NoMemoryError occurred[^]*failed to allocate memory/],
   ['ErrNoTrace', 'class Bare < StandardError\n  def backtrace; nil; end\nend\nraise Bare, "no trace"', /Bare occurred[^]*no trace/],
 ];
-
-/**
- * GitHub's emulator draws with the processor: the first picture of the message
- * alone has taken 5 seconds there, the time after which Android calls an app
- * stuck and, with its own dialogs hidden (phone.mjs), ends it. Android's own
- * setting for slow devices gives it four times as long. It is read when Android
- * starts, so Android starts again.
- */
-async function slowDevice() {
-  try { adb('root'); } catch {}
-  adb('wait-for-device');
-  sh('setprop ro.hw_timeout_multiplier 4; setprop sys.boot_completed 0; stop; start');
-  for (const end = Date.now() + 180_000; sh('getprop sys.boot_completed').trim() !== '1'; ) {
-    if (Date.now() > end) throw new Error('Android did not start again');
-    await wait(2000);
-  }
-  if (sh('getprop ro.hw_timeout_multiplier').trim() !== '4') throw new Error('The time limits of Android did not change');
-}
 
 let failed = 0;
 await slowDevice();
@@ -75,6 +57,30 @@ for (const [name, code, message] of [...ERRORS, ...ERRORS, ...ERRORS]) {
     console.log('-- why:\n' + [...log, ...events].filter((l) => why.test(l)).slice(-60).join('\n'));
   }
   shot(name);
+}
+sh(`am force-stop ${APP}`);
+
+// Android asks a slow app what it is doing with a signal that Ruby took as an
+// order to stop (retrodex-quit-signal in win32_wrap.rb): the game goes on.
+try {
+  const name = 'Asked';
+  mkdirSync(join(dir, name, 'Data'), { recursive: true });
+  writeFileSync(join(dir, name, 'Game.ini'), `[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=${name}\r\n`);
+  writeFileSync(join(dir, name, 'Data/Scripts.rxdata'), scripts('loop { Graphics.update }\n'));
+  adb('push', join(dir, name), `${GAMES}/`);
+  sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}; logcat -c -b all`);
+  sh(`am start -n ${APP}/com.mkxpz.MainActivity --es gamePath ${GAMES}/${name}`);
+  await wait(20_000);
+  const pid = sh(`pidof ${APP}:engine || true`).trim();
+  if (!pid) throw new Error('The game did not start');
+  sh(`kill -3 ${pid}`);
+  await wait(8000);
+  const log = adb('logcat', '-d');
+  if (sh(`pidof ${APP}:engine || true`).trim() !== pid || /SignalException/.test(log)) throw new Error('The game closed');
+  console.log(`ok: Asked: the game goes on (Android ${/Wrote stack traces/.test(log) ? 'got' : 'did not get'} its answer)`);
+} catch (e) {
+  failed++;
+  console.log(`FAILED Asked: ${e.message}`);
 }
 sh(`am force-stop ${APP}`);
 
