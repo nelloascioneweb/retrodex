@@ -760,7 +760,10 @@ class RetrodexEngineModule : Module() {
 
   /** Language of a translation patch from the archive and readme names (e.g. "ITA"). */
   private fun guessLanguage(archiveName: String, names: List<String>): String? {
-    val words = (listOf(archiveName) + names.map { it.substringAfterLast('/') })
+    val inside = names.map { it.substringAfterLast('/').lowercase() }
+    // Several of these: the game itself lets the player choose the language.
+    val choice = inside.filter { Regex("(english|italian|spanish|french|german|portuguese|chinese|japanese|korean)\\.dat").matches(it) }.toSet()
+    val words = (listOf(archiveName) + if (choice.size > 1) inside - choice else inside)
       .joinToString(" ").lowercase()
     val rules = listOf(
       "ITA" to listOf("ita", "italian", "italiano", "leggimi", "traduzione"),

@@ -204,7 +204,10 @@ const LANGUAGES: [string, string[]][] = [
 ];
 
 export function guessLanguage(archive: string, names: string[]): string | null {
-  const words = [archive, ...names.map(base)].join(' ').toLowerCase();
+  const inside = names.map((n) => base(n).toLowerCase());
+  // Several of these: the game itself lets the player choose the language.
+  const choice = new Set(inside.filter((n) => /^(english|italian|spanish|french|german|portuguese|chinese|japanese|korean)\.dat$/.test(n)));
+  const words = [archive, ...(choice.size > 1 ? inside.filter((n) => !choice.has(n)) : inside)].join(' ').toLowerCase();
   for (const [code, keys] of LANGUAGES)
     if (keys.some((k) => new RegExp(`(^|[^a-zà-ü])${k}($|[^a-zà-ü])`).test(words))) return code;
   return null;
