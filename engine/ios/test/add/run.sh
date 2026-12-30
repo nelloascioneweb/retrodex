@@ -30,6 +30,13 @@ ruby "$HERE/touch_game.rb" "$WORK/UprightType" type "Upright Type" && (cd "$WORK
 ruby "$HERE/touch_game.rb" "$WORK/FastTest" fast && (cd "$WORK" && zip -qr FastTest.zip FastTest)
 # jsmolka's test ROM (MIT) and, when the workflow built it, our own DS program.
 curl -sSfL -o "$WORK/StartGba.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba || exit 1
+# test10Saves: a game, and saves as other emulators write them, all with the same contents but one.
+cp "$WORK/StartGba.gba" "$WORK/SaveTrip.gba"
+mkdir "$WORK/saves"
+head -c 1048576 /dev/urandom > "$WORK/saves/SenzaEstensione"
+head -c 524288 /dev/urandom > "$WORK/Other.sav" && (cd "$WORK" && zip -q saves/InUnoZip.zip Other.sav)
+{ cat "$WORK/Other.sav"; printf '|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:'; head -c 40 /dev/zero; } > "$WORK/saves/DaDesmume.dsv"
+head -c 1900000 /dev/urandom > "$WORK/saves/StatoRapido.svs"
 [ -n "${ADD_DS_ROM:-}" ] && cp "$ADD_DS_ROM" "$WORK/StartDs.nds"
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
@@ -62,7 +69,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
-    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$WORK/StartGba.gba" "$DATA/tmp/"
+    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$WORK/StartGba.gba" "$WORK/SaveTrip.gba" "$DATA/tmp/"
     [ -f "$WORK/StartDs.nds" ] && cp "$WORK/StartDs.nds" "$DATA/tmp/" && export TEST_RUNNER_ADD_DS="[$(picked StartDs.nds)]"
     # The first start on a new simulator can take longer than the test waits.
     xcrun simctl launch "$DEVICE" $ID >/dev/null; sleep 20; xcrun simctl terminate "$DEVICE" $ID
@@ -71,9 +78,9 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     SHARED="$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Containers/Shared/AppGroup"
     for G in "$SHARED"/*/; do
       grep -qa "group.com.apple.FileProvider.LocalStorage" "$G/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null || continue
-      mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && echo "$NAME: a zip in Files"
+      mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && cp "$WORK"/saves/* "$G/File Provider Storage/" && FILES="$G/File Provider Storage" && echo "$NAME: a zip in Files"
     done
-    TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" \
+    TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" TEST_RUNNER_ADD_SAVES="[$(picked SaveTrip.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
@@ -100,6 +107,11 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
         echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
     done
+    if grep -q "test10Saves.*passed" "$OUT/$NAME.log"; then
+      SAV=$(find "$DATA/Library/Application Support/retrodex/saves" -path "*SaveTrip*" -name game.sav | head -1)
+      if cmp "$WORK/saves/SenzaEstensione" "$FILES/SaveTrip.sav" && cmp "$WORK/saves/SenzaEstensione" "$SAV"; then echo "$NAME: the save came back from its file, byte for byte"
+      else echo "::error::$NAME: the save that came back is another one"; FAILED=1; fi
+    fi
     if [ -n "${ADD_TEST:-}" ]; then
       xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -150
       [ $CODE -eq 0 ] || { echo "::error::$NAME: $ADD_TEST failed"; FAILED=1; }

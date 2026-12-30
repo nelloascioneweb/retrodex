@@ -168,12 +168,9 @@ final class AddGameTests: XCTestCase {
     return element
   }
 
-  /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
-  func test3FilePicker() throws {
-    open()
-    tab("Aggiungi").tap()
-    reach(app.buttons["Scegli file"].firstMatch, "choose a file").tap()
-    let file = app.cells.matching(NSPredicate(format: "label CONTAINS 'Picked'")).firstMatch
+  /// A file of "On My iPhone", in the system's picker. A name that is the start of another one: exact.
+  func pick(_ name: String, exact: Bool = false) throws {
+    let file = app.cells.matching(NSPredicate(format: exact ? "label == %@ OR label BEGINSWITH %@" : "label CONTAINS %@ OR label CONTAINS %@", name, exact ? "\(name)," : name)).firstMatch
     if !file.waitForExistence(timeout: 15) {
       try picture("picker")
       app.buttons.matching(NSPredicate(format: "label IN {'Sfoglia', 'Browse'}")).allElementsBoundByIndex.last?.tap()
@@ -181,8 +178,16 @@ final class AddGameTests: XCTestCase {
       if phone.waitForExistence(timeout: 10) { phone.tap() }
     }
     try picture("picker-files")
-    XCTAssertTrue(file.waitForExistence(timeout: 20), "The zip is not in the picker\n\(app.debugDescription)")
+    XCTAssertTrue(file.waitForExistence(timeout: 20), "\(name) is not in the picker\n\(app.debugDescription)")
     file.tap()
+  }
+
+  /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
+  func test3FilePicker() throws {
+    open()
+    tab("Aggiungi").tap()
+    reach(app.buttons["Scegli file"].firstMatch, "choose a file").tap()
+    try pick("Picked")
     reach(app.buttons["Importa"].firstMatch, "import after picking")
     try picture("picked")
   }
@@ -200,6 +205,59 @@ final class AddGameTests: XCTestCase {
     reach(delete, "delete the game")
     app.buttons["Annulla"].firstMatch.tap()
     XCTAssertTrue(delete.waitForNonExistence(timeout: 10), "The menu stays open")
+  }
+
+  /// What a message of the app says; then it is closed.
+  func message(_ what: String) throws -> String {
+    let alert = app.alerts.firstMatch
+    XCTAssertTrue(alert.waitForExistence(timeout: 30), "No message: \(what)\n\(app.debugDescription)")
+    let said = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " / ")
+    print("add test: \(what): \(said)")
+    try picture("saves-\(what)")
+    alert.buttons.allElementsBoundByIndex.last?.tap()
+    return said
+  }
+
+  /// One of the lines of a game's menu, further down than a phone shows.
+  func act(_ line: String, on game: String) {
+    tab("Libreria").tap()
+    menu(of: game)
+    reach(app.buttons[line].firstMatch, line, scroll: true).tap()
+  }
+
+  /// A save of another emulator comes in, goes out to Files, the game is deleted
+  /// and added again, and the file brings the save back (Nello, 30/12). The files
+  /// are as other emulators write them; run.sh compares what is left at the end.
+  func test10Saves() throws {
+    let game = "SaveTrip"
+    try add("ADD_SAVES", "saves")
+    func take(_ file: String) throws -> String {
+      act("Importa salvataggi", on: game)
+      try pick(file, exact: true)
+      return try message("import \(file)")
+    }
+    // The picker hides the extensions it knows: each file has a name of its own.
+    XCTAssertTrue(try take("StatoRapido").contains("stato rapido"), "A save state is not explained")
+    for file in ["InUnoZip", "DaDesmume", "SenzaEstensione"] {
+      let said = try take(file)
+      XCTAssertTrue(said.contains("✓"), "\(file) is not taken: \(said)")
+    }
+    act("Esporta salvataggi", on: game)
+    let save = app.buttons.matching(NSPredicate(format: "label IN {'Salva', 'Save', 'Sposta', 'Move'}")).firstMatch
+    XCTAssertTrue(save.waitForExistence(timeout: 30), "No place to export to\n\(app.debugDescription)")
+    try picture("saves-export")
+    save.tap()
+    XCTAssertTrue(try message("export").contains("esportati"))
+
+    act("Elimina gioco", on: game)
+    let sure = app.alerts.buttons["Elimina gioco"].firstMatch
+    XCTAssertTrue(sure.waitForExistence(timeout: 15), "Not asked before deleting")
+    sure.tap()
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", game)).firstMatch
+    XCTAssertTrue(card.waitForNonExistence(timeout: 30), "The game is still there")
+
+    try add("ADD_SAVES", "saves-again")
+    XCTAssertTrue(try take(game).contains("✓"), "The exported save is not taken back")
   }
 
   /// Settings down to its last line, and the page of the account.
