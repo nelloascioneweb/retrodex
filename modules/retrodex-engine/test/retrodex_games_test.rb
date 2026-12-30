@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-reminiscencia retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1179,6 +1179,72 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "podr\u00e1s usarla pulsando el bot\u00f3n X.</ac>", row.("podr\u00e1s usarla pulsando la tecla Z.</ac>")
     assert_equal "solo debes pulsar el bot\u00f3n X.", row.("solo debes pulsar la tecla Z.")
     assert_equal "(usa la tecla Z) para completarlo", row.("(usa la tecla Z) para completarlo")
+  end
+
+  # Pokemon Reminiscencia V2.3 (Essentials BES-T, scripts in Data/export).
+  def test_reminiscencia_buttons
+    apply = ->(code, name) { RetrodexSource.apply(code, RetrodexReminiscencia::FILES[name][1], "test") }
+    map = "    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled\n" \
+          "    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem\n" \
+          "    if Input.trigger?(Input::F5)\n"
+    out = apply.(map, '0530 Scene_Map')
+    assert_includes out, "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning?"
+    assert_includes out, "    if Input.trigger?(Input::B)\n      if !pbMapInterpreterRunning?"
+    assert_includes out, "if (Input.trigger?(Input::F5) || Input.trigger?(Input::X))"
+    page = "if Input.triggerex?(0x53)\nif Input.triggerex?(0x41)\n"
+    assert_equal "if Input.triggerex?(0x53) || Input.trigger?(Input::R)\nif Input.triggerex?(0x41) || Input.trigger?(Input::L)\n",
+                 apply.(page, '2473 Dating Sim Task Screen')
+    menu = "if Input.triggerex?(0x54)\nif Input.triggerex?(0x53)\n"
+    assert_equal "if Input.triggerex?(0x54) || RetrodexReminiscencia.use_l?\nif Input.triggerex?(0x53) || Input.trigger?(Input::A)\n",
+                 apply.(menu, '2150 Menu Pausa_NEW')
+    assert_equal "def showControles\n    return RetrodexKeysPage.show(true)\n", apply.("def showControles\n", '2172 Pantalla Final y Controles')
+  end
+
+  # Its scripts are in Data/export, not in a folder called Scripts.
+  def test_reminiscencia_scripts_folder
+    before = RetrodexSource.files.dup
+    RetrodexSource.files["0530 scene_map.rb"] = [:changes]
+    assert_equal [:changes], RetrodexSource.for_path("Data/export/0530 Scene_Map.rb")
+    assert_nil RetrodexSource.for_path("export/Data/0530 Scene_Map.rb")
+    assert_nil RetrodexSource.for_path("Data/0530 Scene_Map.rb")
+  ensure
+    RetrodexSource.files.replace(before)
+  end
+
+  # The battle's pictures are drawn on one bitmap of their own, only when the
+  # animation goes on (or every 12 times).
+  def test_reminiscencia_battle_pictures
+    code = "      self.bitmap=@isSubstitute ? @substitute.bitmap.clone : @_iconbitmap.bitmap.clone\n" \
+           "      @shadow.bitmap=@isSubstitute ? @substitute.bitmap.clone : @_iconbitmap.bitmap.clone\n      @shadow.skew(70)\n"
+    out = RetrodexSource.apply(code, RetrodexReminiscencia::BUGS['1190 Pokemon_Sprites'], "test")
+    refute_match(/clone|skew/, out)
+    source = Struct.new(:bitmap, :currentIndex).new(Object.new, 0)
+    sprite = Object.new
+    drawn = Array.new(13) { RetrodexReminiscencia.redraw?(sprite, source) }
+    assert_equal [true] + [false] * 11 + [true], drawn
+    source.currentIndex = 1
+    assert RetrodexReminiscencia.redraw?(sprite, source)
+    refute RetrodexReminiscencia.redraw?(sprite, source)
+  end
+
+  def test_reminiscencia_errors
+    fix = ->(code, name) { RetrodexSource.apply(code, RetrodexReminiscencia::BUGS[name], "test") }
+    assert_equal "showanimation=true,dancercheck=false)\n    originalTarget=target\n    realnumhits=0\n",
+                 fix.("showanimation=true,dancercheck=false)\n    realnumhits=0\n", '0760 PokeBattle_Battler')
+    assert_equal "thispkmn.pbThis)\n!pbIsOpposing?(idxPokemon)", fix.("thispkmn.pbThis,movename)\n!pbIsOpposing?(idsPokemon)", '0800 PokeBattle_Battle')
+  end
+
+  def test_reminiscencia_texts_and_name
+    assert_equal %w[en es fr it], RetrodexReminiscencia::ROWS.keys.sort
+    assert_equal [8], RetrodexReminiscencia::ROWS.values.map(&:length).uniq
+    refute RetrodexReminiscencia.game?
+    RetrodexControls.stub(:game_title, "Pok\u00e9mon Reminiscencia") { assert RetrodexReminiscencia.game? }
+    RetrodexControls.stub(:game_title, "Reminiscencia") { assert RetrodexReminiscencia.game? }
+    row = ->(s) { RetrodexKeyTexts::GAMES['RetrodexReminiscencia'].inject(s) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "Pulsa A para confirmar.", row.("Pulsa ENTER para confirmar.")
+    assert_equal "Press A to confirm.", row.("Press ENTER to confirm.")
+    assert_equal "Pulsa X para seleccionar el m\u00e1ximo", row.("Pulsa Z para seleccionar el m\u00e1ximo")
+    assert_equal "CONSTRUIR -> A", row.("CONSTRUIR -> C")
   end
 
   # Pokemon GS Vitro 2.0.3 (Essentials BES-T, Data/Scripts.rxdata, Ruby 1.8).
