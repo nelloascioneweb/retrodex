@@ -1781,6 +1781,65 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal 0, RetrodexRejuv.fix_octal(map)
   end
 
+  # The "animated sprites" package gives Mewtwo a move that exists nowhere.
+  def test_rejuv_moves_that_do_not_exist
+    data = lambda do |moves, eggs, more = nil|
+      d = Object.new
+      { :@Moveset => moves, :@EggMoves => eggs, :@genderDifferences => more }.each { |k, v| d.instance_variable_set(k, v) }
+      d
+    end
+    girl = data.([[5, :TACKLE], [9, :PSYBURST]], nil)
+    mewtwo = data.([[1, :CONFUSION], [78, :PSYBURST], [80, :TACKLE]], %i[PSYBURST TACKLE], { female: girl })
+    fine = data.([[1, :TACKLE]], [])
+    kept = fine.instance_variable_get(:@Moveset)
+    mon = Struct.new(:pokemonData)
+    species = { MEWTWO: mon.new({ 0 => mewtwo }), RATTATA: mon.new({ 0 => fine }) }
+    base = Class.new do
+      def initialize(pkmn) = @pkmn = pkmn
+      def loadRuntimeData(*) = (@moves = { TACKLE: 1, CONFUSION: 1 }; :done)
+    end
+    base.prepend(RetrodexRejuv::Mods)
+    assert_equal :done, base.new(species).loadRuntimeData
+    assert_equal [[1, :CONFUSION], [80, :TACKLE]], mewtwo.instance_variable_get(:@Moveset)
+    assert_equal [:TACKLE], mewtwo.instance_variable_get(:@EggMoves)
+    assert_equal [[5, :TACKLE]], girl.instance_variable_get(:@Moveset)
+    assert_same kept, fine.instance_variable_get(:@Moveset)
+    # No list of moves yet, or something unknown: nothing is dropped, nothing stops.
+    RetrodexRejuv.drop_moves(species, {})
+    RetrodexRejuv.drop_moves(nil, nil)
+    RetrodexRejuv.drop_moves({ A: 1, B: mon.new(nil) }, { TACKLE: 1 })
+    assert_equal 2, mewtwo.instance_variable_get(:@Moveset).length
+  end
+
+  # ... and kept the pictures of every Pokemon looked at.
+  def test_rejuv_strips_let_go
+    RetrodexRejuv.free_strips # without the package there is nothing to change
+    bitmap = Class.new do
+      attr_reader :count
+      def dispose = @count = @count.to_i + 1
+      def disposed? = @count.to_i > 0
+    end
+    strip = Class.new do
+      attr_reader :own
+      def initialize(b) = @blatt = b
+      def dispose = @own = true
+    end
+    wrapper = !Object.const_defined?(:BitmapWrapper)
+    Object.const_set(:BitmapWrapper, bitmap) if wrapper
+    Object.const_set(:Gen5AnimStreifen, strip)
+    2.times { RetrodexRejuv.free_strips }
+    assert_equal 1, strip.ancestors.count(RetrodexRejuv::Strips)
+    picture = bitmap.new
+    one = strip.new(picture)
+    2.times { one.dispose }
+    assert one.own
+    assert_equal 1, picture.count
+    strip.new(nil).dispose
+  ensure
+    Object.send(:remove_const, :Gen5AnimStreifen) if Object.const_defined?(:Gen5AnimStreifen)
+    Object.send(:remove_const, :BitmapWrapper) if wrapper
+  end
+
   def test_rejuv_title_menu_and_options
     load = "    addCommand.call(:Options, 1)\n    addCommand.call(:SaveDir, _INTL(\"Save Directory\"))\n      elsif a\n        $Settings.language = pbChooseLanguage\n        saveSettings\n"
     out = RetrodexSource.apply(load, RetrodexRejuv::LOAD, "test")

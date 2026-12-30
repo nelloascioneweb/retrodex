@@ -6359,6 +6359,66 @@ module RetrodexRejuv
 		count
 	end
 
+	# Script mods (patch/Mods, such as the "animated sprites" package 3.4) load after
+	# the game's own scripts, and the data after them: once everything is there, two
+	# defects of that package are put right. Its Mewtwo learns at level 78 a move that
+	# exists nowhere (PSYBURST), and making one at that level stopped the game, on the
+	# PC too: moves that do not exist are dropped from the lists of moves. And it kept
+	# the strip of pictures of each Pokemon looked at in the Box or in the summary until
+	# the next battle or map: 150 of them held 227 MB of pictures.
+	module Mods
+		LISTS = %i[@Moveset @EggMoves @RelearnerMoves]
+		def loadRuntimeData(*a, &b)
+			r = super
+			RetrodexRejuv.drop_moves(@pkmn, @moves)
+			RetrodexRejuv.free_strips
+			r
+		end
+	end
+	module Strips
+		def dispose
+			super
+			strip, @blatt = @blatt, nil
+			strip.dispose if strip && !strip.disposed?
+		end
+	end
+
+	def self.drop_moves(species, moves)
+		return unless species.respond_to?(:each_value) && moves.respond_to?(:key?) && !moves.empty?
+		gone = []
+		each_mon_data(species) do |data|
+			Mods::LISTS.each do |name|
+				list = data.instance_variable_get(name)
+				next unless list.is_a?(Array)
+				good = list.reject do |x|
+					move = x.is_a?(Array) ? x[1] : x
+					move.is_a?(Symbol) && !moves.key?(move) && gone << move
+				end
+				data.instance_variable_set(name, good) if good.length < list.length
+			end
+		end
+		RetrodexSource.log("Rejuvenation: moves that do not exist left out: #{gone.uniq.join(', ')}") unless gone.empty?
+	rescue StandardError => e
+		RetrodexSource.log("Rejuvenation: lists of moves not checked: #{e.class}: #{e.message}")
+	end
+
+	def self.each_mon_data(species)
+		species.each_value do |mon|
+			next unless mon.respond_to?(:pokemonData) && mon.pokemonData.respond_to?(:each_value)
+			mon.pokemonData.each_value do |data|
+				yield data
+				other = data.instance_variable_get(:@genderDifferences)
+				other.each_value { |d| yield d } if other.is_a?(Hash)
+			end
+		end
+	end
+
+	def self.free_strips
+		return unless defined?(::Gen5AnimStreifen) && defined?(::BitmapWrapper) && !(::Gen5AnimStreifen < Strips)
+		::Gen5AnimStreifen.prepend(Strips)
+		RetrodexSource.log('Rejuvenation: animated sprites let go of their pictures')
+	end
+
 	def self.run
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
@@ -6392,6 +6452,7 @@ module RetrodexRejuv
 		}.each { |file, groups| groups.each { |what, changes, more| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes, more) } }
 		RetrodexSource.patch_file('Controls.rb', 'Rejuvenation: phone controls page', [], CONTROLS)
 		RetrodexSource.patch_file('Game_System.rb', 'Rejuvenation: sounds that changed name', [], GAME_SYSTEM)
+		RetrodexSource.patch_file('CacheAddOn.rb', 'Rejuvenation: script mods', [], "\nCache_Game.prepend(RetrodexRejuv::Mods)\n")
 		RetrodexSource.on_load_data(/Map001\.rxdata\z/i) do |map|
 			RetrodexSource.log(fix_intro(map) ? 'Rejuvenation: opening choice is now Phone controls' : 'Rejuvenation: opening choice differs, left as it is')
 		end
