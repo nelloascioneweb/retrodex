@@ -454,6 +454,39 @@ enum RetrodexHandheld {
     return data
   }
 
+  /// Sizes of the memory of a cartridge; some emulators add the clock after it.
+  private static let saveSizes: Set<Int> = [512, 8 << 10, 32 << 10, 64 << 10, 128 << 10, 256 << 10, 512 << 10, 1 << 20, 2 << 20, 4 << 20, 8 << 20]
+  private static let clockSizes = [0, 16, 44, 48]
+
+  private static func isZipData(_ data: Data) -> Bool { data.prefix(4).elementsEqual([0x50, 0x4B, 3, 4]) }
+
+  private static func plainSave(_ name: String, _ data: Data) -> Data? {
+    guard !data.isEmpty, data.count <= maxSaveBytes, !isZipData(data) else { return nil }
+    let save = Data(stripDesmumeFooter(data))
+    if saveExtensions.contains(ext(name)) { return save.isEmpty ? nil : save }
+    if systemOf(name) != nil || isPatchName(name) { return nil }
+    return clockSizes.contains { saveSizes.contains(save.count - $0) } ? save : nil
+  }
+
+  /// The cartridge save in a picked file, or nil. Not only by its name: some
+  /// emulators export it without an extension, or it comes inside a zip.
+  /// The same rules as Handheld.cartridgeSave on Android.
+  static func cartridgeSave(in url: URL) -> Data? {
+    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    guard size > 0, size <= maxSaveBytes, let data = try? Data(contentsOf: url) else { return nil }
+    guard isZipData(data) else { return plainSave(url.lastPathComponent, data) }
+    guard let archive = try? RetrodexImport.open(url) else { return nil }
+    var guesses: [Data] = []
+    for e in RetrodexImport.entries(archive) where !isJunk(e.name) && e.size > 0 && e.size <= Int64(maxSaveBytes) {
+      var inside = Data()
+      guard (try? archive.extract(e.entry, consumer: { inside.append($0) })) != nil,
+            let save = plainSave(e.name, inside) else { continue }
+      if saveExtensions.contains(ext(e.name)) { return save }
+      guesses.append(save)
+    }
+    return guesses.count == 1 ? guesses[0] : nil
+  }
+
   /// Imports one cartridge save made by another emulator. The previous one
   /// is kept among the safety copies.
   static func importCartridgeSave(_ urls: [URL], game: URL) -> [String: [String]] {
@@ -462,12 +495,11 @@ enum RetrodexHandheld {
     for url in urls {
       let name = url.lastPathComponent
       // One game has one cartridge save: the first valid file only.
-      guard imported.isEmpty, saveExtensions.contains(ext(name)),
-            let data = try? Data(contentsOf: url), data.count > 0, data.count <= maxSaveBytes else {
+      guard imported.isEmpty, let data = cartridgeSave(in: url) else {
         skipped.append(name)
         continue
       }
-      if (try? RetrodexEngineModule.cloudSaves(game.path).replace([(sramFile, Data(stripDesmumeFooter(data)))])) != nil {
+      if (try? RetrodexEngineModule.cloudSaves(game.path).replace([(sramFile, data)])) != nil {
         imported.append(name)
       } else {
         skipped.append(name)

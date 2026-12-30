@@ -87,6 +87,7 @@
     "importNone": "Aucune sauvegarde importée : choisis des fichiers .rxdata exportés depuis Retrodex ou un PC.",
     "importHint": "Si le jeu ne trouve pas ta partie, vérifie que tu as choisi ta propre sauvegarde (en général Game.rxdata ou A.rxdata) et non des fichiers fournis avec le jeu.",
     "importNoneRom": "Aucune sauvegarde importée : choisis un fichier .sav (ou .srm, .dsv) de ce jeu créé par un autre émulateur.",
+    "importNoneState": "Aucune sauvegarde importée : ceci est un état instantané, qui ne marche que dans l'émulateur qui l'a créé. Ouvre-le là-bas, sauvegarde depuis le menu du jeu, exporte le fichier de sauvegarde (.sav ou .dsv) et choisis-le.",
     "importHintRom": "L'ancienne sauvegarde est mise de côté. Lance le jeu et choisis Continuer.",
     "coverPick": "Choisir une jaquette sur le téléphone",
     "coverNext": "Autre jaquette en ligne",

@@ -84,6 +84,7 @@
     "importNone": "Nessun salvataggio importato: scegli file .rxdata esportati da Retrodex o dal PC.",
     "importHint": "Se il gioco non trova la partita, controlla di aver scelto il tuo salvataggio (di solito Game.rxdata o A.rxdata), non i file inclusi nel gioco.",
     "importNoneRom": "Nessun salvataggio importato: scegli un file .sav (o .srm, .dsv) di questo gioco, fatto da un altro emulatore.",
+    "importNoneState": "Nessun salvataggio importato: questo è uno stato rapido, che funziona solo nell'emulatore che lo ha creato. Aprilo lì, salva dal menu del gioco, esporta il file del salvataggio (.sav o .dsv) e scegli quello.",
     "importHintRom": "Il salvataggio di prima è tenuto da parte. Avvia il gioco e scegli Continua.",
     "coverPick": "Scegli copertina dal telefono",
     "coverNext": "Altra copertina online",
