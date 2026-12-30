@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP, adb, find, go, has, install, screen, sh, tap, wait } from '../../../../cloud/phone-test/phone.mjs';
-import { gameOf } from './games.mjs';
+import { gameOf, plain } from './games.mjs';
 import { compare, gather, place, propose } from './lines.mjs';
 
 const [apk, slug, source] = process.argv.slice(2);
@@ -301,9 +301,9 @@ try {
 sh(`am force-stop ${APP}; rm -rf ${FILES}/games /sdcard/Download/*`);
 
 const lines = gather(rows.join('\n'));
-const list = join(here, 'expected', `${slug}.txt`);
+const list = join(here, 'expected', `${plain(slug)}.txt`);
 const { known, missing, red, news } = compare(lines, existsSync(list) ? readFileSync(list, 'utf8') : '');
-writeFileSync(join(out, `${slug}.txt`), propose(lines) + '\n');
+writeFileSync(join(out, `${plain(slug)}.txt`), propose(lines) + '\n');
 console.log(`=== ${slug}: what the round saw`);
 console.log(lines.join('\n'));
 if (!known) console.log(`=== ${slug}: no list yet, expected/${slug}.txt has to be written`);

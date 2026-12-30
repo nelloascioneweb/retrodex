@@ -1374,6 +1374,72 @@ end
 RetrodexPath.log("[Retrodex] preload active: case-insensitive file names on")
 # <<< retrodex-path
 
+# >>> retrodex-newpictures (tested by modules/retrodex-engine/test/retrodex_new_pictures_test.rb)
+# Retrodex: the engine lists the game's files when it starts, and a picture
+# that the game itself makes while it is played is not in that list: it is on
+# the disk, and Bitmap.new says that it does not exist. Infinite Fusion makes
+# icons of the fusions, shiny colours, tiles of the sea and downloaded
+# drawings this way, and closed. Reading the list again takes seconds in a
+# game with many files, so the new picture is copied over one that the engine
+# already knows, and is read from there.
+module RetrodexNewPictures
+	SLOT = 'Graphics/retrodex_new.png'
+	EXTENSIONS = ['', '.png', '.gif', '.jpg', '.jpeg', '.bmp'].freeze
+
+	# The file for a picture's name, when it exists on the disk.
+	def self.file(name)
+		return nil unless name.is_a?(String) && !name.empty? && name != SLOT
+		EXTENSIONS.each do |ext|
+			path = RetrodexPath.find(name + ext)
+			return path if path && File.file?(path) && File.size?(path)
+		end
+		nil
+	end
+
+	# The engine must know the slot. It does from the second start on; the
+	# list is read again only when a new picture is needed in the first one.
+	def self.prepare
+		@known = !!File.size?(SLOT) if @known.nil?
+		File.binwrite(SLOT, "\0") unless @known || File.exist?(SLOT)
+	rescue Exception => e
+		RetrodexPath.log("[Retrodex] new pictures: #{e.class}: #{e.message}")
+	end
+
+	# Copies the picture over the slot. The slot's name, or nil.
+	def self.open(name)
+		path = file(name) or return nil
+		prepare
+		File.binwrite(SLOT, File.binread(path))
+		unless @known
+			System.reload_cache
+			@known = true
+		end
+		RetrodexPath.log("[Retrodex] picture made while playing: #{path}")
+		SLOT
+	rescue Exception => e
+		RetrodexPath.log("[Retrodex] new pictures: #{e.class}: #{e.message}")
+		nil
+	end
+
+	# With alias, not prepend: games alias Bitmap's initialize too.
+	def self.wrap(klass)
+		return if klass.private_method_defined?(:retrodex_listed_initialize)
+		klass.class_eval do
+			alias_method :retrodex_listed_initialize, :initialize
+			private :retrodex_listed_initialize
+			def initialize(*args)
+				retrodex_listed_initialize(*args)
+			rescue StandardError
+				raise unless args.length == 1 && (slot = RetrodexNewPictures.open(args[0]))
+				retrodex_listed_initialize(slot)
+			end
+		end
+	end
+end
+RetrodexNewPictures.wrap(Bitmap) if defined?(Bitmap)
+# <<< retrodex-newpictures
+
+
 # >>> retrodex-whole-save (tested by modules/retrodex-engine/test/retrodex_whole_save_test.rb)
 # Games empty the old save and then write the new one in its place: an app
 # closed in that moment, or a full storage, leaves half a save and no old one.
@@ -6293,6 +6359,66 @@ module RetrodexRejuv
 		count
 	end
 
+	# Script mods (patch/Mods, such as the "animated sprites" package 3.4) load after
+	# the game's own scripts, and the data after them: once everything is there, two
+	# defects of that package are put right. Its Mewtwo learns at level 78 a move that
+	# exists nowhere (PSYBURST), and making one at that level stopped the game, on the
+	# PC too: moves that do not exist are dropped from the lists of moves. And it kept
+	# the strip of pictures of each Pokemon looked at in the Box or in the summary until
+	# the next battle or map: 150 of them held 227 MB of pictures.
+	module Mods
+		LISTS = %i[@Moveset @EggMoves @RelearnerMoves]
+		def loadRuntimeData(*a, &b)
+			r = super
+			RetrodexRejuv.drop_moves(@pkmn, @moves)
+			RetrodexRejuv.free_strips
+			r
+		end
+	end
+	module Strips
+		def dispose
+			super
+			strip, @blatt = @blatt, nil
+			strip.dispose if strip && !strip.disposed?
+		end
+	end
+
+	def self.drop_moves(species, moves)
+		return unless species.respond_to?(:each_value) && moves.respond_to?(:key?) && !moves.empty?
+		gone = []
+		each_mon_data(species) do |data|
+			Mods::LISTS.each do |name|
+				list = data.instance_variable_get(name)
+				next unless list.is_a?(Array)
+				good = list.reject do |x|
+					move = x.is_a?(Array) ? x[1] : x
+					move.is_a?(Symbol) && !moves.key?(move) && gone << move
+				end
+				data.instance_variable_set(name, good) if good.length < list.length
+			end
+		end
+		RetrodexSource.log("Rejuvenation: moves that do not exist left out: #{gone.uniq.join(', ')}") unless gone.empty?
+	rescue StandardError => e
+		RetrodexSource.log("Rejuvenation: lists of moves not checked: #{e.class}: #{e.message}")
+	end
+
+	def self.each_mon_data(species)
+		species.each_value do |mon|
+			next unless mon.respond_to?(:pokemonData) && mon.pokemonData.respond_to?(:each_value)
+			mon.pokemonData.each_value do |data|
+				yield data
+				other = data.instance_variable_get(:@genderDifferences)
+				other.each_value { |d| yield d } if other.is_a?(Hash)
+			end
+		end
+	end
+
+	def self.free_strips
+		return unless defined?(::Gen5AnimStreifen) && defined?(::BitmapWrapper) && !(::Gen5AnimStreifen < Strips)
+		::Gen5AnimStreifen.prepend(Strips)
+		RetrodexSource.log('Rejuvenation: animated sprites let go of their pictures')
+	end
+
 	def self.run
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
@@ -6326,6 +6452,7 @@ module RetrodexRejuv
 		}.each { |file, groups| groups.each { |what, changes, more| RetrodexSource.patch_file(file, "Rejuvenation: #{what}", changes, more) } }
 		RetrodexSource.patch_file('Controls.rb', 'Rejuvenation: phone controls page', [], CONTROLS)
 		RetrodexSource.patch_file('Game_System.rb', 'Rejuvenation: sounds that changed name', [], GAME_SYSTEM)
+		RetrodexSource.patch_file('CacheAddOn.rb', 'Rejuvenation: script mods', [], "\nCache_Game.prepend(RetrodexRejuv::Mods)\n")
 		RetrodexSource.on_load_data(/Map001\.rxdata\z/i) do |map|
 			RetrodexSource.log(fix_intro(map) ? 'Rejuvenation: opening choice is now Phone controls' : 'Rejuvenation: opening choice differs, left as it is')
 		end
@@ -13895,6 +14022,346 @@ module RetrodexPerseida
 end
 # <<< retrodex-perseida
 
+# >>> retrodex-infinitefusion (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Infinite Fusion 6.9.5 (Essentials 19.1, scripts in Data/Scripts/**/*.rb).
+# Phone buttons like the other games: X/START menu (was B), B runs when held (was
+# X), Y the game's own speed (was SELECT), SELECT the registered items (was Y).
+# Its controls for PC controllers are not copied: they are for another program,
+# and it asked to start the game again. The list of the Pokedex entries, 23 MB,
+# was downloaded at every start: now once a week. Game files untouched.
+module RetrodexInfiniteFusion
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Apri il menu (anche START). Liste: ordina, cerca'],
+			['Y', "Velocit\u00e0 del gioco (Opzioni: tieni o premi)"],
+			['L', 'Pagina su negli elenchi, Box precedente'],
+			['R', "Pagina gi\u00f9 negli elenchi, Box successivo"],
+			['SELECT', 'Oggetti registrati. Nei Box: nome del Box'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Open the menu (START too). Lists: sort, search'],
+			['Y', 'Game speed (Options: hold or toggle)'],
+			['L', 'Page up in lists, previous Box'],
+			['R', 'Page down in lists, next Box'],
+			['SELECT', 'Registered items. In the Boxes: Box name'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Abre el men\u00fa (tambi\u00e9n START). Listas: ordenar"],
+			['Y', 'Velocidad del juego (Opciones: mantener o pulsar)'],
+			['L', "P\u00e1gina arriba en las listas, Caja anterior"],
+			['R', "P\u00e1gina abajo en las listas, Caja siguiente"],
+			['SELECT', 'Objetos registrados. En las Cajas: su nombre'],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', 'Ouvre le menu (START aussi). Listes : trier'],
+			['Y', 'Vitesse du jeu (Options : maintenir ou appuyer)'],
+			['L', "Page pr\u00e9c\u00e9dente des listes, Bo\u00eete pr\u00e9c\u00e9dente"],
+			['R', "Page suivante des listes, Bo\u00eete suivante"],
+			['SELECT', "Objets enregistr\u00e9s. Dans les Bo\u00eetes : leur nom"],
+		],
+	}
+
+	SCENE_MAP = [
+		["      elsif Input.trigger?(Input::BACK)\n        unless $game_system.menu_disabled || $game_player.moving?\n",
+		 "      elsif Input.trigger?(Input::ACTION)\n        unless $game_system.menu_disabled || $game_player.moving?\n"],
+	]
+	RUN = [
+		["($PokemonSystem.runstyle == 1) ^ Input.press?(Input::ACTION)", "($PokemonSystem.runstyle == 1) ^ Input.press?(Input::BACK)"],
+		["return Input.press?(Input::ACTION) ? 5 : 5.6", "return Input.press?(Input::BACK) ? 5 : 5.6"],
+	]
+	# X/START close the menu they opened, like B.
+	MENU = [["      if Input.trigger?(Input::BACK)\n        ret = -1\n", "      if Input.trigger?(Input::BACK) || Input.trigger?(Input::ACTION)\n        ret = -1\n"]]
+	# Held, the game's speed would multiply Retrodex's own.
+	SPEED = [["      if Input.press?(Input::X) && $CanToggle\n", "      if Input.press?(Input::X) && $CanToggle && RetrodexSpeed.speed == 1\n"]]
+	KEYBINDINGS = [["  def copyKeybindings\n", "  def copyKeybindings\n    return\n"]]
+	DEX = [["def updateCustomDexFile\n", "def updateCustomDexFile\n  return if RetrodexInfiniteFusion.recent?(Settings::CUSTOM_DEX_ENTRIES_PATH)\n"]]
+	# Its data are covered with a key, taken away a byte at a time: seconds of
+	# black screen at every start.
+	COVER = [["    data.bytes.each_with_index.map { |b, i| b ^ ENCRYPTION_KEY[i % ENCRYPTION_KEY.length] }.pack(\"C*\")\n", "    RetrodexInfiniteFusion.xor(data, ENCRYPTION_KEY)\n"]]
+	PART = 1 << 16
+	# The 236,502 drawn fusions, read again from their list for every trainer of
+	# a randomized game and for every question of a quiz.
+	FUSIONS = [["redownload_file = false)\n  speciesList = []\n", "redownload_file = false)\n  drawn = RetrodexInfiniteFusion.fusions(Settings::CUSTOM_SPRITES_FILE_PATH, NB_POKEMON)\n  return drawn if drawn\n  speciesList = []\n"]]
+	# The game writes its pictures one dot at a time: 2 seconds for the tiles of
+	# a sea on a PC. The engine writes the same picture at once.
+	SAVE_PICTURE = [["  def save_to_png(filename)\n", "  def save_to_png(filename)\n    return if RetrodexInfiniteFusion.save_picture(self, filename)\n"]]
+	# Wild Pokemon of the events (all those under the sea, the Kinglers of the
+	# Fishing Guru's brother, Milotic) are asked for as PBSpecies::KINGLER, and
+	# only some names are written there: the others stopped the event.
+	SPECIES = [["module PBSpecies\n", "module PBSpecies\n  def self.const_missing(name)\n    GameData::Species.exists?(name) ? name : super\n  end\n\n"]]
+	# Authors and variants of the drawings: a list of 6.5 MB, read line by line
+	# for each Pokemon met or shown (a second each time on a PC).
+	VARIANTS = [["def map_alt_sprite_letters_for_pokemon(spriteName)\n  alt_sprites = {}\n", "def map_alt_sprite_letters_for_pokemon(spriteName)\n  found = RetrodexInfiniteFusion.variants(Settings::CREDITS_FILE_PATH, spriteName)\n  return found if found\n  alt_sprites = {}\n"]]
+	AUTHOR = [["def getSpriteCredits(spriteName)\n", "def getSpriteCredits(spriteName)\n  row = RetrodexInfiniteFusion.credit(Settings::CREDITS_FILE_PATH, spriteName)\n  return (row[1] if row.is_a?(Array)) unless row.nil?\n"]]
+	# The same list of drawn fusions that the start read line by line.
+	DRAWN = [["    sprite_index = {}\n    File.foreach(Settings::CUSTOM_SPRITES_FILE_PATH) do |line|", "    sprite_index = RetrodexInfiniteFusion.drawn(Settings::CUSTOM_SPRITES_FILE_PATH)\n    (sprite_index.empty? ? File.foreach(Settings::CUSTOM_SPRITES_FILE_PATH) : []).each do |line|"]]
+	# The list of the variants is newer than the drawings in the game, which are
+	# downloaded when met: without network the Pokemon was invisible.
+	DRAWING = [["bitmap = load_bitmap_from_spritesheet(pif_sprite)", "bitmap = RetrodexInfiniteFusion.drawing(self, pif_sprite)"]]
+	# The first film looks at A once every two frames: half the presses were lost.
+	FILM = [["break if Input.trigger?(Input::C) && @canStopEarly", "break if Input.press?(Input::C) && @canStopEarly"]]
+	TITLE_PICTURE = %r{Titles/gen1_bg(?:\.png)?\z}i
+	WEEK = 7 * 24 * 3600
+
+	# The game reads its Z (registered items) on phone Y and its X (speed) on SELECT.
+	module Buttons
+		%i[trigger? repeat? release?].each do |m|
+			define_method(m) { |b, *rest| super(RetrodexInfiniteFusion.swap(b), *rest) }
+		end
+
+		# The Magic Boots, a prize of the end, walk through walls with Ctrl: R.
+		def press?(b, *rest)
+			return true if super(RetrodexInfiniteFusion.swap(b), *rest)
+			b == Input::CTRL && $DEBUG ? super(Input::R, *rest) : false
+		end
+	end
+
+	# Connected to a network that lets nothing through, each request of the game
+	# (settings at the start, drawings of the Pokemon met) held the picture still
+	# for 21 seconds on a PC and two minutes on a phone. Now the server has a few
+	# seconds to show up, and after a failure the game is offline for a while.
+	module Online
+		%i[get post post_body].each do |name|
+			define_method(name) do |url, *rest|
+				raise RetrodexOffline::NoAnswer, 'no answer' unless RetrodexInfiniteFusion.answers?(url)
+				start = RetrodexInfiniteFusion.clock
+				begin
+					super(url, *rest)
+				rescue StandardError
+					RetrodexInfiniteFusion.silent! if RetrodexInfiniteFusion.clock - start > PATIENCE
+					raise
+				end
+			end
+		end
+	end
+	PATIENCE = 4
+	SILENCE = 120
+	@hosts = {}
+	@silent = nil
+
+	def self.clock
+		Process.clock_gettime(Process::CLOCK_MONOTONIC)
+	end
+
+	def self.silent!
+		@silent = clock
+		RetrodexSource.log('Infinite Fusion: the server does not answer, offline for a while')
+	end
+
+	def self.answers?(url)
+		return false if @silent && clock - @silent < SILENCE
+		return false if @try&.alive? # still looking the name up: no request with another thread at work
+		secure, host, port = url.to_s.match(%r{\Ahttp(s?)://([^/:]+)(?::(\d+))?}i)&.captures
+		return true if host.nil? || (@hosts[host] && clock - @hosts[host] < SILENCE)
+		begin
+			require 'socket'
+		rescue LoadError
+			return true
+		end
+		start = clock
+		@try = Thread.new do
+			Socket.tcp(host, (port || (secure.empty? ? 80 : 443)).to_i, connect_timeout: PATIENCE) { true }
+		rescue StandardError
+			false
+		end
+		found = @try.join(PATIENCE + 1) && @try.value
+		@try.kill
+		found ? @hosts[host] = clock : (silent! if clock - start >= PATIENCE - 1)
+		found ? true : false
+	end
+
+	def self.swap(key)
+		return Input::X if key == Input::Z
+		return Input::Z if key == Input::X
+		key
+	end
+
+	# The same, a big number at a time. The key is 16 bytes, PART a multiple of it.
+	def self.xor(data, key)
+		hex = key.pack('C*').unpack1('H*') * (PART / key.length)
+		whole = hex.to_i(16)
+		out = String.new(capacity: data.bytesize)
+		(0...data.bytesize).step(PART) do |i|
+			part = data.byteslice(i, PART).unpack1('H*')
+			cover = part.length == hex.length ? whole : hex[0, part.length].to_i(16)
+			out << [(part.to_i(16) ^ cover).to_s(16).rjust(part.length, '0')].pack('H*')
+		end
+		out
+	end
+
+	# "12.34a.png": head 12 on body 34, as the number the game gives to a fusion.
+	def self.fusions(path, base)
+		return nil unless (size = File.size?(path))
+		if @fusions.nil? || @fusions_of != [path, size]
+			most = base * base + base
+			@fusions = File.read(path).each_line.filter_map do |name|
+				dot = name.index('.') or next
+				number = name[dot + 1, 4].to_i * base + name.to_i
+				number if number.between?(1, most)
+			end
+			@fusions_of = [path, size]
+		end
+		@fusions.dup
+	end
+
+	# The list of the authors as one text, each line after a line break. As
+	# bytes, so that looking for a name takes some milliseconds.
+	def self.authors(path)
+		stamp = [path, File.size(path), File.mtime(path)]
+		if @authors.nil? || @authors_of != stamp
+			@authors = "\n".b + File.binread(path)
+			@authors_of = stamp
+		end
+		@authors
+	end
+
+	# Lines that start with name, cut in fields.
+	def self.author_lines(path, name)
+		text = authors(path)
+		start = "\n#{name}".b
+		at = 0
+		while (at = text.index(start, at))
+			stop = text.index("\n".b, at + 1) || text.bytesize
+			yield text.byteslice(at + 1, stop - at - 1).force_encoding('UTF-8').scrub.strip.split(',')
+			at = stop
+		end
+	end
+
+	# {letters => 'main', 'alt' or 'temp'} of the drawings called name.
+	def self.variants(path, name)
+		found = {}
+		author_lines(path, name) do |row|
+			letters = row[0][name.length..-1]
+			found[letters] = row[2] if letters.match?(/\A[a-zA-Z]*\z/)
+		end
+		found
+	rescue Exception => e
+		RetrodexSource.log("Infinite Fusion variants: #{e.class}: #{e.message}")
+		nil
+	end
+
+	# The line of one drawing, false when it has none, nil after a failure.
+	def self.credit(path, name)
+		author_lines(path, "#{name},") { |row| return row }
+		false
+	rescue Exception => e
+		RetrodexSource.log("Infinite Fusion authors: #{e.class}: #{e.message}")
+		nil
+	end
+
+	# {:B34H12 => ['', 'a']}: the letters of the drawings of each fusion.
+	def self.drawn(path)
+		list = {}
+		File.read(path).scan(/^[ \t]*(\d+)\.(\d+)([a-zA-Z]*)\.png[ \t]*\r?$/) do |head, body, letters|
+			(list[:"B#{body.to_i}H#{head.to_i}"] ||= []) << letters
+		end
+		list
+	rescue Exception => e
+		RetrodexSource.log("Infinite Fusion drawings: #{e.class}: #{e.message}")
+		{}
+	end
+
+	def self.empty?(bitmap)
+		[4, 1].each do |step|
+			0.step(bitmap.height - 1, step) do |y|
+				0.step(bitmap.width - 1, step) { |x| return false if bitmap.get_pixel(x, y).alpha > 0 }
+			end
+		end
+		true
+	end
+
+	# The drawing, or the main one of that Pokemon when it is not there yet.
+	# Without either, the game puts a fusion together by itself.
+	def self.drawing(sheets, sprite)
+		bitmap = sheets.load_bitmap_from_spritesheet(sprite)
+		return bitmap if bitmap.nil? || sprite.type == :AUTOGEN || !empty?(bitmap)
+		main = nil
+		unless sprite.alt_letter.to_s.empty?
+			first = sprite.dup
+			first.alt_letter = ''
+			main = sheets.load_bitmap_from_spritesheet(first) rescue nil
+		end
+		return main if main && !empty?(main)
+		sprite.type == :CUSTOM ? nil : bitmap
+	end
+
+	# The title says "F1" next to a keyboard: a phone has none. The sky from
+	# above and below closes over it.
+	def self.erase(bitmap, columns, top, bottom)
+		columns.each do |x|
+			a, b = bitmap.get_pixel(x, top), bitmap.get_pixel(x, bottom)
+			(top + 1...bottom).each do |y|
+				k = (y - top).fdiv(bottom - top)
+				bitmap.set_pixel(x, y, Color.new(a.red + (b.red - a.red) * k, a.green + (b.green - a.green) * k, a.blue + (b.blue - a.blue) * k))
+			end
+		end
+	end
+
+	def self.save_picture(bitmap, filename)
+		path = File.expand_path(filename)
+		File.delete(path) if File.exist?(path)
+		bitmap.to_file(path)
+		!!File.size?(path)
+	rescue Exception
+		false
+	end
+
+	def self.recent?(path)
+		File.size?(path) && Time.now - File.mtime(path) < WEEK ? true : false
+	rescue StandardError
+		false
+	end
+
+	def self.game?
+		RetrodexControls.game_title =~ /\Ainfinitefusion\z/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		HTTPLite.singleton_class.prepend(Online) if defined?(HTTPLite)
+		patch = RetrodexSource.method(:patch_file)
+		patch.call('000_Encryption.rb', 'Infinite Fusion: data read at once', COVER)
+		patch.call('002_Scene_Map.rb', 'Infinite Fusion: X/START menu', SCENE_MAP)
+		patch.call('010_Game_Player_Visuals.rb', 'Infinite Fusion: hold B to run', RUN)
+		patch.call('001_UI_PauseMenu.rb', 'Infinite Fusion: X/START close the menu', MENU)
+		patch.call('Spped Up.rb', 'Infinite Fusion: one speed at a time', SPEED)
+		patch.call('013_UI_Load.rb', 'Infinite Fusion: no controls of PC controllers', KEYBINDINGS)
+		patch.call('HttpCalls.rb', 'Infinite Fusion: Pokedex entries once a week', DEX)
+		patch.call('randomizer gym leader edit.rb', 'Infinite Fusion: list of the fusions kept', FUSIONS)
+		patch.call('Movie.rb', 'Infinite Fusion: A skips the film', FILM)
+		patch.call('MarinUtilities.rb', 'Infinite Fusion: pictures written at once', SAVE_PICTURE)
+		patch.call('PBSpecies.rb', 'Infinite Fusion: Pokemon of the events', SPECIES)
+		RetrodexNewPictures.prepare
+		patch.call('FusionSprites.rb', 'Infinite Fusion: variants found at once', VARIANTS)
+		patch.call('002_PIFSpriteExtracter.rb', 'Infinite Fusion: no invisible Pokemon', DRAWING)
+		patch.call('SpriteCreditsUtils.rb', 'Infinite Fusion: authors found at once', AUTHOR)
+		patch.call('001_StartGame.rb', 'Infinite Fusion: list of the drawings', DRAWN)
+		patch.call('002_UI_Controls.rb', 'Infinite Fusion: phone controls page', :replace, RetrodexUT::CONTROLS)
+		RetrodexControls.replace_picture(RetrodexUT::HELP_PICTURE, 512, 384) do |b|
+			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue)
+		end
+		RetrodexControls.modify_picture(TITLE_PICTURE) { |b| erase(b, 14..80, 8, 46) unless RetrodexControls.keyboard? }
+		RetrodexControls.modify_picture(RetrodexUT::NAMING_PICTURE) { |b| RetrodexFireAsh.draw_naming(b) }
+		RetrodexSource.log('Infinite Fusion: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Infinite Fusion changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-infinitefusion
+
 # >>> retrodex-reminiscencia (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Pokemon Reminiscencia V2.3 (Essentials BES-T, Spanish, English and Chinese).
 # Its scripts are read from Data/export. Phone buttons like the other games:
@@ -15933,6 +16400,14 @@ module RetrodexKeyTexts
 			[/\b(?:il |la )?[Tt]asto Q\b/, 'L'], [/\b(?:il )?tasto W\b/, 'R'], [/\bC o Spazio\b/, 'A'], [/premi il tasto C\b/, 'premi A'],
 			[/\b(?:il )?tasto Z\.(?=(?:<\/ac>)?\s*\z)/, 'X.'],
 		],
+		'RetrodexInfiniteFusion' => [
+			[/\APress Shift to search/, 'Press X to search'],
+			[/Press 'Z' to run/, 'Hold B to run'],
+			[/You can change the game's control by(\s+)pressing F1\./, 'Hold B to run, press X or START\1for the menu.'],
+			[/press the speed-up key/, 'press Y'],
+			[/pressing the CTRL key/, 'holding R'], [/press the CTRL key/, 'hold R'],
+			[/the DEBUG menu by(\s+)pressing F9\./, 'the DEBUG item\1of the menu.'],
+		],
 		# Spanish, English and the Chinese that names the keys in the same way.
 		'RetrodexReminiscencia' => [
 			[/\b(?:la )?tecla 1\b/, "el bot\u00f3n SELECT"], [/\b1 key\b/, 'SELECT button'], [/1 \u9375/, 'SELECT \u9375'],
@@ -16644,7 +17119,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexReminiscencia, RetrodexOneShot, RetrodexRejuv]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexReminiscencia, RetrodexInfiniteFusion, RetrodexOneShot, RetrodexRejuv]
 	end
 
 	def self.rows
@@ -17772,6 +18247,7 @@ RetrodexVoid.run
 RetrodexSevii.run
 RetrodexPerseida.run
 RetrodexReminiscencia.run
+RetrodexInfiniteFusion.run
 RetrodexOneShot.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run
