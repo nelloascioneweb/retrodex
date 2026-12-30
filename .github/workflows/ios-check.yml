@@ -408,6 +408,10 @@ jobs:
       - name: Moving the on-screen buttons
         if: ${{ !inputs.only }}
         run: engine/ios/test/pad.sh "$DEVICE" iphone
+      - name: The battle of the Library and the stars (pictures)
+        if: ${{ !cancelled() && !inputs.only }}
+        continue-on-error: true
+        run: engine/ios/test/review.sh "$DEVICE" iphone
       - name: Smooth movement
         if: ${{ !cancelled() && !inputs.only }}
         run: |
@@ -507,6 +511,7 @@ jobs:
           SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/TestGame.zip" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
             xcrun simctl launch "$IPAD" io.github.nelloascioneweb.retrodex
           for i in $(seq -w 1 10); do sleep 3; xcrun simctl io "$IPAD" screenshot "shots/ipad-$i.png" >/dev/null 2>&1 || true; done
+          engine/ios/test/review.sh "$IPAD" ipad || true
           engine/ios/test/pad.sh "$IPAD" ipad
       - name: Crash reports
         if: always()
