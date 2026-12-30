@@ -12,6 +12,7 @@
 <p align="center">
   <b><a href="https://retrodex.it/en">retrodex.it</a></b> ·
   <a href="https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex">Google Play</a> ·
+  <a href="https://apps.apple.com/app/id6849369371">App Store</a> ·
   <a href="https://github.com/nelloascioneweb/retrodex/releases/latest">Latest version</a> ·
   <a href="https://retrodex.it/en/guide">Guide</a>
 </p>
@@ -25,7 +26,7 @@
 | Platform | State |
 | --- | --- |
 | Android (64-bit) | On [Google Play](https://play.google.com/store/apps/details?id=io.github.nelloascioneweb.retrodex) and as an [APK](https://github.com/nelloascioneweb/retrodex/releases/latest) |
-| iPhone and iPad | Closed test on TestFlight |
+| iPhone and iPad | On the [App Store](https://apps.apple.com/app/id6849369371) |
 | Windows (64-bit) and Mac (macOS 13 or later) | [Installer and disk image](https://github.com/nelloascioneweb/retrodex/releases/latest) |
 
 ## What it does

@@ -18,6 +18,8 @@ async function play(top, folder, text) {
   await plays(folder, text);
   await wait(6000);
   sh(`am force-stop ${APP}`);
+  // Android is still closing the old one: a game started at once was closed with it.
+  await wait(2500);
 }
 /** Added from the app; the Library is then on screen. */
 async function add(name, title) {

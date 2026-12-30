@@ -1,10 +1,14 @@
 // Every page as text. The build uses it to write the site, the preview to draw it in the browser.
-import { icon, MAIL, PLAY, POLICY, REPO } from './pages-shared.js';
+import { appStore, icon, MAIL, PLAY, POLICY, REPO } from './pages-shared.js';
 import { COMPONENTS, CREDITS } from './credits.js';
 import { CREATURES } from './sprites.js';
 import { FAQ, LANGS, LANG_NAMES, NEWS, SLUGS, textIn } from './strings.js';
 
 const PLATFORMS = ['play', 'apk', 'win', 'mac', 'ios'];
+// The stores' badge files, in the order of LANGS: width and height of the file, then of the badge drawn in it.
+// Google leaves an empty edge around its own, wider in English, so files alone would not come out equally tall.
+const APPLE = [120, 40, 120, 40], GOOGLE = [646, 250, 646, 191];
+const BADGES = { 'app-store.svg': [APPLE, APPLE, APPLE, [127, 40, 127, 40]], 'google-play.png': [GOOGLE, [646, 250, 564, 168], GOOGLE, GOOGLE] };
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const outside = 'target="_blank" rel="noopener"';
 
@@ -42,7 +46,7 @@ export function site({ lang, release, link, asset }) {
   function button(p) {
     const label = t('btn' + cap(p));
     if (p === 'play') return `<a class="btn quiet" href="${PLAY}" ${outside}>${label}</a>`;
-    if (p === 'ios') return `<a class="btn quiet" href="${to('scarica')}#ios" data-get="ios">${label}</a>`;
+    if (p === 'ios') return `<a class="btn quiet" href="${appStore(lang)}" ${outside}>${label}</a>`;
     return files[p] ? `<a class="btn quiet" href="${files[p].url}" data-get="${p}">${label}</a>` : `<span class="btn off">${t('soon')}</span>`;
   }
   const card = (h) => (p) => `<li class="card" data-platform="${p}"><span class="tile">${icon(p)}</span>
@@ -75,8 +79,8 @@ export function site({ lang, release, link, asset }) {
       <section class="band mint" id="cloud"><div class="wrap">
         <div class="duo">
           <div>${soonTag}<h2>${t('cloudTitle')}</h2><p class="lead">${t('cloudText')}</p><ul class="plain">${[4, 1, 2, 3].map((n) => `<li>${t('cloud' + n)}</li>`).join('')}</ul></div>
-          <div class="sync">${scene('sync', 320, 176)}<p id="syncask">${t('syncAsk')}</p>
-            <div class="row" role="group" aria-labelledby="syncask">${[['play', 'Android'], ['win', 'Windows'], ['mac', 'Mac']].map(([p, name], n) => `<button class="pick" data-sync="${p}" aria-pressed="${!n}">${icon(p)}${name}</button>`).join('')}</div></div>
+          <div class="sync">${scene('sync', 340, 176)}<p id="syncask">${t('syncAsk')}</p>
+            <div class="row" role="group" aria-labelledby="syncask">${[['play', 'Android'], ['ios', 'iPhone'], ['win', 'Windows'], ['mac', 'Mac']].map(([p, name], n) => `<button class="pick" data-sync="${p}" aria-pressed="${!n}">${icon(p)}${name}</button>`).join('')}</div></div>
         </div>
         <ol class="facts3 count">${[1, 2, 3].map((n) => `<li><h3>${t('sync' + n)}</h3><p>${t(`sync${n}t`)}</p></li>`).join('')}</ol>
       </div></section>
@@ -168,6 +172,14 @@ export function site({ lang, release, link, asset }) {
       <section class="band pale"><div class="wrap">
         <h2>${t('credParts')}</h2><p class="lead">${t('credPartsText')}</p>
         <div class="parts">${COMPONENTS.map((g) => `<div><h3>${t(g.group)}</h3><ul>${g.items.map((c) => `<li><a href="${c.url}" ${outside}>${c.name}</a><span>${c.by}</span><span>${c.license}</span></li>`).join('')}</ul></div>`).join('')}</div>
+        <p class="fine">${t('credBrands')}</p>
+      </div></section>`,
+
+    mac12: () => `
+      <section class="band night first"><div class="wrap narrow alone">
+        <h1>${t('mac12Title')}</h1><p class="lead">${t('mac12Text')}</p>
+        ${release.mac12 ? `<p class="row go"><a class="btn big" href="${release.mac12.url}">${t('mac12Get', { v: release.mac12.version, m: Math.round(release.mac12.size / 1e6) })}</a></p>` : ''}
+        <h2>${t('installTitle')}</h2>${steps('mac')}<p class="warn">${t('mac12Note')}</p>
       </div></section>`,
 
     persi: () => `
@@ -190,12 +202,19 @@ export function site({ lang, release, link, asset }) {
     <button class="btn quiet burger" id="burger" aria-expanded="false" aria-controls="drawer">${t('menu')}</button>
     <div id="drawer" hidden>${[['home', 'navHome'], ['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}${picker(page, 'lang2')}</div>`;
 
+  // The stores' own badges, unchanged. Apple asks for its badge first, Google for one at least as tall.
+  const badge = (file, address, key) => {
+    const [w, h, drawnW, drawnH] = BADGES[file][i];
+    return `<a href="${address}" ${outside} style="width:${(drawnW / drawnH).toFixed(3)}em"><img src="${asset(`/img/badges/${file.replace('.', `-${lang}.`)}`)}" width="${w}" height="${h}" style="height:${(100 * h / drawnH).toFixed(1)}%" alt="${t(key)}" decoding="async"></a>`;
+  };
+  const stores = `<div class="stores" role="group" aria-label="${t('footStores')}">${badge('app-store.svg', appStore(lang), 'badgeIos')}${badge('google-play.png', PLAY, 'badgePlay')}</div>`;
+
   const footer = (page) => `${scene('camp', 400, 90)}
     <div class="ground"><div class="wrap">
       <div class="cols">
-        <div>${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>
+        <div><h2>${t('footSite')}</h2>${[['home', 'navHome'], ['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
+        <div class="mid">${brand(48)}<p>${t('footText')}</p><p class="online" hidden></p>${stores}
           <button class="btn quiet" id="dex">${t('dex')} <b>0/${CREATURES.length}</b></button></div>
-        <div><h2>${t('footSite')}</h2>${[['scarica', 'navGet'], ...NAV].map(anchor(page)).join('')}</div>
         <div><h2>${t('footProject')}</h2>${discord('')}<a href="${REPO}" ${outside}>${t('footCode')}</a>${[['assistenza', 'supTitle'], ['crediti', 'footCredits'], ['privacy', 'footPrivacy']].map(anchor(page)).join('')}</div>
       </div>
       <nav class="langs" aria-label="${t('language')}">${LANGS.map((l, n) => `<a href="${link(known(page), l)}" hreflang="${l}" lang="${l}" ${l === lang ? 'aria-current="true"' : ''}>${LANG_NAMES[n]}</a>`).join('')}</nav>

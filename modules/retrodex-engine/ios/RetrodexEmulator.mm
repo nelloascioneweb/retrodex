@@ -1451,6 +1451,9 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
   _menuButton.tintColor = UIColor.whiteColor;
+  // The drawing as big as the button, also on an iPad.
+  _menuButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+  _menuButton.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
   _menuButton.alpha = kButtonAlpha;
   _menuButton.accessibilityLabel = T(@"menu");
   [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
@@ -1637,41 +1640,52 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
       CGFloat band = controller ? 0 : 150 * s;
       CGFloat frame = MIN(MIN(h * 16 / 9, w - band), w);
       CGFloat fh = frame * 9 / 16;
-      // On a screen less wide than usual (iPad) the picture is lower, and so
-      // is the touch screen: L, SELECT and the swap button need room above it.
-      CGFloat top = controller ? 0 : MIN(MAX(0, 112 * s - fh / 3), MAX(0, h - fh));
+      // On a screen less wide than usual (iPad, iPhone SE) the picture is lower, and
+      // so is the touch screen: L, SELECT and the swap button need room above it, and
+      // so do the two of the quick state, beside L and R as on a long phone.
+      CGFloat top = controller ? 0 : MIN(MAX(frame / 4 < 150 * s ? 46 * s : 0, 112 * s - fh / 3), MAX(0, h - fh));
+      CGFloat column = frame / 4;
+      CGFloat touch = top + fh / 3;
+      // An iPad: the places Nello gave it. The game in the middle of the screen,
+      // between two bands as wide as the d-pad with its margins, the touch screen
+      // filling the left one, and the buttons the same at both sides.
+      BOOL middle = !controller && w < h * 1.65;
+      if (middle) {
+        fh = MIN((w - 248 * s) * 0.75, 232 * s);
+        column = (w - fh / 0.75) / 2;
+        top = (h - fh) / 2;
+        touch = h / 2 - 16 * s - column * 0.375;
+      }
       // The big screen, and the touch screen in the middle of the column at its left.
       _dsHome = retrodex::DsScreens(w, h, s, 0);
-      _dsHome.setHome(retrodex::DsScreens::kUpper, frame / 4, top, frame * 0.75);
-      _dsHome.setHome(retrodex::DsScreens::kTouch, 0, top + fh / 3, frame / 4);
+      _dsHome.setHome(retrodex::DsScreens::kUpper, column, top, fh / 0.75);
+      _dsHome.setHome(retrodex::DsScreens::kTouch, 0, touch, column);
       auto right = ^CGFloat(CGFloat x, CGFloat size) { return ox + w - (x + size) * s; };
-      CGFloat column = frame / 4;
       [self button:@"L" key:RETRO_DEVICE_ID_JOYPAD_L frame:CGRectMake(ox + 14 * s, oy + 12 * s, 96 * s, 30 * s) round:NO];
       [self button:@"R" key:RETRO_DEVICE_ID_JOYPAD_R frame:CGRectMake(right(14, 96), oy + 12 * s, 96 * s, 30 * s) round:NO];
       [self button:@"SELECT" key:RETRO_DEVICE_ID_JOYPAD_SELECT frame:CGRectMake(ox + 18 * s, oy + 50 * s, 90 * s, 26 * s) round:NO];
       [self button:@"START" key:RETRO_DEVICE_ID_JOYPAD_START frame:CGRectMake(right(18, 90), oy + 50 * s, 90 * s, 26 * s) round:NO];
-      CGFloat row = oy + top + fh / 3 - 36 * s;
+      CGFloat row = middle ? oy + 82 * s : oy + touch - 36 * s;
       // The quick state beside L and R, as far from them as the picture allows.
-      // Shorter screens (16:9, iPad) have the picture there: at the two edges,
-      // in the row of the swap button, which starts after the first.
-      BOOL beside = column >= 150 * s;
-      CGFloat qx = beside ? MIN(MAX(114 * s, MIN(column, w - frame) - 41 * s), 120 * s) : 14 * s;
-      CGFloat qy = beside ? oy + 12 * s : row;
-      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:beside ? CGRectMake(ox + 5 * s, row, column - 10 * s, 30 * s)
-          : CGRectMake(ox + 60 * s, row, MAX(40 * s, column - 65 * s), 30 * s) round:NO];
+      CGFloat qx = middle ? 114 * s : MIN(MAX(114 * s, MIN(column, w - frame) - 41 * s), 120 * s), qy = oy + 12 * s;
+      RetrodexEmuButton *swap = [self button:@"⇄" key:-1 frame:middle ? CGRectMake(ox + 43 * s, row, 40 * s, 30 * s) : CGRectMake(ox + 5 * s, row, column - 10 * s, 30 * s) round:NO];
       __weak RetrodexEmuViewController *weak = self;
       swap.action = ^{ [weak swapScreens]; };
-      CGFloat padTop = MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
-      [self dpad:CGRectMake(ox + 22 * s, oy + padTop, 102 * s, 102 * s)];
+      // At the bottom, as on a long phone: on an iPad, right under the touch
+      // screen, the d-pad would cover the text of the game.
+      CGFloat padTop = middle || column < 150 * s ? h - 110 * s : MIN(top + fh * 2 / 3 + 11 * s, h - 110 * s);
+      [self dpad:CGRectMake(ox + 22 * s, oy + padTop - (middle ? 9 * s : 0), 102 * s, 102 * s)]; // on an iPad level with X, Y, A, B
       CGFloat dy = oy + padTop - 20 * s;
       [self button:@"X" key:RETRO_DEVICE_ID_JOYPAD_X frame:CGRectMake(right(52, 40), dy, 40 * s, 40 * s) round:YES];
       [self button:@"Y" key:RETRO_DEVICE_ID_JOYPAD_Y frame:CGRectMake(right(96, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
       [self button:@"A" key:RETRO_DEVICE_ID_JOYPAD_A frame:CGRectMake(right(8, 40), dy + 42 * s, 40 * s, 40 * s) round:YES];
       [self button:@"B" key:RETRO_DEVICE_ID_JOYPAD_B frame:CGRectMake(right(52, 40), dy + 84 * s, 40 * s, 40 * s) round:YES];
-      [self speedButton:CGRectMake(right(45, 60), oy + 136 * s, 60 * s, 26 * s)];
+      // On an iPad both under START, as the swap button is under SELECT.
+      [self speedButton:CGRectMake(right(middle ? 33 : 45, 60), oy + (middle ? 118 : 136) * s, 60 * s, 26 * s)];
       [self quickButtons:CGRectMake(ox + qx, qy, 40 * s, 30 * s) load:CGRectMake(ox + w - qx - 40 * s, qy, 40 * s, 30 * s)];
       CGFloat m = 30 * s;
-      _menuButton.frame = CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), controller || beside ? oy + 92 * s : row, m, m);
+      _menuButton.frame = middle ? CGRectMake(right(48, 30), row, m, m)
+                                 : CGRectMake(ox + w - band / 2 - m / 2 - (controller ? m : 0), oy + 92 * s, m, m);
       break;
     }
   }
@@ -3028,6 +3042,7 @@ static BOOL sRunning = NO;
 static UIWindow *sWindow;
 
 + (BOOL)isRunning { return sRunning; }
++ (BOOL)isBusy { return sRunning || !gThreadDone.load(); }
 
 + (NSArray<NSString *> *)filters { return Filters(); }
 + (NSString *)filter { return @(retrodex::filterName(ChosenFilter())); }
@@ -3332,20 +3347,29 @@ static void CoreOptions(NSString *system)
   gThread.stackSize = 8 * 1024 * 1024;
   [gThread start];
 
-  RetrodexEmuViewController *vc = [RetrodexEmuViewController new];
-  vc.system = system;
-  vc.gameTitle = title;
-  vc.saveDir = saveDir;
   // Of the run before: its way back is not offered any more.
   [NSFileManager.defaultManager removeItemAtPath:BeforeLoadPath(saveDir) error:nil];
-  [self show:vc completion:completion];
+  // "Play" comes from the JavaScript thread, and windows and views may only be
+  // made on the main one: UIKit stopped half way there, with the game running
+  // and nothing on the screen, and no other game could start until the app was
+  // closed ("A game is already running"). Not waited for: the main thread may
+  // be waiting for the JavaScript one.
+  sRunning = YES;
+  void (^open)(void) = ^{
+    RetrodexEmuViewController *vc = [RetrodexEmuViewController new];
+    vc.system = system;
+    vc.gameTitle = title;
+    vc.saveDir = saveDir;
+    [self show:vc completion:completion];
+  };
+  if (NSThread.isMainThread) open();
+  else dispatch_async(dispatch_get_main_queue(), open);
 
   // Goes on from where the player left (after a few frames: some cores
   // load a state only once they have run).
   gResumeChecked.store(false);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ KeepSaveRoom(); });
   NSData *resume = UsableResume();
-  __weak RetrodexEmuViewController *weakVc = vc;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
                  dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     __block BOOL ok = NO;
@@ -3361,7 +3385,7 @@ static void CoreOptions(NSString *system)
       RunOnCore(^{ if (gRunning.load()) ApplyCheatsOnCore(cheats); });
       [said addObject:[NSString stringWithFormat:T(@"cheatsOn"), cheats.on()]];
     }
-    if (said.count) dispatch_async(dispatch_get_main_queue(), ^{ [weakVc toast:[said componentsJoinedByString:@"\n"] seconds:cheats.on() ? 3 : 1.8]; });
+    if (said.count) dispatch_async(dispatch_get_main_queue(), ^{ [gScreen toast:[said componentsJoinedByString:@"\n"] seconds:cheats.on() ? 3 : 1.8]; });
   });
   return YES;
 }

@@ -1454,6 +1454,18 @@ class RetrodexEngineModule : Module() {
       startSavesPicker(promise, gamePath, IMPORT_SAVES_REQUEST, intent)
     }
 
+    // Android gives the picker's answer before the app is in front again. One
+    // still waiting here was lost (the picker was closed by the system):
+    // nothing was chosen, and the next tap opens a picker again.
+    OnActivityEntersForeground {
+      pendingPick?.resolve(null)
+      pendingPick = null
+      pendingCover?.first?.resolve(null)
+      pendingCover = null
+      pendingSaves?.first?.resolve(null)
+      pendingSaves = null
+    }
+
     OnActivityResult { _, payload ->
       if (payload.requestCode == PICK_COVER_REQUEST) {
         val (promise, gamePath) = pendingCover ?: return@OnActivityResult

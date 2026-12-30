@@ -260,7 +260,8 @@ class SpeedTest < Minitest::Test
     RetrodexSpeed.step
     Graphics.update
     assert_equal 0, $GameSpeed
-    assert_operator System.uptime, :>=, before
+    # Never back in time, apart from the rounding of the numbers.
+    assert_operator System.uptime, :>=, before - 1e-6
     _, speed, = play(3)
     assert_in_delta 2, speed, 0.05
   ensure

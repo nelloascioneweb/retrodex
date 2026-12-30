@@ -339,6 +339,9 @@ static CGFloat RetrodexGameScale(CGSize size)
     _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_menuButton setImage:[UIImage systemImageNamed:@"line.3.horizontal.circle.fill"] forState:UIControlStateNormal];
     _menuButton.tintColor = UIColor.whiteColor;
+    // The drawing as big as the button, also on an iPad.
+    _menuButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+    _menuButton.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
     _menuButton.alpha = kOpacity;
     _menuButton.accessibilityLabel = MenuText(@"title");
     [_menuButton addTarget:self action:@selector(openMenu) forControlEvents:UIControlEventTouchUpInside];
@@ -1078,6 +1081,47 @@ static CFTimeInterval sGameStart;
   sLastRefresh = link.timestamp;
 }
 
+#if TARGET_OS_SIMULATOR
+// RETRODEX_TEST_RESIZE = seconds during which the game's view changes size
+// without a pause, while the game draws on its own thread, as when the phone
+// turns or the keyboard opens (engine/ios/sdl-patches/0002). Then the view
+// goes back to its size and the drawing thread must have followed.
++ (void)testResize
+{
+  const char *seconds = getenv("RETRODEX_TEST_RESIZE");
+  if (!seconds)
+    return;
+  __block CFTimeInterval begin = 0, end = 0;
+  __block int changes = 0;
+  NSTimer *timer = [NSTimer timerWithTimeInterval:0.01 repeats:YES block:^(NSTimer *t) {
+    UIView *root = [RetrodexGamepad gameRootView];
+    if (!root)
+      return;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (!begin)
+      begin = now;
+    CGRect full = CGRectMake(0, 0, root.window.bounds.size.width, root.window.bounds.size.height);
+    if (now - begin < atof(seconds)) {
+      changes++;
+      root.bounds = CGRectInset(full, changes % 20, changes % 20);
+      [root layoutIfNeeded];
+    } else if (!end) {
+      end = now;
+      root.bounds = full;
+      [root layoutIfNeeded];
+    } else if (now - end > 1) {
+      [t invalidate];
+      Ivar left = class_getInstanceVariable(root.class, "resizePending");
+      BOOL pending = left && [[root valueForKey:@"resizePending"] boolValue];
+      int width = [[root valueForKey:@"backingWidth"] intValue], want = (int)(full.size.width * root.contentScaleFactor);
+      printf("resize test: %s, %d changes, on the drawing thread %d, width %d of %d\n", left && !pending && width == want ? "ok" : "WRONG", changes, left != NULL, width, want);
+      fflush(stdout);
+    }
+  }];
+  [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+}
+#endif
+
 + (void)start
 {
   [self stop];
@@ -1089,6 +1133,7 @@ static CFTimeInterval sGameStart;
 #if TARGET_OS_SIMULATOR
   if (getenv("RETRODEX_TEST_TYPING"))
     [self logTyping];
+  [self testResize];
 #endif
   [self keepSizeWithKeyboard];
   sTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { [RetrodexGamepad tick]; }];

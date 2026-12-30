@@ -278,7 +278,7 @@ const SCENES = {
     }
 
   },
-  // One save, three devices. canvas.dataset.on says where the visitor plays.
+  // One save, four devices. canvas.dataset.on says where the visitor plays.
   sync(x, w, h, t, state) {
     const on = state.canvas.dataset.on || 'play';
     if (!state.at) Object.assign(state, { at: on, from: on, left: -1e9, walked: 0, last: t });
@@ -288,29 +288,34 @@ const SCENES = {
     state.last = t;
     const screen = (id, a, b, c, d) => {
       px(x, '#160B3A', a - 5, b - 5, c + 10, d + 10); px(x, arrived && state.at === id ? '#ffe08a' : '#a897ff', a - 4, b - 4, c + 8, d + 8); px(x, '#160B3A', a - 1, b - 1, c + 2, d + 2);
-      if (arrived && state.at === id) miniGame(x, a, b, c, d, state.walked / 5000, t, true);
-      else { px(x, '#1B1340', a, b, c, d); px(x, '#5B3FD9', a + (c >> 1) - 4, b + (d >> 1) - 4, 8, 8); }
+      // The iPhone stands upright: the game above, the buttons below.
+      const tall = d > c, high = tall ? 30 : d;
+      if (arrived && state.at === id) {
+        miniGame(x, a, b, c, high, state.walked / 5000, t, true);
+        if (tall) { px(x, '#33266E', a, b + high, c, d - high); px(x, '#cfc4f5', a + 2, b + 44, 12, 4); px(x, '#cfc4f5', a + 6, b + 40, 4, 12); px(x, '#7CFFC4', a + 23, b + 40, 5, 5); px(x, '#ffe08a', a + 18, b + 47, 5, 5); }
+      } else { px(x, '#1B1340', a, b, c, d); px(x, '#5B3FD9', a + (c >> 1) - 4, b + (d >> 1) - 4, 8, 8); }
     };
-    // Phone, lying on its side.
-    screen('play', 14, 116, 68, 40);
+    // Android phone, lying on its side, and iPhone.
+    screen('play', 10, 122, 62, 38);
+    screen('ios', 96, 102, 30, 62); px(x, '#160B3A', 107, 99, 8, 2);
     // Windows computer, on a stand.
-    px(x, '#160B3A', 151, 154, 18, 14); px(x, '#7A62F0', 152, 154, 16, 12); px(x, '#160B3A', 138, 165, 44, 6); px(x, '#c4b6ff', 139, 166, 42, 3);
-    screen('win', 114, 88, 92, 60);
+    px(x, '#160B3A', 181, 154, 18, 14); px(x, '#7A62F0', 182, 154, 16, 12); px(x, '#160B3A', 168, 165, 44, 6); px(x, '#c4b6ff', 169, 166, 42, 3);
+    screen('win', 148, 92, 84, 56);
     // Mac laptop.
-    screen('mac', 236, 108, 68, 48); px(x, '#160B3A', 222, 161, 96, 8); px(x, '#f3efff', 223, 162, 94, 4); px(x, '#a897ff', 223, 166, 94, 2); px(x, '#a897ff', 260, 162, 20, 2);
+    screen('mac', 256, 110, 66, 46); px(x, '#160B3A', 242, 161, 94, 8); px(x, '#f3efff', 243, 162, 92, 4); px(x, '#a897ff', 243, 166, 92, 2); px(x, '#a897ff', 279, 162, 20, 2);
     // Cloud.
-    const y = 14 + (calm.matches ? 0 : Math.round(Math.sin(t / 700) * 2)), parts = [[122, 18, 76, 18], [132, 8, 30, 16], [154, 0, 32, 22]];
+    const y = 14 + (calm.matches ? 0 : Math.round(Math.sin(t / 700) * 2)), parts = [[132, 18, 76, 18], [142, 8, 30, 16], [164, 0, 32, 22]];
     for (const [a, b, c, d] of parts) px(x, '#160B3A', a - 1, y + b - 1, c + 2, d + 2);
     for (const [a, b, c, d] of parts) px(x, '#f3efff', a, y + b, c, d);
-    px(x, '#cfc4f5', 122, y + 32, 76, 4);
+    px(x, '#cfc4f5', 132, y + 32, 76, 4);
     const disk = (a, b) => { px(x, '#160B3A', a - 1, b - 1, 14, 14); px(x, '#5B3FD9', a, b, 12, 12); px(x, '#a897ff', a + 3, b, 6, 4); px(x, '#fff', a + 2, b + 7, 8, 5); };
     // Dotted ways up to the cloud.
-    const spot = { play: [42, 98], win: [154, 70], mac: [264, 90] };
-    for (const id of Object.keys(spot)) for (let i = 1; i < 9; i++) px(x, '#160B3A', 160 + (spot[id][0] + 6 - 160) * i / 9 - 1, y + 36 + (spot[id][1] - y - 34) * i / 9, 2, 2);
-    if (arrived) disk(154, y + 15);
+    const spot = { play: [35, 104], ios: [105, 84], win: [184, 74], mac: [283, 92] };
+    for (const id of Object.keys(spot)) for (let i = 1; i < 9; i++) px(x, '#160B3A', 170 + (spot[id][0] + 6 - 170) * i / 9 - 1, y + 36 + (spot[id][1] - y - 34) * i / 9, 2, 2);
+    if (arrived) disk(164, y + 15);
     else {
       const up = q < .5, m = up ? q * 2 : 2 - q * 2, [a, b] = spot[up ? state.from : state.at];
-      disk(a + (154 - a) * m, b + (y + 15 - b) * m);
+      disk(a + (164 - a) * m, b + (y + 15 - b) * m);
     }
   },
   fixOff(x, w, h, t, state) { bug(x, w, h, t, state.canvas.dataset.case, false); },

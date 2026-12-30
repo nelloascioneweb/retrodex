@@ -72,6 +72,7 @@ export const COMPONENTS = [
       { name: 'i18next', by: 'i18next', license: 'MIT', url: 'https://www.i18next.com' },
       { name: 'Press Start 2P', by: 'CodeMan38', license: 'OFL-1.1', url: 'https://fonts.google.com/specimen/Press+Start+2P' },
       { name: 'Silkscreen', by: 'Jason Kottke', license: 'OFL-1.1', url: 'https://fonts.google.com/specimen/Silkscreen' },
+      { name: 'Jersey 15', by: 'Sarah Cadigan-Fried', license: 'OFL-1.1', url: 'https://fonts.google.com/specimen/Jersey+15' },
     ],
   },
   {

@@ -1,0 +1,114 @@
+Retrodex (iOS): only the thread that draws the game replaces the buffers of its view.
+
+--- a/src/video/uikit/SDL_uikitopengles.m
++++ b/src/video/uikit/SDL_uikitopengles.m
+@@ -68,6 +68,9 @@
+     @autoreleasepool {
+         SDLEAGLContext *eaglcontext = (__bridge SDLEAGLContext *) context;
+ 
++        /* Before the context is current here: see layoutSubviews. */
++        [eaglcontext.sdlView drawFromThisThread];
++
+         if (![EAGLContext setCurrentContext:eaglcontext]) {
+             return SDL_SetError("Could not make EAGL context current");
+         }
+--- a/src/video/uikit/SDL_uikitopenglview.h
++++ b/src/video/uikit/SDL_uikitopenglview.h
+@@ -57,6 +57,9 @@
+ 
+ - (void)updateFrame;
+ 
++/* Retrodex: the calling thread is the one that draws from now on. */
++- (void)drawFromThisThread;
++
+ @end
+ 
+ #endif // SDL_VIDEO_OPENGL_ES || SDL_VIDEO_OPENGL_ES2
+--- a/src/video/uikit/SDL_uikitopenglview.m
++++ b/src/video/uikit/SDL_uikitopenglview.m
+@@ -24,6 +24,7 @@
+ 
+ #include <OpenGLES/EAGLDrawable.h>
+ #include <OpenGLES/ES2/glext.h>
++#include <pthread.h>
+ #import "SDL_uikitopenglview.h"
+ #include "SDL_uikitwindow.h"
+ 
+@@ -46,6 +47,13 @@
+     int samples;
+ 
+     BOOL retainedBacking;
++
++    /* Retrodex: the thread that draws, and whether the view changed size since
++     * it last made the buffers (both only under @synchronized(self)). */
++    pthread_t drawThread;
++    BOOL resizePending;
++    /* The layer, for the drawing thread: only the main one may ask a view. */
++    CAEAGLLayer *drawLayer;
+ }
+ 
+ @synthesize context;
+@@ -106,6 +114,8 @@
+         }
+ 
+         CAEAGLLayer *eaglLayer = (CAEAGLLayer *)self.layer;
++        drawLayer = eaglLayer;
++        drawThread = pthread_self();
+ 
+         eaglLayer.opaque = YES;
+         eaglLayer.drawableProperties = @{
+@@ -226,7 +236,7 @@
+     glGetIntegerv(GL_RENDERBUFFER_BINDING, &prevRenderbuffer);
+ 
+     glBindRenderbuffer(GL_RENDERBUFFER, viewRenderbuffer);
+-    [context renderbufferStorage:GL_RENDERBUFFER fromDrawable:(CAEAGLLayer *)self.layer];
++    [context renderbufferStorage:GL_RENDERBUFFER fromDrawable:drawLayer];
+ 
+     glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &backingWidth);
+     glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &backingHeight);
+@@ -311,6 +321,21 @@
+      * else is responsible for rebinding viewRenderbuffer, to reduce duplicate
+      * state changes. */
+     [context presentRenderbuffer:GL_RENDERBUFFER];
++
++    /* Retrodex: a size left by layoutSubviews, between two pictures. */
++    @synchronized(self) {
++        if (resizePending) {
++            resizePending = NO;
++            [self updateFrame];
++        }
++    }
++}
++
++- (void)drawFromThisThread
++{
++    @synchronized(self) {
++        drawThread = pthread_self();
++    }
+ }
+ 
+ - (void)layoutSubviews
+@@ -321,7 +346,22 @@
+     int height = (int) (self.bounds.size.height * self.contentScaleFactor);
+ 
+     /* Update the color and depth buffer storage if the layer size has changed. */
+-    if (width != backingWidth || height != backingHeight) {
++    @synchronized(self) {
++        if (width == backingWidth && height == backingHeight) {
++            return;
++        }
++
++        /* Retrodex: the game draws from its own thread, and a GL context may
++         * not be used by two threads at once: replacing the buffers here while
++         * the game draws closes the app inside Metal. The drawing thread does
++         * it after its next picture; until then these are the sizes to come. */
++        if (!pthread_equal(drawThread, pthread_self())) {
++            backingWidth = width;
++            backingHeight = height;
++            resizePending = YES;
++            return;
++        }
++
+         EAGLContext *prevContext = [EAGLContext currentContext];
+         if (prevContext != context) {
+             [EAGLContext setCurrentContext:context];

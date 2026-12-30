@@ -201,6 +201,8 @@ export type NativeEngine = {
   listArchives?(): GameArchive[];
   extractArchive?(path: string): Promise<string>;
   launchGame(path: string): void;
+  /** iPhone, after build 225.39 of 0.2.25: launchGame goes to the main thread by itself. */
+  startsOnMainThread?(): boolean;
   setPreload?(source: string): void;
   /** Phones and tablets from 0.2.22: RPG and GBA games with the device upright. */
   setUpright?(on: boolean): void;
@@ -329,10 +331,28 @@ export async function extractArchive(
   }
 }
 
+let pickerAskedAt = 0;
+
+/**
+ * The button tapped twice before the phone's file picker shows: the second
+ * tap was told "a file picker is already open" and the player saw an error.
+ * It counts as nothing chosen; the first one goes on.
+ */
+async function onePicker<T>(open: () => Promise<T | null>): Promise<T | null> {
+  const before = pickerAskedAt;
+  pickerAskedAt = Date.now();
+  try {
+    return await open();
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ERR_PICK_PENDING' && Date.now() - before < 3000) return null;
+    throw e;
+  }
+}
+
 /** Opens the system file picker for a .zip. Resolves with null if cancelled. */
 export async function pickZip(): Promise<PickedZip | null> {
   if (!native?.pickZip) throw new Error('Engine not available in this build');
-  return native.pickZip();
+  return onePicker(() => native!.pickZip!());
 }
 
 /**
@@ -470,13 +490,13 @@ export type SavesImport = { imported: string[]; skipped: string[] };
  */
 export async function exportSaves(gamePath: string): Promise<SavesExport | null> {
   if (!native?.exportSaves) throw new Error('Engine not available in this build');
-  return native.exportSaves(gamePath);
+  return onePicker(() => native!.exportSaves!(gamePath));
 }
 
 /** Lets the user pick save files (e.g. from a PC) and copies them into the game. Null if cancelled. */
 export async function importSaves(gamePath: string): Promise<SavesImport | null> {
   if (!native?.importSaves) throw new Error('Engine not available in this build');
-  return native.importSaves(gamePath);
+  return onePicker(() => native!.importSaves!(gamePath));
 }
 
 /** Functions of the native module used by the cloud saves (src/cloud), or null in builds before 0.2.17. */
@@ -569,6 +589,15 @@ export function canDeleteGames(): boolean {
 export async function deleteGame(path: string): Promise<void> {
   if (!native?.deleteGame) throw new Error('Engine not available in this build');
   await native.deleteGame(path);
+}
+
+/**
+ * True in the apps for iPhone and iPad that open GBA and DS games on
+ * JavaScript's thread: iOS refuses their screen, so the game goes on with no
+ * picture until the app is closed. Only a new app corrects it.
+ */
+export function handheldNeedsNewApp(): boolean {
+  return Platform.OS === 'ios' && !!native && !native.startsOnMainThread;
 }
 
 /**
@@ -743,7 +772,7 @@ export async function downloadArt(
 /** Lets the user pick a picture from the phone as the game's cover. Null if cancelled. */
 export async function pickCover(gamePath: string): Promise<string | null> {
   if (!native?.pickCover) throw new Error('Engine not available in this build');
-  return native.pickCover(gamePath);
+  return onePicker(() => native!.pickCover!(gamePath));
 }
 
 /** Removes stored cover art of one kind, or all of it. */

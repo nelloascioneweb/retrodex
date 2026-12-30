@@ -1,9 +1,9 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   addGameEndedListener,
@@ -27,6 +27,7 @@ import {
   extractArchive,
   importSaves,
   isEngineAvailable,
+  handheldNeedsNewApp,
   launchGame,
   listArchives,
   inspectZip,
@@ -64,6 +65,7 @@ import { CheatsPage } from '@/components/cheats-page';
 import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
 import { GameStarting } from '@/components/game-starting';
+import { ReviewBattle } from '@/components/review-battle';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { TextPrompt } from '@/components/text-prompt';
@@ -88,6 +90,7 @@ import {
 } from '@/lib/cover-art';
 import { useWideWindow } from '@/hooks/use-wide-window';
 import { Alert } from '@/lib/alert';
+import { cutGames, takeCutImport } from '@/lib/cut-import';
 import { saysUnreadable, unreadableArchive } from '@/lib/game-archive';
 import { guessLanguage } from '@/lib/game-language';
 import {
@@ -98,6 +101,7 @@ import {
   markAdded,
   markStarted,
   playTime,
+  totalPlayed,
   type PlayHistory,
 } from '@/lib/play-history';
 import { gamesUpright } from '@/lib/games-screen';
@@ -105,9 +109,18 @@ import { keyNames } from '@/lib/key-names';
 import { lastWritten } from '@/lib/last-written';
 import { findLostSave, takeLostSave } from '@/lib/lost-save';
 import { askAfterGame, reportSent } from '@/lib/notifications';
+import { noteTrouble, notNow, sessionOver } from '@/lib/review';
 import { markInGame } from '@/lib/online-players';
 import { measuresSpeed } from '@/lib/speed-report';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
+
+/** When a game last started: a second tap on "Play" can come before it is on the screen. */
+let launched = 0;
+const markLaunched = () => { launched = Date.now(); };
+const justLaunched = () => Date.now() - launched < 3000;
+
+// Seen on iOS 18 and 26. Before 18 it was never tried: there the game is started anyway.
+const refusesHandheld = () => handheldNeedsNewApp() && parseInt(String(Platform.Version), 10) >= 18;
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
@@ -125,6 +138,7 @@ export default function LibraryScreen() {
   const history = played ?? {};
   const cloud = useCloud();
   const wide = useWideWindow();
+  const focused = useIsFocused();
 
   // Game currently open in the engine. The engine is another Android screen:
   // Retrodex goes to the background while it runs and comes back when the
@@ -151,8 +165,14 @@ export default function LibraryScreen() {
         setGames(listGames());
         // Not over the box of a report made in it. About versions, not after a game that only opened and closed.
         if (!waitingGameReports().length) {
-          const playedAWhile = Date.now() - current.start > 60_000;
-          setTimeout(() => void askAfterGame(playedAWhile), 2000);
+          const ended = Date.now();
+          const playedAWhile = ended - current.start > 60_000;
+          setTimeout(() => {
+            // First our questions: then the battle, when nothing else is on the screen.
+            void askAfterGame(playedAWhile).then(() => {
+              if (!session.current) void sessionOver(totalPlayed(h), ended - current.start);
+            });
+          }, 2000);
         }
         void gameEnded(current.path, Date.now() - current.start, h[current.path]?.totalMs ?? 0);
       });
@@ -202,7 +222,13 @@ export default function LibraryScreen() {
   const dialog = cloud.dialog?.kind;
   useEffect(() => {
     if (dialog && dialog !== 'broughtIn') return;
-    void (closing ??= closeOpenSessions(lastWritten)).catch(() => {}).then(loadPlayHistory).then(setHistory);
+    closing ??= closeOpenSessions(lastWritten)
+      .then(async (longest) => {
+        // Who always closes the app from the game sees the battle here.
+        if (longest) await sessionOver(totalPlayed(await loadPlayHistory()), longest);
+      })
+      .catch(() => {});
+    void closing.then(loadPlayHistory).then(setHistory);
   }, [dialog]);
 
   // Packed by its author in a way the engine cannot open: Retrodex takes the
@@ -240,31 +266,63 @@ export default function LibraryScreen() {
     return !!archive;
   };
 
+  const sayNewApp = () => Alert.alert(t('library.newAppTitle'), t('library.newAppText'));
+
   const start = (game: InstalledGame): boolean => {
+    if (isHandheld(game) && refusesHandheld()) {
+      sayNewApp();
+      return false;
+    }
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
+    notNow();
     prepareSpareSound(game);
     try {
       launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed() });
+      markLaunched();
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);
       markStarted(game.path, session.current.start).then(setHistory);
       return true;
     } catch (e) {
-      Alert.alert(t('library.launchError', { message: (e as Error).message }));
+      const { code, message } = e as Error & { code?: string };
+      if (code === 'ERR_GAME_RUNNING' || /already running/.test(message)) {
+        // A second tap while the game opens: it is on its way.
+        if (justLaunched()) return false;
+        Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
+      } else if (isHandheld(game) && handheldNeedsNewApp()) {
+        sayNewApp();
+      } else {
+        // iPhone: the reason alone, without the name of the function.
+        Alert.alert(t('library.launchError', { message: message.replace(/^[^]*Caused by: /, '') }));
+      }
+      saveErrorReport({ kind: 'launch', message, game_path: game.path });
+      void flushErrorReports();
       return false;
     }
   };
 
   // With an account the most recent save comes here first.
   const playNow = (game: InstalledGame) => {
-    if (cloudAvailable) void playWithCloud(game, () => start(game));
+    if (cloudAvailable && !(isHandheld(game) && refusesHandheld())) void playWithCloud(game, () => start(game));
     else start(game);
   };
 
   // Asked before anything else: the next save of the game would write over it.
   const lostAsked = useRef(new Set<string>());
   const play = async (game: InstalledGame) => {
+    notNow();
+    const cut = (await cutGames())[game.path];
+    if (cut) {
+      return Alert.alert(t('library.cutTitle'), t('library.cutText', { name: cut }), [
+        { text: t('library.cancel'), style: 'cancel' },
+        { text: t('library.cutOpen'), onPress: () => void playWhole(game) },
+        { text: t('library.cutAdd'), onPress: () => router.navigate('/add') },
+      ]);
+    }
+    return playWhole(game);
+  };
+  const playWhole = async (game: InstalledGame) => {
     const lost =
       isHandheld(game) && !lostAsked.current.has(game.path)
         ? await findLostSave(game.path).catch((e) => {
@@ -300,6 +358,20 @@ export default function LibraryScreen() {
     );
   };
 
+  // The app was closed in the middle of an import: said when it opens again.
+  useEffect(() => {
+    if (!engine) return;
+    void takeCutImport(listGames().map((g) => g.path)).then((cut) => {
+      if (!cut) return;
+      Alert.alert(t('library.cutTitle'), t('library.cutText', { name: cut.name }), [
+        { text: t('library.cancel'), style: 'cancel' },
+        { text: t('library.cutAdd'), onPress: () => router.navigate('/add') },
+      ]);
+    });
+    // Once, when the app opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Just added: its save may be waiting in the cloud.
   const { added } = useLocalSearchParams<{ added?: string }>();
   const startRef = useRef(start);
@@ -315,6 +387,7 @@ export default function LibraryScreen() {
     const ended = addGameEndedListener((path, reason) => {
       opened();
       if (!reason) return;
+      noteTrouble();
       if (reason.includes('OpenGL')) Alert.alert(t('library.noGraphics'), t('library.noGraphicsHint'));
       else if (saysUnreadable(reason)) {
         void openFirstRef.current(path, reason, () => {
@@ -641,6 +714,14 @@ export default function LibraryScreen() {
         games.length > 0 && (
           <Text style={styles.counter}>{t('library.gameCount', { count: games.length })}</Text>
         )
+      }
+      overlay={
+        <ReviewBattle
+          focused={focused}
+          busy={
+            !!(extracting || slowStart || searchFor || renameFor || reportFor || gameReport || cheatsFor || optionsFor || copiesFor)
+          }
+        />
       }>
       {featured && (
         <Pressable

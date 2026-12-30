@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import { canInstallApkUpdates, desktopBridge } from '../../modules/retrodex-engine';
@@ -28,6 +28,7 @@ import {
 } from '@/lib/app-updates';
 import { useConsent } from '@/lib/consent';
 import { closeAsk, useNotifyAsk } from '@/lib/notifications';
+import { setPopupOpen } from '@/lib/review';
 import { markProblemsSeen, noteFor, useFixedProblems, type FixedProblem } from '@/lib/resolved-reports';
 
 /**
@@ -36,6 +37,17 @@ import { markProblemsSeen, noteFor, useFixedProblems, type FixedProblem } from '
  * updates and the fixed problems, then our own questions.
  */
 export function UpdatePrompt() {
+  const box = useBox();
+  const open = box !== null;
+  // The battle of the Library waits (review-battle.tsx).
+  useEffect(() => {
+    setPopupOpen(open);
+    return () => setPopupOpen(false);
+  }, [open]);
+  return box;
+}
+
+function useBox(): ReactNode {
   const update = useUpdatePopup();
   const ask = useNotifyAsk();
   const { dialog } = useCloud();

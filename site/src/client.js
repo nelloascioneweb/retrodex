@@ -1,5 +1,5 @@
 // What moves and answers on a page that is already complete without it.
-import { COUNTER, icon, PLAY } from './pages-shared.js';
+import { appStore, COUNTER, icon, PLAY } from './pages-shared.js';
 import { CREATURES, sprite } from './sprites.js';
 import { calm, mountScene } from './world.js';
 
@@ -37,7 +37,6 @@ function open(html, cls = '') {
 }
 const shut = () => { if (box.open) box.close(); };
 const steps = (p) => `<ol class="steps">${text['install' + cap(p)].map((s) => `<li>${s}</li>`).join('')}</ol>`;
-const discordLink = () => (options.discord ? `<a class="btn" href="${options.discord}" ${outside}>${t('discordBtn')}</a>` : `<span class="btn off">${t('discordSoon')}</span>`);
 
 /** The file of the newest release, asked to GitHub; the address in the page if there is no answer. */
 async function newest(p, known) {
@@ -112,9 +111,9 @@ let syncTimer;
 /** The save goes around by itself until the visitor chooses a device. */
 function showSync() {
   if (!$('[data-sync]') || calm.matches) return;
-  const order = ['play', 'win', 'mac'];
+  const order = $$('[data-sync]').map((b) => b.dataset.sync);
   let n = 0;
-  syncTimer = setInterval(() => { if (!document.hidden) syncTo(order[++n % 3]); }, 5500);
+  syncTimer = setInterval(() => { if (!document.hidden) syncTo(order[++n % order.length]); }, 5500);
   undo.push(() => clearInterval(syncTimer));
 }
 
@@ -139,7 +138,7 @@ function suit(device) {
   const cta = $('#cta'), names = { play: 'Android', win: 'Windows', mac: 'Mac' };
   if (!cta) return;
   if (device === 'play') { cta.href = PLAY; cta.textContent = t('getFor', { x: names.play }); }
-  if (device === 'ios') { cta.dataset.get = 'ios'; cta.textContent = t('btnIos'); }
+  if (device === 'ios') { cta.href = appStore(document.documentElement.lang); cta.textContent = t('btnIos'); }
   const file = $(`.card [data-get="${device}"]`);
   if (names[device] && file) { cta.href = file.href; cta.dataset.get = device; cta.textContent = t('getFor', { x: names[device] }); }
 }
@@ -167,8 +166,7 @@ document.addEventListener('click', (e) => {
   let el;
   if ((el = on('[data-get]'))) {
     e.preventDefault();
-    if (el.dataset.get === 'ios') open(`<h2>${icon('ios')}${t('dlTester')}</h2>${steps('ios')}${discordLink()}`);
-    else download(el.dataset.get, el.href);
+    download(el.dataset.get, el.href);
   } else if ((el = on('[data-meet]'))) meet(el.dataset.meet);
   else if ((el = on('[data-pad]'))) { $$('[data-pad]').forEach((b) => b.classList.toggle('on', b === el)); $('.say').textContent = t('pad' + el.dataset.pad); }
   else if ((el = on('[data-sync]'))) { clearInterval(syncTimer); syncTo(el.dataset.sync); }

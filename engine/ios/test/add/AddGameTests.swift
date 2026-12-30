@@ -10,6 +10,18 @@ final class AddGameTests: XCTestCase {
 
   override func setUp() { continueAfterFailure = false }
 
+  /// What was on the screen when a test failed: its words in one line of the
+  /// log, and a picture that run.sh prints too.
+  override func record(_ issue: XCTIssue) {
+    let shown = app.state == .runningForeground
+      ? app.descendants(matching: .any).matching(NSPredicate(format: "label != ''")).allElementsBoundByIndex.prefix(40).map(\.label) : []
+    let words = shown.map { $0.prefix(40).replacingOccurrences(of: "\n", with: " ") }.joined(separator: " | ")
+    print("add test: failed with the app \(app.state.rawValue) showing: \(words)")
+    let test = name.split(separator: " ").last.map { $0.filter { $0.isLetter || $0.isNumber } } ?? "test"
+    try? picture("failed-\(test)")
+    super.record(issue)
+  }
+
   func picture(_ name: String) throws {
     let file = "\(env["ADD_PICTURES"]!)/\(env["ADD_NAME"]!)-\(name).png"
     try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: file))
@@ -21,8 +33,9 @@ final class AddGameTests: XCTestCase {
     // The guide of the first start.
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
-    if skip.waitForExistence(timeout: 5) { skip.tap() }
-    answerConsent()
+    let first = skip.waitForExistence(timeout: 5)
+    if first { skip.tap() }
+    answerConsent(first: first)
 
     var link = URLComponents(string: "retrodex:///add")!
     link.queryItems = [URLQueryItem(name: "dropped", value: env[files]!), URLQueryItem(name: "at", value: name)]
@@ -42,6 +55,47 @@ final class AddGameTests: XCTestCase {
     XCTAssertTrue(button.waitForNonExistence(timeout: 60), "Still on the page")
     sleep(2)
     try picture("\(name)-done")
+  }
+
+  /// A GBA and a DS game started with the button of the Library, three times
+  /// each, with a second tap while the first one opens. Until 0.2.25 the other
+  /// trials started them by a command, on another thread than the button does.
+  func test0Handheld() throws {
+    for (files, name) in [("ADD_GBA", "StartGba"), ("ADD_DS", "StartDs")] where env[files] != nil {
+      try add(files, files == "ADD_GBA" ? "gba" : "ds")
+      tab("Libreria").tap()
+      let game = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
+      for time in 1...3 {
+        reach(game, "\(name), time \(time)", scroll: true)
+        // From the corner of the app: the second tap must not look for a card that is already gone.
+        let place = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: game.frame.midX, dy: game.frame.midY))
+        place.tap()
+        if time == 2 { place.tap() }
+        let menu = app.buttons["Menu"].firstMatch
+        let there = menu.waitForExistence(timeout: 30)
+        sleep(3)
+        try picture("\(files)-\(time)")
+        let said = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
+        print("add test: \(name) time \(time) open \(there) message \(said)")
+        XCTAssertTrue(there && said.isEmpty, "\(name) does not open, time \(time): \(said)\n\(app.debugDescription)")
+        menu.tap()
+        let library = app.buttons["Torna alla libreria"].firstMatch
+        // The menu is longer than a phone on its side: its list scrolls, and only a swipe on it does that.
+        let list = app.alerts.firstMatch
+        for _ in 0..<8 where !library.isHittable {
+          if let shown = list.buttons.allElementsBoundByIndex.last(where: { $0.isHittable && $0.label != "Continua" }) {
+            shown.press(forDuration: 0.05, thenDragTo: list.staticTexts.firstMatch)
+          } else { list.swipeUp() }
+        }
+        try picture("\(files)-\(time)-menu")
+        reach(library, "back to the Library").tap()
+        for _ in 0..<30 where !tab("Libreria").exists { sleep(1) }
+        XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
+        sleep(3)
+        let left = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
+        XCTAssertTrue(left.isEmpty, "A message waited behind the game: \(left)")
+      }
+    }
   }
 
   func test1Game() throws { try add("ADD_GAME", "game") }
@@ -70,9 +124,10 @@ final class AddGameTests: XCTestCase {
   }
 
   /// The question about the anonymous data, after the guide of the first start.
-  func answerConsent() {
+  func answerConsent(first: Bool) {
     let no = app.buttons["No, grazie"].firstMatch
-    if no.waitForExistence(timeout: 5) { no.tap() }
+    // Right after the guide it always comes, on a slow simulator later than 5 s.
+    if no.waitForExistence(timeout: first ? 30 : 5) { no.tap() }
   }
 
   /// The app on its Library, with the guide out of the way.
@@ -81,30 +136,37 @@ final class AddGameTests: XCTestCase {
     app.launch()
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
-    if skip.waitForExistence(timeout: 3) { skip.tap() }
-    answerConsent()
+    let first = skip.waitForExistence(timeout: 3)
+    if first { skip.tap() }
+    answerConsent(first: first)
   }
 
   /// In sight and not under something else, after scrolling to it if needed.
   @discardableResult
   func reach(_ element: XCUIElement, _ what: String, scroll: Bool = false) -> XCUIElement {
     XCTAssertTrue(element.waitForExistence(timeout: 30), "Not on the screen: \(what)\n\(app.debugDescription)")
-    if scroll { for _ in 0..<12 where !element.isHittable { app.swipeUp() } }
-    XCTAssertTrue(element.isHittable, "Covered: \(what) \(element.frame)")
     let bar = app.tabBars.firstMatch
-    if bar.exists && bar.isHittable && bar.frame.minY > app.frame.midY {
-      XCTAssertLessThanOrEqual(element.frame.minY, bar.frame.minY - 20, "Behind the tab bar: \(what)")
+    // Where the bar at the bottom of the screen begins, less 20 points.
+    func limit() -> CGFloat? {
+      bar.exists && bar.isHittable && bar.frame.minY > app.frame.midY ? bar.frame.minY - 20 : nil
     }
+    // On iOS 26 a row still under the see-through bar already counts as in
+    // reach: a page that can still scroll goes on, as a player does.
+    if scroll {
+      for _ in 0..<12 {
+        if element.isHittable, limit().map({ element.frame.minY <= $0 }) ?? true { break }
+        app.swipeUp()
+      }
+    }
+    XCTAssertTrue(element.isHittable, "Covered: \(what) \(element.frame)")
+    if let limit = limit() { XCTAssertLessThanOrEqual(element.frame.minY, limit, "Behind the tab bar: \(what)") }
     print("add test: reached \(what) \(element.frame)")
     return element
   }
 
-  /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
-  func test3FilePicker() throws {
-    open()
-    tab("Aggiungi").tap()
-    reach(app.buttons["Scegli file"].firstMatch, "choose a file").tap()
-    let file = app.cells.matching(NSPredicate(format: "label CONTAINS 'Picked'")).firstMatch
+  /// A file of "On My iPhone", in the system's picker. A name that is the start of another one: exact.
+  func pick(_ name: String, exact: Bool = false) throws {
+    let file = app.cells.matching(NSPredicate(format: exact ? "label == %@ OR label BEGINSWITH %@" : "label CONTAINS %@ OR label CONTAINS %@", name, exact ? "\(name)," : name)).firstMatch
     if !file.waitForExistence(timeout: 15) {
       try picture("picker")
       app.buttons.matching(NSPredicate(format: "label IN {'Sfoglia', 'Browse'}")).allElementsBoundByIndex.last?.tap()
@@ -112,8 +174,16 @@ final class AddGameTests: XCTestCase {
       if phone.waitForExistence(timeout: 10) { phone.tap() }
     }
     try picture("picker-files")
-    XCTAssertTrue(file.waitForExistence(timeout: 20), "The zip is not in the picker\n\(app.debugDescription)")
+    XCTAssertTrue(file.waitForExistence(timeout: 20), "\(name) is not in the picker\n\(app.debugDescription)")
     file.tap()
+  }
+
+  /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
+  func test3FilePicker() throws {
+    open()
+    tab("Aggiungi").tap()
+    reach(app.buttons["Scegli file"].firstMatch, "choose a file").tap()
+    try pick("Picked")
     reach(app.buttons["Importa"].firstMatch, "import after picking")
     try picture("picked")
   }
@@ -131,6 +201,65 @@ final class AddGameTests: XCTestCase {
     reach(delete, "delete the game")
     app.buttons["Annulla"].firstMatch.tap()
     XCTAssertTrue(delete.waitForNonExistence(timeout: 10), "The menu stays open")
+  }
+
+  /// What a message of the app says; then it is closed.
+  func message(_ what: String) throws -> String {
+    let alert = app.alerts.firstMatch
+    XCTAssertTrue(alert.waitForExistence(timeout: 30), "No message: \(what)\n\(app.debugDescription)")
+    let said = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " / ")
+    print("add test: \(what): \(said)")
+    try picture("saves-\(what)")
+    alert.buttons.allElementsBoundByIndex.last?.tap()
+    return said
+  }
+
+  /// One of the lines of a game's menu, further down than a phone shows.
+  func act(_ line: String, on game: String) {
+    tab("Libreria").tap()
+    menu(of: game)
+    reach(app.buttons[line].firstMatch, line, scroll: true).tap()
+  }
+
+  /// The save goes out to Files, then the game is deleted.
+  func exportAndDelete(_ game: String) throws {
+    act("Esporta salvataggi", on: game)
+    let save = app.buttons.matching(NSPredicate(format: "label IN {'Salva', 'Save', 'Sposta', 'Move'}")).firstMatch
+    XCTAssertTrue(save.waitForExistence(timeout: 30), "No place to export to\n\(app.debugDescription)")
+    try picture("saves-export")
+    save.tap()
+    XCTAssertTrue(try message("export").contains("esportati"))
+
+    act("Elimina gioco", on: game)
+    let sure = app.alerts.buttons["Elimina gioco"].firstMatch
+    XCTAssertTrue(sure.waitForExistence(timeout: 15), "Not asked before deleting")
+    sure.tap()
+    let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", game)).firstMatch
+    XCTAssertTrue(card.waitForNonExistence(timeout: 30), "The game is still there")
+  }
+
+  /// A save of another emulator comes in, goes out to Files, the game is deleted
+  /// and added again, and the file brings the save back (Nello, 30/12). All from
+  /// the game's menu: until then the pickers opened from it went away with it,
+  /// and no test touched those lines. run.sh compares what is left at the end.
+  func test10Saves() throws {
+    let game = "SaveTrip"
+    try add("ADD_SAVES", "saves")
+    func take(_ file: String) throws {
+      act("Importa salvataggi", on: game)
+      try pick(file, exact: true)
+      let said = try message("import \(file)")
+      XCTAssertTrue(said.contains("✓"), "\(file) is not taken: \(said)")
+    }
+    try take("DaDelta")
+    try exportAndDelete(game)
+    try add("ADD_SAVES", "saves-again")
+    try take(game)
+
+    act("Scegli copertina dal telefono", on: game)
+    let leave = app.buttons.matching(NSPredicate(format: "label IN {'Annulla', 'Cancel'}")).firstMatch
+    XCTAssertTrue(leave.waitForExistence(timeout: 30), "No picture to choose\n\(app.debugDescription)")
+    try picture("saves-cover")
   }
 
   /// Settings down to its last line, and the page of the account.
