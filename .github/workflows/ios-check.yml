@@ -409,9 +409,34 @@ jobs:
         if: ${{ !inputs.only }}
         run: engine/ios/test/pad.sh "$DEVICE" iphone
       - name: The battle of the Library and the stars (pictures)
-        if: ${{ !cancelled() && !inputs.only }}
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: engine/ios/test/review.sh "$DEVICE" iphone
+      - name: The three kinds of games on an iPad with iOS 18, as they open (pictures)
+        # With iPadOS 26 the simulator cuts a sideways game at the edge of an upright iPad.
+        if: ${{ !cancelled() && inputs.only }}
+        run: |
+          APP=io.github.nelloascioneweb.retrodex
+          IPAD=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].select{|k,_|k.include?("iOS-18")}.values.flatten.select{|x|x["name"]=~/^iPad/}; puts (d.find{|x|x["name"]=~/^iPad \(/}||d.last)["udid"]')
+          xcrun simctl shutdown "$DEVICE" || true
+          xcrun simctl boot "$IPAD" && xcrun simctl bootstatus "$IPAD" -b
+          xcrun simctl install "$IPAD" ios/build/Build/Products/Release-iphonesimulator/Retrodex.app
+          xcrun simctl launch "$IPAD" $APP; sleep 8
+          DATA=$(xcrun simctl get_app_container "$IPAD" $APP data); mkdir -p "$DATA/tmp" ziproot
+          ruby engine/ios/test/make_test_game.rb ziproot/TestGame
+          (cd ziproot && zip -qr ../TestGame.zip TestGame)
+          cp TestGame.zip hb/arm.gba hb/RetrodexDS.nds "$DATA/tmp/"
+          for TRIAL in rpg:TestGame.zip:0:0 gba:arm.gba:0:0 ds:RetrodexDS.nds:1:0 rpg-portrait:TestGame.zip:0:1 gba-portrait:arm.gba:0:1 ds-portrait:RetrodexDS.nds:0:0; do
+            IFS=: read -r KIND FILE TURN UPRIGHT <<<"$TRIAL"
+            VARS=(SIMCTL_CHILD_RETRODEX_TEST_FRAMES=6000)
+            [ $TURN = 0 ] || VARS+=(SIMCTL_CHILD_RETRODEX_TEST_TURN=1)
+            [ $UPRIGHT = 0 ] || VARS+=(SIMCTL_CHILD_RETRODEX_TEST_UPRIGHT=1)
+            xcrun simctl terminate "$IPAD" $APP 2>/dev/null || true
+            env "${VARS[@]}" SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$DATA/tmp/$FILE" SIMCTL_CHILD_RETRODEX_AUTOPLAY=@imported \
+              xcrun simctl launch --stdout="$PWD/shots/ipad18-$KIND.txt" "$IPAD" $APP
+            for i in 1 2 3 4; do sleep 5; xcrun simctl io "$IPAD" screenshot "shots/ipad18-$KIND-$i.png" >/dev/null 2>&1 || true; done
+          done
+          engine/ios/test/review.sh "$IPAD" ipad
       - name: Smooth movement
         if: ${{ !cancelled() && !inputs.only }}
         run: |

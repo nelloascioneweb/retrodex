@@ -31,8 +31,12 @@ data.pop("retrodex.review", None)
 json.dump(data, open(path, "w"))
 saves = os.path.join(root, "saves", os.path.basename(game))
 os.makedirs(saves, exist_ok=True)
-# The test game writes no save of its own.
-open(os.path.join(saves, "Game.rxdata"), "ab").close()
+# The test games write no save of their own. An empty one does not count, and of
+# a GBA or DS game only game.sav does (RetrodexCloudSaves.swift).
+rpg = os.path.exists(os.path.join(game, "Game.ini"))
+save = os.path.join(saves, "Game.rxdata" if rpg else "game.sav")
+if not os.path.exists(save) or not os.path.getsize(save):
+    open(save, "wb").write(b"test")
 for d, _, files in os.walk(os.path.join(root, "saves")):
     for f in files:
         os.utime(os.path.join(d, f), (start + 1800, start + 1800))
@@ -41,4 +45,6 @@ PY
 xcrun simctl launch "$DEVICE" $APP
 for i in $(seq -w 1 18); do sleep 1; xcrun simctl io "$DEVICE" screenshot "shots/review-$NAME-$i.png" >/dev/null 2>&1 || true; done
 xcrun simctl terminate "$DEVICE" $APP 2>/dev/null
-echo "kept: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("retrodex.review"))' "$STORE/manifest.json")"
+KEPT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("retrodex.review"))' "$STORE/manifest.json")
+echo "kept: $KEPT"
+[[ $KEPT == *won* ]] || { echo "::error::$NAME: the battle was not seen to its end"; exit 1; }
