@@ -46,6 +46,30 @@ class RetrodexOfflineTest < Minitest::Test
     assert_equal "Could not establish connection", said
   end
 
+  def test_a_request_from_a_thread_of_the_game_gets_no_answer
+    said = Thread.new { HTTPLite.get("http://a") rescue $!.class }.value
+    assert_equal RetrodexOffline::NoAnswer, said
+    assert_equal ["[Retrodex] online request in the background: not made"], System::LOG
+  end
+
+  def test_an_engine_that_holds_the_lock_answers_there_too
+    HTTPLite.const_set(:LOCKED, true)
+    assert_equal 200, Thread.new { HTTPLite.get("http://a")[:status] }.value
+    assert_empty System::LOG
+  ensure
+    HTTPLite.send(:remove_const, :LOCKED)
+  end
+
+  def test_our_own_thread_is_ended_before_a_request
+    rested = 0
+    Object.const_set(:RetrodexStalls, Module.new)
+    RetrodexStalls.define_singleton_method(:rest) { rested += 1 }
+    HTTPLite.get("http://a")
+    assert_equal 1, rested
+  ensure
+    Object.send(:remove_const, :RetrodexStalls)
+  end
+
   def test_other_errors_and_answers_stay_as_they_are
     assert_raises(ArgumentError) { HTTPLite.get("") }
     assert_equal({ status: 200, body: "http://a", headers: 1 }, HTTPLite.get("http://a", 1))
