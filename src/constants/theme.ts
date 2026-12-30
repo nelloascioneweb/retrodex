@@ -41,4 +41,6 @@ export const Fonts = {
   title: 'PressStart2P_400Regular',
   label: 'Silkscreen_400Regular',
   labelBold: 'Silkscreen_700Bold',
+  /** Whole sentences, with small letters. */
+  story: 'Jersey15_400Regular',
 } as const;

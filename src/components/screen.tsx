@@ -13,6 +13,8 @@ type Props = {
   children: ReactNode;
   /** Always in sight below the page, e.g. its main button. */
   footer?: ReactNode;
+  /** Drawn over the page, still while it scrolls. */
+  overlay?: ReactNode;
   /** To bring into sight what a tap unfolded at the bottom of the page. */
   handle?: RefObject<ScreenHandle | null>;
 };
@@ -32,7 +34,7 @@ const EDGES: Edge[] = ['top', 'left', 'right'];
 const FOOTER_EDGES: Edge[] = Platform.OS === 'ios' ? [...EDGES, 'bottom'] : EDGES;
 
 /** Common page frame: safe area, dark background, big title. */
-export function Screen({ title, headerRight, children, footer, handle }: Props) {
+export function Screen({ title, headerRight, children, footer, overlay, handle }: Props) {
   const wide = useWideWindow();
   const scroll = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
@@ -75,6 +77,7 @@ export function Screen({ title, headerRight, children, footer, handle }: Props) 
         <View style={styles.body}>{children}</View>
       </ScrollView>
       {footer && <View style={[styles.footer, wide && styles.wide]}>{footer}</View>}
+      {overlay}
     </SafeAreaView>
   );
 }

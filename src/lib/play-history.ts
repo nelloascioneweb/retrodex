@@ -55,14 +55,22 @@ export function addPlayTime(path: string, start: number, now = Date.now()): Prom
 /**
  * Call once, when the app opens. The sessions left open by a phone that turned
  * off, or by an app that was closed, count until the last file the game wrote:
- * how long it went on after that is not known.
+ * how long it went on after that is not known. Returns the longest of them.
  */
-export async function closeOpenSessions(lastSign: (path: string) => Promise<number>): Promise<void> {
+export async function closeOpenSessions(lastSign: (path: string) => Promise<number>): Promise<number> {
+  let longest = 0;
   for (const [path, { open }] of Object.entries(await loadPlayHistory())) {
     if (!open) continue;
     const end = await lastSign(path).catch(() => 0);
     await update(path, (s) => (s.open === open ? counted(s, open, end) : s));
+    longest = Math.max(longest, end - open);
   }
+  return longest;
+}
+
+/** All the games together. */
+export function totalPlayed(history: PlayHistory): number {
+  return Object.values(history).reduce((sum, s) => sum + s.totalMs, 0);
 }
 
 /** Whole days between [time] and today, counted on calendar days. */

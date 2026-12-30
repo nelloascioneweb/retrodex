@@ -706,5 +706,24 @@
       "downloadWarn": "El archivo debe estar en el dispositivo: abierto directamente desde una nube o un chat va muy lento o no se abre.",
       "helpBody": "Si un juego se bloquea y nos has dado permiso, Retrodex nos envía un informe anónimo. Corregimos el error y la app te avisa cuando está resuelto."
     }
+  },
+  "review": {
+    "me5": "Dragoncito",
+    "me25": "Dragón",
+    "me100": "Gran Dragón",
+    "foe5": "Gusano",
+    "foe25": "Bug",
+    "foe100": "Rey Bug",
+    "move5": "Llamita",
+    "move25": "Aliento de fuego",
+    "move100": "Superfuego",
+    "level": "Nv.{{level}}",
+    "uses": "¡{{me}} usa {{move}}!",
+    "hit": "¡Es supereficaz!",
+    "review": "{{foe}} no tiene dinero: ¡deja una reseña!",
+    "star": "{{foe}} no tiene dinero: ¡deja una estrella!",
+    "github": "{{foe}} no tiene dinero:",
+    "githubLink": "deja una estrella en GitHub ›",
+    "rate": "Valora Retrodex"
   }
 }

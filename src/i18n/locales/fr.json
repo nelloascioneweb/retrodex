@@ -706,5 +706,24 @@
       "downloadWarn": "Le fichier doit être sur l'appareil : ouvert directement depuis un cloud ou une discussion, il est très lent ou ne s'ouvre pas.",
       "helpBody": "Si un jeu plante et que tu l'as autorisé, Retrodex nous envoie un rapport anonyme. Nous corrigeons l'erreur et l'app te prévient quand c'est résolu."
     }
+  },
+  "review": {
+    "me5": "Dragonnet",
+    "me25": "Dragon",
+    "me100": "Grand Dragon",
+    "foe5": "Ver",
+    "foe25": "Bug",
+    "foe100": "Roi Bug",
+    "move5": "Petite flamme",
+    "move25": "Souffle de feu",
+    "move100": "Super brasier",
+    "level": "N.{{level}}",
+    "uses": "{{me}} utilise {{move}} !",
+    "hit": "C'est super efficace !",
+    "review": "{{foe}} n'a pas d'argent : il laisse un avis !",
+    "star": "{{foe}} n'a pas d'argent : il laisse une étoile !",
+    "github": "{{foe}} n'a pas d'argent :",
+    "githubLink": "laisse une étoile sur GitHub ›",
+    "rate": "Noter Retrodex"
   }
 }

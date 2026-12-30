@@ -703,5 +703,24 @@
       "downloadWarn": "The file must be on your device: opened straight from a cloud or a chat, it is very slow or won't open.",
       "helpBody": "If a game crashes and you allowed it, Retrodex sends us an anonymous report. We fix the error and the app tells you when it's solved."
     }
+  },
+  "review": {
+    "me5": "Dragonling",
+    "me25": "Dragon",
+    "me100": "Grand Dragon",
+    "foe5": "Grub",
+    "foe25": "Bug",
+    "foe100": "Bug King",
+    "move5": "Little Flame",
+    "move25": "Fire Breath",
+    "move100": "Super Blaze",
+    "level": "Lv.{{level}}",
+    "uses": "{{me}} uses {{move}}!",
+    "hit": "It's super effective!",
+    "review": "{{foe}} has no money: it leaves a review!",
+    "star": "{{foe}} has no money: it leaves a star!",
+    "github": "{{foe}} has no money:",
+    "githubLink": "leave a star on GitHub ›",
+    "rate": "Rate Retrodex"
   }
 }
