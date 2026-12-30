@@ -1031,6 +1031,41 @@ class RetrodexEngineModule : Module() {
       (Cheats.of(game).on().takeIf { it > 0 }?.let { mapOf("cheatsOn" to "$it") } ?: emptyMap())
   }
 
+  /** Changes with the game and its patch: what was found for another key is looked for again. */
+  private fun versionBase(meta: JSONObject) =
+    listOf(meta.optLong("importedAt"), meta.optLong("patchedAt"), meta.optString("patchName")).joinToString("|")
+
+  /** Lines of the patch's own papers, unless they are of an older patch. */
+  private fun patchTexts(meta: JSONObject): List<String>? {
+    val kept = meta.optJSONObject("versionTexts") ?: return null
+    if (kept.optString("of") != versionBase(meta)) return null
+    val lines = kept.optJSONArray("lines") ?: return null
+    return (0 until lines.length()).map { lines.optString(it) }
+  }
+
+  private fun versionKey(meta: JSONObject) = versionBase(meta) + "|" + (patchTexts(meta)?.size ?: "-")
+
+  /** What versions.ts needs to say which version of the game and of the patch this is. */
+  private fun versionFacts(game: File): Map<String, Any?> {
+    if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
+    val meta = readMeta(game)
+    fun text(key: String) = meta.optString(key).ifEmpty { null }
+    val rom = isHandheldGame(game)
+    return mapOf(
+      "system" to (if (rom) meta.optString("system") else "rgss"),
+      "code" to (if (rom) emptyList() else VersionFacts.code(game)),
+      "texts" to (if (rom) emptyList() else VersionFacts.texts(game)),
+      "patchTexts" to (patchTexts(meta) ?: emptyList<String>()),
+      "rom" to (if (rom && meta.optString("system") == "gba") VersionFacts.rom(File(game, meta.optString("rom"))) else emptyList()),
+      "iniTitle" to (if (rom) null else readTitle(File(game, "Game.ini"))),
+      "source" to text("source"),
+      "folder" to game.name,
+      "patchName" to text("patchName"),
+      "patchSource" to text("patchSource"),
+      "patchLanguage" to text("patchLanguage")
+    )
+  }
+
   private fun gameInfo(game: File): Map<String, String?> {
     if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
     val meta = readMeta(game)
@@ -1751,6 +1786,36 @@ class RetrodexEngineModule : Module() {
       }
     }
 
+    // The lines of the game's files that may say its version (versions.ts).
+    AsyncFunction("versionFacts") { gamePath: String -> versionFacts(File(gamePath)) }
+
+    // Keeps what versions.ts found, unless the game changed meanwhile.
+    AsyncFunction("keepVersions") { gamePath: String, key: String, versions: String ->
+      val game = File(gamePath)
+      if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $gamePath")
+      if (versionKey(readMeta(game)) == key) writeMeta(game) { it.put("versions", versions) }
+    }
+
+    // The same lines from the readme and changelog of a picked patch.
+    AsyncFunction("patchTexts") { uriString: String ->
+      val uri = sourceFor(uriString)
+      if (!isZip(uri)) return@AsyncFunction emptyList<String>()
+      zipErrors { zipEntries(uri) }
+        .filter { e -> !Handheld.isJunk(e.name) && e.name.count { it == '/' } <= 2 && e.size <= VersionFacts.MAX_PAPER && VersionFacts.isPaper(e.name.substringAfterLast('/')) }
+        .sortedBy { it.name }.take(VersionFacts.MAX_PAPERS)
+        .flatMap { e ->
+          val data = zipErrors { Handheld.openSource(context.contentResolver, uri, e.name) { Handheld.readAtMost(it, VersionFacts.MAX_PAPER) } }
+          VersionFacts.paperLines(e.name.substringAfterLast('/'), data)
+        }
+    }
+
+    // Called once the patch is in the game.
+    AsyncFunction("keepPatchTexts") { gamePath: String, lines: List<String> ->
+      val game = File(gamePath)
+      if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $gamePath")
+      writeMeta(game) { it.put("versionTexts", JSONObject().put("of", versionBase(it)).put("lines", org.json.JSONArray(lines))) }
+    }
+
     Function("emulatorsInstalled") {
       val dir = File(context.applicationInfo.nativeLibraryDir)
       listOf("liblibretrodroid.so", "libmgba_libretro.so", "libmelondsds_libretro.so").all { File(dir, it).exists() }
@@ -1809,7 +1874,8 @@ class RetrodexEngineModule : Module() {
               listOf("heroCredit", "gridCredit").filter { info.optString(it).isNotEmpty() }
                 .associateWith { info.optString(it) }
             } +
-            listOf("patchLanguage", "patchAuthor")
+            mapOf("versionKey" to versionKey(meta)) +
+            listOf("patchLanguage", "patchAuthor", "versions")
               .filter { meta.optString(it).isNotEmpty() }
               .associateWith { meta.optString(it) } +
             (if (system != null) romFacts(dir, system, meta) else emptyMap())

@@ -59,6 +59,7 @@
     "deleteBody": "Le jeu est retiré de cet appareil. Une copie des sauvegardes reste : si tu l’ajoutes à nouveau, je te demande si tu veux continuer à partir de là. Désinstaller Retrodex efface aussi la copie.",
     "deleteError": "Impossible de supprimer le jeu : {{message}}",
     "patchBy": "Patch de {{author}}",
+    "patchVersion": "patch {{version}}",
     "exportSaves": "Exporter les sauvegardes",
     "importSaves": "Importer des sauvegardes",
     "searchSaves": "Chercher mes sauvegardes",

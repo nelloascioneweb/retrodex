@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import { child, rubyFiles, scriptCodes, scriptsFile } from './fingerprint';
 
-const CODE = /^[A-Za-z0-9_:.@$]*version[A-Za-z0-9_]*[ \t]*=[^=~>][^"']*["'][^"']*[0-9]/i;
+const CODE = /^[A-Za-z0-9_:.@$]*version[A-Za-z0-9_]*[ \t]*=(?![=~>])[^"']*["'][^"']*[0-9]/i;
 const PAPER = /^version(\.txt)?$|(read[ _-]?me|leggimi|leeme|change[ _-]?log|patch[ _-]?notes|novit).*\.(txt|md)$/i;
 export const MAX_PAPER = 256 * 1024;
 export const MAX_PAPERS = 6;

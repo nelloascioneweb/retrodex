@@ -507,6 +507,23 @@ enum RetrodexImport {
     return written
   }
 
+  /// Lines that may say the version, from the readme and changelog of a picked patch.
+  static func patchTexts(uri: String) throws -> [String] {
+    let file = url(for: uri)
+    guard RetrodexHandheld.looksLikeZip(file) else { return [] }
+    let archive = try open(file)
+    func base(_ e: Entry) -> String { (e.name as NSString).lastPathComponent }
+    let papers = entries(archive).filter { e in
+      !e.name.hasPrefix("__MACOSX/") && !base(e).hasPrefix("._") && e.name.filter { $0 == "/" }.count <= 2
+        && e.size <= Int64(RetrodexVersionFacts.maxPaper) && RetrodexVersionFacts.isPaper(base(e))
+    }.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    return try papers.prefix(RetrodexVersionFacts.maxPapers).flatMap { e in
+      var data = Data()
+      _ = try archive.extract(e.entry, skipCRC32: false) { data.append($0) }
+      return RetrodexVersionFacts.paperLines(base(e), data)
+    }
+  }
+
   /// A patch shipped as a Windows installer that adapts the translation to
   /// the player's game version (RetrodexAdaptivePatch): extracts its data
   /// folder to a temporary folder, runs the installer's steps, removes the copy.
