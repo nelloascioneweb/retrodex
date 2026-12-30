@@ -16,7 +16,8 @@ set -uo pipefail
 GAME=$1; TRIP=; FILE=${2:-"bndlssblck2 v1.0.9.dsv"}; [ "$FILE" = trip ] && TRIP=yes
 APP=io.github.nelloascioneweb.retrodex
 ROOT=$(pwd); HERE=$(cd "$(dirname "$0")" && pwd); OUT=$ROOT/out/$GAME/play
-WORK=$(mktemp -d); mkdir -p "$OUT" "$WORK/enc"
+# Not in the temporary folder of the Mac: simctl did not write the output of the app there.
+WORK=$(mktemp -d "$ROOT/work.XXXXXX"); mkdir -p "$OUT" "$WORK/enc"
 DATA=
 cleanup() { rm -rf "$WORK"; [ -n "$DATA" ] && rm -rf "$DATA/tmp" "$DATA/Library/Application Support/retrodex"; xcrun simctl uninstall "$DEVICE" $APP >/dev/null 2>&1; }
 trap cleanup EXIT
@@ -53,7 +54,7 @@ add_game() { # sets DIR, NAME, SAVES and TITLE
   cp -c "$WORK/$GAME.zip" "$DATA/tmp/" 2>/dev/null || cp "$WORK/$GAME.zip" "$DATA/tmp/"; local item="$DATA/tmp/$GAME.zip"
   [ -n "$PATCH" ] && cp "$WORK/patch.zip" "$DATA/tmp/" && item="$item+$DATA/tmp/patch.zip"
   SIMCTL_CHILD_RETRODEX_IMPORT_ZIP="$item" xcrun simctl launch --stdout="$WORK/import.txt" --stderr="$WORK/import-err.txt" "$DEVICE" $APP >/dev/null
-  for i in $(seq 600); do grep -q "import failed\|$DONE" "$WORK/import.txt" && break; sleep 1; done
+  for i in $(seq 600); do [ "$i" != 60 ] || [ -e "$WORK/import.txt" ] || { echo "no output of the app"; exit 1; }; grep -qs "import failed\|$DONE" "$WORK/import.txt" && break; sleep 1; done
   DIR=$(sed -n 's/^\[retrodex\] import ok: //p' "$WORK/import.txt" | tail -1)
   [ -n "$DIR" ] || { echo "$GAME: import failed"; grep "import" "$WORK/import.txt"; exit 1; }
   xcrun simctl terminate "$DEVICE" $APP; rm -rf "$DATA/tmp"/*.zip
@@ -65,7 +66,7 @@ play() { # script, name of its pictures
   rm -f "$SAVES"/test-*.png
   SIMCTL_CHILD_RETRODEX_AUTOPLAY="$NAME" SIMCTL_CHILD_RETRODEX_TEST_EMU_SCRIPT="$1" \
     xcrun simctl launch --stdout="$WORK/play.txt" --stderr="$WORK/play-err.txt" "$DEVICE" $APP >/dev/null
-  for i in $(seq 180); do grep -q "game closed" "$WORK/play.txt" && break; sleep 5; done
+  for i in $(seq 180); do grep -qs "game closed" "$WORK/play.txt" && break; sleep 5; done
   grep -hi "retrodex-emu\|script done" "$WORK/play.txt" | cut -c1-200 | head -40
   grep -q "game closed" "$WORK/play.txt" || { echo "$GAME: did not close"; RESULT=1; }
   xcrun simctl terminate "$DEVICE" $APP >/dev/null 2>&1; sleep 2
