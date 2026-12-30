@@ -82,7 +82,8 @@ try {
   failed++;
   console.log(`FAILED Asked: ${e.message}`);
 }
-sh(`am force-stop ${APP}`);
+// The next ones look for the only game of the Library.
+sh(`am force-stop ${APP}; rm -rf ${GAMES}/Asked`);
 
 // A game packed with its author's own encryption, started from the Library:
 // the app explains it, the engine does not start.
