@@ -1,13 +1,15 @@
 # Pokemon Infinite Fusion: a new game made by the trials has not gone through
 # the game's own start, which prepares the list of the drawings chosen for each
 # fusion, and its Pokedex opens only once a Pokemon was met (a player gets it
-# after the first one).
+# after the first one). The trials also start while the first film is on: its
+# black picture stayed over every map.
 # part_gsave saves; part_gsave2 (a new start) reads the file again. Results in
 # gsave.txt.
 module QA
 	class << self
 		alias_method :setup_fusions, :setup_game
 		def setup_game
+			ObjectSpace.each_object(Sprite) { |s| s.dispose if !s.disposed? && s.viewport.nil? }
 			setup_fusions
 			initialize_alt_sprite_substitutions
 			%i[BULBASAUR PIKACHU GYARADOS].each { |s| $Trainer.pokedex.register(s); $Trainer.pokedex.set_owned(s) }
