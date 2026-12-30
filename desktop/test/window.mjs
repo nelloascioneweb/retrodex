@@ -37,8 +37,8 @@ function pressKeys(name) {
   const lines = [
     `Add-Type -Name U -Namespace K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);'`,
     `$g = Get-Process mkxp-z`,
-    // Windows gives the front only to who has just had a key pressed, and not always at once.
-    `for ($i = 0; $i -lt 15 -and [K.U]::GetForegroundWindow() -ne $g.MainWindowHandle; $i++) { [K.U]::keybd_event(0, 0, 0, [UIntPtr]::Zero); [K.U]::keybd_event(0, 0, 2, [UIntPtr]::Zero); $null = [K.U]::SetForegroundWindow($g.MainWindowHandle); Start-Sleep -Milliseconds 400; $g.Refresh() }`,
+    // Windows leaves in front its own notices (no Game Bar for the controller) until an Alt is pressed.
+    `for ($i = 0; $i -lt 15 -and [K.U]::GetForegroundWindow() -ne $g.MainWindowHandle; $i++) { [K.U]::keybd_event(0xa4, 0x38, 0, [UIntPtr]::Zero); [K.U]::keybd_event(0xa4, 0x38, 2, [UIntPtr]::Zero); $null = [K.U]::SetForegroundWindow($g.MainWindowHandle); Start-Sleep -Milliseconds 400; $g.Refresh() }`,
     `Write-Output "in front: $([K.U]::GetForegroundWindow() -eq $g.MainWindowHandle)"`,
     ...(alt ? [send(alt)] : []),
     ...Array(name.endsWith('held') ? 12 : 1).fill(send(key)),
