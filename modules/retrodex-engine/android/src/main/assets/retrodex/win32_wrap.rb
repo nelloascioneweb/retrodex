@@ -112,6 +112,17 @@ end
 [NoMemoryError, SystemStackError].each { |k| k.prepend(RetrodexNoTrace) }
 # <<< retrodex-no-trace
 
+# >>> retrodex-quit-signal (tested by modules/retrodex-engine/test/retrodex_quit_signal_test.rb)
+# When an app does not answer for 5 seconds Android sends SIGQUIT to ask it
+# what it is doing, and lets the player wait. Ruby takes the signal as an order
+# to stop: the game closed, with what was not saved, at a moment that was only slow.
+begin
+	Signal.trap('QUIT', 'IGNORE')
+rescue ArgumentError
+	# Not there on Windows.
+end
+# <<< retrodex-quit-signal
+
 # ---- win32_wrap.rb ----
 # win32_wrap.rb
 # Author: Ancurio (2014)

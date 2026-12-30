@@ -85,3 +85,21 @@ export async function go(what, next) {
     }
   }
 }
+
+/**
+ * GitHub's emulator draws with the processor: the first picture of the message
+ * alone has taken 5 seconds there, the time after which Android calls an app
+ * stuck and, with its own dialogs hidden (above), ends it. Android's own
+ * setting for slow devices gives it four times as long. It is read when Android
+ * starts, so Android starts again.
+ */
+export async function slowDevice() {
+  try { adb('root'); } catch {}
+  adb('wait-for-device');
+  sh('setprop ro.hw_timeout_multiplier 4; setprop sys.boot_completed 0; stop; start');
+  for (const end = Date.now() + 180_000; sh('getprop sys.boot_completed').trim() !== '1'; ) {
+    if (Date.now() > end) throw new Error('Android did not start again');
+    await wait(2000);
+  }
+  if (sh('getprop ro.hw_timeout_multiplier').trim() !== '4') throw new Error('The time limits of Android did not change');
+}
