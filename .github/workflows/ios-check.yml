@@ -192,6 +192,23 @@ jobs:
           echo "--- app log (filtered)"
           grep -vE "\((CoreFoundation|AudioToolbox|AudioToolboxCore|libEmbeddedSystemAUs.dylib|CoreAudio|caulk|UIKitCore|FrontBoardServices|RunningBoardServices|BaseBoard|CFNetwork|libsystem_info.dylib|Network|CoreMotion|GameController)\)" app.log | tail -150 || true
           [ -z "$FAILED" ]
+      - name: The view changes size while the game draws
+        if: ${{ !inputs.only }}
+        run: |
+          # The buffers of the view used to be replaced by the main thread while
+          # the game drew on them from its own (report 246, engine/ios/sdl-patches/0002).
+          DATA=$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)
+          RESULT="$DATA/Library/Application Support/retrodex/saves/TestGame/retrodex-test.txt"
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          rm -f "$RESULT"
+          SIMCTL_CHILD_RETRODEX_TEST_RESIZE=8 SIMCTL_CHILD_RETRODEX_AUTOPLAY=TestGame \
+            xcrun simctl launch --stdout="$PWD/shots/resize-stdout.txt" --stderr="$PWD/shots/resize-stderr.txt" \
+            "$DEVICE" io.github.nelloascioneweb.retrodex
+          for i in $(seq 1 12); do sleep 2.5; xcrun simctl io "$DEVICE" screenshot "shots/resize-$i.png" >/dev/null 2>&1 || true; grep -qs "^frames " "$RESULT" && break; done
+          xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          grep -h "resize test" shots/resize-stdout.txt || true; cat "$RESULT" || true
+          grep -q "resize test: ok" shots/resize-stdout.txt && grep -q "^frames " "$RESULT" || {
+            echo "::error::the game does not survive its view changing size"; tail -60 shots/resize-stdout.txt shots/resize-stderr.txt; exit 1; }
       - name: Error dialog becomes a report
         if: ${{ !inputs.only }}
         run: |

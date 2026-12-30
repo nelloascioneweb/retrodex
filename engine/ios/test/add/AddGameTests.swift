@@ -54,7 +54,8 @@ final class AddGameTests: XCTestCase {
       let game = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
       for time in 1...3 {
         reach(game, "\(name), time \(time)", scroll: true)
-        let place = game.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // From the corner of the app: the second tap must not look for a card that is already gone.
+        let place = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: game.frame.midX, dy: game.frame.midY))
         place.tap()
         if time == 2 { place.tap() }
         let menu = app.buttons["Menu"].firstMatch
@@ -66,7 +67,14 @@ final class AddGameTests: XCTestCase {
         XCTAssertTrue(there && said.isEmpty, "\(name) does not open, time \(time): \(said)\n\(app.debugDescription)")
         menu.tap()
         let library = app.buttons["Torna alla libreria"].firstMatch
-        for _ in 0..<5 where !library.isHittable { app.swipeUp() }
+        // The menu is longer than a phone on its side: its list scrolls, and only a swipe on it does that.
+        let list = app.alerts.firstMatch
+        for _ in 0..<8 where !library.isHittable {
+          if let shown = list.buttons.allElementsBoundByIndex.last(where: { $0.isHittable && $0.label != "Continua" }) {
+            shown.press(forDuration: 0.05, thenDragTo: list.staticTexts.firstMatch)
+          } else { list.swipeUp() }
+        }
+        try picture("\(files)-\(time)-menu")
         reach(library, "back to the Library").tap()
         for _ in 0..<30 where !tab("Libreria").exists { sleep(1) }
         XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
