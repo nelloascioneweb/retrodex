@@ -44,6 +44,8 @@
 = fix: Sevii Islands: no online server: changed
 = fix: Sevii Islands: tile puzzle keys: changed
 = fix: Sevii Islands: credits: changed
+= fix: Sevii Islands: shiny sparkles with Battle Effects off: changed
+= fix: Sevii Islands: shiny sparkles at the normal speed: changed
 = fix: Sevii Islands: errors of Marin's Utilities: changed
 = fix: Sevii Islands: errors of Title Screen: changed
 = fix: Sevii Islands: errors of PItem_ItemEffects: changed

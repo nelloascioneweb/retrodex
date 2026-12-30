@@ -2951,6 +2951,20 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "RESTART_TITLE = false\n", RetrodexSource.apply("RESTART_TITLE = true\n", RetrodexAfricanvs::TITLE, "test")
   end
 
+  # The sparkles of a wild shiny: with Battle Effects off too, and at 1x.
+  def test_sevii_shiny_sparkles
+    intro = "if shinyBattler?(@battle.battlers[1]) && @battle.battlescene\nend\nif shinyBattler?(@battle.battlers[3]) && @battle.battlescene\nend\n"
+    assert_equal intro.gsub(" && @battle.battlescene", ""), RetrodexSource.apply(intro, RetrodexSevii::SHINY_INTRO, "test")
+    src = "class SeviiShinyScene\n  attr_reader :seen\n  def pbCommonAnimationShiny(userindex,targetindex,hitnum=0)\n    @seen = [userindex, targetindex, hitnum, RetrodexSevii.shiny]\n    raise 'stop' if hitnum == 9\n    :played\n  end\nend\n"
+    eval(RetrodexSource.apply(src, RetrodexSevii::SHINY_SLOW, "test"), TOPLEVEL_BINDING)
+    scene = SeviiShinyScene.new
+    assert_equal :played, scene.pbCommonAnimationShiny(1, 2)
+    assert_equal [1, 2, 0, true], scene.seen
+    refute RetrodexSevii.shiny
+    assert_raises(RuntimeError) { scene.pbCommonAnimationShiny(1, 2, 9) }
+    refute RetrodexSevii.shiny, "the speed comes back after an error too"
+  end
+
   # HGSS Sevii Islands: buttons, options, music and the game's own errors.
   def test_sevii_changes
     out = RetrodexSource.apply("    def buttonToKey(button)\n      [1]\n    end\n", RetrodexSevii::CONTROLS, "test")
