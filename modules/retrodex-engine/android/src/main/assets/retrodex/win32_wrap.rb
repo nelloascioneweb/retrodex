@@ -13895,6 +13895,61 @@ module RetrodexPerseida
 end
 # <<< retrodex-perseida
 
+# >>> retrodex-orre (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Orre 2.1.5 (Game.ini title "Pokemon Orre", Essentials 21.1, English
+# only). Its keys, options, pages and pictures are the ones of Pokemon Copper,
+# so its changes are used here too: only the Bag has no search.
+module RetrodexOrre
+	READY = { 'it' => "Menu rapido. In squadra: Box del PC", 'en' => 'Ready menu. In the party: PC Boxes',
+	          'es' => "Men\u00fa r\u00e1pido. En el equipo: Cajas del PC", 'fr' => "Menu rapide. Dans l'\u00e9quipe : Bo\u00eetes du PC" }
+	ROWS = RetrodexCopper::ROWS.map { |lang, rows| [lang, rows.map { |k, text| [k, k == 'Y' ? READY[lang] : text] }] }.to_h
+
+	PATCHES = [
+		['UI_Options', 'Orre: no PC options', RetrodexCopper::OPTIONS],
+		['UI_TextEntry', 'Orre: names with the letters on screen', RetrodexCopper::TEXT_ENTRY],
+		['UI_ReadyMenu', 'Orre: Ready menu on Y', RetrodexCopper::READY],
+		['UI_Party', 'Orre: Boxes with Y', RetrodexCopper::PARTY],
+		['UI_RegionMap', 'Orre: fly with X', RetrodexCopper::REGION_MAP],
+	]
+
+	# Pika Fly's last page named keys of a PC. Then the defects of the game: Me
+	# First ended the battle with an error (the move has function_code, not
+	# function, since Essentials 21), the box of the slot hid the line of the
+	# Pokedex, and a type asked for no other type looked for a constant that is
+	# gone.
+	PLUGINS = [
+		['Orre: phone buttons in Pika Fly', [
+			['["ENTER - Play Again"', '[RetrodexControls.keys_or("A - Play Again", "ENTER - Play Again")'],
+			['["ESC - Quit"', '[RetrodexControls.keys_or("B - Quit", "ESC - Quit")'],
+		]],
+		['Orre: Me First', [['@moveBlacklist.include?(oppMove.function)', '@moveBlacklist.include?(oppMove.function_code)']]],
+		['Orre: Pokedex in the save window', RetrodexCopper::PLUGINS[1][1]],
+		['Orre: no other type', [['Effectiveness::NORMAL_EFFECTIVE_ONE if', 'Effectiveness::NORMAL_EFFECTIVE if']]],
+	]
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Orre\z/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		RetrodexCopper.add_buttons(Input)
+		PATCHES.each { |name, what, changes| RetrodexSource.patch_script(name, what, changes) }
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		if RetrodexSource.patch_script('UI_Controls', 'Orre: phone controls page', replace: RetrodexCopper::CONTROLS)
+			RetrodexControls.replace_picture(RetrodexCopper::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		end
+		RetrodexCopper::PICTURES.each do |name, draw|
+			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
+			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+		end
+		RetrodexSource.log('Orre: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Orre controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-orre
+
 # >>> retrodex-oneshot (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # OneShot: The Pancake Episode (free, by Future Cat). Its engine is a fork of mkxp
 # with modules that ours does not have: here is what the game's scripts use of
@@ -15590,6 +15645,13 @@ module RetrodexKeyTexts
 		'RetrodexVoid' => [
 			[/hitting the enter button/, 'pressing A'],
 		],
+		'RetrodexOrre' => [
+			[/Press Enter(?= to continue)/, 'Press A'],
+			[/(?<=[Pp]ress )Back(?= whenever|\.| to stop)/, 'B'],
+			[/Back(?= to stop|: confirm)/, 'B'],
+			[/the USE button/, 'A'],
+			[/Hold Back(?= while moving)/, 'Hold B'],
+		],
 		# The mining game and the tile puzzles.
 		'RetrodexSevii' => [
 			[/Press Z(?= to toggle between)/, 'Press X'],
@@ -16336,7 +16398,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexOneShot, RetrodexRejuv]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexOrre, RetrodexOneShot, RetrodexRejuv]
 	end
 
 	def self.rows
@@ -17439,6 +17501,7 @@ RetrodexCopper.run
 RetrodexVoid.run
 RetrodexSevii.run
 RetrodexPerseida.run
+RetrodexOrre.run
 RetrodexOneShot.run
 # After the games' own changes, which look for the original code.
 RetrodexEssentialsFixes.run

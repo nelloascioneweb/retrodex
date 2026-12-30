@@ -16,6 +16,7 @@ const GAMES = {
   gadir: { own: ['gadir.rb'] },
   perseida: { bmap: 48 },
   copper: { own: ['copper.rb'] },
+  orre: { bmap: 77 },
   sevii: { own: ['sevii.rb'] },
   rejuvenation: { own: ['rejuvenation.rb'] },
   oneshot: { parts: [['maps', 15], ['play', 25], ['gsave', 10], ['gsave2', 10]] },
