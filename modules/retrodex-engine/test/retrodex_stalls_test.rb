@@ -49,6 +49,19 @@ class RetrodexStallsTest < Minitest::Test
     assert_empty System::LOG
   end
 
+  # Before an online request (retrodex-offline).
+  def test_its_thread_ends_and_starts_again
+    ours = RetrodexStalls.instance_variable_get(:@watcher)
+    assert_predicate ours, :alive?
+    RetrodexStalls.rest
+    refute_predicate ours, :alive?
+    RetrodexStalls.rest
+    Graphics.update
+    heavy_picture(0.7)
+    Graphics.update
+    assert_match(/heavy_picture/, System::LOG[0].to_s)
+  end
+
   def test_not_without_end
     RetrodexStalls.instance_eval { @lines = 11 }
     2.times { heavy_picture(0.4); Graphics.update }
