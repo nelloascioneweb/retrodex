@@ -14101,6 +14101,7 @@ module RetrodexInfiniteFusion
 
 	def self.answers?(url)
 		return false if @silent && clock - @silent < SILENCE
+		return false if @try&.alive? # still looking the name up: no request with another thread at work
 		secure, host, port = url.to_s.match(%r{\Ahttp(s?)://([^/:]+)(?::(\d+))?}i)&.captures
 		return true if host.nil? || (@hosts[host] && clock - @hosts[host] < SILENCE)
 		begin
@@ -14109,13 +14110,13 @@ module RetrodexInfiniteFusion
 			return true
 		end
 		start = clock
-		try = Thread.new do
+		@try = Thread.new do
 			Socket.tcp(host, (port || (secure.empty? ? 80 : 443)).to_i, connect_timeout: PATIENCE) { true }
 		rescue StandardError
 			false
 		end
-		found = try.join(PATIENCE + 1) && try.value
-		try.kill
+		found = @try.join(PATIENCE + 1) && @try.value
+		@try.kill
 		found ? @hosts[host] = clock : (silent! if clock - start >= PATIENCE - 1)
 		found ? true : false
 	end
