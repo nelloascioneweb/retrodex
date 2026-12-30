@@ -13453,6 +13453,20 @@ module RetrodexSevii
 		['Title Screen', [['closeSplashDelete(scene,args)', 'closeTitleDelete']]],
 	]
 
+	# The sparkles of a shiny wild Pokemon: with the game's Battle Effects off it
+	# showed none (a player lost a shiny he took for an ordinary one), and at 2x or
+	# 3x they lasted half a second. Now always, and at the normal speed.
+	SHINY_INTRO = [
+		['if shinyBattler?(@battle.battlers[1]) && @battle.battlescene', 'if shinyBattler?(@battle.battlers[1])'],
+		['if shinyBattler?(@battle.battlers[3]) && @battle.battlescene', 'if shinyBattler?(@battle.battlers[3])'],
+	]
+	SHINY_SLOW = [["  def pbCommonAnimationShiny(userindex,targetindex,hitnum=0)\n",
+	               "  def pbCommonAnimationShiny(*args)\n    RetrodexSevii.shiny = true\n    pbCommonAnimationShiny_retrodex(*args)\n  ensure\n    RetrodexSevii.shiny = false\n  end\n" \
+	               "  def pbCommonAnimationShiny_retrodex(userindex,targetindex,hitnum=0)\n"]]
+	class << self
+		attr_accessor :shiny
+	end
+
 	# Music that maps 39, 338 and 513 call with a name its file does not have:
 	# they had none.
 	MUSIC = {
@@ -13560,6 +13574,8 @@ module RetrodexSevii
 		patch.call('Cable Club #3', 'Sevii Islands: no online server', ONLINE)
 		patch.call('PMinigame_TilePuzzles', 'Sevii Islands: tile puzzle keys', TILES)
 		patch.call('HGSS Credits Scene', 'Sevii Islands: credits', CREDITS)
+		patch.call('EBS #1 Scene', 'Sevii Islands: shiny sparkles with Battle Effects off', SHINY_INTRO)
+		patch.call('EBS #2 Animations', 'Sevii Islands: shiny sparkles at the normal speed', SHINY_SLOW)
 		BUGS.each { |name, changes| patch.call(name, "Sevii Islands: errors of #{name}", changes) }
 		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| fix_map(map) }
 		RetrodexControls.replace_picture(RetrodexPokeZ::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
@@ -15932,7 +15948,7 @@ module RetrodexSpeed
 	WAITS = {
 		'RetrodexOpalo' => -> { $game_switches && $game_switches[226] },
 		'RetrodexUT' => -> { $game_switches && $game_switches[996] },
-		'RetrodexSevii' => -> { $game_switches && $game_switches[117] },
+		'RetrodexSevii' => -> { ($game_switches && $game_switches[117]) || RetrodexSevii.shiny },
 		'RetrodexInsurgence' => -> { $game_switches && $game_switches[393] },
 		'RetrodexReunion' => -> { $CanToggle == false },
 		'RetrodexAfricanvs' => -> { RetrodexAfricanvs.wrestling? },
