@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   addGameEndedListener,
@@ -27,6 +27,7 @@ import {
   extractArchive,
   importSaves,
   isEngineAvailable,
+  handheldNeedsNewApp,
   launchGame,
   listArchives,
   inspectZip,
@@ -108,6 +109,14 @@ import { askAfterGame, reportSent } from '@/lib/notifications';
 import { markInGame } from '@/lib/online-players';
 import { measuresSpeed } from '@/lib/speed-report';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
+
+/** When a game last started: a second tap on "Play" can come before it is on the screen. */
+let launched = 0;
+const markLaunched = () => { launched = Date.now(); };
+const justLaunched = () => Date.now() - launched < 3000;
+
+// Seen on iOS 18 and 26. Before 18 it was never tried: there the game is started anyway.
+const refusesHandheld = () => handheldNeedsNewApp() && parseInt(String(Platform.Version), 10) >= 18;
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
@@ -240,25 +249,44 @@ export default function LibraryScreen() {
     return !!archive;
   };
 
+  const sayNewApp = () => Alert.alert(t('library.newAppTitle'), t('library.newAppText'));
+
   const start = (game: InstalledGame): boolean => {
+    if (isHandheld(game) && refusesHandheld()) {
+      sayNewApp();
+      return false;
+    }
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
     prepareSpareSound(game);
     try {
       launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed() });
+      markLaunched();
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
       session.current = startSession(game.path);
       markStarted(game.path, session.current.start).then(setHistory);
       return true;
     } catch (e) {
-      Alert.alert(t('library.launchError', { message: (e as Error).message }));
+      const { code, message } = e as Error & { code?: string };
+      if (code === 'ERR_GAME_RUNNING' || /already running/.test(message)) {
+        // A second tap while the game opens: it is on its way.
+        if (justLaunched()) return false;
+        Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
+      } else if (isHandheld(game) && handheldNeedsNewApp()) {
+        sayNewApp();
+      } else {
+        // iPhone: the reason alone, without the name of the function.
+        Alert.alert(t('library.launchError', { message: message.replace(/^[^]*Caused by: /, '') }));
+      }
+      saveErrorReport({ kind: 'launch', message, game_path: game.path });
+      void flushErrorReports();
       return false;
     }
   };
 
   // With an account the most recent save comes here first.
   const playNow = (game: InstalledGame) => {
-    if (cloudAvailable) void playWithCloud(game, () => start(game));
+    if (cloudAvailable && !(isHandheld(game) && refusesHandheld())) void playWithCloud(game, () => start(game));
     else start(game);
   };
 

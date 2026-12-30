@@ -53,16 +53,6 @@ static BOOL sUpright = NO;
   // What the game before said of its picture.
   unsetenv("RETRODEX_SIZE");
 
-  // The React Native window, shown again when the game ends.
-  UIWindow *appWindow = nil;
-  for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-    if (![scene isKindOfClass:UIWindowScene.class])
-      continue;
-    for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-      if (w.isKeyWindow) { appWindow = w; break; }
-    }
-  }
-
   // Leave the current React Native call first: SDL_main only returns when
   // the game ends, and pumps the main run loop meanwhile (UI, timers and
   // React Native keep working).
@@ -70,6 +60,16 @@ static BOOL sUpright = NO;
   // time, so a game started from it would hold back everything iOS sends
   // there until it ends (the keyboard never opened to type a name).
   CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+    // The React Native window, shown again when the game ends. Asked here, on
+    // the main thread: this method is called from the JavaScript one.
+    UIWindow *appWindow = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+      if (![scene isKindOfClass:UIWindowScene.class])
+        continue;
+      for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+        if (w.isKeyWindow) { appWindow = w; break; }
+      }
+    }
     SDL_SetMainReady();
     static char arg0[] = "retrodex";
     char *argv[] = { arg0, NULL };
