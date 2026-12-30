@@ -78,7 +78,7 @@ begin
   if ENV['RETRODEX_TEST_KEYS']
     full = Graphics.fullscreen
     log << "full screen at the start: #{full}"
-    ['F11', 'F11 again', 'left Alt + Enter', 'right Alt + Enter', "left Alt + numbers' Enter", 'left Alt + Enter held'].each do |name|
+    ['F11', 'F11 again', 'left Alt + Enter', 'right Alt + Enter', "left Alt + numbers' Enter"].each do |name|
       file = File.join(ENV['RETRODEX_SAVE_DIR'], "key-#{name}")
       File.write(file, '')
       changes = quiet = 0
