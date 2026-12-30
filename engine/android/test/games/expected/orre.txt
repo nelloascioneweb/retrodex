@@ -1,0 +1,62 @@
+= fix: 436:Diploma: pbShowDiplomaName, pbHideDiplomaName run on main, not nil
+= fix: Orre: no PC options: changed
+= fix: Orre: names with the letters on screen: changed
+= fix: Orre: Ready menu on Y: changed
+= fix: Orre: Boxes with Y: changed
+= fix: Orre: fly with X: changed
+= fix: Orre: shiny Pokemon before the save is loaded: changed
+= fix: Orre: phone controls page: replaced
+= fix: Orre: phone buttons ready
+= fix: StartGame: a saved language the game does not have is left out
+= fix: Sprite_Character: characters in tall grass drawn once
+= fix: TilemapRenderer: empty tiles past the edge of the map left alone
+= fix: AutotileExpander: animated tiles drawn a strip at a time
+= fix: Messages: A confirms and B cancels typed text
+= fix: Move_UsageCalculations: damage with a defense of 0
+= fix: AIMove: damage with a defense of 0
+= fix: Overworld_Overlays: dark of the caves ready to be painted only when it changes
+= fix: UI_Load: a saved language the game does not have is left out
+= fix: UI_TextEntry: A confirms and B cancels typed text
+= fix: Orre: Me First (Deluxe Battle Kit): changed
+= fix: Orre: no other type (Deluxe Battle Kit): changed
+= fix: Orre: phone buttons in Pika Fly (Pika Fly): changed
+= fix: Orre: Pokedex in the save window (Auto Multi Save): changed
+= fix: Deluxe Battle Kit/[000] Essentials Patches/[002] Damage Calc Refactor.rb: damage with a defense of 0
+= fix: Auto Multi Save/Auto Multi Save.rb: a saved language the game does not have is left out
+= step: start: the page of the controls opens and closes
+= fix: online request without an answer
+= step: start: from the title to the first map
+= step: maps: 40 of 40 seen
+= step: maps: few or no pictures all black
+= step: save: done
+= text: then press the C key\.: finds nothing
+= text: Press Enter(?= to continue): used
+= text: (?<=[Pp]ress )Back(?= whenever|\.| to stop): used
+= text: Back(?= to stop|: confirm): used
+= text: the USE button: used
+= text: Hold Back(?= while moving): used
+= step: texts: 0 in the maps still name a key of a PC
+= step: texts: 6 in the files still name a key of a PC
+= step: texts: 0 in the scripts still name a key of a PC
+= fix: old Essentials names for events: numbadges, PBItems, PBSpecies, PBMoves, PBNatures, PBAbilities, PBTypes, PokeBattle_Pokemon, shop lists, $Trainer, $PokemonBag
+= step: reopen: the save goes on from where it was
+= step: play wild_RATTATA: done
+= step: play wild_GYARADOS: done
+~ step: play trainer_0: not finished in its time
+~ step: play trainer_1: not finished in its time
+= step: play menu_0: done
+= step: play menu_1: done
+= step: play menu_2: done
+= step: play menu_3: done
+= step: play menu_4: done
+= step: play menu_5: done
+= step: play menu_6: done
+= step: play menu_7: done
+= step: play menu_8: done
+~ step: play mart: not finished in its time
+= step: play map: done
+= step: play pc: done
+~ step: play name: not finished in its time
+= step: play egg: done
+= step: play evo: done
+= step: play: few or no pictures all black
