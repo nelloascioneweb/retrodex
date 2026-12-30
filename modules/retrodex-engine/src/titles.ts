@@ -93,11 +93,13 @@ export function romName(rom: RomFacts): string {
 
 /** RPG Maker's own title for a game whose author never gave it one. */
 const NO_TITLE = /^untitled$/i;
+/** Titles written as one word, only right as the name of a folder. */
+const BY_TITLE: Record<string, string> = { infinitefusion: 'Infinite Fusion' };
 /** "v1-26-12-10-00": a version made of a date. */
 const DATED = /(^|[\s_-])v?\d+(?:-\d+){2,}(?![a-z0-9])/gi;
 
 /** The name of an RPG Maker game: its title, or its folder's name when it has none. */
 export function rpgName(title: string, folder: string): string {
-  if (!NO_TITLE.test(title.trim())) return title;
+  if (!NO_TITLE.test(title.trim())) return BY_TITLE[title.trim()] ?? title;
   return nameOfFile(folder.replace(DATED, '$1')) ?? title;
 }
