@@ -5964,8 +5964,68 @@ module RetrodexRejuv
 		'Overview:' => 'Riepilogo:', 'Task:' => 'Compito:', 'Location:' => 'Luogo:', 'Stage %d/%d' => 'Fase %d/%d',
 		'Quest received from:' => 'Affidata da:', 'Quest expiration point:' => 'Scadenza:', 'Never!' => 'Mai!', 'Reward: ' => 'Ricompensa: ',
 		'Quest discovered in:' => 'Scoperta a:', 'Quest discovered on:' => 'Scoperta sul:',
+		'New quest discovered!' => 'Nuova missione scoperta!', 'New task added!' => 'Nuovo compito aggiunto!',
+		'Quest completed!' => 'Missione completata!', 'Quest failed!' => 'Missione fallita!',
+		'Check your quest log for more details!' => 'Leggi i dettagli nel registro missioni!',
+		'Your quest log has been updated!' => "Il registro missioni \u00e8 aggiornato!",
+		'and ' => 'e ', 'or ' => 'o ', '-type' => '', 'Used' => 'Usata', 'Charge: %d/%d' => 'Carica: %d/%d', 'Reroll forecast?' => 'Vuoi un nuovo meteo?',
 	}
 	say = ->(word) { "\#{RetrodexRejuv.say('#{word}')}" }
+	# The four notices of a quest have the code of a colour in their text: never
+	# the sentence that the patch translates.
+	QUEST_NOTICES = [['New quest discovered!', 'Check your quest log for more details!'], ['Quest failed!', 'Your quest log has been updated!'],
+		['Quest completed!', 'Your quest log has been updated!'], ['New task added!', 'Your quest log has been updated!']].map { |a, z| [">#{a}</c2>\\n#{z}</ac>", ">#{say[a]}</c2>\\n#{say[z]}</ac>"] }
+	# The RiftDex keeps its texts from before the language is loaded.
+	RIFT = [
+		['riftNotes.push($game_switches[rift] ? RIFTDATA[rift][:name]', 'riftNotes.push($game_switches[rift] ? RetrodexRejuv.rift(RIFTDATA[rift])[:name]'],
+		['@riftData = RIFTDATA[@rift].clone', '@riftData = RetrodexRejuv.rift(RIFTDATA[@rift])'],
+		["      pbSetSmallFont(bitmap)\n      lineheight = 24\n", "      pbSetSmallFont(bitmap)\n      lineheight = RetrodexRejuv.rift_line(bitmap, abilities)\n"],
+		['drawFormattedTextEx(bitmap, 230, 72, 250, @curtext,', 'RetrodexRejuv.fit_text(288, bitmap, 230, 72, 250, @curtext,'],
+		['drawFormattedTextEx(bitmap, 18, 50, 480, @curtext,', 'RetrodexRejuv.fit_text(312, bitmap, 18, 50, 480, @curtext,'],
+		['data = RIFTDATA.find { |key, value| key == sym }[1]', 'data = RetrodexRejuv.rift(RIFTDATA.find { |key, value| key == sym }[1])'],
+	] + [[', RIFTDATA[@rift][:name]))', ', RetrodexRejuv.rift(RIFTDATA[@rift])[:name]))']] * 4
+	STATUS_NAMES = [['ret += BlessingTables::Statuses[v]', 'ret += RetrodexRejuv.speak(BlessingTables::Statuses[v])'],
+		['value = BlessingTables::Statuses[value]', 'value = RetrodexRejuv.speak(BlessingTables::Statuses[value])']]
+	# The words between two names. The Italian sentence already says "di tipo".
+	JOINED = [*[['ret += "and " if', "ret += RetrodexRejuv.say('and ') if"]] * 2, ['ret += "or " if', "ret += RetrodexRejuv.say('or ') if"],
+		['ret += "-type" if', "ret += RetrodexRejuv.say('-type') if"], ['getTypeName(value) + "-type"', "getTypeName(value) + RetrodexRejuv.say('-type')"]]
+	CHARGE = [['accstring = sprintf("Used")', "accstring = RetrodexRejuv.say('Used')"], ['accstring = sprintf("Charge: %d/%d",', "accstring = sprintf(RetrodexRejuv.say('Charge: %d/%d'),"]]
+	FORECAST = [['Kernel.pbMessage("Reroll forecast?"', "Kernel.pbMessage(RetrodexRejuv.say('Reroll forecast?')"]]
+	# Boxes made for the length of the English words (see fit_lines).
+	DRAW_TEXT = <<~'RUBY'
+		# Retrodex: a longer text stays inside its box.
+		alias retrodex_draw_text_ex drawTextEx
+		def drawTextEx(bitmap, x, y, width, numlines, text, baseColor, shadowColor, lineheight = 32)
+			fit = numlines > 1 && !y.is_a?(Proc) && RetrodexRejuv.fit_lines(bitmap, width, numlines, text, lineheight)
+			return retrodex_draw_text_ex(bitmap, x, y, width, numlines, text, baseColor, shadowColor, lineheight) unless fit
+			font = [bitmap.font.name, bitmap.font.size]
+			bitmap.font.name, bitmap.font.size = fit[0]
+			lines = retrodex_draw_text_ex(bitmap, x, y - fit[2], width, 99, text, baseColor, shadowColor, fit[1])
+			bitmap.font.name, bitmap.font.size = font
+			lines
+		end
+	RUBY
+	ABILITY_PAGE = [['drawFormattedTextEx(overlay, 232, 78, 272, memo)', 'RetrodexRejuv.fit_ability(overlay, 232, 78, 272, memo)']]
+	BAG_TEXT = <<~'RUBY'
+		class PokemonBag_Scene
+			alias retrodex_item_description drawBagItemDescription
+			def drawBagItemDescription(sprite, item)
+				RetrodexRejuv.fit_window(sprite) { retrodex_item_description(sprite, item) }
+			end
+		end
+	RUBY
+	MART_TEXT = BAG_TEXT.sub('PokemonBag_Scene', 'PokemonMartScene').gsub('drawBagItem', 'drawMartItem')
+	DEX_PAGE = <<~'RUBY'
+		class AdvancedPokedexScene
+			alias retrodex_page_info pageInfo
+			def pageInfo(page, interrupt = true)
+				return retrodex_page_info(page, interrupt) unless RetrodexRejuv.italian? && page.between?(2, 3)
+				pbSetSystemFont(@sprites["overlay"].bitmap)
+				rows = RetrodexRejuv.dex_rows(@sprites["overlay"].bitmap, @infoArray[page * 2 - 2], @infoArray[page * 2 - 1], EXTRA_X, Graphics.width - (BASE_X * 1.5).round)
+				drawPage(rows.map { |text, x, line, joined| [text, BASE_X + x, BASE_Y + EXTRA_Y * line, joined] }, [], interrupt)
+			end
+		end
+	RUBY
 	# What bosses and trainers say in battle was shown without looking for a
 	# translation: now it is, in the three places that all of it goes through.
 	SPEAK = %w[pbDisplay(msg,\ color:\ nil) pbDisplayPaused(msg,\ color:\ nil) pbDisplayAutoPaused(msg)].map { |d| ["  def #{d}\n", "  def #{d}\n    msg = RetrodexRejuv.speak(msg)\n"] }
@@ -6020,6 +6080,9 @@ module RetrodexRejuv
 		['>New Activity:</c2>', ">#{say['New Activity:']}</c2>"], ['>Overview:</c2>', ">#{say['Overview:']}</c2>"],
 		["    questName = $quest_data.getName(quest.id)\n", "    questName = $quest_data.getName(quest.id)\n    RetrodexRejuv.fit_title(@sprites[\"overlay2\"].bitmap, questName, 424)\n"],
 		['if questStageLocation == "nil" ||', 'if questStageLocation.nil? || questStageLocation == "nil" ||'],
+		['drawFormattedTextEx(@sprites["overlay3"].bitmap, 38, 44, 436, questDesc,', 'RetrodexRejuv.fit_text(256, @sprites["overlay3"].bitmap, 38, 44, 436, questDesc,'],
+		['drawFormattedTextEx(@sprites["overlay3"].bitmap, 36, 312, 436,', 'RetrodexRejuv.quest_task(@sprites["overlay3"].bitmap, 36, 312, 436,'],
+		['drawFormattedTextEx(@sprites["overlay3"].bitmap, 38, 341, 436,', 'RetrodexRejuv.quest_place(@sprites["overlay3"].bitmap, 38, 341, 436,'],
 		['>Task:</c2>', ">#{say['Task:']}</c2>"], ['>Location:</c2>', ">#{say['Location:']}</c2>"],
 		['if questGiver == "nil" ||', 'if questGiver.nil? || questGiver == "nil" ||'],
 		['if questReward == "nil" ||', 'if questReward.nil? || questReward == "nil" ||'],
@@ -6209,6 +6272,136 @@ module RetrodexRejuv
 		@title_size ||= bitmap.font.size
 		size = bitmap.font.size = @title_size
 		bitmap.font.size = (size -= 1) while size > 16 && bitmap.text_size(name).width > width
+	end
+
+	# How a text longer than its box was made for stays inside it: lines closer to
+	# each other, then the narrow letters of the game, then its small ones (where
+	# the box has a stripe for each line, the letters come first). Each kind: name, size, height it takes. The block tells how many lines it makes.
+	# [kind, from line to line, how much up]
+	def self.kinds(font)
+		small = pbSmallFontName
+		[[font.name, font.size, font.name == small ? 19 : 25], [pbNarrowFontName, 31, 23], [small, 25, 19], [small, 23, 17]].drop_while { |k| font.name == small && k[0] != small }.uniq
+	end
+
+	def self.squeeze(font, height, line, striped = false)
+		all = kinds(font)
+		whole = all.first(striped ? 4 : 2).find { |kind| yield(kind) * line <= height }
+		return if whole == all[0]
+		return [whole, line, 0] if whole
+		all.each do |kind|
+			n = yield(kind)
+			top = (height - kind[2] * n).clamp(0, 4) # off the edge above, when there is room
+			step = n > 1 ? [(height - top - kind[2]) / (n - 1), line].min : line
+			return [kind, step, step == line ? 0 : (32 - kind[2]) / 2 - top] if step >= kind[2] || kind == all[-1]
+		end
+	end
+
+	def self.with(kind, text)
+		"<fn=#{kind[0]}><fs=#{kind[1]}>#{text}</fs></fn>"
+	end
+
+	# The same for drawTextEx, which left out the lines after the last one.
+	def self.fit_lines(bitmap, width, count, text, line)
+		return unless italian? && text.is_a?(String) && bitmap && !bitmap.disposed?
+		font = bitmap.font.clone
+		squeeze(font, count * line, line, true) do |kind|
+			bitmap.font.name, bitmap.font.size = kind
+			(getLineBrokenChunks(bitmap, text, width, nil, true, line).map { |c| c[2] }.max || 0) / line + 1
+		end
+	ensure
+		bitmap.font.name, bitmap.font.size = font.name, font.size if font
+	end
+
+	def self.formatted_lines(bitmap, width, text, kind)
+		rows = getFormattedText(bitmap, 0, 0, width, -1, with(kind, text), 32).reject { |c| c[0] == "\n" }.map { |c| c[2] }
+		rows.empty? ? 0 : (rows.max - rows.min) / 32 + 1 # the empty ones too
+	end
+
+	# Three rows on their own stripes, then the description in what is left.
+	def self.fit_ability(bitmap, x, y, width, text)
+		head = text[/\A(?:[^\n]*\n){3}/]
+		return drawFormattedTextEx(bitmap, x, y, width, text) unless italian? && head && formatted_lines(bitmap, width, text, kinds(bitmap.font)[0]) > 9
+		drawFormattedTextEx(bitmap, x, y, width, head)
+		fit_text(192, bitmap, x, y + 96, width, text[head.length..])
+	end
+
+	# drawFormattedTextEx in a box this high.
+	def self.fit_text(height, bitmap, x, y, width, text, base = nil, shadow = nil, line = 32)
+		kind, step, up = squeeze(bitmap.font, height, line) { |k| formatted_lines(bitmap, width, text, k) } if italian?
+		return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow, line) unless kind
+		drawFormattedTextEx(bitmap, x, y - up, width, with(kind, text), base, shadow, step)
+	end
+
+	# What to do and where share their box, of two lines.
+	def self.quest_task(bitmap, x, y, width, text, base, shadow)
+		return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow) unless italian?
+		@task = text
+	end
+
+	def self.quest_place(bitmap, x, y, width, text, base, shadow)
+		task, @task = @task, nil
+		return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow) unless task
+		kind, step, up = squeeze(bitmap.font, 66, 32) { |k| [task, text].sum { |t| formatted_lines(bitmap, width, t, k) } }
+		unless kind
+			drawFormattedTextEx(bitmap, x - 2, 312, width, task, base, shadow)
+			return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow)
+		end
+		top = 311 - up
+		drawFormattedTextEx(bitmap, x, top, width, with(kind, task), base, shadow, step)
+		drawFormattedTextEx(bitmap, x, top + step * formatted_lines(bitmap, width, task, kind), width, with(kind, text), base, shadow, step)
+	end
+
+	# The description of an item: its window has room for three lines.
+	def self.fit_window(window)
+		pbSetSystemFont(window.contents) if italian?
+		yield
+		return unless italian? && window.lines > 3
+		kind, step, up = squeeze(window.contents.font.clone, 88, 28) do |k|
+			window.contents.font.name, window.contents.font.size = k
+			window.refresh
+			window.lines
+		end
+		window.contents.font.name, window.contents.font.size = kind
+		window.lineHeight = step
+		window.y = 276 - up
+	end
+
+	# Two columns of data: the right one makes room for the left one, and a row
+	# still too long has narrower letters. Data: a text, or { where => text }.
+	def self.dex_rows(bitmap, left, right, column, width)
+		wide = ->(t, k) { getFormattedText(bitmap, 0, 0, 4000, -1, with(k, t), 32).map { |c| c[1] + c[3] }.max || 0 }
+		all = kinds(bitmap.font)
+		head = left.grep(Hash).filter_map { |h| h[0] }[0]
+		place = lambda do |line, k|
+			x = 0
+			row = left[line].is_a?(Hash) ? left[line].map { |at, t| [t, at == 0 ? 0 : wide[head.to_s, k], at != 0] } : [[left[line].to_s, 0, false]]
+			row.each { |t, at, _| x = [x, at + wide[t, k]].max unless t.empty? }
+			from = [column, x + 14].max
+			other = right[line].to_s
+			x = from + wide[other, k] unless other.empty?
+			row << [other, from, false] unless other.empty?
+			[row, x]
+		end
+		sizes = 6.times.map { |line| all.find { |k| place[line, k][1] <= width } || all[-1] }
+		items = 6.times.select { |line| left[line].is_a?(Hash) }
+		# Two items have a name too long for any letters: no spaces around the picture.
+		items.each { |line| left = left.dup.tap { |l| l[line] = l[line].transform_values { |t| t.gsub(/ *(<icon=[^>]*>) */, '\1') } } if place[line, sizes[line]][1] > width }
+		items.each { |line| sizes[line] = sizes.values_at(*items).max_by { |k| all.index(k) } }
+		6.times.flat_map { |line| place[line, sizes[line]][0].map { |t, x, j| [sizes[line] == all[0] || t.empty? ? t : with(sizes[line], t), x, line, j] } }
+	end
+
+	# An entry of the RiftDex with its texts in the language of the game.
+	def self.rift(data)
+		data && data.to_h { |k, v| [k, %i[name desc notes].include?(k) ? speak(v) : v] }
+	end
+
+	# The descriptions of two abilities in the space of the page.
+	def self.rift_line(bitmap, abilities)
+		return 24 unless italian?
+		texts = abilities.uniq.map { |a| getAbilityDesc(a) }
+		size, line = [[25, 24], [25, 21], [25, 19], [23, 17]].find { |s, l| 100 + texts.sum { |t| 32 + formatted_lines(bitmap, 250, t, [bitmap.font.name, s]) * l } <= 366 } || [23, 17]
+		bitmap.font.size = size if line < 24
+		line
 	end
 
 	def self.speak(text)
@@ -6426,7 +6619,14 @@ module RetrodexRejuv
 			'Updater.rb' => [['no update of its own', UPDATER]],
 			'PBIntl.rb' => [['no translation of a missing text', TEXT_KEY]],
 			'UI.rb' => [['quests', QUESTS]],
-			'Summary.rb' => [['words about a Pokemon', ORIGIN]],
+			'Quest.rb' => [['notices of a quest', QUEST_NOTICES]],
+			'RiftDex.rb' => [['texts of the RiftDex', RIFT]],
+			'CustomDataObjects.rb' => [['names of the statuses in a blessing', STATUS_NAMES], ['words of a blessing', JOINED]],
+			'TimeWeather.rb' => [['a new forecast', FORECAST]],
+			'DrawText.rb' => [['texts longer than their box', [], DRAW_TEXT]],
+			'Mart.rb' => [['descriptions of the items (shop)', [], MART_TEXT]],
+			'PokedexAdvanced.rb' => [['rows of the Pokedex data', [], DEX_PAGE]],
+			'Summary.rb' => [['words about a Pokemon', ORIGIN], ['page of the ability', ABILITY_PAGE]],
 			'PurifyChamber.rb' => [['words', PURIFY]],
 			'MoveTutor.rb' => [['a move to pay for', TUTOR]],
 			'DataObjects.rb' => [['name of a currency', CURRENCY]],
@@ -6435,11 +6635,11 @@ module RetrodexRejuv
 			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
 			'Walk_Run.rb' => [['hold B to run', RUN]],
 			'Overrides.rb' => [['hold B to run (speed)', RUN]],
-			'Battle_Scene.rb' => [['article joined to the word before', MESSAGE], ['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
+			'Battle_Scene.rb' => [['article joined to the word before', MESSAGE], ['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG], ['charge of a special move', CHARGE]],
 			'Battle_Inspect.rb' => [['Field Notes on SELECT, log with Y held (inspect)', INSPECT]],
 			'BlessingsOverlay.rb' => [['blessings on X/START in battle', BLESSINGS]],
 			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
-			'Bag.rb' => [['Y moves, SELECT sorts', BAG]],
+			'Bag.rb' => [['Y moves, SELECT sorts', BAG], ['descriptions of the items', [], BAG_TEXT]],
 			'Party.rb' => [['Y summary', PARTY]],
 			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
 			'Battler.rb' => [['name of an ice', ICE]],
@@ -6783,7 +6983,7 @@ module RetrodexRejuvBars
 	TINY = { 'A' => '3755755', 'B' => '3656556', 'C' => '3744447', 'D' => '3655556', 'E' => '3744647', 'F' => '3744644', 'G' => '3744557', 'H' => '3555755',
 		'I' => '1111111', 'L' => '3444447', 'M' => '3577555', 'N' => '3755555', 'O' => '3755557', 'P' => '3755744', 'Q' => '3755571', 'R' => '3755665', 'S' => '3744316',
 		'T' => '3722222', 'U' => '3555557', 'V' => '3555552', 'X' => '3552255', 'Y' => '3555222', 'Z' => '3711247', ':' => '1010010', '.' => '1000001', '-' => '3000700',
-		'/' => '3112244', ' ' => '1000000' }.freeze
+		'/' => '3112244', ' ' => '1000000', '+' => '3022720', "'" => '1111000' }.freeze
 	WHITE = Color.new(248, 248, 248)
 	DARK = Color.new(61, 23, 25)
 	EXIT = ['#####.#...#.#.#####', '#......#.#..#...#..'].freeze
@@ -7010,7 +7210,61 @@ module RetrodexRejuvBars
 	SIGNS = {
 		'storage/boxpartytab' => '1eew7tq', 'storage/boxsides' => 'bicftz', 'summary/summaryability' => 'kqjxqz', 'roulette/creditbox' => '1wykh70',
 		'slot machine/bg' => '1bno2hn', 'slot machine/insert' => 'qorfot', 'slot machine/win' => '1ksflgw', 'slot machine/lose' => '50m08d',
+		'riftdex/angelofdeath' => 'toil39', 'riftdex/chitwo' => '1jopso9', 'riftdex/dufaux' => 'lz4i96', 'riftdex/earthshatterer' => 'iy5ue', 'riftdex/kingsofapples' => '3j9u00',
+		'riftdex/queennihilego' => '1bslpx7', 'riftdex/riftaelita' => '113q7qd', 'riftdex/riftcarnivine' => '1ufd9ds', 'riftdex/riftchandelure' => '1pce18i', 'riftdex/riftferrothorn' => '1yzw37e',
+		'riftdex/riftgalvantula' => '1ihatkk', 'riftdex/riftgarbodor' => '1p5e24u', 'riftdex/riftgyarados' => 'wq1d4y', 'riftdex/rifthippowdon' => '1s99f2', 'riftdex/riftvolcanion' => 'p0kl66',
+		'riftdex/rift' => '1rumjsc', 'riftdex/twindancers' => '1tat5f5', 'riftdex/nodata' => '405jlh', 'riftdex/angelofdeathnotes' => 'g16unk',
 	}.freeze
+
+	# The cards of the RiftDex: ability (in one line or two), plates of the types.
+	RIFTS = {
+		'angelofdeath' => ['ESECUZIONE', 'BUIO', 'FOLLETTO'], 'chitwo' => ['ALI DELLA ROVINA', 'GHIACCIO', 'PSICO', 'ACQUA', 'LOTTA'],
+		'dufaux' => ['MUTAMENTO|TEMPORALE', 'ELETTRO', 'FOLLETTO'], 'earthshatterer' => ['GUSCIOSCUDO|+ SILICOFORZA', 'TERRA', 'GHIACCIO', 'ERBA', 'FUOCO'],
+		'kingsofapples' => ['UNA MELA MARCIA', 'VELENO', 'DRAGO'], 'queennihilego' => ['MAGICSCUDO'], 'riftaelita' => ['COLPO SICURO', 'ROCCIA', 'LOTTA'],
+		'riftcarnivine' => ['MENTE LOCALE', 'ERBA', 'DRAGO'], 'riftchandelure' => ['TRACCIA', 'FUOCO'], 'riftferrothorn' => ['FORZABRUTA', 'FUOCO', 'ACCIAIO'],
+		'riftgalvantula' => ['AGITAZIONE', 'VELENO', 'ELETTRO'], 'riftgarbodor' => ['VELENCURA', 'VELENO', 'BUIO'], 'riftgyarados' => ['PREPOTENZA', 'ACQUA', 'SPETTRO'],
+		'rifthippowdon' => ['ACCUMULO', 'TERRA', 'VELENO'], 'riftvolcanion' => ['ASSORBACQUA', 'ACQUA', 'FUOCO'],
+		'twindancers' => ['CORPOSGARGIANTE|+ SCROCCO', 'SPETTRO', 'LOTTA', 'ERBA', 'LOTTA'], 'rift' => [nil],
+	}.freeze
+
+	def self.rift(b, name)
+		return unless RetrodexRejuv.italian?
+		ability, *types = RIFTS[name]
+		orange = Color.new(200, 125, 55)
+		black = b.get_pixel(150, 232)
+		b.fill_rect(152, 226, 40, 12, black)
+		write(b, 'TIPO', 152, 228, orange, :short)
+		b.fill_rect(28, 338, 120, 26, black)
+		one, two = ability.to_s.split('|')
+		write(b, "ABILITA'", 28, 340, orange, :short) unless two
+		if two
+			[one, two].each_with_index { |t, i| write(b, t, 28, 340 + i * 12, Color.new(252, 226, 131), :short) }
+		elsif one
+			write(b, one, wide(one, :short) > 54 ? 28 : 36, 352, Color.new(252, 226, 131), :short)
+		end
+		types.each_with_index do |word, i|
+			plate = Bitmap.new(60, 26)
+			plate.blt(0, 0, b, Rect.new(150, [242, 270, 308, 336][i], 60, 26))
+			type(plate, 'riftdex/', word)
+			b.fill_rect(150, [242, 270, 308, 336][i], 60, 26, black)
+			b.blt(150, [242, 270, 308, 336][i], plate, plate.rect)
+			plate.dispose
+		end
+	end
+
+	def self.no_data(b)
+		return unless RetrodexRejuv.italian?
+		ink = b.get_pixel(56, 120)
+		rub(b, 48, 114, 92, 14, 44)
+		write(b, 'NESSUN DATO', 94, 116, ink, :short, align: 1)
+	end
+
+	def self.corrupted(b)
+		return unless RetrodexRejuv.italian?
+		b.fill_rect(148, 160, 208, 28, Color.new(0, 0, 0))
+		write(b, 'DATI', 200, 166, WHITE, :tall, bold: true, gap: 2, align: 1)
+		write(b, 'CORROTTI', 286, 166, WHITE, :tall, bold: true, gap: 2, align: 1)
+	end
 
 	# The PC boxes and the ability page of a Pokemon.
 	def self.boxes(b)
@@ -7106,16 +7360,18 @@ module RetrodexRejuvBars
 		'summary/summary1' => ->(b) { points(b, 322, 370, ['#####.##.##.#####', '##....#####.##.##'] + ['####...###..#####', '##....#####.##...', '#####.##.##.##...'], 'ESP', [316, 370]) },
 		'pokegear/barfield' => ->(b) { field(b, false) }, 'pokegear/baroverlay' => ->(b) { field(b, true) },
 		'achievements/achievementsbg' => ->(b) { back(b) }, 'trainer card/trainercard' => ->(b) { card(b) },
-	}.freeze
+		'riftdex/nodata' => ->(b) { no_data(b) }, 'riftdex/angelofdeathnotes' => ->(b) { corrupted(b) },
+	}.merge(RIFTS.keys.to_h { |k| ["riftdex/#{k}", ->(b) { rift(b, k) }] }).freeze
 
 	def self.draw(b, name)
+		seen = SIGNS[name] && RetrodexRejuvTitles.code(b)
 		leave(b) if b.width == 512
 		return sort(b) if name.start_with?('bag/')
-		return if SIGNS[name] && SIGNS[name] != RetrodexRejuvTitles.code(b)
+		return if SIGNS[name] != seen
 		OWN[name] ? OWN[name].call(b) : known(b, name)
 	end
 
-	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Titles[/\\]start|Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
+	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Titles[/\\]start|fieldapp|jukeboxbg|navbg|spicescentbg|Pokegear[/\\]TimeWeather[/\\]navbgtw|Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
 
 	def self.run
 		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\', '/')) }
