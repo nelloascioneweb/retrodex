@@ -164,9 +164,13 @@ final class AddGameTests: XCTestCase {
     return element
   }
 
-  /// A file of "On My iPhone", in the system's picker. A name that is the start of another one: exact.
+  /// A file of "On My iPhone", in the system's picker. A name that is the start
+  /// of another one: exact. The picker of an iPad writes "DaDelta.sav", the one
+  /// of an iPhone "DaDelta".
   func pick(_ name: String, exact: Bool = false) throws {
-    let file = app.cells.matching(NSPredicate(format: exact ? "label == %@ OR label BEGINSWITH %@" : "label CONTAINS %@ OR label CONTAINS %@", name, exact ? "\(name)," : name)).firstMatch
+    let named = exact ? NSPredicate(format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@", name, "\(name),", "\(name).")
+      : NSPredicate(format: "label CONTAINS %@", name)
+    let file = app.cells.matching(named).firstMatch
     if !file.waitForExistence(timeout: 15) {
       try picture("picker")
       app.buttons.matching(NSPredicate(format: "label IN {'Sfoglia', 'Browse'}")).allElementsBoundByIndex.last?.tap()
