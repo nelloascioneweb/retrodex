@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1110,6 +1110,75 @@ class RetrodexGamesTest < Minitest::Test
     assert_match RetrodexPokeZ::BALL_PICTURE, "Graphics/Pictures/shortBall"
     refute_match RetrodexPokeZ::BALL_PICTURE, "Graphics/Pictures/shortBallX.png"
     assert RetrodexPokeZ.respond_to?(:draw_ball_key)
+  end
+
+  # Pokemon Perseida Beta 3.05 (Essentials BES-T, Ruby 1.8).
+  def test_perseida_buttons
+    apply = ->(code, name) { RetrodexSource.apply(code, RetrodexPerseida.const_get(name), "test") }
+    keys = "      return [0x74] # F5\n  ITEMKEYSNAMES = [_INTL(\"F5\"),_INTL(\"F4\"),_INTL(\"F3\")]\n"
+    assert_equal "      return [0x74,0x41] # F5, phone SELECT\n  ITEMKEYSNAMES = RetrodexPerseida.item_names\n", apply.(keys, :CONTROLS)
+    assert_equal ["SELECT"], RetrodexPerseida.item_names
+    map = "    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? || $game_system.menu_disabled\n" \
+          "    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1\n" \
+          "    elsif Input.trigger?(Input::X) && $Trainer.party.length>0\n    elsif Input.trigger?(Input::Z) && $Trainer.pokegear\n"
+    out = apply.(map, :SCENE_MAP)
+    assert_includes out, "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning?"
+    assert_includes out, "    if Input.trigger?(Input::B)\n      if !pbMapInterpreterRunning?"
+    assert_equal 2, out.scan("elsif RetrodexControls.keyboard? && Input").length
+    menu = "if Input.trigger?(Input::F)\nif Input.trigger?(Input::M)\nif Input.trigger?(Input::T) && $game_switches[1]\n"
+    assert_equal "if Input.trigger?(Input::F) || Input.trigger?(Input::A)\nif Input.trigger?(Input::M) || Input.trigger?(Input::L)\n" \
+                 "if (Input.trigger?(Input::T) || Input.triggerex?(0x54)) && $game_switches[1]\n", apply.(menu, :MENU)
+    assert_equal "registerCommand<registerCommands.size-1", apply.("registerCommand!=registerCommands.size", :BAG)
+  end
+
+  # Both options are only for a PC with its keyboard; the list stays valid Ruby.
+  def test_perseida_options
+    code = "[\n       EnumOption.new(_INTL(\"Tecla Correr\"),[1,2],\n          proc { 1 },\n          proc {|value|\n             if value\n" \
+           "               $PokemonGlobal.runtoggle=false if $PokemonGlobal\n             end\n          }\n       ),\n" \
+           "       EnumOption.new(_INTL(\"Input de Texto\"),[1,2],\n         proc { $PokemonSystem.input },\n         proc {|value| $PokemonSystem.input=value }\n       ),\n       3]\n"
+    out = RetrodexSource.apply(code, RetrodexPerseida::OPTIONS, "test")
+    host = Module.new { def self._INTL(s) s end }
+    host.const_set(:EnumOption, Struct.new(:name, :values, :get, :set))
+    assert_equal [3], host.module_eval(out)
+  end
+
+  def test_perseida_errors
+    battler = "  def pbEffectsOnDealingDamage(move,user,target,damage)\n          @battle.field.effects[PBEffects::HoneyTerrain]=0\n" \
+              "  def pbEffectsAfterHit(user,target,thismove,turneffects)\n" \
+              "  def pbProcessMoveAgainstTarget(thismove,user,target,numhits,turneffects,nocheck=false,alltargets=nil,showanimation=true,dancercheck=false)\n    realnumhits=0\n"
+    out = RetrodexSource.apply(battler, RetrodexPerseida::BUGS.assoc("PokeBattle_Battler")[1], "test")
+    refute_includes out, "HoneyTerrain"
+    ["    attacker=target\n", "    showMessages=true\n", "    originalTarget=target\n"].each { |line| assert_includes out, line }
+    assert_equal "DulceR = rand(6)\nif battler.battle.pbIsOpposing?(battler.index)",
+                 RetrodexSource.apply("DulceR = rand(5)\nif scene.pbIsOpposing?(attacker.index)", RetrodexPerseida::BUGS.assoc("PItem_ItemEffects")[1], "test")
+    assert_equal "  if false\n    pbCueBGM(bikebgm,0.5)\n", RetrodexSource.apply("  if bikebgm\n    pbCueBGM(bikebgm,0.5)\n", RetrodexPerseida::BUGS.assoc("PField_Field")[1], "test")
+  end
+
+  # The gym leader renamed only in the dialogues has the battle of the old name.
+  def test_perseida_leader
+    base = Class.new { def pbLoadTrainer(type, name, id = 0) name == "Belenus" ? [Struct.new(:name).new("Belenus"), [], [type, id]] : nil end }
+    base.prepend(RetrodexPerseida::Trainers)
+    found = base.new.pbLoadTrainer(157, "Ignatius", 1)
+    assert_equal "Ignatius", found[0].name
+    assert_equal [157, 1], found[2]
+    assert_nil base.new.pbLoadTrainer(3, "Nobody")
+    assert_equal "Belenus", base.new.pbLoadTrainer(157, "Belenus")[0].name
+  end
+
+  def test_perseida_events_and_texts
+    cmd = Struct.new(:code, :parameters)
+    list = [cmd.new(355, ["$PokemonBag.pbDeleteItem(:GRANBAYA)"]), cmd.new(355, ["$PokemonBag.pbDeleteItem(:POTION)"]), cmd.new(0, [])]
+    page = Struct.new(:list).new(list)
+    RetrodexPerseida.fix_map(Struct.new(:events).new({ 1 => Struct.new(:pages).new([page]) }))
+    assert_equal ["$PokemonBag.pbDeleteItem(:POTION)", nil], list.map { |c| c.parameters[0] }
+    assert_equal %w[en es fr it], RetrodexPerseida::ROWS.keys.sort
+    assert_equal [8], RetrodexPerseida::ROWS.values.map(&:length).uniq
+    refute RetrodexPerseida.game?
+    RetrodexControls.stub(:game_title, "Pokemon Perseida") { assert RetrodexPerseida.game? }
+    row = ->(s) { RetrodexKeyTexts::GAMES['RetrodexPerseida'].inject(s) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "podr\u00e1s usarla pulsando el bot\u00f3n X.</ac>", row.("podr\u00e1s usarla pulsando la tecla Z.</ac>")
+    assert_equal "solo debes pulsar el bot\u00f3n X.", row.("solo debes pulsar la tecla Z.")
+    assert_equal "(usa la tecla Z) para completarlo", row.("(usa la tecla Z) para completarlo")
   end
 
   # Pokemon GS Vitro 2.0.3 (Essentials BES-T, Data/Scripts.rxdata, Ruby 1.8).
@@ -2880,6 +2949,20 @@ class RetrodexGamesTest < Minitest::Test
     assert_same RetrodexAfricanvs::TITLE, RetrodexSevii::BUGS.assoc("Title Screen")[1]
     assert_same RetrodexAfricanvs::TITLE, RetrodexAfricanvs::BUGS.assoc("pantalla de titulo luka")[1]
     assert_equal "RESTART_TITLE = false\n", RetrodexSource.apply("RESTART_TITLE = true\n", RetrodexAfricanvs::TITLE, "test")
+  end
+
+  # The sparkles of a wild shiny: with Battle Effects off too, and at 1x.
+  def test_sevii_shiny_sparkles
+    intro = "if shinyBattler?(@battle.battlers[1]) && @battle.battlescene\nend\nif shinyBattler?(@battle.battlers[3]) && @battle.battlescene\nend\n"
+    assert_equal intro.gsub(" && @battle.battlescene", ""), RetrodexSource.apply(intro, RetrodexSevii::SHINY_INTRO, "test")
+    src = "class SeviiShinyScene\n  attr_reader :seen\n  def pbCommonAnimationShiny(userindex,targetindex,hitnum=0)\n    @seen = [userindex, targetindex, hitnum, RetrodexSevii.shiny]\n    raise 'stop' if hitnum == 9\n    :played\n  end\nend\n"
+    eval(RetrodexSource.apply(src, RetrodexSevii::SHINY_SLOW, "test"), TOPLEVEL_BINDING)
+    scene = SeviiShinyScene.new
+    assert_equal :played, scene.pbCommonAnimationShiny(1, 2)
+    assert_equal [1, 2, 0, true], scene.seen
+    refute RetrodexSevii.shiny
+    assert_raises(RuntimeError) { scene.pbCommonAnimationShiny(1, 2, 9) }
+    refute RetrodexSevii.shiny, "the speed comes back after an error too"
   end
 
   # HGSS Sevii Islands: buttons, options, music and the game's own errors.

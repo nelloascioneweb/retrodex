@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core';
-import { onMainThread } from './main-thread';
 import { PRELOAD_SOURCE } from './preload.generated';
 import { romName, rpgName } from './titles';
 
@@ -202,7 +201,7 @@ export type NativeEngine = {
   listArchives?(): GameArchive[];
   extractArchive?(path: string): Promise<string>;
   launchGame(path: string): void;
-  /** iPhone, after 0.2.25: launchGame goes to the main thread by itself. */
+  /** iPhone, after build 225.39 of 0.2.25: launchGame goes to the main thread by itself. */
   startsOnMainThread?(): boolean;
   setPreload?(source: string): void;
   /** Phones and tablets from 0.2.22: RPG and GBA games with the device upright. */
@@ -592,8 +591,14 @@ export async function deleteGame(path: string): Promise<void> {
   await native.deleteGame(path);
 }
 
-// A GBA or DS game started through main-thread.ios.ts, still open.
-let handheldOpen = false;
+/**
+ * True in the apps for iPhone and iPad that open GBA and DS games on
+ * JavaScript's thread: iOS refuses their screen, so the game goes on with no
+ * picture until the app is closed. Only a new app corrects it.
+ */
+export function handheldNeedsNewApp(): boolean {
+  return Platform.OS === 'ios' && !!native && !native.startsOnMainThread;
+}
 
 /**
  * Starts the engine on the given game folder (opens a full-screen activity).
@@ -603,7 +608,6 @@ let handheldOpen = false;
  * the names of the keys on this computer's keyboard, by phone button.
  * `upright`: the player holds the phone upright (not for DS games, which turn
  * with it). `measure`: the game counts its frames for speed-report.ts.
- * `handheld`: a GBA or DS game.
  */
 export function launchGame(
   path: string,
@@ -613,8 +617,7 @@ export function launchGame(
     keys = {},
     upright = false,
     measure = false,
-    handheld = false,
-  }: { firstTime?: boolean; keys?: Record<string, string>; upright?: boolean; measure?: boolean; handheld?: boolean } = {}
+  }: { firstTime?: boolean; keys?: Record<string, string>; upright?: boolean; measure?: boolean } = {}
 ): void {
   if (!native) throw new Error('Engine not available in this build');
   // Hand the engine the preload script from this JS bundle, so fixes to it
@@ -630,15 +633,7 @@ export function launchGame(
   ];
   native.setPreload?.(`${start.join('\n')}\n${PRELOAD_SOURCE}`);
   native.setUpright?.(upright);
-  // iPhone up to 0.2.25: see main-thread.ios.ts. RPG Maker games find the main thread by themselves.
-  if (Platform.OS !== 'ios' || !handheld || native.startsOnMainThread) return native.launchGame(path);
-  if (handheldOpen) throw Object.assign(new Error('A game is already running'), { code: 'ERR_GAME_RUNNING' });
-  onMainThread(native.launchGame, path);
-  handheldOpen = true;
-  const ended = addGameEndedListener(() => {
-    handheldOpen = false;
-    ended.remove();
-  });
+  native.launchGame(path);
 }
 
 /** The games whose buttons are placed together: each kind has buttons, and saved places, of its own. */

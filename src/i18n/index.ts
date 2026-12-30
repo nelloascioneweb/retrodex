@@ -14,8 +14,7 @@ import it from './locales/it.json';
 
 /**
  * To add a language: create `locales/<code>.json` with the same keys as
- * `it.json`, import it here and add it to `resources` and `LANGUAGES`, and in
- * app.json to `ios.infoPlist.CFBundleLocalizations` and `locales` (App Store).
+ * `it.json`, import it here and add it to `resources` and `LANGUAGES`.
  */
 export const resources = {
   it: { translation: it },

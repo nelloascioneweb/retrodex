@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   addGameEndedListener,
@@ -27,6 +27,7 @@ import {
   extractArchive,
   importSaves,
   isEngineAvailable,
+  handheldNeedsNewApp,
   launchGame,
   listArchives,
   inspectZip,
@@ -89,6 +90,7 @@ import {
 } from '@/lib/cover-art';
 import { useWideWindow } from '@/hooks/use-wide-window';
 import { Alert } from '@/lib/alert';
+import { cutGames, takeCutImport } from '@/lib/cut-import';
 import { saysUnreadable, unreadableArchive } from '@/lib/game-archive';
 import { guessLanguage } from '@/lib/game-language';
 import {
@@ -116,6 +118,9 @@ import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } 
 let launched = 0;
 const markLaunched = () => { launched = Date.now(); };
 const justLaunched = () => Date.now() - launched < 3000;
+
+// Seen on iOS 18 and 26. Before 18 it was never tried: there the game is started anyway.
+const refusesHandheld = () => handheldNeedsNewApp() && parseInt(String(Platform.Version), 10) >= 18;
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
@@ -261,12 +266,18 @@ export default function LibraryScreen() {
     return !!archive;
   };
 
+  const sayNewApp = () => Alert.alert(t('library.newAppTitle'), t('library.newAppText'));
+
   const start = (game: InstalledGame): boolean => {
+    if (isHandheld(game) && refusesHandheld()) {
+      sayNewApp();
+      return false;
+    }
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
     notNow();
     prepareSpareSound(game);
     try {
-      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed(), handheld: isHandheld(game) });
+      launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed() });
       markLaunched();
       if (desktopBridge()) slowTimer.current = setTimeout(() => setSlowStart(true), 5000);
       markInGame();
@@ -279,6 +290,8 @@ export default function LibraryScreen() {
         // A second tap while the game opens: it is on its way.
         if (justLaunched()) return false;
         Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
+      } else if (isHandheld(game) && handheldNeedsNewApp()) {
+        sayNewApp();
       } else {
         // iPhone: the reason alone, without the name of the function.
         Alert.alert(t('library.launchError', { message: message.replace(/^[^]*Caused by: /, '') }));
@@ -291,7 +304,7 @@ export default function LibraryScreen() {
 
   // With an account the most recent save comes here first.
   const playNow = (game: InstalledGame) => {
-    if (cloudAvailable) void playWithCloud(game, () => start(game));
+    if (cloudAvailable && !(isHandheld(game) && refusesHandheld())) void playWithCloud(game, () => start(game));
     else start(game);
   };
 
@@ -299,6 +312,17 @@ export default function LibraryScreen() {
   const lostAsked = useRef(new Set<string>());
   const play = async (game: InstalledGame) => {
     notNow();
+    const cut = (await cutGames())[game.path];
+    if (cut) {
+      return Alert.alert(t('library.cutTitle'), t('library.cutText', { name: cut }), [
+        { text: t('library.cancel'), style: 'cancel' },
+        { text: t('library.cutOpen'), onPress: () => void playWhole(game) },
+        { text: t('library.cutAdd'), onPress: () => router.navigate('/add') },
+      ]);
+    }
+    return playWhole(game);
+  };
+  const playWhole = async (game: InstalledGame) => {
     const lost =
       isHandheld(game) && !lostAsked.current.has(game.path)
         ? await findLostSave(game.path).catch((e) => {
@@ -333,6 +357,20 @@ export default function LibraryScreen() {
       { cancelable: true, onDismiss: later }
     );
   };
+
+  // The app was closed in the middle of an import: said when it opens again.
+  useEffect(() => {
+    if (!engine) return;
+    void takeCutImport(listGames().map((g) => g.path)).then((cut) => {
+      if (!cut) return;
+      Alert.alert(t('library.cutTitle'), t('library.cutText', { name: cut.name }), [
+        { text: t('library.cancel'), style: 'cancel' },
+        { text: t('library.cutAdd'), onPress: () => router.navigate('/add') },
+      ]);
+    });
+    // Once, when the app opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Just added: its save may be waiting in the cloud.
   const { added } = useLocalSearchParams<{ added?: string }>();

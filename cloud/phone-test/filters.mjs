@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check, menu, size, words } from './pad-tools.mjs';
-import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
+import { APP, adb, find, install, screen, sh, shot, slowDevice, tap, wait } from './phone.mjs';
 import { en, FILES } from './small-game.mjs';
 
 const { scripts } = await import('../../desktop/test/zip.mjs');
@@ -104,6 +104,7 @@ async function rom(folder, file, system) {
   await wait(15_000);
 }
 
+await slowDevice();
 await install(apk);
 // The pictures are drawn by the processor here: a slightly smaller screen, but
 // not less than this, or lcd and crt fade away because their lines have no room.
