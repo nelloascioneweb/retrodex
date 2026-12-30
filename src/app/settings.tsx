@@ -20,6 +20,7 @@ import { useLanguage } from '@/i18n/language-context';
 import { ApkBody, ElsewhereBody, PlayBody } from '@/components/update-prompt';
 import { openGuide } from '@/components/welcome-guide';
 import { checkNow, restartOnUpdate, useAppUpdates, useSmallUpdate } from '@/lib/app-updates';
+import { openReviewPage, store } from '@/lib/review';
 import { runningUpdate } from '@/lib/running-update';
 import { useConsent } from '@/lib/consent';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
@@ -296,6 +297,11 @@ export default function SettingsScreen() {
       <Text style={styles.section}>{t('settings.about')}</Text>
       <Card style={styles.list}>
         <InfoRow label={t('settings.license')} value="GPL v3" />
+        {store() !== 'github' && (
+          <Pressable onPress={openReviewPage} accessibilityRole="link">
+            <InfoRow label={t('review.rate')} value={store() === 'apple' ? 'App Store ↗' : 'Google Play ↗'} divider link />
+          </Pressable>
+        )}
         <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
         </Pressable>
