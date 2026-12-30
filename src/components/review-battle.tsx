@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, Animated, AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { useCloud } from '@/cloud/cloud';
 import { useGuideCovers } from '@/components/welcome-guide';
@@ -109,6 +109,10 @@ function Battle({ milestone, onWon, onEnd }: { milestone: Milestone; onWon: () =
     done.current = { onWon, onEnd };
   });
   const link = store() === 'github';
+  // A phone held sideways: at the side, and smaller if it would not fit.
+  const { height } = useWindowDimensions();
+  const low = height < 480;
+  const size = low ? Math.min(1, (height - BOTTOM - 40) / 256) : 1;
   const { me, foe } = ART[milestone];
   const [farSky, sky, farGround, ground, stand, edge] = PLACES[milestone];
   const names = { me: t(`review.me${milestone}`), foe: t(`review.foe${milestone}`), move: t(`review.move${milestone}`) };
@@ -165,7 +169,7 @@ function Battle({ milestone, onWon, onEnd }: { milestone: Milestone; onWon: () =
     <Animated.View
       // A tap on it does not reach the games below.
       onStartShouldSetResponder={() => true}
-      style={[styles.card, { opacity: a.card, transform: [{ translateY: move(a.card, 60, 0) }] }]}>
+      style={[styles.card, low && styles.cardLow, { opacity: a.card, transform: [{ translateY: move(a.card, 60, 0) }, { scale: size }] }]}>
       <View style={styles.inner}>
         <View style={[styles.scene, { backgroundColor: ground }]} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <View style={{ height: '22%', backgroundColor: farSky }} />
@@ -265,11 +269,13 @@ function Star({ at: [middle, bottom, delay, dot] }: { at: number[] }) {
 const INK = '#2b2350';
 const PAPER = '#fdf8e4';
 
+/** The tab bar of iPhone and iPad covers the end of the page. */
+const BOTTOM = Platform.OS === 'ios' ? 96 : Spacing.sm;
+
 const styles = StyleSheet.create({
-  // The tab bar of iPhone and iPad covers the end of the page.
   card: {
     position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 96 : Spacing.sm,
+    bottom: BOTTOM,
     width: 330,
     maxWidth: '96%',
     alignSelf: 'center',
@@ -278,6 +284,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: PAPER,
   },
+  cardLow: { alignSelf: 'auto', right: Spacing.sm, transformOrigin: 'bottom right' },
   inner: { borderWidth: 3, borderColor: INK, padding: 5 },
   scene: { height: 164, overflow: 'hidden' },
   stand: { position: 'absolute', borderRadius: 999, borderTopWidth: 3 },
