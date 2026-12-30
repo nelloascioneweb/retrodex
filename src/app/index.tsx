@@ -87,6 +87,7 @@ import {
 } from '@/lib/cover-art';
 import { useWideWindow } from '@/hooks/use-wide-window';
 import { Alert } from '@/lib/alert';
+import { cutGames, takeCutImport } from '@/lib/cut-import';
 import { saysUnreadable, unreadableArchive } from '@/lib/game-archive';
 import { guessLanguage } from '@/lib/game-language';
 import {
@@ -277,10 +278,36 @@ export default function LibraryScreen() {
   };
 
   // With an account the most recent save comes here first.
-  const play = (game: InstalledGame) => {
+  const playNow = (game: InstalledGame) => {
     if (cloudAvailable && !(isHandheld(game) && refusesHandheld())) void playWithCloud(game, () => start(game));
     else start(game);
   };
+
+  const play = async (game: InstalledGame) => {
+    const cut = (await cutGames())[game.path];
+    if (cut) {
+      return Alert.alert(t('library.cutTitle'), t('library.cutText', { name: cut }), [
+        { text: t('library.cancel'), style: 'cancel' },
+        { text: t('library.cutOpen'), onPress: () => void playNow(game) },
+        { text: t('library.cutAdd'), onPress: () => router.navigate('/add') },
+      ]);
+    }
+    return playNow(game);
+  };
+
+  // The app was closed in the middle of an import: said when it opens again.
+  useEffect(() => {
+    if (!engine) return;
+    void takeCutImport(listGames().map((g) => g.path)).then((cut) => {
+      if (!cut) return;
+      Alert.alert(t('library.cutTitle'), t('library.cutText', { name: cut.name }), [
+        { text: t('library.cancel'), style: 'cancel' },
+        { text: t('library.cutAdd'), onPress: () => router.navigate('/add') },
+      ]);
+    });
+    // Once, when the app opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Just added: its save may be waiting in the cloud.
   const { added } = useLocalSearchParams<{ added?: string }>();
