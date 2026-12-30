@@ -55,6 +55,7 @@
 = fix: Rejuvenation: texts longer than their box: changed
 = fix: Rejuvenation: texts of the RiftDex: changed
 = fix: Rejuvenation: words of a blessing: changed
+= fix: Rejuvenation: words of Voltorb Flip: changed
 = fix: Rejuvenation: words of trainers and bosses: script differs ("def pbDisplay(msg, color: nil)" not found), left as it is
 = fix: Rejuvenation: name of an ice: script differs ("attrname: "Never Melt Ice"" not found), left as it is
 = fix: Rejuvenation: article joined to the word before: script differs ("def pbHandleMessage(msg, color, log)" not found), left as it is

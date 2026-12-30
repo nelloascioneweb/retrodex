@@ -2146,6 +2146,37 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexRejuv.define_singleton_method(:speak, keep) if keep
   end
 
+  # The last pictures with English words: known ones only, letters that exist, places that fit.
+  def test_rejuv_last_pictures
+    bars = RetrodexRejuvBars
+    names = %w[naming/namingmode naming/namingcontrols voltorb\ flip/memo voltorb\ flip/boardbg pokedex/pokedexmapfocus blessingui/blessingoverlay gameover_3 runestory_8 sakibrainstorming sakibrainstorming1]
+    names.each { |n| assert bars::SIGNS[n] && bars::OWN[n], n }
+    ['Naming/namingMode', 'Naming/namingControls.png', 'Voltorb Flip/memo', 'BlessingUI/blessingOverlay', 'GameOver_3', 'RuneStory_8', 'SakiBrainStorming1'].each { |n| assert_match bars::PICTURES, "Graphics/Pictures/#{n}" }
+    assert_match bars::PICTURES, 'Graphics/Icons/fieldBurn'
+    refute_match bars::PICTURES, 'Graphics/Pictures/GameOver_2'
+    refute_match bars::PICTURES, 'Graphics/Pictures/RuneStory_18'
+    %w[burn faint freeze poisonstatus sleep nofreeze nosleep allstat].each do |kind|
+      assert bars::SEEN["icons/field#{kind}"], kind
+      assert bars.wide(bars::STATUSES[kind], :low) <= 16, kind
+    end
+    ['SELECT', 'TASTO A', 'TASTO X', 'TASTO S'].each { |word| assert bars.wide(word, :short) <= 32, word }
+    ['CERCA', 'TASSI'].each { |word| assert bars.wide(word, :bar) <= 27, word }
+    assert bars.wide('CANC', :tall, bold: true) <= 28
+  end
+
+  def test_rejuv_coins
+    line = "pbDrawShadowText(@sprites[\"text\"].bitmap, 8, 82, 118, 26, _INTL(\"Earned coins\"), Color.new(60, 60, 60), Color.new(150, 190, 170), 1)"
+    out = RetrodexSource.apply(line.sub('82', '16').sub('Earned', 'Your') + "\n" + line + "\n", RetrodexRejuv::COINS, 'test')
+    assert_includes out, "RetrodexRejuv.fit_row(@sprites[\"text\"].bitmap, _INTL(\"Earned coins\"), 114) { #{line} }"
+    font = Struct.new(:name, :size)
+    bitmap = Struct.new(:font) { def text_size(t) = Struct.new(:width).new(t.length * { 'Big' => 10, 'Narrow' => 8 }.fetch(font.name, 7)) }.new(font.new('Big', 30))
+    rejuv_boxes do
+      seen = [5, 11, 40].map { |n| used = nil; RetrodexRejuv.fit_row(bitmap, 'a' * n, 100) { used = bitmap.font.to_a }; used }
+      assert_equal [['Big', 30], ['Narrow', 31], ['Small', 23]], seen
+      assert_equal ['Big', 30], bitmap.font.to_a
+    end
+  end
+
   def test_reunion_universe_map_legend
     code = "    :FR => 'Shift: Lista',\n    :EN => 'Shift: List'\n    :FR => 'Ctrl +/-: Zoom',\n    :EN => 'Ctrl +/-: Zoom'\n" \
            "    :FR => 'Invio/Clic: Dettagli',\n    :EN => 'Enter/Clic: Detail'\n"
