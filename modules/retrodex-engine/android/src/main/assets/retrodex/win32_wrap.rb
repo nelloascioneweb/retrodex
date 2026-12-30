@@ -15941,7 +15941,7 @@ module RetrodexKeyTexts
 			[/(?<=-> )C\z/, 'A'], [/\AX(?= => )/, 'B'],
 			[/registrado a esta tecla/, "registrado a este bot\u00f3n"], [/registered to this key/, 'registered to this button'],
 			[/(?<=Pulsa |Press |\u6309 )ENTER(?= para confirmar| to confirm| \u4ee5?\u78ba\u8a8d)/, 'A'],
-			[/mantener pulsada una tecla para correr/, "mantener pulsado un bot\u00f3n para correr"],
+			[/mantener pulsada una tecla para correr/, "mantener pulsado un bot\u00f3n para correr"], [/hold down a key to run/, 'hold down a button to run'],
 		],
 		'RetrodexGSVitro' => [
 			[/Press C for more information\./, 'Press A for more information.'],
