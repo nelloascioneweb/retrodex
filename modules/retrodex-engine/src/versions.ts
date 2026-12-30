@@ -54,7 +54,10 @@ function inName(name: string | null | undefined): string | null {
     .replace(/[([][^)\]]*\b(usa|europe|japan)\b[^)\]]*[)\]]/gi, ' ')
     // "ReminiscenciaV2_3"
     .replace(/(\d)_(?=\d)/g, '$1.')
-    .replace(/_/g, ' ');
+    .replace(/_/g, ' ')
+    // "Part.1.REDUX.-.1.0.0": dots in place of spaces.
+    .replace(/(\D)\.+/g, '$1 ')
+    .replace(/\.+(?=\D)/g, ' ');
   // "Quetzal Alpha 9v1", "beta30d": without a dot, only after these words.
   const stage = /\b(beta|alpha)[\s-]*(\d{1,3}(?:v\d{1,2}|[a-z])?)(?![\w.])/i.exec(clean);
   return inText(clean) ?? (stage ? `${stage[1].toUpperCase()} ${stage[2]}` : null);

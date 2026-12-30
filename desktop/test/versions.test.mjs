@@ -54,6 +54,11 @@ test('without a number in the scripts: the names, the title, version.txt', () =>
   assert.equal(rpg('Africanvs Definitive Edition ITA [PC].zip', [], { texts: ['Changelog.txt\t-Bugs reportados desde la 1.10'] }), '');
 });
 
+test('dots in place of spaces in a name', () => {
+  assert.equal(rpg('Void.Part.1.REDUX.-.1.0.0.zip'), '1.0.0');
+  assert.equal(rpg('Prova.v.2.11.ENG.zip'), '2.11');
+});
+
 test('the patch has a version of its own', () => {
   const z = ['CHANGELOG.txt\tv1.0  -  dicembre 2026  -  Prima uscita', 'CHANGELOG.txt\tVersione del gioco provata: v2.19 in spagnolo', 'LEGGIMI PRIMA.txt\tTraduzione di itsDEEZ  -  patch v1.0', 'LEGGIMI PRIMA.txt\tIMPORTANTE: la patch funziona SOLO con la v2.19 del gioco,'];
   const patch = { patchName: 'Z - Patch Italiana by itsDEEZ.zip', patchLanguage: 'ITA' };
