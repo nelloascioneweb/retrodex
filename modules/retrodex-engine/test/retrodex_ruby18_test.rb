@@ -76,6 +76,41 @@ class RetrodexRuby18Test < Minitest::Test
     assert_nil fix(src)
   end
 
+  # "Invalid break": Ruby 1.8 opened the game all the same.
+  def test_break_outside_a_loop_leaves_the_method
+    src = "class Move_10A\n  def pbEffect(a, b)\n    ret = 1\n    if a == b\n      ret = 2\n      break if ret == 2 # stop\n      ret = 3\n    end\n    return ret\n  end\nend\n"
+    refute compiles?(src)
+    out = fix(src)
+    assert compiles?(out)
+    assert_equal src.sub("break if", "return if"), out
+    eval(out, TOPLEVEL_BINDING)
+    assert_nil Move_10A.new.pbEffect(1, 1)
+    assert_equal 1, Move_10A.new.pbEffect(1, 2)
+  end
+
+  def test_several_breaks_and_the_good_ones_stay
+    src = "def f(x)\n  for i in 0...3\n    break if i == x\n  end\n  case x\n  when 5\n    break\n  when 6\n    [1].each { |v| break if v }\n    break\n  end\n  i\nend\n"
+    refute compiles?(src)
+    out = fix(src)
+    assert compiles?(out)
+    assert_equal 2, out.scan("return").size
+    assert_includes out, "    break if i == x"
+    assert_includes out, "{ |v| break if v }"
+  end
+
+  def test_break_with_no_method_to_leave_is_left
+    src = "class A\n  break if x\nend\n"
+    r = RetrodexRuby18.fix_script(src, "test")
+    assert r.nil? || r[2], "the error is still told"
+  end
+
+  def test_only_breaks_outside_loops_ask_the_parser
+    refute RetrodexRuby18.lone_break?("def f\n  loop do\n    if a\n      break\n    end\n  end\nend\n")
+    refute RetrodexRuby18.lone_break?("def f\n  while a; break; end\n  break_text = 1\n  # break\nend\n")
+    refute RetrodexRuby18.lone_break?("def f\n  a.each { |x|\n    break if x\n  }\nend\n")
+    assert RetrodexRuby18.lone_break?("def f\n  if a\n    break\n  end\nend\n")
+  end
+
   def test_high_hex_escape_in_regexp
     src = "r = /\"[^\"\\\\\\n\\r\\x00-\\x1f\\x7f-\\x9f]*\"/ \#\"\n"
     refute compiles?(src)

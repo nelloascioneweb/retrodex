@@ -1801,6 +1801,47 @@ module RetrodexRuby18
 		out == line.to_s ? nil : out
 	end
 
+	# Ruby 1.8 read a "break" outside any loop and complained only if the game
+	# got there; current Ruby rejects the whole script ("Invalid break", the
+	# effects of the moves in a game of a player), and the game never opens.
+	# Who wrote it wanted to stop there: leave the method.
+	BREAK_WORD = /(?<![\w.:@$?])break(?![\w?!:=])/
+	LOOP_WORD = /(?<![\w.:@$])(?:while|until|for|loop|do)(?![\w?!:])|\{/
+
+	def self.fix_break(line)
+		line = line.to_s
+		return nil unless line.scan(BREAK_WORD).size == 1 && line =~ BREAK_WORD
+		return nil if $`.count('"').odd? || $`.count("'").odd? || $`.include?('#')
+		line.sub(BREAK_WORD, 'return')
+	end
+
+	# Is there a "break" with no loop around it? By the spaces at the start of
+	# the lines, without reading the Ruby: it only chooses which scripts are
+	# worth asking the parser about, since nearly all of them have a "break".
+	def self.lone_break?(src)
+		return false unless src =~ BREAK_WORD
+		lines = src.split("\n")
+		lines.each_with_index.any? do |line, n|
+			next false unless line =~ BREAK_WORD && line !~ /\A\s*#/ && line !~ LOOP_WORD
+			indent = line[/\A\s*/].length
+			lone = true
+			(n - 1).downto(0) do |i|
+				l = lines[i]
+				next if l.strip.empty? || l =~ /\A\s*#/
+				ind = l[/\A\s*/].length
+				next if ind >= indent
+				indent = ind
+				break if l =~ /\A\s*(?:def|class|module)\b/
+				if l =~ LOOP_WORD
+					lone = false
+					break
+				end
+				break if ind == 0
+			end
+			lone
+		end
+	end
+
 	def self.error_at(src, name)
 		RubyVM::InstructionSequence.compile(src, name)
 		nil
@@ -1811,7 +1852,7 @@ module RetrodexRuby18
 	SUSPECT = /^\s*(?:when|if|elsif|unless)\s[^\n#]*[^:\s]\s*:(?!:)(?=\s|$)|(?<![\w.])retry(?![\w?!])|\\x[89a-fA-F][0-9a-fA-F]|[a-z_]\w*[?!]?[ \t]+\([^()\n]*,|[,(][ \t]*[a-z_]\w*[?!]?[ \t]+\(/
 
 	def self.fix_script(src, name)
-		return nil unless src =~ SUSPECT || (src =~ BEGIN_WORD && src =~ ELSE_LINE)
+		return nil unless src =~ SUSPECT || (src =~ BEGIN_WORD && src =~ ELSE_LINE) || lone_break?(src)
 		err = error_at(src, name)
 		return nil if err.nil?
 		lines = src.split("\n", -1)
@@ -1824,6 +1865,8 @@ module RetrodexRuby18
 				n = at.to_i
 			elsif msg.include?('Invalid retry')
 				new_line = fix_retry(lines, n)
+			elsif msg.include?('Invalid break')
+				new_line = lines[n - 1] && fix_break(lines[n - 1])
 			elsif msg.include?('invalid multibyte escape')
 				new_line = lines[n - 1] && fix_hex(lines[n - 1])
 			elsif msg =~ /unexpected ',', expecting '\)'/ && (new_line = fix_paren_space(lines[n - 1]))
