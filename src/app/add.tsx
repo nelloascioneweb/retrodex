@@ -286,12 +286,11 @@ export default function AddGameScreen() {
 
   const start = async (anyway = false) => {
     // Up to 0.2.25 a full iPhone closes the app halfway through the import.
-    const need = (game?.info?.bytes ?? 0) + (patch?.info?.bytes ?? 0);
-    const free = anyway ? null : shortOfSpace(need);
-    if (free !== null) {
+    const space = anyway ? null : shortOfSpace((game?.info?.bytes ?? 0) + (patch?.info?.bytes ?? 0));
+    if (space) {
       Alert.alert(
         t('add.spaceTitle'),
-        t('add.spaceBody', { need: formatSize(need), free: formatSize(free) }),
+        t('add.spaceBody', { need: formatSize(space.need), free: formatSize(space.free) }),
         [
           { text: t('library.cancel'), style: 'cancel' },
           { text: t('add.spaceAnyway'), onPress: () => void start(true) },
