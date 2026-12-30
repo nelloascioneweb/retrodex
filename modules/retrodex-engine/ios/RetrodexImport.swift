@@ -631,7 +631,11 @@ final class RetrodexZipPicker: NSObject, UIDocumentPickerDelegate {
     let delegate = RetrodexZipPicker(promise: promise)
     current = delegate
     picker.delegate = delegate
-    vc.present(picker, animated: true)
+    RetrodexPickers.show(picker, over: vc) {
+      guard current === delegate else { return }
+      current = nil
+      promise.reject("ERR_NO_SCREEN", "The file picker did not open")
+    }
   }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {

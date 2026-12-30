@@ -245,6 +245,8 @@ final class AddGameTests: XCTestCase {
   /// A save of another emulator comes in, goes out to Files, the game is deleted
   /// and added again, and the file brings the save back (Nello, 30/12). The files
   /// are as other emulators write them; run.sh compares what is left at the end.
+  /// All from the game's menu: until 0.2.27 the pickers opened from it went away
+  /// with it, and no test touched those lines.
   func test10Saves() throws {
     let game = "SaveTrip"
     try add("ADD_SAVES", "saves")
@@ -263,6 +265,11 @@ final class AddGameTests: XCTestCase {
 
     try add("ADD_SAVES", "saves-again")
     XCTAssertTrue(try take(game).contains("✓"), "The exported save is not taken back")
+
+    act("Scegli copertina dal telefono", on: game)
+    let leave = app.buttons.matching(NSPredicate(format: "label IN {'Annulla', 'Cancel'}")).firstMatch
+    XCTAssertTrue(leave.waitForExistence(timeout: 30), "No picture to choose\n\(app.debugDescription)")
+    try picture("saves-cover")
   }
 
   /// A player's own save into a real game (save_import.sh).

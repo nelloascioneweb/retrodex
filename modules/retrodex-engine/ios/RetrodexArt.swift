@@ -131,7 +131,11 @@ final class RetrodexCoverPicker: NSObject, PHPickerViewControllerDelegate {
     let delegate = RetrodexCoverPicker(promise: promise, game: game)
     current = delegate
     picker.delegate = delegate
-    vc.present(picker, animated: true)
+    RetrodexPickers.show(picker, over: vc) {
+      guard current === delegate else { return }
+      current = nil
+      promise.reject("ERR_NO_SCREEN", "The picker did not open")
+    }
   }
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {

@@ -26,6 +26,24 @@ enum RetrodexSaves {
   }
 }
 
+/// Opens a system picker, and says so when it does not open. iOS drops a picker
+/// asked for while a menu under it is closing, without an error: the promise of
+/// the app never ended and the player saw nothing (30/12).
+enum RetrodexPickers {
+  static func show(_ picker: UIViewController, over vc: UIViewController, tries: Int = 20, failed: @escaping () -> Void) {
+    // Something is still opening or closing here: a moment later, on what is left.
+    if tries > 0, vc.isBeingDismissed || vc.isBeingPresented || vc.presentedViewController != nil {
+      let under = vc.isBeingDismissed ? vc.presentingViewController ?? vc : vc
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { show(picker, over: under, tries: tries - 1, failed: failed) }
+      return
+    }
+    vc.present(picker, animated: true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+      if picker.presentingViewController == nil { failed() }
+    }
+  }
+}
+
 /// File pickers for the saves: export (the user picks where to put copies)
 /// and import (the user picks save files).
 final class RetrodexSavesPicker: NSObject, UIDocumentPickerDelegate {
@@ -100,7 +118,11 @@ final class RetrodexSavesPicker: NSObject, UIDocumentPickerDelegate {
     }
     current = delegate
     picker.delegate = delegate
-    vc.present(picker, animated: true)
+    RetrodexPickers.show(picker, over: vc) {
+      guard current === delegate else { return }
+      delegate.finish()
+      promise.reject("ERR_NO_SCREEN", "The file picker did not open")
+    }
   }
 
   private func finish() {
