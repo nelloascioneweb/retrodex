@@ -14,6 +14,7 @@ import Constants from 'expo-constants';
 import { AppState, Platform } from 'react-native';
 
 import { isUuid, randomUuid } from './random-id';
+import { noteReports } from './review';
 import { runningUpdate } from './running-update';
 
 import {
@@ -186,6 +187,7 @@ export async function flushErrorReports(): Promise<void> {
     // The speed of the games goes its own way (speed-report.ts).
     let pending = listErrorReports().filter((r) => !r.json.includes('"kind":"speed"'));
     if (pending.length === 0) return;
+    await noteReports(pending);
     if (!(await isReportingEnabled())) {
       // Turned off: only what the player chose to send, the others are not kept
       // forever. Not asked yet (iPhone and iPad): the others wait for the answer.

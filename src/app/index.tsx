@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -64,6 +64,7 @@ import { CheatsPage } from '@/components/cheats-page';
 import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
 import { GameStarting } from '@/components/game-starting';
+import { ReviewBattle } from '@/components/review-battle';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
 import { TextPrompt } from '@/components/text-prompt';
@@ -98,6 +99,7 @@ import {
   markAdded,
   markStarted,
   playTime,
+  totalPlayed,
   type PlayHistory,
 } from '@/lib/play-history';
 import { gamesUpright } from '@/lib/games-screen';
@@ -105,6 +107,7 @@ import { keyNames } from '@/lib/key-names';
 import { lastWritten } from '@/lib/last-written';
 import { findLostSave, takeLostSave } from '@/lib/lost-save';
 import { askAfterGame, reportSent } from '@/lib/notifications';
+import { noteTrouble, notNow, sessionOver } from '@/lib/review';
 import { markInGame } from '@/lib/online-players';
 import { measuresSpeed } from '@/lib/speed-report';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
@@ -125,6 +128,7 @@ export default function LibraryScreen() {
   const history = played ?? {};
   const cloud = useCloud();
   const wide = useWideWindow();
+  const focused = useIsFocused();
 
   // Game currently open in the engine. The engine is another Android screen:
   // Retrodex goes to the background while it runs and comes back when the
@@ -151,8 +155,14 @@ export default function LibraryScreen() {
         setGames(listGames());
         // Not over the box of a report made in it. About versions, not after a game that only opened and closed.
         if (!waitingGameReports().length) {
-          const playedAWhile = Date.now() - current.start > 60_000;
-          setTimeout(() => void askAfterGame(playedAWhile), 2000);
+          const ended = Date.now();
+          const playedAWhile = ended - current.start > 60_000;
+          setTimeout(() => {
+            // First our questions: then the battle, when nothing else is on the screen.
+            void askAfterGame(playedAWhile).then(() => {
+              if (!session.current) void sessionOver(totalPlayed(h), ended - current.start);
+            });
+          }, 2000);
         }
         void gameEnded(current.path, Date.now() - current.start, h[current.path]?.totalMs ?? 0);
       });
@@ -202,7 +212,13 @@ export default function LibraryScreen() {
   const dialog = cloud.dialog?.kind;
   useEffect(() => {
     if (dialog && dialog !== 'broughtIn') return;
-    void (closing ??= closeOpenSessions(lastWritten)).catch(() => {}).then(loadPlayHistory).then(setHistory);
+    closing ??= closeOpenSessions(lastWritten)
+      .then(async (longest) => {
+        // Who always closes the app from the game sees the battle here.
+        if (longest) await sessionOver(totalPlayed(await loadPlayHistory()), longest);
+      })
+      .catch(() => {});
+    void closing.then(loadPlayHistory).then(setHistory);
   }, [dialog]);
 
   // Packed by its author in a way the engine cannot open: Retrodex takes the
@@ -242,6 +258,7 @@ export default function LibraryScreen() {
 
   const start = (game: InstalledGame): boolean => {
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
+    notNow();
     prepareSpareSound(game);
     try {
       launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed() });
@@ -265,6 +282,7 @@ export default function LibraryScreen() {
   // Asked before anything else: the next save of the game would write over it.
   const lostAsked = useRef(new Set<string>());
   const play = async (game: InstalledGame) => {
+    notNow();
     const lost =
       isHandheld(game) && !lostAsked.current.has(game.path)
         ? await findLostSave(game.path).catch((e) => {
@@ -315,6 +333,7 @@ export default function LibraryScreen() {
     const ended = addGameEndedListener((path, reason) => {
       opened();
       if (!reason) return;
+      noteTrouble();
       if (reason.includes('OpenGL')) Alert.alert(t('library.noGraphics'), t('library.noGraphicsHint'));
       else if (saysUnreadable(reason)) {
         void openFirstRef.current(path, reason, () => {
@@ -641,6 +660,14 @@ export default function LibraryScreen() {
         games.length > 0 && (
           <Text style={styles.counter}>{t('library.gameCount', { count: games.length })}</Text>
         )
+      }
+      overlay={
+        <ReviewBattle
+          focused={focused}
+          busy={
+            !!(extracting || slowStart || searchFor || renameFor || reportFor || gameReport || cheatsFor || optionsFor || copiesFor)
+          }
+        />
       }>
       {featured && (
         <Pressable
