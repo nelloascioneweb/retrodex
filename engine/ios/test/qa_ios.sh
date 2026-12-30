@@ -63,6 +63,7 @@ build_preload() { # $1 = parts
     [ $NAME = sevii ] && cat "$QA/sevii.rb"
     [ $NAME = rejuvenation ] && cat "$QA/rejuvenation.rb"
     [ $NAME = reminiscencia ] && cat "$QA/reminiscencia.rb"
+    [ $NAME = infinitefusion ] && cat "$QA/infinitefusion.rb"
     [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
   } > "$PRE"
