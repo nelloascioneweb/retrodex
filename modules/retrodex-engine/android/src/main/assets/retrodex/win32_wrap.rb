@@ -17735,6 +17735,114 @@ module RetrodexSpeedReport
 	end
 end
 
+# Xenoverse on a Pixel 5 goes back to the Library after battles, at any speed,
+# and Android tells the app nothing (reports 261, 263, 268; 120 battles here
+# never closed). So, only in that game and only on Android, a note is kept from
+# the start of a battle to 15 seconds after it: how much memory there is, what
+# the game was doing, and which script called exit if one did. The note goes
+# away when all is well or the player leaves; one still there at the next start
+# is sent as an error report.
+module RetrodexAfterBattle
+	KEEP = 15.0
+	EVERY = 0.5
+
+	def self.run(dir = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), 'reports'))
+		return unless RUBY_PLATFORM =~ /android/ && RetrodexControls.game_title =~ /\AXenoverse/i
+		start(dir)
+	end
+
+	def self.start(dir)
+		Dir.mkdir(dir) unless File.directory?(dir)
+		@file = File.join(dir, '.after-battle')
+		report(dir) if File.file?(@file)
+		@stage = nil
+		Object.prepend(Exit)
+		at_exit { left($!) }
+		@on = true
+	rescue StandardError => e
+		System.puts("[Retrodex] after-battle note not ready: #{e.class}: #{e.message}") rescue nil
+	end
+
+	# exit in the game's scripts, Kernel's or its own.
+	module Exit
+		private
+
+		def exit(*args)
+			RetrodexAfterBattle.closing(caller(1, 6))
+			super
+		end
+	end
+
+	def self.battle(on)
+		return unless @on
+		@stage = on ? 'in battle' : 'battle over'
+		@since = RetrodexSpeedLog.now
+		note
+	end
+
+	def self.frame(now)
+		return if @stage.nil? || now - @noted < EVERY
+		return forget if @stage == 'battle over' && now - @since > KEEP
+		note
+	end
+
+	def self.closing(from)
+		return if @stage.nil?
+		@closing = from
+		note
+	end
+
+	# The Ruby of the game ends in order: the player left, unless the game asked.
+	def self.left(why)
+		return if @stage.nil? || @closing
+		# The engine ends the scripts with a SystemExit that says " ".
+		return forget if why.nil? || (why.is_a?(SystemExit) && why.message.strip.empty?)
+		closing(["#{why.class}: #{why.message}"] + why.backtrace.to_a.first(6))
+	end
+
+	def self.forget
+		@stage = nil
+		File.delete(@file) if File.file?(@file)
+	end
+
+	def self.note
+		@noted = RetrodexSpeedLog.now
+		scene = $scene.class.name
+		lines = ["#{Time.now.strftime('%H:%M:%S')} #{@stage} for #{(@noted - @since).round(1)} s, scene #{scene}, speed #{RetrodexSpeed.speed}x", memory]
+		lines += ['exit called:'] + @closing if @closing
+		part = "#{@file}.part"
+		File.open(part, 'wb') { |f| f.write(lines.join("\n")) }
+		File.rename(part, @file)
+	rescue StandardError => e
+		@on = false
+		@stage = nil
+		System.puts("[Retrodex] after-battle note stopped: #{e.class}: #{e.message}") rescue nil
+	end
+
+	def self.memory
+		own = File.read('/proc/self/status')[/VmRSS:\s*(\d+)/, 1].to_i / 1024
+		swap = File.read('/proc/self/status')[/VmSwap:\s*(\d+)/, 1].to_i / 1024
+		free = File.read('/proc/meminfo')[/MemAvailable:\s*(\d+)/, 1].to_i / 1024 rescue 0
+		"memory #{own} MB, swapped #{swap} MB, free on the phone #{free} MB, objects #{GC.stat(:heap_live_slots)}"
+	rescue StandardError
+		'memory not known'
+	end
+
+	def self.report(dir)
+		text = File.binread(@file).force_encoding(Encoding::UTF_8).scrub('?')
+		File.delete(@file)
+		how = text.include?("\nexit called:") ? 'the game closed itself' : 'the game was closed without a word'
+		json = { kind: 'native', message: "After a battle #{how}", game_path: Dir.pwd, log_tail: text }.map { |k, v| "\"#{k}\":#{quote(v)}" }.join(',')
+		name = File.join(dir, "#{(Time.now.to_f * 1000).to_i}-battle")
+		File.open("#{name}.part", 'wb') { |f| f.write("{#{json}}") }
+		File.rename("#{name}.part", "#{name}.json")
+	end
+
+	def self.quote(text)
+		'"' + text.to_s.gsub(/["\\]/) { |c| "\\#{c}" }.gsub(/[\u0000-\u001f]/) { |c| format('\\u%04x', c.ord) } + '"'
+	end
+end
+
 module RetrodexSpeedLog
 	EVERY = 60.0
 	# Longer than this between two frames: the app was away, or a loading.
@@ -17760,7 +17868,10 @@ module RetrodexSpeedLog
 	end
 
 	class << self
-		attr_writer :battle
+		def battle=(on)
+			@battle = on
+			RetrodexAfterBattle.battle(on)
+		end
 
 		# The engine drew other frames by itself (a fade, a film): the time since
 		# the last one that the game asked for says nothing.
@@ -17817,9 +17928,10 @@ module RetrodexSpeedLog
 	def self.frame(from, to)
 		last, @last = @last, to
 		gc_last, @gc_last = @gc_last, gc_time
+		RetrodexAfterBattle.frame(to)
 		return if last.nil?
+		what = doing # at any speed: here battles begin to be seen
 		return if RetrodexSpeed.speed > 1 # more frames than it draws
-		what = doing
 		RetrodexSpeedReport.frame(to - last, what)
 		return if to - last > PAUSE
 		@frames += 1
@@ -18257,5 +18369,6 @@ RetrodexFilter.run
 RetrodexFarSprites.run
 RetrodexQuietEvents.run
 RetrodexSpeedLog.run
+RetrodexAfterBattle.run
 RetrodexStalls.run
 RetrodexOffline.run
