@@ -211,9 +211,18 @@ jobs:
           DATA=$(xcrun simctl get_app_container "$DEVICE" io.github.nelloascioneweb.retrodex data)
           INFO="$DATA/Library/Application Support/retrodex/games/TestGame/TestGame/retrodex.json"
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
+          # The pages of this app, not those of a published update that it downloaded
+          # in the steps before: an app with the same version number gets them.
+          UPDATES="$DATA/Library/Application Support/.expo-internal"
+          ls "$UPDATES" 2>/dev/null | wc -l; rm -rf "$UPDATES"
+          xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > versions.log 2>&1 &
+          LOGPID=$!
           xcrun simctl launch "$DEVICE" io.github.nelloascioneweb.retrodex
           for i in $(seq 1 30); do sleep 2; grep -qF '3.2.1' "$INFO" && break; done
           sleep 3; xcrun simctl io "$DEVICE" screenshot shots/versions.png >/dev/null 2>&1 || true
+          kill $LOGPID || true
+          grep -E "\[Retrodex\]|javascript|Updates state change" versions.log | cut -c1-300 | tail -30 || true
+          sips -s format jpeg -s formatOptions 50 -Z 700 shots/versions.png --out /tmp/v.jpg >/dev/null && echo "picture versions $(base64 -i /tmp/v.jpg | tr -d '\n')"
           xcrun simctl terminate "$DEVICE" io.github.nelloascioneweb.retrodex || true
           cat "$INFO"; echo
           grep -qF '3.2.1' "$INFO" || { echo "::error::no version for the test game"; exit 1; }
