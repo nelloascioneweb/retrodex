@@ -4,6 +4,7 @@ require "minitest/autorun"
 require "minitest/mock"
 require "json"
 require "tmpdir"
+require "fileutils"
 
 module System
   LOG = []
@@ -202,5 +203,86 @@ class RetrodexSpeedLogTest < Minitest::Test
       def update; game_update; end
     end
     assert_equal :done, Graphics.update
+  end
+end
+
+# A game that closes after a battle, seen at the next start.
+class RetrodexAfterBattleTest < Minitest::Test
+  A = RetrodexAfterBattle
+
+  def setup
+    RetrodexSpeed.speed = 1
+    @dir = Dir.mktmpdir
+    @note = File.join(@dir, ".after-battle")
+    A.instance_eval { @closing = nil }
+    A.start(@dir)
+  end
+
+  def teardown
+    A.forget
+    A.instance_eval { @on = nil }
+    RetrodexSpeedLog.battle = false
+    FileUtils.remove_entry(@dir)
+  end
+
+  def sent = Dir[File.join(@dir, "*.json")].map { |f| JSON.parse(File.read(f)) }
+
+  def after(seconds) = A.frame(RetrodexSpeedLog.now + seconds)
+
+  def test_all_well_leaves_nothing
+    RetrodexSpeedLog.battle = true
+    assert File.file?(@note)
+    after(300) # a long battle
+    assert File.file?(@note)
+    RetrodexSpeedLog.battle = false
+    after(5)
+    assert File.file?(@note)
+    after(16)
+    refute File.file?(@note)
+    A.start(@dir)
+    assert_empty sent
+  end
+
+  def test_closed_by_the_system_is_sent_once
+    RetrodexSpeedLog.battle = true
+    RetrodexSpeedLog.battle = false
+    after(1)
+    2.times { A.start(@dir) }
+    assert_equal 1, sent.size
+    assert_equal "native", sent[0]["kind"]
+    assert_equal "After a battle the game was closed without a word", sent[0]["message"]
+    assert_equal Dir.pwd, sent[0]["game_path"]
+    assert_match(/battle over for .* s, scene .*, speed 1x\nmemory \d+ MB/, sent[0]["log_tail"])
+  end
+
+  def test_exit_of_the_game_says_where
+    RetrodexSpeedLog.battle = true
+    assert_raises(SystemExit) { exit }
+    A.left(nil)
+    A.start(@dir)
+    assert_equal "After a battle the game closed itself", sent[0]["message"]
+    assert_match(/exit called:\n.*speed_log_test/, sent[0]["log_tail"])
+  end
+
+  def test_the_player_who_leaves_is_not_reported
+    RetrodexSpeedLog.battle = true
+    A.left(SystemExit.new(0, " ")) # as the engine says it
+    refute File.file?(@note)
+  end
+
+  def test_exit_far_from_a_battle_is_not_reported
+    assert_raises(SystemExit) { exit }
+    refute File.file?(@note)
+  end
+
+  def test_other_games_and_systems_keep_no_note
+    A.instance_eval { @on = nil }
+    A.run(@dir) # this computer is not Android
+    RetrodexSpeedLog.battle = true
+    refute File.file?(@note)
+  end
+
+  def test_quotes_and_lines_in_the_note
+    assert_equal "a\"b\\c\nd", JSON.parse("[#{A.quote("a\"b\\c\nd")}]")[0]
   end
 end
