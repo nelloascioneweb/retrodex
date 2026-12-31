@@ -42,8 +42,8 @@ export function makeZip(name, inside = name, title = name) {
   adb('push', file, `/sdcard/Download/${name}.zip`);
 }
 
-/** Adds <name>.zip from the app, up to the button that imports it. */
-export async function importZip(name) {
+/** Adds <name>.zip from the app, up to the button that imports it; `ready` runs just before that. */
+export async function importZip(name, ready = () => {}) {
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await wait(6000);
   // The welcome page of the first start, which a slow computer shows later.
@@ -64,5 +64,6 @@ export async function importZip(name) {
   if (!hit) throw new Error('Not in the file window: ' + screen().map(([t]) => t).join(' | '));
   sh(`input tap ${Math.round(hit[1])} ${Math.round(hit[2])}`);
   await wait(2000);
+  await ready();
   await tap(en.add.import);
 }
