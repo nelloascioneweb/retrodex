@@ -75,3 +75,7 @@
 = step: play evo: done
 = step: play: few or no pictures all black
 = fix: Fancy Badges: badge turned around in one go
+= fix: Testeo: the engine's own methods kept after F12
+= fix: Map - Klein: the engine's own methods kept after F12
+= fix: LetrasBien: the engine's own methods kept after F12
+= fix: Lente de la Verdad: the engine's own methods kept after F12
