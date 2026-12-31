@@ -15,6 +15,9 @@ const GAMES = {
   africanvs: { bmap: 33, own: ['africanvs.rb'] },
   gadir: { own: ['gadir.rb'] },
   perseida: { bmap: 48 },
+  // The Pokemon of its first hero never obey: the second one fights.
+  reminiscencia: { bmap: 2, more: 'pl: 1,', own: ['reminiscencia.rb'] },
+  infinitefusion: { bmap: 42, own: ['infinitefusion.rb'] },
   copper: { own: ['copper.rb'] },
   sevii: { own: ['sevii.rb'] },
   rejuvenation: { own: ['rejuvenation.rb'] },
@@ -24,4 +27,6 @@ const GAMES = {
 };
 /** The parts of a round, with the minutes each may take. */
 const PARTS = [['start', 12], ['maps', 25], ['reopen', 12], ['play', 45]];
-export const gameOf = (slug) => ({ parts: PARTS, name: slug, more: '', early: [], late: [], own: [], ...GAMES[slug] });
+/** "<game>-test" in the store: a game being prepared, tried only when asked for by name. */
+export const plain = (slug) => slug.replace(/-test$/, '');
+export const gameOf = (slug) => ({ parts: PARTS, name: plain(slug), more: '', early: [], late: [], own: [], ...GAMES[plain(slug)] });

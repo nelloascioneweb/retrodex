@@ -32,9 +32,11 @@ jobs:
           ruby-version: "3.1"
       - run: ruby -c modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb
       - run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_new_pictures_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_speed_log_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_shape_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_filter_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_full_screen_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_far_sprites_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_quiet_events_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_file_char_test.rb
@@ -43,6 +45,7 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_darkness_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_perspective_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_stalls_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_stuck_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_offline_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_steady_waiter_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_old_presses_test.rb
@@ -53,12 +56,15 @@ jobs:
       - run: ruby modules/retrodex-engine/test/retrodex_circle_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_saved_language_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_badge_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_after_error_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_old_names_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_typing_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_whole_save_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_names_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_ruby18_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_discord_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_linked_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_ruby_library_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_games_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_using_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_no_trace_test.rb

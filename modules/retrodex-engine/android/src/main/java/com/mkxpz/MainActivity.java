@@ -27,6 +27,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.os.Vibrator;
 import android.os.VibrationEffect;
 import android.os.storage.StorageManager;
@@ -413,11 +414,38 @@ public class MainActivity extends SDLActivity
         return w > 0 && h > 0 ? DsScreens.upright(w, h, cameraBottom(), mShape) : null;
     }
 
+    // Longest wait for the screen to turn upright before the picture is shown anyway.
+    private static final long TURN_MS = 4000;
+    private long mWideSince = 0;
+
+    /**
+     * The activity is declared sideways, so its first layout can still be the wide
+     * one: a picture shown there gets a small place, and the right one only later,
+     * when SDL can already have made its window. Never forever: a tablet or a
+     * split screen may refuse to turn.
+     */
+    private boolean stillTurning()
+    {
+        if (mSurface.getVisibility() == View.VISIBLE || mLayout.getWidth() <= mLayout.getHeight())
+            return false;
+        if (Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode())
+            return false;
+        // From Android 16 a large screen does not turn for an app.
+        if (Build.VERSION.SDK_INT >= 36 && getResources().getConfiguration().smallestScreenWidthDp >= 600)
+            return false;
+        long now = SystemClock.uptimeMillis();
+        if (mWideSince == 0) {
+            mWideSince = now;
+            mLayout.postDelayed(this::placePicture, TURN_MS);
+        }
+        return now - mWideSince < TURN_MS;
+    }
+
     /** Puts the picture of the game where the app has it upright, or where the player moved it. */
     private void placePicture()
     {
         DsScreens at = mUpright && mSurface != null ? pictureHome() : null;
-        if (at == null)
+        if (at == null || stillTurning())
             return;
         at.load(new PadStore(this).load(PadStore.screens(mGamepad.kind())));
         DsScreens.Rect r = at.get(DsScreens.UPPER);

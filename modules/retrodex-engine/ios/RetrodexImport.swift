@@ -144,7 +144,11 @@ enum RetrodexImport {
   }
 
   static func guessLanguage(_ archiveName: String, _ names: [String]) -> String? {
-    let words = ([archiveName] + names.map { ($0 as NSString).lastPathComponent }).joined(separator: " ").lowercased()
+    let inside = names.map { ($0 as NSString).lastPathComponent.lowercased() }
+    // Several of these: the game itself lets the player choose the language.
+    let languages = "^(english|italian|spanish|french|german|portuguese|chinese|japanese|korean)\\.dat$"
+    let choice = Set(inside.filter { $0.range(of: languages, options: .regularExpression) != nil })
+    let words = ([archiveName] + (choice.count > 1 ? inside.filter { !choice.contains($0) } : inside)).joined(separator: " ").lowercased()
     let rules: [(String, [String])] = [
       ("ITA", ["ita", "italian", "italiano", "leggimi", "traduzione"]),
       ("ESP", ["esp", "spa", "spanish", "espanol", "español", "leeme", "léeme", "traduccion", "traducción"]),
@@ -171,17 +175,28 @@ enum RetrodexImport {
 
   // MARK: - Writing
 
+  static func isDiskFull(_ error: Error) -> Bool {
+    let e = error as NSError
+    if e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError { return true }
+    if e.domain == NSPOSIXErrorDomain && (e.code == Int(ENOSPC) || e.code == Int(EDQUOT)) { return true }
+    return e.underlyingErrors.contains(where: isDiskFull)
+  }
+
   /// Extracts one entry to [out], creating its folder.
   static func extract(_ archive: Archive, _ entry: ZIPFoundation.Entry, to out: URL) throws {
     let fm = FileManager.default
     try fm.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
     try? fm.removeItem(at: out)
-    fm.createFile(atPath: out.path, contents: nil)
-    let handle = try FileHandle(forWritingTo: out)
-    defer { try? handle.close() }
     do {
-      _ = try archive.extract(entry, skipCRC32: false) { data in handle.write(data) }
+      try Data().write(to: out)
+      let handle = try FileHandle(forWritingTo: out)
+      defer { try? handle.close() }
+      // Not write(_:): on a full disk it raises an exception that closes the app.
+      _ = try archive.extract(entry, skipCRC32: false) { data in try handle.write(contentsOf: data) }
     } catch {
+      if isDiskFull(error) {
+        throw Exception(name: "ERR_NO_SPACE", description: "Not enough space for \(entry.path)", code: "ERR_NO_SPACE")
+      }
       throw Exception(name: "ERR_ZIP_INCOMPLETE", description: "Damaged zip at \(entry.path): \(error)", code: "ERR_ZIP_INCOMPLETE")
     }
   }
@@ -505,6 +520,23 @@ enum RetrodexImport {
       meta["patchAuthor"] = guessAuthor(name) ?? guessAuthor(pickedName)
     }
     return written
+  }
+
+  /// Lines that may say the version, from the readme and changelog of a picked patch.
+  static func patchTexts(uri: String) throws -> [String] {
+    let file = url(for: uri)
+    guard RetrodexHandheld.looksLikeZip(file) else { return [] }
+    let archive = try open(file)
+    func base(_ e: Entry) -> String { (e.name as NSString).lastPathComponent }
+    let papers = entries(archive).filter { e in
+      !e.name.hasPrefix("__MACOSX/") && !base(e).hasPrefix("._") && e.name.filter { $0 == "/" }.count <= 2
+        && e.size <= Int64(RetrodexVersionFacts.maxPaper) && RetrodexVersionFacts.isPaper(base(e))
+    }.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    return try papers.prefix(RetrodexVersionFacts.maxPapers).flatMap { e in
+      var data = Data()
+      _ = try archive.extract(e.entry, skipCRC32: false) { data.append($0) }
+      return RetrodexVersionFacts.paperLines(base(e), data)
+    }
   }
 
   /// A patch shipped as a Windows installer that adapts the translation to

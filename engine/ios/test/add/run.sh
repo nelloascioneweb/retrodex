@@ -14,7 +14,7 @@ ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
 TESTS=(-only-testing:AddGameTests/AddGameTests/test0Handheld -only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard
   -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9Fast -only-testing:AddGameTests/AddGameTests/test9PadSetup
-  -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard)
+  -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard -only-testing:AddGameTests/AddGameTests/test10Saves)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 # ADD_TEST=test0Handheld runs just that one: minutes, to look into something.
 [ -n "${ADD_TEST:-}" ] && TESTS=("-only-testing:AddGameTests/AddGameTests/$ADD_TEST")
@@ -30,12 +30,29 @@ ruby "$HERE/touch_game.rb" "$WORK/UprightType" type "Upright Type" && (cd "$WORK
 ruby "$HERE/touch_game.rb" "$WORK/FastTest" fast && (cd "$WORK" && zip -qr FastTest.zip FastTest)
 # jsmolka's test ROM (MIT) and, when the workflow built it, our own DS program.
 curl -sSfL -o "$WORK/StartGba.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba || exit 1
+# test10Saves: a game, and the save of another emulator.
+cp "$WORK/StartGba.gba" "$WORK/SaveTrip.gba"
+mkdir "$WORK/saves" && head -c 131072 /dev/urandom > "$WORK/saves/DaDelta.sav"
 [ -n "${ADD_DS_ROM:-}" ] && cp "$ADD_DS_ROM" "$WORK/StartDs.nds"
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/build" ARCHS=arm64 > "$OUT/build.log" 2>&1 ||
   { tail -40 "$OUT/build.log"; exit 1; }
 XCTESTRUN=$(ls "$WORK"/build/Build/Products/*.xctestrun)
+
+# A simulator that has just been made keeps the Mac busy for minutes: on a slow
+# Mac the first tests then ran out of time to start the app, to take a picture
+# or to have a file from the picker. So they start once the Mac is quiet.
+settle() { # name
+  local start=$SECONDS quiet=0 idle
+  while [ $((SECONDS - start)) -lt 420 ]; do
+    idle=$(top -l 2 -n 0 -s 4 | awk '/CPU usage/ { i = $7 } END { print int(i) }')
+    [ "${idle:-0}" -ge 50 ] && quiet=$((quiet + 1)) || quiet=0
+    [ $quiet -ge 3 ] && break
+  done
+  echo "$1: the Mac is ${idle:-?}% idle after $((SECONDS - start)) s"
+  [ $quiet -ge 3 ] || top -l 2 -n 8 -s 4 -o cpu -stats command,cpu | tail -8 | sed 's/^/busy: /'
+}
 
 picked() { # file -> how the app describes a chosen file
   echo "{\"uri\":\"file://$DATA/tmp/$1\",\"name\":\"$1\",\"size\":$(stat -f%z "$WORK/$1")}"
@@ -49,6 +66,12 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     NAME=$(echo "$TYPE-${RUNTIME##*.}" | tr -cs 'A-Za-z0-9\n' '-')
     DEVICE=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || { echo "::warning::no $NAME"; continue; }
     xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+    # The tests look for the Italian words, and ask for them each time they start
+    # the app. On iOS 18 an app closed in the middle of a game sometimes came
+    # back without what they asked, in the language of the device: a Library
+    # that was there, in English, and was not found. So the device is Italian too.
+    xcrun simctl spawn "$DEVICE" defaults write -g AppleLanguages -array it
+    xcrun simctl spawn "$DEVICE" defaults write -g AppleLocale -string it_IT
     # A simulator has the Mac's keyboard attached: without this no app ever
     # shows the one on the screen, whatever it does.
     for D in com.apple.keyboard.preferences com.apple.Preferences; do
@@ -56,7 +79,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     xcrun simctl install "$DEVICE" "$SRC"
     DATA=$(xcrun simctl get_app_container "$DEVICE" $ID data)
-    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$WORK/StartGba.gba" "$DATA/tmp/"
+    mkdir -p "$DATA/tmp" && cp "$WORK/AddGame.zip" "$WORK/Patch.zip" "$WORK/TouchTest.zip" "$WORK/TypeTest.zip" "$WORK/UprightTouch.zip" "$WORK/UprightType.zip" "$WORK/FastTest.zip" "$WORK/StartGba.gba" "$WORK/SaveTrip.gba" "$DATA/tmp/"
     [ -f "$WORK/StartDs.nds" ] && cp "$WORK/StartDs.nds" "$DATA/tmp/" && export TEST_RUNNER_ADD_DS="[$(picked StartDs.nds)]"
     # The first start on a new simulator can take longer than the test waits.
     xcrun simctl launch "$DEVICE" $ID >/dev/null; sleep 20; xcrun simctl terminate "$DEVICE" $ID
@@ -65,14 +88,17 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     SHARED="$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Containers/Shared/AppGroup"
     for G in "$SHARED"/*/; do
       grep -qa "group.com.apple.FileProvider.LocalStorage" "$G/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null || continue
-      mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && echo "$NAME: a zip in Files"
+      mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && cp "$WORK"/saves/* "$G/File Provider Storage/" && FILES="$G/File Provider Storage" && echo "$NAME: a zip in Files"
     done
-    TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" \
+    settle "$NAME"
+    TEST_RUNNER_ADD_SAID="$DATA/Library/Application Support/retrodex/saves" \
+    TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" TEST_RUNNER_ADD_SAVES="[$(picked SaveTrip.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
     TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
-      xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" > "$OUT/$NAME.log" 2>&1
+      xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" \
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 > "$OUT/$NAME.log" 2>&1
     CODE=$?
     grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
     # What closed the app, if something did.
@@ -89,6 +115,20 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
         r = a["vmRegionInfo"] and puts "crash: #{r}"' "$C" | cut -c1-400
     done
     touch "$WORK/started"
+    for P in "$OUT/$NAME"-failed*.png; do
+      [ -f "$P" ] || continue
+      sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
+        echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
+    done
+    if grep -q "test10Saves.*passed" "$OUT/$NAME.log"; then
+      SAV=$(find "$DATA/Library/Application Support/retrodex/saves" -path "*SaveTrip*" -name game.sav | head -1)
+      if cmp "$WORK/saves/DaDelta.sav" "$FILES/SaveTrip.sav" && cmp "$WORK/saves/DaDelta.sav" "$SAV"; then echo "$NAME: the save came back from its file, byte for byte"
+      else echo "::error::$NAME: the save that came back is another one"; FAILED=1; fi
+    fi
+    # A file that the system's picker does not hand over: what the system says of it.
+    if grep -q "'Open' does nothing" "$OUT/$NAME.log"; then
+      xcrun simctl spawn "$DEVICE" log show --last 20m --style compact --predicate '(process CONTAINS "fileprovider" OR process CONTAINS "FileProvider" OR process CONTAINS "DocumentManager" OR process == "Retrodex" OR process == "Files" OR process CONTAINS "filecoordination") AND (eventMessage CONTAINS "DaDelta" OR eventMessage CONTAINS[c] "import" OR eventMessage CONTAINS[c] "pick" OR messageType == error OR messageType == fault)' 2>/dev/null | cut -c1-500 | tail -300 | sed 's/^/files: /'
+    fi
     if [ -n "${ADD_TEST:-}" ]; then
       xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -150
       [ $CODE -eq 0 ] || { echo "::error::$NAME: $ADD_TEST failed"; FAILED=1; }

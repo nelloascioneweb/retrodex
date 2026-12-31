@@ -1,6 +1,5 @@
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
-import * as Linking from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -26,6 +25,7 @@ import { useConsent } from '@/lib/consent';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
 import { isGamesUpright, setGamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
+import { openLink } from '@/lib/links';
 import { canNotify, chooseNotify, notifyAllowed, useNotifyChoices, type NotifyKind } from '@/lib/notifications';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
 import { canReportSpeed, isSpeedReportEnabled, setSpeedReportEnabled } from '@/lib/speed-report';
@@ -302,10 +302,10 @@ export default function SettingsScreen() {
             <InfoRow label={t('review.rate')} value={store() === 'apple' ? 'App Store ↗' : 'Google Play ↗'} divider link />
           </Pressable>
         )}
-        <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
+        <Pressable onPress={() => openLink(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
         </Pressable>
-        <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} accessibilityRole="link">
+        <Pressable onPress={() => openLink(PRIVACY_URL)} accessibilityRole="link">
           <InfoRow label={t('cloud.privacy')} value="↗" divider link />
         </Pressable>
         <ComponentsRows />
@@ -382,6 +382,7 @@ function KeysCard() {
     return () => clearInterval(timer);
   }, []);
   const names = keyNames();
+  const full = isMac() ? t('cloud.keysFullscreenKeys') : 'F11';
   // On the keyboard, who comes from the phone also reads the button they know.
   const known = (what: string, button: string) => (pad ? what : t('cloud.keysPhone', { what, button }));
   const rows: [string, string, string][] = [
@@ -393,7 +394,8 @@ function KeysCard() {
     [known(t('cloud.keysPages'), 'L, R'), `${names.L}, ${names.R}`, 'L1 / R1'],
     [known(t('cloud.keysItem'), 'SELECT'), names.SELECT, 'Back / Share'],
     [t('cloud.keysHelp'), isMac() ? 'Fn + F1' : 'F1', t('cloud.keysHelpPad')],
-    [t('cloud.keysFullscreen'), t('cloud.keysFullscreenKeys'), t('cloud.keysFullscreenKeys')],
+    // On a Mac F11 belongs to the system.
+    [t('cloud.keysFullscreen'), full, full],
   ];
   return (
     <>
@@ -516,7 +518,7 @@ function ComponentsRows() {
                 <Pressable
                   key={c.name}
                   accessibilityRole="link"
-                  onPress={() => Linking.openURL(c.url)}
+                  onPress={() => openLink(c.url)}
                   style={[styles.row, styles.component]}>
                   <View style={styles.shrink}>
                     <Text style={styles.componentName}>{c.name}</Text>

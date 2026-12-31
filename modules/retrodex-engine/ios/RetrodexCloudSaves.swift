@@ -456,7 +456,7 @@ enum RetrodexFingerprint {
     return at
   }
 
-  private static func scriptsFile(_ game: URL) -> URL? {
+  static func scriptsFile(_ game: URL) -> URL? {
     var tries: [String] = []
     if let ini = child(game, "Game.ini"), let data = try? Data(contentsOf: ini),
        let text = String(data: data, encoding: .isoLatin1) {
@@ -475,7 +475,7 @@ enum RetrodexFingerprint {
     return nil
   }
 
-  private static func rubyFiles(_ dir: URL, _ prefix: String, _ out: inout [(String, URL)], _ depth: Int) {
+  static func rubyFiles(_ dir: URL, _ prefix: String, _ out: inout [(String, URL)], _ depth: Int) {
     guard depth <= 6, let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
     for n in names {
       let url = dir.appendingPathComponent(n), name = prefix + n.lowercased()

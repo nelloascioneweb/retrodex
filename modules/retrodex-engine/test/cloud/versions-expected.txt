@@ -1,0 +1,11 @@
+code GAME_VERSION = "2.0.3" # caffè
+code Settings::Version   = 'v1.1'
+code ESSENTIALS_VERSION = '21.1'
+code $versionName='BETA 3.5'
+text CHANGELOG.txt	Version 2.0.4
+text CHANGELOG.txt	caffè 1.1
+text LEGGIMI ITA.txt	Versione patch: v1.6
+text LEGGIMI ITA.txt	perch� 1.7
+text version	2.0.0
+rom 1.5
+rom 4.1.1

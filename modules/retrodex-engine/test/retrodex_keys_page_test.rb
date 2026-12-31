@@ -120,6 +120,18 @@ module RetrodexFilter
   end
 end
 
+# The full screen as well.
+module RetrodexFullScreen
+  class << self
+    attr_accessor :available, :turns, :frames
+    alias available? available
+    def text = 'Full screen'
+    def held? = Input.held.include?(:F11)
+    def turn = self.turns = turns.to_i + 1
+    def frame = self.frames = frames.to_i + 1
+  end
+end
+
 # A game that puts its own code on top of the engine's, as Essentials does.
 $RETRODEX_DESKTOP = true
 System.window_title = 'Opalo'
@@ -142,6 +154,8 @@ class KeysPageTest < Minitest::Test
     RetrodexSpeed.speed = 1
     RetrodexSpeed.free = false
     RetrodexFilter.available = false
+    RetrodexFullScreen.available = false
+    RetrodexFullScreen.turns = RetrodexFullScreen.frames = 0
     Input.mouse_x = Input.mouse_y = 0
     %i[@mode @until @mouse @down @off].each { |v| RetrodexKeysPanel.instance_variable_set(v, nil) }
     RetrodexKeysPage.instance_variable_set(:@asked, false)
@@ -319,6 +333,33 @@ class KeysPageTest < Minitest::Test
     RetrodexFilter.name = 'crt'
     assert_equal 1, panel([], []).size, 'drawn again with the new one'
     RetrodexControls.stub(:keyboard?, false) { refute_includes panel([])[0][0].map(&:first), :filter }
+  end
+
+  def test_a_click_on_the_row_of_the_full_screen_does_that
+    RetrodexFullScreen.available = true
+    rows = panel([:F1], [])[0][0]
+    assert_equal [:full, 'Full screen'], rows.last
+    panel([:F11], [:F11])
+    assert_equal [:full], lit
+    2.times do |small|
+      step = RetrodexControls.panel_step(rows.length, small == 1)
+      top = 8 + RetrodexControls::PANEL_TOP[small == 1]
+      Input.mouse_x = 900
+      Input.mouse_y = (top + step * (rows.length - 1) + 5) * 2
+      panel([], [Input::MOUSELEFT], [Input::MOUSELEFT], [])
+      assert_equal small + 1, RetrodexFullScreen.turns
+      assert_equal %i[full small][small], RetrodexKeysPanel.mode, 'the panel stays'
+      Input.mouse_y -= step * 2
+      panel([], [Input::MOUSELEFT], [], [])
+      assert_equal small + 1, RetrodexFullScreen.turns
+      assert_equal %i[small none][small], RetrodexKeysPanel.mode || :none, 'elsewhere it is an F1'
+    end
+    RetrodexControls.stub(:keyboard?, false) { refute_includes panel([:F1], [])[0][0].map(&:first), :full }
+  end
+
+  def test_the_full_screen_works_with_the_page_open_too
+    on_a_phone { play([:F1], [], [], [:C], [], []) }
+    assert_operator RetrodexFullScreen.frames, :>, 2
   end
 
   def test_the_pictures_a_game_takes_do_not_have_it

@@ -159,6 +159,22 @@ test('old copies made by the game stay on the device, however many they are', as
   assert.deepEqual([...phone.errors, ...pc.errors], []);
 });
 
+test("Infinite Fusion's ten copies of each save stay on the device", async () => {
+  const phone = await device('copies-fusion', 'Phone');
+  const p = phone.install('Fusion', '1');
+  const slots = ['File A', 'File B', 'File H', 'Auto 1', 'Auto 2'];
+  for (const slot of slots) {
+    for (let n = 10; n < 20; n++) phone.write(p, `${slot} ${n}`, `${slot}_202612301159${n}.rxdata`);
+    phone.write(p, slot, `${slot}.rxdata`);
+  }
+  // Deleted in the game: only its copy is left. And a copy made before updating an old save.
+  phone.write(p, 'gone', 'File C_20261230115900.rxdata');
+  phone.write(p, 'before', 'Backup000.rxdata');
+  assert.equal(await phone.sync.send(p), 'sent');
+  const sent = (await phone.sync.known())[0].files.map((f) => f.name).sort();
+  assert.deepEqual(sent, [...slots.map((s) => `${s}.rxdata`), 'File C_20261230115900.rxdata', 'Backup000.rxdata'].sort());
+});
+
 test('old copies sent by an older app are not a different save', async () => {
   const phone = await device('copies-older', 'Phone');
   const p = phone.install('Older', '1');
@@ -886,6 +902,33 @@ test('two sends at once from the same device', async () => {
   const r = await Promise.all([phone.sync.send(p), phone.sync.send(p), phone.sync.beforePlay(p)]);
   assert.deepEqual(r, ['sent', 'same', { kind: 'go' }]);
   assert.equal((await phone.sync.known())[0].files.length, 2);
+});
+
+test('the game saves again while its save is being sent: the new one goes, without an error', async () => {
+  const d = await device('again', 'Phone');
+  const game = d.install('Again', '1');
+  d.write(game, 'first');
+  // The game writes right after the cloud has been told what is coming.
+  const commit = d.api.commit.bind(d.api);
+  let writes = 0;
+  let last = 2;
+  d.api.commit = async (...args) => {
+    const r = await commit(...args);
+    if (!r.ok && writes < last) d.write(game, `later ${++writes}`);
+    return r;
+  };
+  assert.equal(await d.sync.send(game), 'sent');
+  assert.equal(writes, 2);
+  assert.deepEqual(d.errors, []);
+  assert.equal(d.content(game), 'later 2');
+  assert.equal((await d.sync.refresh())[0].files[0].sha, sha('later 2'));
+
+  // A file that never stops changing is said, and what was in the cloud stays.
+  d.write(game, 'more');
+  last = Infinity;
+  assert.equal(await d.sync.send(game), 'failed');
+  assert.equal(d.errors.length, 1);
+  assert.equal((await d.sync.refresh())[0].files[0].sha, sha('later 2'));
 });
 
 test('two hacks of the same ROM are two games, two versions of one hack are not', async () => {

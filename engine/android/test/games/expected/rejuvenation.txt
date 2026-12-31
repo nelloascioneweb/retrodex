@@ -1,5 +1,6 @@
 = step: import: the patch changed 3 files, 0 notes, 0 unknown sentences
 = fix: Rejuvenation: phone buttons ready, Y = turbo
+= fix: Rejuvenation: mods beside the game: changed
 = fix: Rejuvenation: sounds that changed name: changed
 = fix: Scene_Intro.rb: delete save data with Down + B + L
 = fix: RejuvIntro.rb: delete save data with Down + B + L
@@ -29,6 +30,7 @@
 = fix: Rejuvenation: Field Notes on SELECT: changed
 = fix: Rejuvenation: battle log with Y held: changed
 = fix: Rejuvenation: Field Notes on SELECT, log with Y held (inspect): changed
+= fix: Rejuvenation: companions on the edge of a map: changed
 = fix: Rejuvenation: Y moves, SELECT sorts: changed
 = fix: Rejuvenation: a field move from the quick menu: changed
 = fix: Rejuvenation: Y summary: changed
@@ -38,11 +40,25 @@
 = fix: Rejuvenation: words of a boss at the start: changed
 = fix: Rejuvenation: title menu: changed
 = fix: Rejuvenation: kinds of save: changed
+= fix: Rejuvenation: companions of a mod: changed
 = fix: Rejuvenation: phone controls page: changed
 = fix: Rejuvenation: words: changed
 = fix: Rejuvenation: words of the achievements: changed
 = fix: Rejuvenation: quests: script differs (""<c2=#{col}>#{name}</c2>", base, shadow)" not found), left as it is
 = fix: Rejuvenation: quests: changed
+= fix: Rejuvenation: a new forecast: changed
+= fix: Rejuvenation: charge of a special move: changed
+= fix: Rejuvenation: charge of a special move: script differs ("accstring = sprintf("Used")" not found), left as it is
+= fix: Rejuvenation: descriptions of the items (shop): changed
+= fix: Rejuvenation: descriptions of the items: changed
+= fix: Rejuvenation: names of the statuses in a blessing: changed
+= fix: Rejuvenation: notices of a quest: changed
+= fix: Rejuvenation: page of the ability: changed
+= fix: Rejuvenation: rows of the Pokedex data: changed
+= fix: Rejuvenation: texts longer than their box: changed
+= fix: Rejuvenation: texts of the RiftDex: changed
+= fix: Rejuvenation: words of a blessing: changed
+= fix: Rejuvenation: words of Voltorb Flip: changed
 = fix: Rejuvenation: words of trainers and bosses: script differs ("def pbDisplay(msg, color: nil)" not found), left as it is
 = fix: Rejuvenation: name of an ice: script differs ("attrname: "Never Melt Ice"" not found), left as it is
 = fix: Rejuvenation: article joined to the word before: script differs ("def pbHandleMessage(msg, color, log)" not found), left as it is
@@ -60,6 +76,7 @@
 = step: maps: few or no pictures all black
 = step: save: done
 = fix: TilemapXP.rb: map ground ready to be drawn a row at a time
+= fix: Compiler.rb: back to the title after an error
 = text: then press the C key\.: used
 = text: the Q and W keys: finds nothing
 = text: \bi tasti Q e W\b: finds nothing
