@@ -39,10 +39,13 @@ import {
   patchRoot,
   SevenZip,
 } from './archives';
+import { discard, remove, unlock } from './clear';
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
+import { isPaper, MAX_PAPER, MAX_PAPERS, paperLines, romVersions, rpgFacts } from './version-facts';
 import {
   isCartridgeSave,
   isEncrypted,
+  isJunk,
   isRomPatch,
   isSystem,
   MAX_SAVE,
@@ -105,7 +108,7 @@ export type Host = {
 
 const MAC = process.platform === 'darwin';
 
-type Meta = Record<string, string | number | boolean | undefined>;
+type Meta = Record<string, string | number | boolean | undefined | { of: string; lines: string[] }>;
 type Prepared = { path: string; inner: string | null; dir: string };
 type Picked = { uri: string; name: string; size: number };
 
@@ -137,6 +140,17 @@ const CHEATS_FILE = 'cheats.txt';
 const ART = ['custom', 'hero', 'grid'] as const;
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
+/** Changes with the game and its patch: what was found for another key is looked for again. */
+const versionBase = (meta: Meta) => [meta.importedAt ?? 0, meta.patchedAt ?? 0, meta.patchName ?? ''].join('|');
+
+/** Lines of the patch's own papers, unless they are of an older patch. */
+function patchTexts(meta: Meta): string[] | null {
+  const kept = meta.versionTexts as { of: string; lines: string[] } | undefined;
+  return kept?.of === versionBase(meta) ? kept.lines : null;
+}
+
+const versionKey = (meta: Meta) => `${versionBase(meta)}|${patchTexts(meta)?.length ?? '-'}`;
+
 export class Engine {
   private prepared = new Map<string, Prepared>();
   private prints = new Map<string, [string, string]>();
@@ -157,7 +171,7 @@ export class Engine {
     mkdirSync(this.gamesDir, { recursive: true });
     this.sound = { ...SPARE_SOUND, ...paths.sound };
     // Left by an import that did not finish.
-    rmSync(this.temp(), { recursive: true, force: true });
+    discard(this.temp());
   }
 
   private temp = (...p: string[]) => join(this.paths.data, 'temp', ...p);
@@ -238,6 +252,8 @@ export class Engine {
           gridCredit: art.gridCredit,
           patchLanguage: meta.patchLanguage as string | undefined,
           patchAuthor: meta.patchAuthor as string | undefined,
+          versionKey: versionKey(meta),
+          versions: meta.versions as string | undefined,
           ...(system && { ...this.romFacts(path, system, meta), cheatsOn: this.cheatsOn(path) }),
         };
         return {
@@ -269,6 +285,61 @@ export class Engine {
       renamed: meta.renamed ? '1' : undefined,
       described: meta.described ? '1' : undefined,
     };
+  }
+
+  /** What versions.ts needs to say which version of the game and of the patch this is. */
+  async versionFacts(path: string) {
+    const game = this.game(path);
+    const meta = this.meta(game);
+    const system = this.system(game);
+    const text = (key: string) => (meta[key] ? String(meta[key]) : null);
+    return {
+      system: system ?? 'rgss',
+      ...(system ? { code: [], texts: [] } : rpgFacts(game)),
+      patchTexts: patchTexts(meta) ?? [],
+      rom: system === 'gba' ? romVersions(this.rom(game)) : [],
+      iniTitle: system ? null : this.iniTitle(game),
+      source: text('source'),
+      folder: basename(game),
+      patchName: text('patchName'),
+      patchSource: text('patchSource'),
+      patchLanguage: text('patchLanguage'),
+    };
+  }
+
+  /** Keeps what versions.ts found, unless the game changed meanwhile. */
+  async keepVersions(path: string, key: string, versions: string): Promise<void> {
+    const game = this.game(path);
+    if (versionKey(this.meta(game)) === key) this.writeMeta(game, { versions });
+  }
+
+  /** The same lines from the readme and changelog of a picked patch. */
+  async patchTexts(uri: string): Promise<string[]> {
+    const path = this.source(uri);
+    if (isFolder(path) || !archiveType(path)) return [];
+    const papers = (await this.zip().list(path))
+      .filter((e) => !isJunk(e.name) && e.name.split('/').length <= 3 && e.size <= MAX_PAPER && isPaper(basename(e.name)))
+      .sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)))
+      .slice(0, MAX_PAPERS);
+    const work = this.temp(randomUUID());
+    try {
+      const lines: string[] = [];
+      for (const [i, e] of papers.entries()) {
+        const file = join(work, String(i));
+        mkdirSync(work, { recursive: true });
+        await this.takeFile(uri, path, e.name, file, () => {});
+        lines.push(...paperLines(basename(e.name), readFileSync(file, 'utf8')));
+      }
+      return lines;
+    } finally {
+      discard(work);
+    }
+  }
+
+  /** Called once the patch is in the game. */
+  async keepPatchTexts(path: string, lines: string[]): Promise<void> {
+    const game = this.game(path);
+    this.writeMeta(game, { versionTexts: { of: versionBase(this.meta(game)), lines } });
   }
 
   /** Keeps the name found by titles.ts, never over the player's, and the language of games added by older versions. */
@@ -351,13 +422,13 @@ export class Engine {
       this.saves(game).snapshot();
     } catch {
       // No space left, maybe the reason for deleting: the pictures go first.
-      rmSync(join(game, 'Graphics'), { recursive: true, force: true });
+      remove(join(game, 'Graphics'));
       this.saves(game).snapshot();
     }
     // The game first: if a file is in use the saves stay.
-    rmSync(game, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    remove(game, 5);
     for (const dir of [this.saveDir(game), this.artDir(game)])
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      remove(dir, 5);
   }
 
   // ---------- import ----------
@@ -410,7 +481,7 @@ export class Engine {
             const k = classify((await this.zip().list(file)).map((e) => e.name));
             if (want === 'patch' ? k !== 'game' && k !== 'mvmz' : k === 'game') best = file;
             else if (c === candidates[0]) continue;
-            else rmSync(out, { recursive: true, force: true });
+            else discard(out);
           }
           if (best) break;
         }
@@ -420,14 +491,14 @@ export class Engine {
       if (inner) this.prepared.set(uri, { path, inner, dir });
       return { inner, size: statSync(path).size, copied: false };
     } catch (e) {
-      rmSync(dir, { recursive: true, force: true });
+      discard(dir);
       throw e;
     }
   }
 
   releaseZip(uri: string): void {
     const p = this.prepared.get(uri);
-    if (p) rmSync(p.dir, { recursive: true, force: true });
+    if (p) discard(p.dir);
     this.prepared.delete(uri);
   }
 
@@ -474,8 +545,10 @@ export class Engine {
     // Same disk as the games: at the end one rename, never half a game in the Library.
     const work = this.temp(randomUUID());
     try {
-      if (folder) await copyFolder(path, work, filesIn(path), this.progress(uri));
-      else await this.zip().extract(path, work, this.progress(uri));
+      if (folder) {
+        await copyFolder(path, work, filesIn(path), this.progress(uri));
+        await unlock(work);
+      } else await this.zip().extract(path, work, this.progress(uri));
       const found = findGame(work);
       if (!found) throw new CodedError('ERR_NOT_A_GAME', 'Game.ini not found in the archive');
       const base = (folder ? name : name.replace(/\.[^.]*$/, '')).replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game';
@@ -492,13 +565,12 @@ export class Engine {
       this.saves(dest).installed();
       return dest;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
   /** One file, from an archive or as it is, copied to `dest`. */
-  private async takeFile(uri: string, path: string, entry: string | null, dest: string): Promise<void> {
-    const report = this.progress(uri);
+  private async takeFile(uri: string, path: string, entry: string | null, dest: string, report = this.progress(uri)): Promise<void> {
     if (entry === null) {
       const total = statSync(path).size;
       let done = 0;
@@ -520,7 +592,7 @@ export class Engine {
     const file = readdirSync(out, { recursive: true, withFileTypes: true }).find((f) => f.isFile());
     if (!file) throw new CodedError('ERR_ZIP_INCOMPLETE', 'Not extracted: ' + entry);
     await move(join(file.parentPath, file.name), dest);
-    rmSync(out, { recursive: true, force: true });
+    discard(out);
   }
 
   /** A ROM becomes a game folder of its own. */
@@ -552,7 +624,7 @@ export class Engine {
       await move(work, dest);
       return dest;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -600,7 +672,7 @@ export class Engine {
       });
       return 1;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -628,6 +700,8 @@ export class Engine {
     const report = this.progress(uri);
     try {
       await this.zip().extract(path, work, (p) => report(p / 2));
+      // Read-only files of an earlier import or patch.
+      await unlock(game);
       let written = 0;
       let notes: Meta = {};
       if (adaptive !== null) {
@@ -678,7 +752,7 @@ export class Engine {
       return written;
     } finally {
       giveBack();
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 

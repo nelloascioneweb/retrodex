@@ -1,7 +1,7 @@
 import zipfile,sys,collections
 B=r'<GAMES_DIR>'
-Z={'reunion':[B+r'\Pokemon Reunion\Pokémon Reunion Trilogie.zip',B+r'\Pokemon Reunion\Pokemon Reunion - Patch Italiana by itsDEEZ.zip'],
-'opalo':[B+r'\Pokemon Opalo\OPALO V2.11.zip',B+r'\Pokemon Opalo\Pokemon Opalo - Patch Italiana by itsDEEZ.zip'],
+Z={'reunion':[B+r'\Pokemon Reunion\Pokémon Reunion Trilogie 3.8.0.zip',B+r'\Pokemon Reunion\Pokemon Reunion - Patch Italiana by itsDEEZ.zip'],
+'opalo':[B+r'\Pokemon Opalo\OPALO V2.11.zip',B+r'\Pokemon Opalo\Pokemon Opalo - Patch Italiana v1.6 by itsDEEZ.zip'],
 'fireash':[B+r'\Pokemon Fire Ash\Pokemon Fire Ash 3.7.1.zip'],'reborn':[B+r'\Pokemon Reborn\Reborn-19.5.0-windows.zip'],
 'ut':[B+r'\New folder\Pokemon Unbreakable Ties 4.9.1 (ENG).zip']}
 for k,v in Z.items():

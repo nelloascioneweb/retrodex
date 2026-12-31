@@ -365,7 +365,7 @@ const SCENES = {
     await a.go('library');
 
     // The cartridge of the second game: played, held, its own button.
-    const second = a.page.getByLabel(`${en.library.play} Other Quest`, { exact: true });
+    const second = a.page.getByLabel(new RegExp(`^${en.library.play} Other Quest(, .+)?$`));
     await a.press(second, { hold: 900 });
     await a.see('library.deleteGame');
     await a.tap('library.cancel');
