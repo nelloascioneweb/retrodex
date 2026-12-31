@@ -1,4 +1,4 @@
-// swiftc ios/RetrodexCloudSaves.swift ios/RetrodexSaveFolders.swift test/cloud/main.swift -o t && ./t <games> <expected.txt> <empty folder>
+// swiftc ios/RetrodexCloudSaves.swift ios/RetrodexSaveFolders.swift ios/RetrodexVersionFacts.swift test/cloud/main.swift -o t && ./t <games> <expected.txt> <empty folder>
 import Foundation
 
 var checks = 0
@@ -26,6 +26,14 @@ for line in try String(contentsOf: url(args[2]), encoding: .utf8).split(separato
   let fp = try RetrodexFingerprint.of(url(args[1]).appendingPathComponent(p[0]))
   ok(fp == p[1], "fingerprint of \(p[0]): \(fp)")
 }
+
+// The lines that may say a version: the same on every device.
+let versioned = url(args[1]).appendingPathComponent("v")
+var found = try RetrodexVersionFacts.code(versioned).map { "code \($0)" }
+found += try RetrodexVersionFacts.texts(versioned).map { "text \($0)" }
+found += try RetrodexVersionFacts.rom(url(args[1]).appendingPathComponent("v.gba")).map { "rom \($0)" }
+let wanted = try String(contentsOf: url(args[2]).deletingLastPathComponent().appendingPathComponent("versions-expected.txt"), encoding: .utf8)
+ok(found == wanted.split(separator: "\n").map(String.init), "versions: \(found)")
 
 let root = url(args[3]), t = 1_700_000_000_000.0
 func make(_ n: String, handheld: Bool = false) -> RetrodexCloudSaves {

@@ -778,10 +778,12 @@ class Win32API
 		func = kappatalize(func)
 
 		if !System.is_windows? or !NATIVE_ON_WINDOWS
-			if Win32API_Impl.const_defined?(dll)
-				dll_impl = Win32API_Impl.const_get(dll)
-				if dll_impl.const_defined?(func)
-					@mkxp_wrap_impl = dll_impl.const_get(func).new
+			# Only ours (false): Rejuvenation keeps its Win32API in a constant with the
+			# function's name, and after F12 that one was found here.
+			if Win32API_Impl.const_defined?(dll, false)
+				dll_impl = Win32API_Impl.const_get(dll, false)
+				if dll_impl.const_defined?(func, false)
+					@mkxp_wrap_impl = dll_impl.const_get(func, false).new
 					return
 				end
 			end
@@ -2633,6 +2635,498 @@ module Kernel
 	private :require
 end
 # <<< retrodex-discord
+
+# >>> retrodex-ruby-library (tested by modules/retrodex-engine/test/retrodex_ruby_library_test.rb)
+# Ruby's Pathname is half in C, inside the engine, and half in pathname.rb,
+# which phones have only if the game brings it. Without it a Pathname has no
+# parent, no "+" and no children: Rejuvenation 14 in its JoiPlay edition stopped
+# at the title, looking for the saves of the author's other game (report 274).
+# This is that half, from Ruby 3.1 (pathname.rb, Copyright (C) Akinori MUSHA and
+# Tanaka Akira; Ruby's licence).
+# The same game asks for rubygems when it opens a save, only to compare two
+# versions (report 277): a game that did not bring it gets Gem::Version, also
+# from Ruby 3.1 (rubygems/version.rb; Ruby's licence or MIT).
+module RetrodexRubyLibrary
+	def self.complete(feature)
+		return if !defined?(::Pathname) || ::Pathname.method_defined?(:parent)
+		# pathname.rb asks for the C half first: it is about to bring its own.
+		return if feature.to_s == 'pathname.so' && ($LOAD_PATH.resolve_feature_path('pathname') rescue nil)&.first == :rb
+		TOPLEVEL_BINDING.eval(SOURCE, 'retrodex/pathname.rb')
+	end
+
+	# Only for a rubygems that is not there: one that fails inside says so.
+	def self.gems?(feature, error)
+		feature.to_s.match?(%r{\Arubygems(/version)?(\.rb)?\z}) && error.path == feature.to_s
+	end
+
+	def self.gems
+		return false if defined?(::Gem::Version)
+		TOPLEVEL_BINDING.eval(VERSION, 'retrodex/rubygems/version.rb')
+		true
+	end
+
+	SOURCE = <<'PATHNAME'
+class Pathname
+	TO_PATH = :to_path
+	SAME_PATHS = if File::FNM_SYSCASE.nonzero?
+		proc {|a, b| a.casecmp(b) == 0}
+	else
+		proc {|a, b| a == b}
+	end
+	if File::ALT_SEPARATOR
+		SEPARATOR_LIST = "#{Regexp.quote File::ALT_SEPARATOR}#{Regexp.quote File::SEPARATOR}"
+		SEPARATOR_PAT = /[#{SEPARATOR_LIST}]/
+	else
+		SEPARATOR_LIST = "#{Regexp.quote File::SEPARATOR}"
+		SEPARATOR_PAT = /#{Regexp.quote File::SEPARATOR}/
+	end
+	if File.dirname('A:') == 'A:.' # DOSish drive letter
+		ABSOLUTE_PATH = /\A(?:[A-Za-z]:|#{SEPARATOR_PAT})/o
+	else
+		ABSOLUTE_PATH = /\A#{SEPARATOR_PAT}/o
+	end
+	private_constant :ABSOLUTE_PATH
+	def chop_basename(path)
+		base = File.basename(path)
+		if /\A#{SEPARATOR_PAT}?\z/o.match?(base)
+			return nil
+		else
+			return path[0, path.rindex(base)], base
+		end
+	end
+	private :chop_basename
+	def split_names(path)
+		names = []
+		while r = chop_basename(path)
+			path, basename = r
+			names.unshift basename
+		end
+		return path, names
+	end
+	private :split_names
+	def prepend_prefix(prefix, relpath)
+		if relpath.empty?
+			File.dirname(prefix)
+		elsif /#{SEPARATOR_PAT}/o.match?(prefix)
+			prefix = File.dirname(prefix)
+			prefix = File.join(prefix, "") if File.basename(prefix + 'a') != 'a'
+			prefix + relpath
+		else
+			prefix + relpath
+		end
+	end
+	private :prepend_prefix
+	def cleanpath(consider_symlink=false)
+		if consider_symlink
+			cleanpath_conservative
+		else
+			cleanpath_aggressive
+		end
+	end
+	def cleanpath_aggressive
+		path = @path
+		names = []
+		pre = path
+		while r = chop_basename(pre)
+			pre, base = r
+			case base
+			when '.'
+			when '..'
+				names.unshift base
+			else
+				if names[0] == '..'
+					names.shift
+				else
+					names.unshift base
+				end
+			end
+		end
+		pre.tr!(File::ALT_SEPARATOR, File::SEPARATOR) if File::ALT_SEPARATOR
+		if /#{SEPARATOR_PAT}/o.match?(File.basename(pre))
+			names.shift while names[0] == '..'
+		end
+		self.class.new(prepend_prefix(pre, File.join(*names)))
+	end
+	private :cleanpath_aggressive
+	def has_trailing_separator?(path)
+		if r = chop_basename(path)
+			pre, basename = r
+			pre.length + basename.length < path.length
+		else
+			false
+		end
+	end
+	private :has_trailing_separator?
+	def add_trailing_separator(path)
+		if File.basename(path + 'a') == 'a'
+			path
+		else
+			File.join(path, "") # xxx: Is File.join is appropriate to add separator?
+		end
+	end
+	private :add_trailing_separator
+	def del_trailing_separator(path)
+		if r = chop_basename(path)
+			pre, basename = r
+			pre + basename
+		elsif /#{SEPARATOR_PAT}+\z/o =~ path
+			$` + File.dirname(path)[/#{SEPARATOR_PAT}*\z/o]
+		else
+			path
+		end
+	end
+	private :del_trailing_separator
+	def cleanpath_conservative
+		path = @path
+		names = []
+		pre = path
+		while r = chop_basename(pre)
+			pre, base = r
+			names.unshift base if base != '.'
+		end
+		pre.tr!(File::ALT_SEPARATOR, File::SEPARATOR) if File::ALT_SEPARATOR
+		if /#{SEPARATOR_PAT}/o.match?(File.basename(pre))
+			names.shift while names[0] == '..'
+		end
+		if names.empty?
+			self.class.new(File.dirname(pre))
+		else
+			if names.last != '..' && File.basename(path) == '.'
+				names << '.'
+			end
+			result = prepend_prefix(pre, File.join(*names))
+			if /\A(?:\.|\.\.)\z/ !~ names.last && has_trailing_separator?(path)
+				self.class.new(add_trailing_separator(result))
+			else
+				self.class.new(result)
+			end
+		end
+	end
+	private :cleanpath_conservative
+	def parent
+		self + '..'
+	end
+	def mountpoint?
+		begin
+			stat1 = self.lstat
+			stat2 = self.parent.lstat
+			stat1.dev != stat2.dev || stat1.ino == stat2.ino
+		rescue Errno::ENOENT
+			false
+		end
+	end
+	def root?
+		chop_basename(@path) == nil && /#{SEPARATOR_PAT}/o.match?(@path)
+	end
+	def absolute?
+		ABSOLUTE_PATH.match? @path
+	end
+	def relative?
+		!absolute?
+	end
+	def each_filename # :yield: filename
+		return to_enum(__method__) unless block_given?
+		_, names = split_names(@path)
+		names.each {|filename| yield filename }
+		nil
+	end
+	def descend
+		return to_enum(__method__) unless block_given?
+		vs = []
+		ascend {|v| vs << v }
+		vs.reverse_each {|v| yield v }
+		nil
+	end
+	def ascend
+		return to_enum(__method__) unless block_given?
+		path = @path
+		yield self
+		while r = chop_basename(path)
+			path, = r
+			break if path.empty?
+			yield self.class.new(del_trailing_separator(path))
+		end
+	end
+	def +(other)
+		other = Pathname.new(other) unless Pathname === other
+		Pathname.new(plus(@path, other.to_s))
+	end
+	alias / +
+	def plus(path1, path2) # -> path
+		prefix2 = path2
+		index_list2 = []
+		basename_list2 = []
+		while r2 = chop_basename(prefix2)
+			prefix2, basename2 = r2
+			index_list2.unshift prefix2.length
+			basename_list2.unshift basename2
+		end
+		return path2 if prefix2 != ''
+		prefix1 = path1
+		while true
+			while !basename_list2.empty? && basename_list2.first == '.'
+				index_list2.shift
+				basename_list2.shift
+			end
+			break unless r1 = chop_basename(prefix1)
+			prefix1, basename1 = r1
+			next if basename1 == '.'
+			if basename1 == '..' || basename_list2.empty? || basename_list2.first != '..'
+				prefix1 = prefix1 + basename1
+				break
+			end
+			index_list2.shift
+			basename_list2.shift
+		end
+		r1 = chop_basename(prefix1)
+		if !r1 && (r1 = /#{SEPARATOR_PAT}/o.match?(File.basename(prefix1)))
+			while !basename_list2.empty? && basename_list2.first == '..'
+				index_list2.shift
+				basename_list2.shift
+			end
+		end
+		if !basename_list2.empty?
+			suffix2 = path2[index_list2.first..-1]
+			r1 ? File.join(prefix1, suffix2) : prefix1 + suffix2
+		else
+			r1 ? prefix1 : File.dirname(prefix1)
+		end
+	end
+	private :plus
+	def join(*args)
+		return self if args.empty?
+		result = args.pop
+		result = Pathname.new(result) unless Pathname === result
+		return result if result.absolute?
+		args.reverse_each {|arg|
+			arg = Pathname.new(arg) unless Pathname === arg
+			result = arg + result
+			return result if result.absolute?
+		}
+		self + result
+	end
+	def children(with_directory=true)
+		with_directory = false if @path == '.'
+		result = []
+		Dir.foreach(@path) {|e|
+			next if e == '.' || e == '..'
+			if with_directory
+				result << self.class.new(File.join(@path, e))
+			else
+				result << self.class.new(e)
+			end
+		}
+		result
+	end
+	def each_child(with_directory=true, &b)
+		children(with_directory).each(&b)
+	end
+	def relative_path_from(base_directory)
+		base_directory = Pathname.new(base_directory) unless base_directory.is_a? Pathname
+		dest_directory = self.cleanpath.to_s
+		base_directory = base_directory.cleanpath.to_s
+		dest_prefix = dest_directory
+		dest_names = []
+		while r = chop_basename(dest_prefix)
+			dest_prefix, basename = r
+			dest_names.unshift basename if basename != '.'
+		end
+		base_prefix = base_directory
+		base_names = []
+		while r = chop_basename(base_prefix)
+			base_prefix, basename = r
+			base_names.unshift basename if basename != '.'
+		end
+		unless SAME_PATHS[dest_prefix, base_prefix]
+			raise ArgumentError, "different prefix: #{dest_prefix.inspect} and #{base_directory.inspect}"
+		end
+		while !dest_names.empty? &&
+					!base_names.empty? &&
+					SAME_PATHS[dest_names.first, base_names.first]
+			dest_names.shift
+			base_names.shift
+		end
+		if base_names.include? '..'
+			raise ArgumentError, "base_directory has ..: #{base_directory.inspect}"
+		end
+		base_names.fill('..')
+		relpath_names = base_names + dest_names
+		if relpath_names.empty?
+			Pathname.new('.')
+		else
+			Pathname.new(File.join(*relpath_names))
+		end
+	end
+end
+class Pathname
+	def find(ignore_error: true) # :yield: pathname
+		return to_enum(__method__, ignore_error: ignore_error) unless block_given?
+		require 'find'
+		if @path == '.'
+			Find.find(@path, ignore_error: ignore_error) {|f| yield self.class.new(f.sub(%r{\A\./}, '')) }
+		else
+			Find.find(@path, ignore_error: ignore_error) {|f| yield self.class.new(f) }
+		end
+	end
+end
+class Pathname
+	autoload(:FileUtils, 'fileutils')
+	def mkpath(mode: nil)
+		FileUtils.mkpath(@path, mode: mode)
+		nil
+	end
+	def rmtree
+		FileUtils.rm_r(@path)
+		nil
+	end
+end
+PATHNAME
+
+	VERSION = <<'VERSION'
+module Gem
+end
+class Gem::Version
+	include Comparable
+	VERSION_PATTERN = '[0-9]+(?>\.[0-9a-zA-Z]+)*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'.freeze
+	ANCHORED_VERSION_PATTERN = /\A\s*(#{VERSION_PATTERN})?\s*\z/.freeze
+	def version
+		@version.dup
+	end
+	alias to_s version
+	def self.correct?(version)
+		!!(version.to_s =~ ANCHORED_VERSION_PATTERN)
+	end
+	def self.create(input)
+		if self === input
+			input
+		elsif input.nil?
+			nil
+		else
+			new input
+		end
+	end
+	@@all = {}
+	@@bump = {}
+	@@release = {}
+	def self.new(version)
+		return super unless Gem::Version == self
+		@@all[version] ||= super
+	end
+	def initialize(version)
+		unless self.class.correct?(version)
+			raise ArgumentError, "Malformed version number string #{version}"
+		end
+		version = 0 if version.is_a?(String) && version =~ /\A\s*\Z/
+		@version = version.to_s.strip.gsub("-",".pre.")
+		@segments = nil
+	end
+	def bump
+		@@bump[self] ||= begin
+			segments = self.segments
+			segments.pop while segments.any? {|s| String === s }
+			segments.pop if segments.size > 1
+			segments[-1] = segments[-1].succ
+			self.class.new segments.join(".")
+		end
+	end
+	def eql?(other)
+		self.class === other && @version == other._version
+	end
+	def hash
+		canonical_segments.hash
+	end
+	def inspect
+		"#<#{self.class} #{version.inspect}>"
+	end
+	def marshal_dump
+		[version]
+	end
+	def marshal_load(array)
+		initialize array[0]
+	end
+	def prerelease?
+		unless instance_variable_defined? :@prerelease
+			@prerelease = !!(@version =~ /[a-zA-Z]/)
+		end
+		@prerelease
+	end
+	def release
+		@@release[self] ||= if prerelease?
+			segments = self.segments
+			segments.pop while segments.any? {|s| String === s }
+			self.class.new segments.join(".")
+		else
+			self
+		end
+	end
+	def segments
+		_segments.dup
+	end
+	def <=>(other)
+		return self <=> self.class.new(other) if (String === other) && self.class.correct?(other)
+		return unless Gem::Version === other
+		return 0 if @version == other._version || canonical_segments == other.canonical_segments
+		lhsegments = canonical_segments
+		rhsegments = other.canonical_segments
+		lhsize = lhsegments.size
+		rhsize = rhsegments.size
+		limit  = (lhsize > rhsize ? lhsize : rhsize) - 1
+		i = 0
+		while i <= limit
+			lhs, rhs = lhsegments[i] || 0, rhsegments[i] || 0
+			i += 1
+			next      if lhs == rhs
+			return -1 if String  === lhs && Numeric === rhs
+			return  1 if Numeric === lhs && String  === rhs
+			return lhs <=> rhs
+		end
+		return 0
+	end
+	def canonical_segments
+		@canonical_segments ||=
+			_split_segments.map! do |segments|
+				segments.reverse_each.drop_while {|s| s == 0 }.reverse
+			end.reduce(&:concat)
+	end
+	def freeze
+		prerelease?
+		canonical_segments
+		super
+	end
+	protected
+	def _version
+		@version
+	end
+	def _segments
+		@segments ||= @version.scan(/[0-9]+|[a-z]+/i).map do |s|
+			/^\d+$/ =~ s ? s.to_i : s
+		end.freeze
+	end
+	def _split_segments
+		string_start = _segments.index {|s| s.is_a?(String) }
+		string_segments = segments
+		numeric_segments = string_segments.slice!(0, string_start || string_segments.size)
+		return numeric_segments, string_segments
+	end
+end
+VERSION
+end
+
+module Kernel
+	alias_method :__retrodex_library_require, :require
+	private :__retrodex_library_require
+	def require(feature)
+		loaded = __retrodex_library_require(feature)
+		RetrodexRubyLibrary.complete(feature)
+		loaded
+	rescue LoadError => e
+		raise unless RetrodexRubyLibrary.gems?(feature, e)
+		RetrodexRubyLibrary.gems
+	end
+	private :require
+end
+RetrodexRubyLibrary.complete(nil)
+# <<< retrodex-ruby-library
 
 # >>> retrodex-linked (tested by modules/retrodex-engine/test/retrodex_linked_test.rb)
 # On iPhone Ruby's own extensions (socket, io/wait, stringio...) are part of the
@@ -17044,8 +17538,22 @@ module RetrodexEssentialsFixes
 		RetrodexDarkness.fix(src)
 	end
 
+	# Rejuvenation 14: after the window of an error the game only draws the last
+	# picture for ever, and just F12 gets out of it. OK brings back the title, as
+	# the game itself does for a script that takes too long. An error that comes
+	# back within a minute stays there: no window after window.
+	def self.fix_after_error(src)
+		return unless src.include?('def pbCriticalCode')
+		out = src.sub(/(logError\(e, display: true\)\s*\n\s*)if e\.is_a\?\(Hangup\)(\s*\n\s*ret = 2\s*\n\s*raise Reset\.new)/) { "#{$1}if e.is_a?(Hangup) || RetrodexAfterError.title?#{$2}" }
+		out unless out == src
+	end
+
 	def self.fix_file_char(src)
 		RetrodexFileChar.fix(src)
+	end
+
+	def self.fix_old_names(src)
+		RetrodexOldNames.fix(src)
 	end
 
 	FIXES = [
@@ -17060,7 +17568,9 @@ module RetrodexEssentialsFixes
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_circle, 'circles drawn in one go'],
 		[:fix_comment_list, 'event comments read without copying the list'],
+		[:fix_after_error, 'back to the title after an error'],
 		[:fix_file_char, 'missing pictures known at once'],
+		[:fix_old_names, 'the engine\'s own methods kept after F12'],
 		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
@@ -19499,6 +20009,75 @@ module RetrodexStuck
 	end
 end
 # <<< retrodex-stuck
+
+# >>> retrodex-old-names (tested by modules/retrodex-engine/test/retrodex_old_names_test.rb)
+# After F12 the scripts run again in the same Ruby. One that keeps the engine's
+# method under another name and writes its own in its place ("alias
+# mkxp_draw_text draw_text", then "def draw_text") kept its own the second
+# time, which then called itself for ever: Opalo closed at the load screen with
+# "stack level too deep". The second time the first name now stays as it is.
+# Only for the engine's classes, and only where the script does not look
+# already whether it has been there.
+module RetrodexOldNames
+	ENGINE = /\A(?:Bitmap|Sprite|Viewport|Plane|Window|Tilemap|Font|Graphics|Input|Audio)\z/
+	LINE = /\A([ \t]*)(alias[ \t]+:?([\w?!=]+)[ \t]+:?([\w?!=]+)|alias_method[ \t]*\(?[ \t]*:([\w?!=]+)[ \t]*,[ \t]*:([\w?!=]+)[ \t]*\)?)([ \t]*(?:#.*)?\r?\n?)\z/
+
+	# True from the second time the same line runs.
+	def self.done?(key)
+		@done ||= {}
+		return true if @done[key]
+		@done[key] = true
+		false
+	end
+
+	# The class around a line, by the indentation; nil if the script asks
+	# something first ("unless defined?") or the class is not the engine's.
+	def self.engine_class(lines, at)
+		width = lines[at][/\A[ \t]*/].size
+		found = nil
+		(at - 1).downto(0) do |i|
+			line = lines[i]
+			next if line.strip.empty? || line.lstrip.start_with?('#')
+			w = line[/\A[ \t]*/].size
+			next if w >= width
+			width = w
+			return if line =~ /\bunless\b|\bif[ \t]*!|method_defined|defined\?/
+			name = line[/\A[ \t]*(?:class|module)[ \t]+(?:<<[ \t]*)?(\w+)/, 1]
+			next if found || name.nil? || name == 'self'
+			return unless ENGINE.match?(name)
+			found = name
+		end
+		found
+	end
+
+	def self.fix(src)
+		return unless src.is_a?(String) && src.include?('alias') && !src.include?('RetrodexOldNames')
+		require 'zlib' unless defined?(Zlib)
+		lines = src.lines
+		found = false
+		id = nil
+		lines.each_index do |i|
+			m = LINE.match(lines[i]) or next
+			old = m[4] || m[6]
+			next unless engine_class(lines, i)
+			next unless src.match?(/^[ \t]*def[ \t]+(?:self\.)?#{Regexp.escape(old)}(?![\w?!=])/)
+			id ||= Zlib.crc32(src)
+			found = true
+			lines[i] = "#{m[1]}#{m[2]} unless RetrodexOldNames.done?('#{id}:#{i}')#{m[7]}"
+		end
+		found ? lines.join : nil
+	end
+end
+# <<< retrodex-old-names
+
+module RetrodexAfterError
+	def self.title?
+		now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		last = $retrodex_error_at
+		$retrodex_error_at = now
+		last.nil? || now - last > 60
+	end
+end
 
 RetrodexUsing.run
 RetrodexSnapshot.run
