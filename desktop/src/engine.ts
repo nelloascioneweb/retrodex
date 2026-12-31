@@ -39,6 +39,7 @@ import {
   patchRoot,
   SevenZip,
 } from './archives';
+import { discard, remove, unlock } from './clear';
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
 import {
   isCartridgeSave,
@@ -157,7 +158,7 @@ export class Engine {
     mkdirSync(this.gamesDir, { recursive: true });
     this.sound = { ...SPARE_SOUND, ...paths.sound };
     // Left by an import that did not finish.
-    rmSync(this.temp(), { recursive: true, force: true });
+    discard(this.temp());
   }
 
   private temp = (...p: string[]) => join(this.paths.data, 'temp', ...p);
@@ -351,13 +352,13 @@ export class Engine {
       this.saves(game).snapshot();
     } catch {
       // No space left, maybe the reason for deleting: the pictures go first.
-      rmSync(join(game, 'Graphics'), { recursive: true, force: true });
+      remove(join(game, 'Graphics'));
       this.saves(game).snapshot();
     }
     // The game first: if a file is in use the saves stay.
-    rmSync(game, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    remove(game, 5);
     for (const dir of [this.saveDir(game), this.artDir(game)])
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      remove(dir, 5);
   }
 
   // ---------- import ----------
@@ -410,7 +411,7 @@ export class Engine {
             const k = classify((await this.zip().list(file)).map((e) => e.name));
             if (want === 'patch' ? k !== 'game' && k !== 'mvmz' : k === 'game') best = file;
             else if (c === candidates[0]) continue;
-            else rmSync(out, { recursive: true, force: true });
+            else discard(out);
           }
           if (best) break;
         }
@@ -420,14 +421,14 @@ export class Engine {
       if (inner) this.prepared.set(uri, { path, inner, dir });
       return { inner, size: statSync(path).size, copied: false };
     } catch (e) {
-      rmSync(dir, { recursive: true, force: true });
+      discard(dir);
       throw e;
     }
   }
 
   releaseZip(uri: string): void {
     const p = this.prepared.get(uri);
-    if (p) rmSync(p.dir, { recursive: true, force: true });
+    if (p) discard(p.dir);
     this.prepared.delete(uri);
   }
 
@@ -474,8 +475,10 @@ export class Engine {
     // Same disk as the games: at the end one rename, never half a game in the Library.
     const work = this.temp(randomUUID());
     try {
-      if (folder) await copyFolder(path, work, filesIn(path), this.progress(uri));
-      else await this.zip().extract(path, work, this.progress(uri));
+      if (folder) {
+        await copyFolder(path, work, filesIn(path), this.progress(uri));
+        await unlock(work);
+      } else await this.zip().extract(path, work, this.progress(uri));
       const found = findGame(work);
       if (!found) throw new CodedError('ERR_NOT_A_GAME', 'Game.ini not found in the archive');
       const base = (folder ? name : name.replace(/\.[^.]*$/, '')).replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game';
@@ -492,7 +495,7 @@ export class Engine {
       this.saves(dest).installed();
       return dest;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -520,7 +523,7 @@ export class Engine {
     const file = readdirSync(out, { recursive: true, withFileTypes: true }).find((f) => f.isFile());
     if (!file) throw new CodedError('ERR_ZIP_INCOMPLETE', 'Not extracted: ' + entry);
     await move(join(file.parentPath, file.name), dest);
-    rmSync(out, { recursive: true, force: true });
+    discard(out);
   }
 
   /** A ROM becomes a game folder of its own. */
@@ -552,7 +555,7 @@ export class Engine {
       await move(work, dest);
       return dest;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -600,7 +603,7 @@ export class Engine {
       });
       return 1;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -628,6 +631,8 @@ export class Engine {
     const report = this.progress(uri);
     try {
       await this.zip().extract(path, work, (p) => report(p / 2));
+      // Read-only files of an earlier import or patch.
+      await unlock(game);
       let written = 0;
       let notes: Meta = {};
       if (adaptive !== null) {
@@ -678,7 +683,7 @@ export class Engine {
       return written;
     } finally {
       giveBack();
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
