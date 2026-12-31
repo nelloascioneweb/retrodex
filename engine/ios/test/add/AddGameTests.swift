@@ -193,6 +193,11 @@ final class AddGameTests: XCTestCase {
     try picture("picker-files")
     XCTAssertTrue(file.waitForExistence(timeout: 20), "\(name) is not in the picker\n\(app.debugDescription)")
     file.tap()
+    // More than one save can be chosen: there a tap only marks the file.
+    let done = app.buttons.matching(NSPredicate(format: "label IN {'Apri', 'Open'}")).firstMatch
+    if file.waitForNonExistence(timeout: 3) { return }
+    XCTAssertTrue(done.waitForExistence(timeout: 10), "\(name) is marked, with no way to go on")
+    done.tap()
   }
 
   /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
