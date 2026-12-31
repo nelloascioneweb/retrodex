@@ -15854,8 +15854,8 @@ module RetrodexFlameIce
 	# The question for the first Pokemon was made before looking for its
 	# translation: always in English, or always in Italian with two types.
 	STARTER = [
-		["_INTL(\"<ac>Vuoi scegliere \#{@pkmnname}, <br>il Pok\u00e8mon \#{type1}/\#{type2} ?</ac>\")", 'RetrodexFlameIce.starter(@pokemon)'],
 		*[["_INTL(\"<ac>Would you like to choose \#{@pkmnname}, <br>the \#{type1} type Pok\u00e8mon?</ac>\")", 'RetrodexFlameIce.starter(@pokemon)']] * 2,
+		["_INTL(\"<ac>Vuoi scegliere \#{@pkmnname}, <br>il Pok\u00e8mon \#{type1}/\#{type2} ?</ac>\")", 'RetrodexFlameIce.starter(@pokemon)'],
 		*[['["YES",', '[_INTL("YES"),']] * 2,
 	]
 	TITLE = [["class Scene_Intro\n", "RetrodexFlameIce.ready\nclass Scene_Intro\n"]]
