@@ -97,4 +97,5 @@ int wmain(int many, wchar_t **args) {
 		top = std::max(top, level);
 	}
 	printf("%.3f\n", top);
+	return 0;
 }
