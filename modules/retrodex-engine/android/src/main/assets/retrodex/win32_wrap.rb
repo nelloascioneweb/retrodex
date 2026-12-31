@@ -15733,6 +15733,465 @@ module RetrodexReminiscencia
 end
 # <<< retrodex-reminiscencia
 
+# >>> retrodex-orre (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Orre 2.1.5 (Game.ini title "Pokemon Orre", Essentials 21.1, English
+# only). Its keys, options, pages and pictures are the ones of Pokemon Copper,
+# so its changes are used here too: only the Bag has no search.
+module RetrodexOrre
+	READY = { 'it' => "Menu rapido. In squadra: Box del PC", 'en' => 'Ready menu. In the party: PC Boxes',
+	          'es' => "Men\u00fa r\u00e1pido. En el equipo: Cajas del PC", 'fr' => "Menu rapide. Dans l'\u00e9quipe : Bo\u00eetes du PC" }
+	ROWS = RetrodexCopper::ROWS.map { |lang, rows| [lang, rows.map { |k, text| [k, k == 'Y' ? READY[lang] : text] }] }.to_h
+
+	PATCHES = [
+		['UI_Options', 'Orre: no PC options', RetrodexCopper::OPTIONS],
+		['UI_TextEntry', 'Orre: names with the letters on screen', RetrodexCopper::TEXT_ENTRY],
+		['UI_ReadyMenu', 'Orre: Ready menu on Y', RetrodexCopper::READY],
+		['UI_Party', 'Orre: Boxes with Y', RetrodexCopper::PARTY],
+		['UI_RegionMap', 'Orre: fly with X', RetrodexCopper::REGION_MAP],
+		# "Continue" closed the game when a Pokemon of the party had never been
+		# looked at before saving: the switches are not there yet on that page.
+		# Its colour is then only worked out, and kept once the game is loaded.
+		['override shiny odds', 'Orre: shiny Pokemon before the save is loaded', [
+			['if $game_switches[237]', 'if $game_switches && $game_switches[237]'],
+			['@shiny = d < chance', "return d < chance if !$game_switches\n      @shiny = d < chance"],
+		]],
+	]
+
+	# The Tin Tower (maps 181 to 183) was black: the half of its tileset with the
+	# rooms, the great pillar and the roof is empty in the game, and no other file
+	# has it. Here it is drawn again, in the places the maps ask for. Units are the
+	# 16 pixels a tile of these games is made of.
+	module Tower
+		COLORS = {
+			line: [48, 24, 32], dark: [88, 48, 40], wood: [136, 80, 56], plank: [176, 112, 72], shine: [208, 148, 96],
+			wine: [112, 32, 40], red: [168, 48, 48], rose: [216, 88, 72], brass: [152, 96, 24], gold: [216, 160, 48], glow: [248, 224, 128],
+			paper: [240, 216, 168], fold: [216, 184, 136], tile: [72, 88, 120], ridge: [104, 124, 156], gap: [48, 56, 88], board: [166, 104, 66],
+			shade: [32, 16, 24, 96], light: [248, 232, 160], flame: [240, 128, 48],
+		}
+		SKY = [[0, 64, 72, 136], [150, 128, 104, 168], [270, 224, 144, 144], [380, 248, 192, 128], [512, 248, 224, 168]]
+		CLOUDS = [[40, 70, 16], [150, 40, 12], [330, 60, 18], [430, 120, 14], [90, 170, 20], [390, 210, 22], [30, 290, 24], [440, 310, 20], [110, 380, 22], [370, 400, 24]]
+
+		def self.at(col, row)
+			@x = col * 16
+			@y = row * 16
+		end
+
+		def self.box(x, y, w, h, color)
+			@b.fill_rect((@x + x) * 2, (@y + y) * 2, w * 2, h * 2, color.is_a?(Symbol) ? @colors[color] : color)
+		end
+
+		# A piece with a dark edge, lit from the left.
+		def self.post(x, y, w, h, side, face, light)
+			box(x, y, w, h, :line)
+			box(x + 1, y, w - 2, h, side)
+			box(x + 1, y, w - 4, h, face)
+			box(x + 2, y, 1, h, light)
+		end
+
+		def self.draw(bitmap)
+			return if bitmap.get_pixel(5 * 32 + 8, 32 + 8).alpha > 0 # a later version that has it
+			@colors = COLORS.transform_values { |c| Color.new(*c) }
+			@b = bitmap
+			walls
+			lamps
+			floor
+			rails
+			stairs
+			columns
+			pillar
+			terrace
+			sky
+		end
+
+		def self.walls
+			at(2, 1)
+			wall(96)
+			at(3, 5) # the wall at the sides
+			box(0, 0, 16, 16, :dark)
+			box(2, 0, 12, 16, :wine)
+			box(4, 0, 3, 16, :red)
+			box(0, 0, 1, 16, :line)
+			box(15, 0, 1, 16, :line)
+			at(6, 16) # the one at the bottom
+			box(0, 0, 16, 16, :line)
+			box(0, 0, 16, 6, :dark)
+			box(0, 0, 16, 2, :wood)
+			at(5, 13) # the way out
+			box(0, 0, 48, 16, :line)
+			box(1, 1, 46, 15, :wine)
+			box(3, 3, 42, 13, :red)
+			box(3, 3, 42, 1, :gold)
+			box(3, 3, 1, 13, :gold)
+			box(44, 3, 1, 13, :gold)
+			at(5, 14)
+			box(0, 0, 48, 16, :line)
+			box(1, 0, 46, 6, :glow)
+			box(1, 6, 46, 4, :gold)
+		end
+
+		def self.wall(width)
+			box(0, 0, width, 48, :dark)
+			box(0, 0, width, 11, :wine)
+			box(0, 2, width, 5, :red)
+			box(0, 2, width, 1, :rose)
+			box(0, 9, width, 2, :gold)
+			box(0, 11, width, 1, :line)
+			box(0, 12, width, 22, :paper)
+			box(0, 12, width, 2, :fold)
+			(width / 8).times { |i| box(i * 8 + 3, 12, 1, 22, :wood) }
+			box(0, 22, width, 1, :wood)
+			box(0, 34, width, 1, :line)
+			box(0, 35, width, 10, :wood)
+			box(0, 35, width, 1, :shine)
+			(width / 8).times { |i| box(i * 8 + 7, 36, 1, 9, :dark) }
+			box(0, 45, width, 3, :line)
+			(width / 48).times do |i|
+				post(i * 48 - 4 + (i == 0 ? 4 : 0), 0, 8, 46, :wine, :red, :rose)
+				box(i * 48 + (i == 0 ? 1 : -3), 8, 6, 3, :gold)
+			end
+		end
+
+		# Six pictures of the flame, over the same piece of wall.
+		def self.lamps
+			[[0, 41], [1, 41], [2, 41], [3, 41], [0, 42], [1, 42]].each_with_index do |(col, row), i|
+				at(col, row)
+				box(0, 0, 16, 16, :paper)
+				2.times { |k| box(k * 8 + 3, 0, 1, 16, :wood) }
+				box(0, 6, 16, 1, :wood)
+				high = [4, 5, 6, 5, 4, 3][i]
+				box(1, 10 - high, 14, high + 2, :light)
+				box(5, 11, 6, 4, :line)
+				box(6, 11, 4, 3, :gold)
+				box(6, 11 - high, 4, high, :flame)
+				box(7, 10 - high, 2, high, :glow)
+			end
+		end
+
+		def self.floor
+			at(4, 41)
+			6.times do |i|
+				box(0, i * 8, 64, 8, i.even? ? :plank : :board)
+				box(0, i * 8, 64, 1, :shine)
+				box(0, i * 8 + 7, 64, 1, :wood)
+				x = (i * 28 + 10) % 64
+				box(x, i * 8, 1, 8, :wood)
+				box((x + 20) % 58, i * 8 + 3, 5, 1, :wood)
+				box((x + 40) % 58, i * 8 + 5, 4, 1, :wood)
+			end
+			at(6, 89) # the terrace on the roof, two tiles by two
+			4.times do |i|
+				box(0, i * 8, 32, 8, :plank)
+				box(0, i * 8, 32, 1, :shine)
+				box(0, i * 8 + 7, 32, 1, :wood)
+				box(i.even? ? 6 : 22, i * 8, 1, 8, :wood)
+			end
+		end
+
+		# A piece of railing: its upper tile, and the one people bump into.
+		def self.rail_top(from = 0, to = 16)
+			box(from, 7, to - from, 5, :line)
+			box(from, 8, to - from, 3, :red)
+			box(from, 8, to - from, 1, :rose)
+			(from...to).step(8) { |x| box(x + 3, 12, 2, 4, :wine) }
+		end
+
+		def self.rail_foot(from = 0, to = 16)
+			(from...to).step(8) { |x| box(x + 3, 0, 2, 5, :wine) }
+			box(from, 5, to - from, 4, :line)
+			box(from, 6, to - from, 2, :red)
+			box(from, 9, to - from, 3, :shade)
+		end
+
+		def self.rail_side
+			post(5, 0, 6, 16, :wine, :red, :rose)
+		end
+
+		def self.knob
+			post(4, 4, 8, 12, :wine, :red, :rose)
+			box(4, 2, 8, 4, :line)
+			box(5, 1, 6, 4, :gold)
+			box(6, 1, 2, 2, :glow)
+		end
+
+		def self.rails
+			at(6, 26); rail_top
+			at(6, 27); rail_foot
+			[[2, 8, 16], [4, 0, 8]].each do |col, from, to|
+				at(col, 26); rail_top(from, to); knob
+				at(col, 27); rail_foot(from, to); post(4, 0, 8, 11, :wine, :red, :rose); box(4, 11, 8, 2, :line)
+			end
+			[[5, 27], [6, 21], [6, 22], [6, 23]].each { |col, row| at(col, row); rail_side }
+		end
+
+		# The steps up (three tiles by four) and down (three by three).
+		def self.stairs
+			at(4, 30)
+			box(4, 0, 40, 62, :line)
+			box(5, 0, 38, 61, :wood)
+			14.times do |i|
+				box(9, i * 4 + 4, 30, 4, i < 4 ? :wood : :plank)
+				box(9, i * 4 + 4, 30, 1, i < 4 ? :plank : :shine)
+				box(9, i * 4 + 7, 30, 1, :dark)
+			end
+			box(9, 0, 30, 4, :line)
+			post(4, 0, 6, 62, :wine, :red, :rose)
+			post(38, 0, 6, 62, :wine, :red, :rose)
+			[4, 38].each { |x| box(x, 58, 6, 3, :gold) }
+			[[1, 31], [1, 32], [1, 33]].each_with_index { |(col, row), i| at(col, row); hole(0, i) }
+			[[2, 30], [2, 32], [2, 33]].each_with_index { |(col, row), i| at(col, row); hole(1, i) }
+			[[3, 31], [3, 32], [3, 33]].each_with_index { |(col, row), i| at(col, row); hole(2, i) }
+		end
+
+		def self.hole(col, row)
+			box(0, 0, 16, 16, :line)
+			4.times { |i| n = row * 4 + i; box(0, i * 4, 16, 3, [:line, :line, :line, :dark, :dark, :dark, :wood, :wood, :wood, :plank, :plank, :plank][n]) }
+			if col != 1
+				x = col == 0 ? 0 : 11
+				box(x, 0, 5, 16, :wood)
+				box(x + 1, 0, 2, 16, :shine)
+				box(col == 0 ? 5 : 10, 0, 1, 16, :line)
+			end
+			if row == 0
+				box(0, 0, 16, 5, :wood)
+				box(0, 1, 16, 2, :shine)
+				box(0, 5, 16, 1, :line) if col == 1
+			elsif row == 2
+				box(0, 14, 16, 2, :dark)
+			end
+		end
+
+		# The columns of the rooms, and the foot of the great pillar.
+		def self.columns
+			at(0, 36)
+			box(20, 47, 20, 8, :shade)
+			post(16, 6, 16, 46, :wine, :red, :rose)
+			box(15, 4, 18, 6, :line)
+			box(16, 5, 16, 4, :gold)
+			box(17, 5, 5, 1, :glow)
+			box(13, 0, 22, 5, :line)
+			box(14, 1, 20, 3, :red)
+			box(14, 1, 20, 1, :rose)
+			box(14, 44, 20, 9, :line)
+			box(15, 45, 18, 7, :brass)
+			box(15, 45, 18, 3, :gold)
+			box(17, 45, 5, 1, :glow)
+			at(0, 13)
+			box(8, 52, 68, 8, :shade)
+			box(6, 14, 68, 40, :line)
+			box(7, 15, 66, 32, :wood)
+			box(9, 17, 62, 28, :plank)
+			box(7, 15, 66, 1, :shine)
+			box(7, 47, 66, 6, :dark)
+			box(7, 47, 66, 1, :gold)
+			8.times { |i| box(11 + i * 8, 49, 2, 3, :brass) }
+		end
+
+		# It sways: seven pictures, from one side to the other.
+		def self.pillar
+			one = Bitmap.new(96, 320)
+			sheet, @b = @b, one
+			at(0, 0)
+			box(10, 0, 28, 160, :line)
+			[[11, 26, :dark], [11, 22, :wood], [13, 16, :plank], [16, 5, :shine]].each { |x, w, color| box(x, 0, w, 160, color) }
+			14.times { |i| box(14 + i * 5 % 19, 4 + i * 11, 1, 7, :wood) }
+			[0, 50, 100, 146].each do |y|
+				box(9, y, 30, 10, :line)
+				box(10, y + 1, 28, 8, :brass)
+				box(10, y + 1, 22, 6, :gold)
+				box(14, y + 2, 6, 2, :glow)
+			end
+			@b = sheet
+			7.times do |i|
+				col = i % 2 * 3
+				row = 48 + i / 2 * 10
+				160.step(1, -8) do |y|
+					top = y - 8
+					lean = ((i - 3) * 2.0 * (160 - y) / 160).round
+					@b.blt((col * 16 + 9 + lean) * 2, (row * 16 + top) * 2, one, Rect.new(18, top * 2, 60, 16))
+				end
+			end
+			one.dispose
+		end
+
+		def self.terrace
+			at(0, 89); knob
+			at(4, 89); knob
+			[[1, 0, 16], [2, 0, 16], [3, 0, 16], [0, 8, 16], [4, 0, 8]].each { |col, from, to| at(col, 90); back_rail(from, to) }
+			[0, 4].each do |col|
+				at(col, 90); rail_side
+				(91..93).each { |row| at(col, row); rail_side }
+				at(col, 94); front_rail(col == 0 ? 8 : 0, col == 0 ? 16 : 8); post(4, 0, 8, 14, :wine, :red, :rose); box(4, 13, 8, 2, :line)
+			end
+			[0, 1, 3, 4].each { |col| at(col, 95); front_rail(0, 16) }
+			[[1, 8], [3, 0]].each { |col, x| at(col, 95); post(x, 0, 8, 16, :wine, :red, :rose); box(x + 1, 0, 6, 3, :gold) }
+			at(2, 95); steps
+			# The way down to the hatch, between two hand rails.
+			[96, 97].each do |row|
+				at(1, row); box(8, 0, 8, 16, :dark); post(8, 0, 6, 16, :wine, :red, :rose)
+				at(2, row); steps
+				at(3, row); box(0, 0, 8, 16, :dark); post(2, 0, 6, 16, :wine, :red, :rose)
+			end
+			at(1, 99)
+			box(6, 0, 36, 30, :line)
+			box(7, 0, 34, 28, :wood)
+			box(7, 0, 34, 2, :shine)
+			box(11, 4, 26, 21, :line)
+			5.times { |i| box(12, 5 + i * 4, 24, 3, [:plank, :wood, :wood, :dark, :dark][i]) }
+			# A lantern on each corner.
+			[[1, 104], [4, 104], [1, 107], [4, 107]].each { |col, row| at(col, row); lantern }
+		end
+
+		def self.steps
+			box(0, 0, 16, 16, :plank)
+			4.times { |i| box(0, i * 4, 16, 1, :shine); box(0, i * 4 + 3, 16, 1, :wood) }
+		end
+
+		def self.back_rail(from, to)
+			box(from, 0, to - from, 5, :line)
+			box(from, 1, to - from, 3, :red)
+			box(from, 1, to - from, 1, :rose)
+			(from...to).step(8) { |x| box(x + 3, 5, 2, 6, :wine) }
+			box(from, 11, to - from, 3, :line)
+			box(from, 12, to - from, 1, :red)
+		end
+
+		def self.front_rail(from, to)
+			box(from, 4, to - from, 12, :dark)
+			back_rail(from, to)
+			box(from, 14, to - from, 2, :line)
+		end
+
+		def self.lantern
+			post(20, 14, 8, 32, :wine, :red, :rose)
+			box(18, 43, 12, 4, :line)
+			box(19, 43, 10, 3, :gold)
+			box(15, 8, 18, 14, :line)
+			box(16, 10, 16, 10, :gold)
+			box(18, 11, 12, 8, :glow)
+			box(23, 10, 2, 10, :brass)
+			box(13, 6, 22, 4, :line)
+			box(14, 6, 20, 3, :red)
+			box(17, 3, 14, 4, :line)
+			box(18, 4, 12, 3, :red)
+			box(18, 4, 12, 1, :rose)
+			box(22, 0, 4, 4, :gold)
+		end
+
+		# The picture around the terrace: the evening sky, and the roofs below. The
+		# maps keep it in four strips, one next to the other in the tileset.
+		def self.sky
+			view = Bitmap.new(464 * 2, 512 * 2)
+			sheet, @b = @b, view
+			at(0, 0)
+			0.step(508, 4) do |y|
+				a, z = SKY.each_cons(2).find { |_, n| y < n[0] }
+				k = (y - a[0]).to_f / (z[0] - a[0])
+				box(0, y, 464, 4, Color.new(*(1..3).map { |i| (a[i] + (z[i] - a[i]) * k).round }))
+			end
+			CLOUDS.each { |x, y, size| cloud(x, y, size) }
+			roof(256, 416, 73, 79)
+			box(98, 424, 268, 20, :wine)
+			33.times { |i| box(100 + i * 8, 426, 4, 16, i.even? ? :red : :paper) }
+			box(86, 422, 292, 4, :line)
+			roof(444, 512, 150, 70)
+			@b = sheet
+			[[0, 110, 32], [8, 145, 32], [16, 180, 32], [24, 215, 32]].each do |col, row, rows|
+				@b.blt(0, row * 32, view, Rect.new(col * 32, 0, [256, (29 - col) * 32].min, rows * 32))
+			end
+			view.dispose
+		end
+
+		def self.cloud(x, y, size)
+			[[Color.new(200, 136, 160), 2], [Color.new(248, 208, 192), 0], [Color.new(255, 236, 216), -3]].each do |color, down|
+				[[-2, 0, 0.6], [-1, -0.25, 0.8], [0, -0.5, 1], [1, -0.2, 0.85], [2, 0, 0.6]].each do |dx, dy, k|
+					r = (size * k).round + (down < 0 ? down : 0)
+					cy = y + dy * size + down
+					(-r).step([r, (y + size / 3 + down - cy).to_i].min, 2) do |i|
+						half = Math.sqrt(r * r - i * i).round
+						left = [(x + dx * size * 0.9).round - half, 0].max
+						right = [(x + dx * size * 0.9).round + half, 464].min
+						box(left, (cy + i).round, right - left, 2, color) if right > left
+					end
+				end
+			end
+		end
+
+		# A roof that opens towards the bottom, its middle under the steps.
+		def self.roof(top, bottom, half, more)
+			width = lambda { |y| half + (more * ((y - top).to_f / (bottom - top))**1.6).round }
+			top.step(bottom - 1, 2) do |y|
+				w = width.call(y)
+				box(232 - w - 2, y, w * 2 + 4, 2, :line)
+				box(232 - w, y, w * 2, 2, (y - top) % 8 == 6 ? :gap : :tile)
+			end
+			0.step(half + more, 8) do |x|
+				from = (top...bottom).step(2).find { |y| width.call(y) > x + 3 } or next
+				[232 + x, 232 - x].uniq.each { |at_x| box(at_x - 1, from, 2, bottom - from, :ridge) }
+			end
+			return if bottom >= 512
+			w = width.call(bottom)
+			box(232 - w - 4, bottom, w * 2 + 8, 6, :line)
+			box(232 - w - 3, bottom + 1, w * 2 + 6, 3, :gold)
+		end
+	end
+
+	# Two Pokemon of the maps could not be seen: their pictures are not in the
+	# game. They are made from its own ones.
+	def self.draw_missing
+		RetrodexControls.modify_picture(%r{Graphics[/\\]Tilesets[/\\]special_locations(\.png)?\z}i) { |b| Tower.draw(b) }
+		RetrodexControls.replace_picture(%r{Graphics[/\\]Characters[/\\]pokemon 19(\.png)?\z}i, 256, 256) do |b|
+			from = Bitmap.new('Graphics/Characters/LICKITUNG')
+			b.blt(0, 0, from, from.rect)
+			from.dispose
+		end
+		RetrodexControls.replace_picture(%r{Graphics[/\\]Characters[/\\]Pokemon_Hooh(\.png)?\z}i, 512, 512) do |b|
+			from = Bitmap.new('Graphics/Pokemon/Front/HOOH')
+			16.times { |i| b.stretch_blt(Rect.new(i % 4 * 128, i / 4 * 128, 128, 128), from, from.rect) }
+			from.dispose
+		end
+	end
+
+	# Pika Fly's last page named keys of a PC. Then the defects of the game: Me
+	# First ended the battle with an error (the move has function_code, not
+	# function, since Essentials 21), the box of the slot hid the line of the
+	# Pokedex, and a type asked for no other type looked for a constant that is
+	# gone.
+	PLUGINS = [
+		['Orre: phone buttons in Pika Fly', [
+			['["ENTER - Play Again"', '[RetrodexControls.keys_or("A - Play Again", "ENTER - Play Again")'],
+			['["ESC - Quit"', '[RetrodexControls.keys_or("B - Quit", "ESC - Quit")'],
+		]],
+		['Orre: Me First', [['@moveBlacklist.include?(oppMove.function)', '@moveBlacklist.include?(oppMove.function_code)']]],
+		['Orre: Pokedex in the save window', RetrodexCopper::PLUGINS[1][1]],
+		['Orre: no other type', [['Effectiveness::NORMAL_EFFECTIVE_ONE if', 'Effectiveness::NORMAL_EFFECTIVE if']]],
+	]
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Orre\z/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		RetrodexCopper.add_buttons(Input)
+		PATCHES.each { |name, what, changes| RetrodexSource.patch_script(name, what, changes) }
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) { |data| RetrodexSource.patch_plugins(data, PLUGINS) }
+		if RetrodexSource.patch_script('UI_Controls', 'Orre: phone controls page', replace: RetrodexCopper::CONTROLS)
+			RetrodexControls.replace_picture(RetrodexCopper::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		end
+		RetrodexCopper::PICTURES.each do |name, draw|
+			re = %r{(\A|[/\\])Graphics[/\\]#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
+			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+		end
+		# Three Pokemon Centers asked for a music that is not in the game: they were silent.
+		RetrodexSource.on_load_data(/Map(081|175|240)\.rxdata\z/i) { |map| map.bgm.name = 'XD 17 Pokemon Center' if map.bgm.name == 'Poke Center' }
+		draw_missing
+		RetrodexSource.log('Orre: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Orre controls not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-orre
+
 # >>> retrodex-oneshot (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # OneShot: The Pancake Episode (free, by Future Cat). Its engine is a fork of mkxp
 # with modules that ours does not have: here is what the game's scripts use of
@@ -17444,6 +17903,13 @@ module RetrodexKeyTexts
 		'RetrodexVoid' => [
 			[/hitting the enter button/, 'pressing A'],
 		],
+		'RetrodexOrre' => [
+			[/Press Enter(?= to continue)/, 'Press A'],
+			[/(?<=[Pp]ress )Back(?= whenever|\.| to stop)/, 'B'],
+			[/Back(?= to stop|: confirm)/, 'B'],
+			[/the USE button/, 'A'],
+			[/Hold Back(?= while moving)/, 'Hold B'],
+		],
 		# The mining game and the tile puzzles.
 		'RetrodexSevii' => [
 			[/Press Z(?= to toggle between)/, 'Press X'],
@@ -18223,7 +18689,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexReminiscencia, RetrodexInfiniteFusion, RetrodexOneShot, RetrodexRejuv]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexOrre, RetrodexReminiscencia, RetrodexInfiniteFusion, RetrodexOneShot, RetrodexRejuv]
 	end
 
 	def self.rows
@@ -19673,6 +20139,7 @@ RetrodexCopper.run
 RetrodexVoid.run
 RetrodexSevii.run
 RetrodexPerseida.run
+RetrodexOrre.run
 RetrodexReminiscencia.run
 RetrodexInfiniteFusion.run
 RetrodexOneShot.run
