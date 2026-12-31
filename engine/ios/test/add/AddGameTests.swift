@@ -611,6 +611,14 @@ final class AddGameTests: XCTestCase {
     choose(upright: false)
   }
 
+  /// How many lines a game has written in this file, next to its saves.
+  func words(_ file: String) -> Int {
+    let saves = URL(fileURLWithPath: env["ADD_SAID"]!)
+    let all = FileManager.default.enumerator(at: saves, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+    guard let found = all.first(where: { $0.lastPathComponent == file }), let text = try? String(contentsOf: found, encoding: .utf8) else { return 0 }
+    return text.split(separator: "\n").count
+  }
+
   /// Long words typed fast, with the keyboard opened twelve times: no letter is
   /// lost (fast.txt, read by run.sh). Half of the times typing starts at once.
   func test9Fast() throws {
@@ -643,7 +651,12 @@ final class AddGameTests: XCTestCase {
       }
       for letter in "caprioletasdorata" { places[letter]!.tap() }
       XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
-      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 180), "The keyboard stays open, time \(time)")
+      // The game writes the word, closes the keyboard and soon asks for the next
+      // one: on a slow Mac that is too short to be sure to see it closed.
+      let end = Date() + 180
+      while words("fast.txt") < time, Date() < end { usleep(200_000) }
+      XCTAssertGreaterThanOrEqual(words("fast.txt"), time, "The game did not get the word, time \(time)")
+      _ = keyboard.waitForNonExistence(timeout: 3)
     }
   }
 

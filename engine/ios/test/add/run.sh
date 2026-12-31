@@ -40,6 +40,20 @@ xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -sc
   { tail -40 "$OUT/build.log"; exit 1; }
 XCTESTRUN=$(ls "$WORK"/build/Build/Products/*.xctestrun)
 
+# A simulator that has just been made keeps the Mac busy for minutes: on a slow
+# Mac the first tests then ran out of time to start the app, to take a picture
+# or to have a file from the picker. So they start once the Mac is quiet.
+settle() { # name
+  local start=$SECONDS quiet=0 idle
+  while [ $((SECONDS - start)) -lt 420 ]; do
+    idle=$(top -l 2 -n 0 -s 4 | awk '/CPU usage/ { i = $7 } END { print int(i) }')
+    [ "${idle:-0}" -ge 50 ] && quiet=$((quiet + 1)) || quiet=0
+    [ $quiet -ge 3 ] && break
+  done
+  echo "$1: the Mac is ${idle:-?}% idle after $((SECONDS - start)) s"
+  [ $quiet -ge 3 ] || top -l 2 -n 8 -s 4 -o cpu -stats command,cpu | tail -8 | sed 's/^/busy: /'
+}
+
 picked() { # file -> how the app describes a chosen file
   echo "{\"uri\":\"file://$DATA/tmp/$1\",\"name\":\"$1\",\"size\":$(stat -f%z "$WORK/$1")}"
 }
@@ -76,6 +90,8 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       grep -qa "group.com.apple.FileProvider.LocalStorage" "$G/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null || continue
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && cp "$WORK"/saves/* "$G/File Provider Storage/" && FILES="$G/File Provider Storage" && echo "$NAME: a zip in Files"
     done
+    settle "$NAME"
+    TEST_RUNNER_ADD_SAID="$DATA/Library/Application Support/retrodex/saves" \
     TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" TEST_RUNNER_ADD_SAVES="[$(picked SaveTrip.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
