@@ -8,7 +8,9 @@ import { check } from './pad-tools.mjs';
 import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
 import { en, FILES, importZip, makeZip, PLAY } from './small-game.mjs';
 
-const games = () => sh(`find ${FILES}/games -name Game.ini`).trim();
+// Where a game is copied by hand, over USB: what a phone shows as Android/data.
+const BY_HAND = `/data/media/0/Android/data/${APP}/files/games`;
+const games = () => sh(`find ${FILES}/games ${BY_HAND} -name Game.ini`).trim();
 async function start() {
   sh(`am force-stop ${APP}`);
   await wait(2500);
@@ -37,14 +39,16 @@ try {
   console.log('--- a zip copied by hand');
   makeZip('By Hand');
   const owner = sh(`stat -c %U ${FILES}`).trim();
-  sh(`mkdir -p ${FILES}/games; mv "/sdcard/Download/By Hand.zip" ${FILES}/games/; chown -R ${owner}:${owner} ${FILES}/games; restorecon -R ${FILES}/games`);
+  // The app makes the folder at its first start; the file is the app's own there.
+  sh(`mv "/sdcard/Download/By Hand.zip" ${BY_HAND}/; chown ${owner}:$(stat -c %G ${BY_HAND}) "${BY_HAND}/By Hand.zip"; restorecon "${BY_HAND}/By Hand.zip"`);
+  console.log(sh(`ls -l ${BY_HAND}`).trim());
   await start();
   await find(en.library.extract, 60);
   shot('extract');
   await tap(en.library.extract);
   await find(PLAY, 90);
   check(/By Hand/.test(games()), 'the game is in its folder');
-  check(!sh(`ls ${FILES}/games`).includes('.zip'), 'the zip is gone');
+  check(!sh(`ls ${BY_HAND}`).includes('.zip'), 'the zip is gone');
 
   console.log('--- the switch of the speed');
   await speedSwitch();
