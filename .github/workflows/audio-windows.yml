@@ -42,7 +42,7 @@ jobs:
       - name: Software OpenGL, and the meter
         shell: msys2 {0}
         run: |
-          g++ -O2 -static desktop/test/peak.cpp -o peak.exe -lole32
+          g++ -O2 -static desktop/test/peak.cpp -o peak.exe -municode -lole32 -lsetupapi -lnewdev
           cd engine-built
           cp /mingw64/bin/opengl32.dll .
           for round in 1 2 3 4; do
@@ -68,7 +68,21 @@ jobs:
           Get-PnpDevice -Class MEDIA, AudioEndpoint | Format-Table Status, Class, FriendlyName -AutoSize
           .\peak.exe
       - name: The headphones go away and come back
-        timeout-minutes: 12
+        timeout-minutes: 8
         env:
           GALLIUM_DRIVER: llvmpipe
-        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/peak.exe"
+        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/peak.exe" one
+      - name: A second sound card
+        shell: pwsh
+        run: |
+          $card = Get-PnpDevice -Class MEDIA -FriendlyName 'VB-Audio Virtual Cable'
+          $inf = ($card | Get-PnpDeviceProperty DEVPKEY_Device_DriverInfPath).Data
+          .\peak.exe second "$env:windir\INF\$inf" $card.HardwareID[0]
+          Start-Sleep 5
+          Get-PnpDevice -Class MEDIA, AudioEndpoint | Format-Table Status, Class, FriendlyName -AutoSize
+          .\peak.exe on
+      - name: From the headphones to the speakers and back
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/peak.exe" two

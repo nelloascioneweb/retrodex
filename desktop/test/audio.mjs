@@ -1,21 +1,25 @@
 /**
- * Headphones that go away and come back while a game plays (Windows, on GitHub's
- * machine only: it switches the only sound output off and on).
- *   node test/audio.mjs <folder of the engine> <peak.exe> [times]
+ * Headphones that go away and come back while a game plays. Only on GitHub's
+ * machines, with virtual sound cards.
+ *   node test/audio.mjs <folder of the engine> <tool> one|two [times]
+ * The tool is peak.cpp (Windows) or output.c (Mac): "off" and "on" for the
+ * headphones, nothing to ask if the default output has sound. one: there is
+ * nothing but the headphones; two: the computer has its speakers too.
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { scripts } from './zip.mjs';
 
-assert.ok(process.env.CI && process.platform === 'win32', 'only on GitHub: it switches the sound card off');
-const [engine, peak, times = '12'] = process.argv.slice(2);
+const MAC = process.platform === 'darwin';
+assert.ok(process.env.CI, 'only on GitHub: it changes the sound output');
+const [engine, peak, outputs, times = '12'] = process.argv.slice(2);
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 
-const game = mkdtempSync(join(tmpdir(), 'retrodex-audio-'));
+const game = mkdtempSync(join(MAC ? homedir() : tmpdir(), 'retrodex-audio-'));
 const saves = join(game, 'saves');
 for (const f of ['Data', 'Audio/BGM', 'Audio/SE', 'saves']) mkdirSync(join(game, f), { recursive: true });
 writeFileSync(join(game, 'Game.ini'), '[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=Audio\r\n');
@@ -36,15 +40,22 @@ function tone(file, seconds, hertz) {
 tone('Audio/BGM/song.wav', 300, 440);
 tone('Audio/SE/beep.wav', 1, 880);
 
+// As in src/engine.ts.
+const inside = join(engine, 'Retrodex.app', 'Contents');
+const lib = join(inside, 'Resources', 'Ruby', '3.1.0');
+const exe = MAC ? join(inside, 'MacOS', 'Retrodex') : join(engine, 'mkxp-z.exe');
+const ruby = MAC ? join(lib, readdirSync(lib).find((d) => existsSync(join(lib, d, 'rbconfig.rb')))) : join(engine, 'stdlib');
+
 let log = '';
-const p = spawn(join(engine, 'mkxp-z.exe'), [], {
+const p = spawn(exe, [], {
   cwd: engine,
   env: {
     ...process.env,
     RETRODEX_GAME_DIR: game,
     RETRODEX_SAVE_DIR: saves,
     RETRODEX_PRELOAD: join(game, 'preload.rb'),
-    RETRODEX_RUBYLIB: join(engine, 'stdlib'),
+    RETRODEX_RUBYLIB: ruby,
+    ...(MAC && { LC_ALL: 'en_US.UTF-8' }),
     ALSOFT_LOGLEVEL: '2',
   },
 });
@@ -98,7 +109,8 @@ try {
     const was = now();
     headphones(false);
     await wait(5);
-    console.log('without headphones: level', loud(), now());
+    if (outputs === 'two') await plays('on the speakers');
+    else console.log('without headphones: level', loud(), now());
     headphones(true);
     const is = await plays('headphones back');
     assert.ok(is.song - was.song < is.clock - was.clock + 2, `the song ran ahead: from ${was.song} to ${is.song}`);
@@ -109,6 +121,12 @@ try {
       await wait(0.5 + Math.random() * 2);
       headphones(false);
       await wait(0.2 + Math.random() * 3);
+      if (i % 4 === 3 && outputs === 'two') {
+        // To the end on the speakers.
+        rmSync(join(saves, 'busy'));
+        await plays('on the speakers');
+        writeFileSync(join(saves, 'busy'), '');
+      }
       headphones(true);
       const { clock } = now();
       await wait(1.5);
