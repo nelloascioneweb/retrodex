@@ -1,0 +1,88 @@
+# Headphones that go away and come back while a game plays: the music must come
+# back with them. Uses the newest Windows engine and, on this machine only, a
+# virtual sound card (VB-CABLE, from its maker's site; nothing of it is kept).
+name: Audio on Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/audio-windows.yml"
+      - "desktop/test/audio.*"
+      - "desktop/test/peak.cpp"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: audio-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headphones:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Engine of the last good build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/last-build.sh engine-windows.yml engine-windows engine-built
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: mingw64
+          cache: false
+          install: mingw-w64-x86_64-mesa mingw-w64-x86_64-gcc
+      # This machine has no graphics card: a software OpenGL, only for the trial.
+      - name: Software OpenGL, and the meter
+        shell: msys2 {0}
+        run: |
+          g++ -O2 -static desktop/test/peak.cpp -o peak.exe -municode -lole32 -lsetupapi -lnewdev
+          cd engine-built
+          cp /mingw64/bin/opengl32.dll .
+          for round in 1 2 3 4; do
+            for f in *.dll; do ldd "$f" | awk '$3 ~ /^\/mingw64\//{print $3}' | while read -r d; do cp -n "$d" .; done; done
+          done
+      - name: Virtual sound card
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\cable.zip"; $dir = "$env:RUNNER_TEMP\cable"
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 5
+          if ((Get-FileHash $zip).Hash -ne '66FD0A4D9F4896FF41632B7E3D53892C085C4561F53E8AE8D0F0BC10EEDD1CDD') { throw 'Not the file tried on 31 December 2026' }
+          Expand-Archive $zip $dir
+          # Its maker is trusted on this machine, so that Windows asks nothing.
+          Get-ChildItem $dir -Filter *.cat | ForEach-Object {
+            $by = (Get-AuthenticodeSignature $_.FullName).SignerCertificate
+            Write-Host $_.Name $by.Subject
+            $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+            $store.Open('ReadWrite'); $store.Add($by); $store.Close()
+          }
+          Start-Service audiosrv
+          Start-Process "$dir\VBCABLE_Setup_x64.exe" -ArgumentList '-i', '-h' -Wait
+          Start-Sleep 5
+          Get-PnpDevice -Class MEDIA, AudioEndpoint | Format-Table Status, Class, FriendlyName -AutoSize
+          .\peak.exe
+      - name: The headphones go away and come back
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/peak.exe" one
+      - name: A second sound card
+        shell: pwsh
+        run: |
+          $card = Get-PnpDevice -Class MEDIA -FriendlyName 'VB-Audio Virtual Cable'
+          $inf = ($card | Get-PnpDeviceProperty DEVPKEY_Device_DriverInfPath).Data
+          .\peak.exe second "$env:windir\INF\$inf" $card.HardwareID[0]
+          Start-Sleep 5
+          Get-PnpDevice -Class MEDIA, AudioEndpoint | Format-Table Status, Class, FriendlyName -AutoSize
+          .\peak.exe on
+      - name: From the headphones to the speakers and back
+        timeout-minutes: 8
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/peak.exe" two

@@ -160,6 +160,28 @@ try {
   await page.getByText(/^\W*(Continua|Continue)\W*$/i).first().waitFor();
   await picture('4-library');
   await backAfter('the game');
+  // The open game closed from the app: one that plays, then one that is frozen.
+  // mac-apple-chip.yml may try the app of main, from before this function.
+  const closes = await page.evaluate(() => !!window.__RETRODEX_WEB_PREVIEW__.desktop.closeGame);
+  if (!closes) console.log('This app cannot close a game yet: not tried');
+  for (const how of closes ? ['open', 'frozen'] : []) {
+    const waits = join(saves, 'waits');
+    writeFileSync(waits, how);
+    await page.evaluate((path) => window.__RETRODEX_WEB_PREVIEW__.launchGame(path), join(data, 'Retrodex', 'games', 'Test game'));
+    for (let i = 0; i < 300 && !existsSync(waits + '-now'); i++) await page.waitForTimeout(200);
+    if (!existsSync(waits + '-now')) throw new Error(`The ${how} game did not start`);
+    await page.waitForTimeout(1000);
+    const from = Date.now();
+    await page.evaluate(() => window.__RETRODEX_WEB_PREVIEW__.desktop.closeGame());
+    const seconds = (Date.now() - from) / 1000;
+    const end = readFileSync(join(data, 'Retrodex', 'engine.log'), 'utf8').slice(-12_000);
+    console.log(`closed from the app, ${how}: ${seconds} s\n${end}`);
+    if (how === 'open' ? seconds > 10 : seconds < 11 || seconds > 25) throw new Error(`The ${how} game: ${seconds} s to close`);
+    if (how === 'frozen' && process.platform === 'win32' && !/frozen: no new picture for 10 s[^]*thread of the game: \S+\+[^\n]*\n(?!\[Retrodex\] frozen)/.test(end)) throw new Error('The engine did not tell where it was frozen');
+    rmSync(waits, { force: true });
+    rmSync(waits + '-now', { force: true });
+    await backAfter(`closing the ${how} game`);
+  }
   // A GBA game: a free test program (jsmolka/gba-tests), when the workflow brings it.
   if (process.env.GBA_ROM) {
     await app.evaluate(({ dialog }, file) => {
