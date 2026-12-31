@@ -652,6 +652,21 @@ class RetrodexGamesTest < Minitest::Test
     refute_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page2"
   end
 
+  def test_xenoverse_final_credits_with_a_windows_1252_letter
+    line = %(    @credits = File.open("PBS/credits.txt").read.split("\\n")\n)
+    out = RetrodexSource.apply(line + line, RetrodexXeno::CREDITS, "test")
+    assert_equal 2, out.scan("RetrodexXeno.credits_text").length
+    text = "Staff\n\"Pok\xE9mon Essentials\" was created by:\nPoccil"
+    assert_raises(ArgumentError) { text.split("\n") }
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p("#{dir}/PBS")
+      File.binwrite("#{dir}/PBS/credits.txt", text)
+      Dir.chdir(dir) { eval(out) }
+    end
+    assert_equal ["Staff", "\"Pok\u00e9mon Essentials\" was created by:", "Poccil"], @credits
+    assert_equal "già", RetrodexXeno.credits_text("già")
+  end
+
   # A picture that only remembers what is drawn on it.
   class KeyPicture
     Font = Struct.new(:name, :size, :bold, :color)
