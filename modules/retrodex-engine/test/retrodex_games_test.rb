@@ -1932,6 +1932,21 @@ class RetrodexGamesTest < Minitest::Test
     keep.each { |m, f| rejuv.define_singleton_method(m, f) }
   end
 
+  # Reached where there is no map (the Pokegear): a message, not an error.
+  def test_rejuv_achievement_without_a_map
+    line = '          if $scene.spriteset == nil'
+    was = RetrodexRejuv::ACHIEVEMENTS.last
+    now = line.sub(was[0]) { was[1] }
+    refute_equal line, now
+    before = $scene
+    said = ->(scene) { $scene = scene; eval("#{now} then :message else :card end") }
+    assert_equal :message, said.(Object.new)
+    assert_equal :message, said.(Struct.new(:spriteset).new(nil))
+    assert_equal :card, said.(Struct.new(:spriteset).new(1))
+  ensure
+    $scene = before
+  end
+
   # A choice inside a message: the name alone is translated, by the patch in
   # any of its lists or by us; its price and level stay.
   def test_rejuv_choices
@@ -2030,10 +2045,230 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal 'Ricompensa: ', RetrodexRejuv.say('Reward: ')
     assert_equal 'Missioni attive', RetrodexRejuv.quest_title('Active')
     assert_equal 'anything', RetrodexRejuv.say('anything')
-    used = RetrodexRejuv::QUESTS.flat_map { |_, new| new.scan(/say\('(.*?)'\)/).flatten }
+    used = (RetrodexRejuv::QUESTS + RetrodexRejuv::QUEST_NOTICES).flat_map { |_, new| new.scan(/say\('(.*?)'\)/).flatten }
     assert_empty used - RetrodexRejuv::QUEST_WORDS.keys
   ensure
     Object.send(:remove_const, :LANGUAGES)
+  end
+
+  # The notices of a quest: our words, with the colour and the sound as they were.
+  def test_rejuv_quest_notices
+    rejuv = RetrodexRejuv
+    italian = rejuv.method(:italian?)
+    line = ->(a, z) { "Kernel.pbMessage(_INTL(\"\\\\se[{1}]<ac><c2=\#{colorQuest(\"red\")}>#{a}</c2>\\n#{z}</ac>\", QUEST_JINGLE)) if !silent\n" }
+    all = [['New quest discovered!', 'Check your quest log for more details!'], ['Quest failed!', 'Your quest log has been updated!'],
+           ['Quest completed!', 'Your quest log has been updated!'], ['New task added!', 'Your quest log has been updated!']]
+    out = RetrodexSource.apply(all.map { |a, z| line[a, z] }.join, rejuv::QUEST_NOTICES, 'test')
+    refute_nil out
+    shown = lambda do |on|
+      rejuv.define_singleton_method(:italian?) { on }
+      out.scan(/_INTL\((".*"), QUEST_JINGLE\)/).map { |text,| Object.new.instance_eval("def colorQuest(_) 'AB' end; #{text}") }
+    end
+    assert_equal "\\se[{1}]<ac><c2=AB>Quest completed!</c2>\nYour quest log has been updated!</ac>", shown[false][2]
+    assert_equal "\\se[{1}]<ac><c2=AB>Missione completata!</c2>\nIl registro missioni \u00e8 aggiornato!</ac>", shown[true][2]
+    assert(shown[true].all? { |t| t !~ /quest/i })
+  ensure
+    rejuv.define_singleton_method(:italian?, italian)
+  end
+
+  # Letters of 10, the narrow ones of 8, the small ones of 7 and 6.
+  def rejuv_boxes
+    font = Struct.new(:name, :size)
+    bitmap = Struct.new(:font) { def disposed?; false end }.new(font.new('Big', 30))
+    names = { pbSmallFontName: 'Small', pbNarrowFontName: 'Narrow' }
+    names.each { |m, n| Object.define_method(m) { n } }
+    each = { ['Big', 30] => 10, ['Narrow', 31] => 8, ['Small', 25] => 7, ['Small', 23] => 6 }
+    Object.define_method(:getLineBrokenChunks) { |b, text, width, *_| (text.length * each[[b.font.name, b.font.size]] / width.to_f).ceil.times.map { |i| ['a', 0, i * 32] } }
+    Object.define_method(:getFormattedText) do |b, _x, _y, width, _h, text, _line|
+      wide = each[[text[/<fn=(.*?)>/, 1] || b.font.name, (text[/<fs=(\d+)>/, 1] || b.font.size).to_i]]
+      text.gsub(/<.*?>/, '').chars.each_with_index.map { |c, i| [c, i * wide % width, i * wide / width * 32, wide, 32] }
+    end
+    italian = RetrodexRejuv.method(:italian?)
+    RetrodexRejuv.define_singleton_method(:italian?) { true }
+    yield bitmap
+    assert_equal ['Big', 30], bitmap.font.to_a
+  ensure
+    (names.keys + %i[getLineBrokenChunks getFormattedText]).each { |m| Object.send(:remove_method, m) }
+    RetrodexRejuv.define_singleton_method(:italian?, italian)
+  end
+
+  def test_rejuv_text_longer_than_its_box
+    rejuv = RetrodexRejuv
+    rejuv_boxes do |b|
+      assert_nil rejuv.fit_lines(b, 100, 5, 'a' * 50, 32), 'five lines of five: as it was'
+      assert_equal [['Narrow', 31, 23], 32, 0], rejuv.fit_lines(b, 100, 5, 'a' * 60, 32)
+      assert_equal [['Small', 25, 19], 32, 0], rejuv.fit_lines(b, 100, 5, 'a' * 70, 32)
+      kind, step, up = rejuv.fit_lines(b, 100, 2, 'a' * 40, 32)
+      lines = (40 * { 25 => 7, 23 => 6 }[kind[1]] / 100.0).ceil
+      top = (32 - kind[2]) / 2 - up
+      assert_includes 0..4, top, 'inside the edge above'
+      assert_operator top + (lines - 1) * step + kind[2], :<=, 64, 'the last line is inside too'
+      rejuv.define_singleton_method(:italian?) { false }
+      assert_nil rejuv.fit_lines(b, 100, 5, 'a' * 500, 32), 'English is never touched'
+      rejuv.define_singleton_method(:italian?) { true }
+    end
+  end
+
+  # The right column makes room, a long row has narrower letters.
+  def test_rejuv_pokedex_rows
+    rejuv_boxes do |b|
+      left = ['a' * 24, 'b' * 5, 'c' * 50, '', { 0 => 'd' * 10, 104 => 'e' * 40 }, { 104 => 'f' * 5 }]
+      rows = RetrodexRejuv.dex_rows(b, left, ['z' * 10, 'y', '', '', '', ''], 224, 460)
+      row = ->(n) { rows.select { |r| r[2] == n } }
+      assert_equal [['a' * 24, 0], ['z' * 10, 254]], row[0].map { |r| r[0, 2] }
+      assert_equal [['b' * 5, 0], ['y', 224]], row[1].map { |r| r[0, 2] }
+      assert_equal "<fn=Narrow><fs=31>#{'c' * 50}</fs></fn>", row[2][0][0]
+      assert_equal [0, 80, 80], (row[4] + row[5]).map { |r| r[1] }, 'the items stay one under the other'
+      assert_equal [false, true, true], (row[4] + row[5]).map { |r| r[3] }
+      tight = RetrodexRejuv.dex_rows(b, ['', '', '', '', { 0 => 'd' * 10, 104 => "  <icon=x>  #{'e' * 90}" }, ''], [''] * 6, 224, 460)
+      assert(tight.any? { |r| r[0].include?("<icon=x>e") })
+    end
+  end
+
+  # Single words between two names, in English as the game has them.
+  def test_rejuv_single_words
+    rejuv = RetrodexRejuv
+    italian = rejuv.method(:italian?)
+    blessing = "ret += \"and \" if v == value[-2]\nret += \"or \" if v == value[-2]\nret += \"and \" if v == value[-2]\nret += \"-type\" if v == value[-1]\nvalue = getTypeName(value) + \"-type\"\n"
+    out = RetrodexSource.apply(blessing, rejuv::JOINED, 'test')
+    refute_match(/"(?:and |or |-type)"/, out)
+    charge = RetrodexSource.apply("accstring = sprintf(\"Used\")\naccstring = sprintf(\"Charge: %d/%d\",1, 3)\n", rejuv::CHARGE, 'test')
+    forecast = RetrodexSource.apply("cmd = Kernel.pbMessage(\"Reroll forecast?\", [1], -1)\n", rejuv::FORECAST, 'test')
+    said = ->(on) { rejuv.define_singleton_method(:italian?) { on }; (out + charge + forecast).scan(/RetrodexRejuv\.say\('([^']*)'\)/).flatten.map { |w| rejuv.say(w) } }
+    words = ['and ', 'or ', 'and ', '-type', '-type', 'Used', 'Charge: %d/%d', 'Reroll forecast?']
+    assert_equal words, said[false]
+    assert(said[true].zip(words).all? { |x, y| x != y })
+    assert_equal 'Carica: 1/3', format(rejuv.say('Charge: %d/%d'), 1, 3)
+  ensure
+    rejuv.define_singleton_method(:italian?, italian)
+  end
+
+  # The cards of the RiftDex: known pictures, words with letters that fit.
+  def test_rejuv_riftdex
+    bars = RetrodexRejuvBars
+    bars::RIFTS.each do |name, (ability, *types)|
+      assert bars::SIGNS["riftdex/#{name}"], name
+      ability.to_s.split('|').each { |word| assert bars.wide(word, :short) <= 59, word }
+      types.each { |word| assert_includes bars::TYPES.values, word }
+    end
+    assert bars.wide('NESSUN DATO', :short) <= 46 && bars.wide('CORROTTI', :tall, gap: 2, bold: true) <= 66
+    data = { name: 'Rift', desc: 'Text', form: 'Rift', x: 3 }
+    keep = RetrodexRejuv.method(:speak)
+    RetrodexRejuv.define_singleton_method(:speak) { |t| "<#{t}>" }
+    assert_equal({ name: '<Rift>', desc: '<Text>', form: 'Rift', x: 3 }, RetrodexRejuv.rift(data))
+    assert_nil RetrodexRejuv.rift(nil)
+  ensure
+    RetrodexRejuv.define_singleton_method(:speak, keep) if keep
+  end
+
+  # The last pictures with English words: known ones only, letters that exist, places that fit.
+  def test_rejuv_last_pictures
+    bars = RetrodexRejuvBars
+    names = %w[naming/namingmode naming/namingcontrols voltorb\ flip/memo voltorb\ flip/boardbg pokedex/pokedexmapfocus blessingui/blessingoverlay gameover_3 runestory_8 sakibrainstorming sakibrainstorming1]
+    names.each { |n| assert bars::SIGNS[n] && bars::OWN[n], n }
+    ['Naming/namingMode', 'Naming/namingControls.png', 'Voltorb Flip/memo', 'BlessingUI/blessingOverlay', 'GameOver_3', 'RuneStory_8', 'SakiBrainStorming1'].each { |n| assert_match bars::PICTURES, "Graphics/Pictures/#{n}" }
+    assert_match bars::PICTURES, 'Graphics/Icons/fieldBurn'
+    refute_match bars::PICTURES, 'Graphics/Pictures/GameOver_2'
+    refute_match bars::PICTURES, 'Graphics/Pictures/RuneStory_18'
+    %w[burn faint freeze poisonstatus sleep nofreeze nosleep allstat].each do |kind|
+      assert bars::SEEN["icons/field#{kind}"], kind
+      assert bars.wide(bars::STATUSES[kind], :low) <= 16, kind
+    end
+    ['SELECT', 'TASTO A', 'TASTO X', 'TASTO S'].each { |word| assert bars.wide(word, :short) <= 32, word }
+    ['CERCA', 'TASSI'].each { |word| assert bars.wide(word, :bar) <= 27, word }
+    assert bars.wide('CANC', :tall, bold: true) <= 28
+  end
+
+  def test_rejuv_followers_of_a_mod
+    out = RetrodexSource.apply("    $PokemonStorage         = 1\n\n" + RetrodexRejuv::FOLLOWERS[0][0], RetrodexRejuv::FOLLOWERS, 'test')
+    assert_operator out.index('leave_followers'), :<, out.index('awaitRuntimeData')
+    kept = $PokemonGlobal
+    there = false
+    RetrodexRejuv.singleton_class.send(:alias_method, :mod_kept, :followers_mod?)
+    RetrodexRejuv.define_singleton_method(:followers_mod?) { there }
+    list = %w[PartyFollower Melia PartyFollower6 PartyFollowers].map { |n| [nil] * 8 + [n] } + [[nil] * 9]
+    $PokemonGlobal = Struct.new(:dependentEvents).new(list.dup)
+    RetrodexRejuv.leave_followers
+    assert_equal ['Melia', 'PartyFollowers', nil], $PokemonGlobal.dependentEvents.map { |e| e[8] }
+    there = true
+    $PokemonGlobal.dependentEvents = list.dup
+    RetrodexRejuv.leave_followers
+    assert_equal 5, $PokemonGlobal.dependentEvents.length
+    $PokemonGlobal.dependentEvents = nil
+    there = false
+    RetrodexRejuv.leave_followers
+  ensure
+    $PokemonGlobal = kept
+    RetrodexRejuv.singleton_class.send(:alias_method, :followers_mod?, :mod_kept)
+  end
+
+  def test_rejuv_events_step_on_the_player_with_the_followers_mod
+    kept = Object.const_defined?(:Game_Character) ? Object.send(:remove_const, :Game_Character) : nil
+    player = $game_player
+    Object.const_set(:Game_Character, Class.new do
+      attr_accessor :through, :character_name
+      def initialize(name, through) = (@character_name, @through = name, through)
+      def passableEx?(_x, _y, _d, _strict = false) = @through || @character_name == '' ? :game : false
+    end)
+    RetrodexRejuv.free_events # without the mod nothing changes
+    assert_equal false, Game_Character.ancestors.include?(RetrodexRejuv::Passing)
+    Object.const_set(:PokemonFollowersGameCharacterPatch, Module.new { def passableEx?(*) = :mod })
+    Game_Character.prepend(PokemonFollowersGameCharacterPatch)
+    2.times { RetrodexRejuv.free_events }
+    $game_player = Game_Character.new('', true)
+    seen = [['ball', true], ['', false], ['ball', false]].map { |c| Game_Character.new(*c).passableEx?(1, 1, 4) }
+    assert_equal [:game, :game, :mod, :mod], seen + [$game_player.passableEx?(1, 1, 4, true)]
+  ensure
+    $game_player = player
+    RetrodexRejuv::Passing.game = nil
+    Object.send(:remove_const, :PokemonFollowersGameCharacterPatch) if defined?(::PokemonFollowersGameCharacterPatch)
+    Object.send(:remove_const, :Game_Character) if defined?(::Game_Character)
+    Object.const_set(:Game_Character, kept) if kept
+  end
+
+  def test_rejuv_companions_on_the_edge
+    out = RetrodexSource.apply(RetrodexRejuv::EDGE[0][0] + "          1\n        end\n", RetrodexRejuv::EDGE, 'test')
+    [[nil, false], [[1, 2, 3], true]].each { |place, good| assert_equal good, eval("tile = #{place.inspect}; i = 1\n#{out}passable") }
+  end
+
+  def test_rejuv_mods_beside_the_game
+    out = RetrodexSource.apply(RetrodexRejuv::LOOSE_MODS[0][0], RetrodexRejuv::LOOSE_MODS, 'test')
+    assert out.end_with?("end\n    RetrodexRejuv.loose_mods\n")
+    here = Dir.pwd
+    run = lambda do |files|
+      $loose = []
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir)
+        %w[Followers patch patch/Mods patch/Mods/Followers].each { |d| Dir.mkdir(d) if files.any? { |f| f.start_with?("#{d}/") } }
+        files.each { |f| File.write(f, "$loose << [#{File.basename(f).inspect}, 'patch/Mods/Followers/001']") }
+        RetrodexRejuv.loose_mods
+        assert_equal files.sort, Dir.glob('**/*').select { |f| File.file?(f) }.sort
+      ensure
+        Dir.chdir(here)
+      end
+      $loose
+    end
+    beside = %w[M44Followers1.2.4.2.rb M44Followers1.2.3.rb PokemonFormItems.rb Followers/001.png Other.rb]
+    assert_equal [['M44Followers1.2.4.2.rb', 'Followers/001'], ['PokemonFormItems.rb', 'Followers/001']], run.(beside)
+    assert_equal [], run.(beside + ['patch/Mods/M44Followers1.2.3.rb'])
+    assert_equal [], run.(%w[PokemonFormItems.rb Other.rb])
+    assert_equal [['M44Followers1.2.4.2.rb', 'patch/Mods/Followers/001']], run.(%w[M44Followers1.2.4.2.rb patch/Mods/PokemonFormItems.rb patch/Mods/Followers/001.png Followers/001.png])
+  ensure
+    Dir.chdir(here) if here
+    $loose = nil
+  end
+
+  def test_rejuv_coins
+    line = "pbDrawShadowText(@sprites[\"text\"].bitmap, 8, 82, 118, 26, _INTL(\"Earned coins\"), Color.new(60, 60, 60), Color.new(150, 190, 170), 1)"
+    out = RetrodexSource.apply(line.sub('82', '16').sub('Earned', 'Your') + "\n" + line + "\n", RetrodexRejuv::COINS, 'test')
+    assert_includes out, "RetrodexRejuv.fit_row(@sprites[\"text\"].bitmap, _INTL(\"Earned coins\"), 114) { #{line} }"
+    font = Struct.new(:name, :size)
+    bitmap = Struct.new(:font) { def text_size(t) = Struct.new(:width).new(t.length * { 'Big' => 10, 'Narrow' => 8 }.fetch(font.name, 7)) }.new(font.new('Big', 30))
+    rejuv_boxes do
+      seen = [5, 11, 40].map { |n| used = nil; RetrodexRejuv.fit_row(bitmap, 'a' * n, 100) { used = bitmap.font.to_a }; used }
+      assert_equal [['Big', 30], ['Narrow', 31], ['Small', 23]], seen
+      assert_equal ['Big', 30], bitmap.font.to_a
+    end
   end
 
   def test_reunion_universe_map_legend
