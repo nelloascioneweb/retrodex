@@ -389,6 +389,21 @@ const SCENES = {
     await a.see('library.reportDone');
     await a.tap(/^OK$/);
     await a.until(() => a.sent.some(([, body]) => body?.includes('Written after the game.')), 'the report is sent');
+    // A game left open, or frozen, is closed from here.
+    a.plays({ ms: 600_000 });
+    await a.play('Other Quest');
+    await a.until(() => a.played() === 3, 'the game that stays open');
+    await wait(3500);
+    await a.play('Other Quest');
+    await a.see('library.otherWindowText');
+    await a.tap('library.cancel');
+    await a.gone('library.otherWindowText');
+    await a.play('Other Quest');
+    await a.tap('library.closeGame');
+    a.plays({});
+    await wait(1500);
+    await a.play('Other Quest');
+    await a.until(() => a.played() === 4, 'after closing it, a game opens again');
     return a;
   },
 

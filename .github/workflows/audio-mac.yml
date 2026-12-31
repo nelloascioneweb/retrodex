@@ -1,0 +1,43 @@
+# Headphones that go away and come back while a game plays, on a Mac: the music
+# must move to the speakers and back. Uses the newest Mac engine and, on this
+# machine only, a virtual sound card (BlackHole).
+name: Audio on a Mac
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/audio-mac.yml"
+      - "desktop/test/output.c"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: audio-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headphones-mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Engine of the last good build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/last-build.sh engine-macos.yml engine-macos engine-built
+          tar -xzf engine-built/engine-macos.tar.gz -C engine-built
+      - name: Virtual sound cards
+        run: |
+          brew install --cask blackhole-2ch blackhole-16ch
+          sudo killall coreaudiod; sleep 5
+          clang -Wall desktop/test/output.c -o output -framework CoreAudio -framework CoreFoundation
+          system_profiler SPAudioDataType
+          ./output on; ./output
+      - name: From the headphones to the speakers and back
+        timeout-minutes: 8
+        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/output" two
