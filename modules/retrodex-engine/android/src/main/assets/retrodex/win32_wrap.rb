@@ -16592,6 +16592,10 @@ module RetrodexEssentialsFixes
 		RetrodexFileChar.fix(src)
 	end
 
+	def self.fix_old_names(src)
+		RetrodexOldNames.fix(src)
+	end
+
 	FIXES = [
 		[:fix_battle_waiter, 'battle animations drawn on slow phones too'],
 		[:fix_autotile_strips, 'animated tiles drawn a strip at a time'],
@@ -16606,6 +16610,7 @@ module RetrodexEssentialsFixes
 		[:fix_comment_list, 'event comments read without copying the list'],
 		[:fix_after_error, 'back to the title after an error'],
 		[:fix_file_char, 'missing pictures known at once'],
+		[:fix_old_names, 'the engine\'s own methods kept after F12'],
 		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
 		[:fix_commands_with_help, 'command window closes its message state'],
@@ -18842,6 +18847,65 @@ module RetrodexStuck
 	end
 end
 # <<< retrodex-stuck
+
+# >>> retrodex-old-names (tested by modules/retrodex-engine/test/retrodex_old_names_test.rb)
+# After F12 the scripts run again in the same Ruby. One that keeps the engine's
+# method under another name and writes its own in its place ("alias
+# mkxp_draw_text draw_text", then "def draw_text") kept its own the second
+# time, which then called itself for ever: Opalo closed at the load screen with
+# "stack level too deep". The second time the first name now stays as it is.
+# Only for the engine's classes, and only where the script does not look
+# already whether it has been there.
+module RetrodexOldNames
+	ENGINE = /\A(?:Bitmap|Sprite|Viewport|Plane|Window|Tilemap|Font|Graphics|Input|Audio)\z/
+	LINE = /\A([ \t]*)(alias[ \t]+:?([\w?!=]+)[ \t]+:?([\w?!=]+)|alias_method[ \t]*\(?[ \t]*:([\w?!=]+)[ \t]*,[ \t]*:([\w?!=]+)[ \t]*\)?)([ \t]*(?:#.*)?\r?\n?)\z/
+
+	# True from the second time the same line runs.
+	def self.done?(key)
+		@done ||= {}
+		return true if @done[key]
+		@done[key] = true
+		false
+	end
+
+	# The class around a line, by the indentation; nil if the script asks
+	# something first ("unless defined?") or the class is not the engine's.
+	def self.engine_class(lines, at)
+		width = lines[at][/\A[ \t]*/].size
+		found = nil
+		(at - 1).downto(0) do |i|
+			line = lines[i]
+			next if line.strip.empty? || line.lstrip.start_with?('#')
+			w = line[/\A[ \t]*/].size
+			next if w >= width
+			width = w
+			return if line =~ /\bunless\b|\bif[ \t]*!|method_defined|defined\?/
+			name = line[/\A[ \t]*(?:class|module)[ \t]+(?:<<[ \t]*)?(\w+)/, 1]
+			next if found || name.nil? || name == 'self'
+			return unless ENGINE.match?(name)
+			found = name
+		end
+		found
+	end
+
+	def self.fix(src)
+		return unless src.is_a?(String) && src.include?('alias') && !src.include?('RetrodexOldNames')
+		lines = src.lines
+		found = false
+		id = nil
+		lines.each_index do |i|
+			m = LINE.match(lines[i]) or next
+			old = m[4] || m[6]
+			next unless engine_class(lines, i)
+			next unless src.match?(/^[ \t]*def[ \t]+(?:self\.)?#{Regexp.escape(old)}(?![\w?!=])/)
+			id ||= Zlib.crc32(src)
+			found = true
+			lines[i] = "#{m[1]}#{m[2]} unless RetrodexOldNames.done?('#{id}:#{i}')#{m[7]}"
+		end
+		found ? lines.join : nil
+	end
+end
+# <<< retrodex-old-names
 
 module RetrodexAfterError
 	def self.title?
