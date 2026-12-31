@@ -8,6 +8,16 @@ longest = 0.0
 turn = 0
 until File.exist?(File.join(dir, 'end'))
   Graphics.update
+  if File.exist?(File.join(dir, 'cut'))
+    # A jingle stopped while the music still makes room for it, then a new song.
+    Audio.me_play('Audio/SE/beep', 80, 100)
+    4.times { Graphics.update }
+    Audio.me_stop
+    20.times { Graphics.update }
+    Audio.bgm_stop
+    Audio.bgm_play('Audio/BGM/song', 100, 100)
+    File.delete(File.join(dir, 'cut'))
+  end
   t = now.call
   longest = [longest, t - last].max
   last = t
