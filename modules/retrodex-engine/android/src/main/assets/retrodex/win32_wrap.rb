@@ -18188,8 +18188,21 @@ module RetrodexKeysPage
 		'fr' => { touch: "Vitesse : touche ici, ou fl\u00e8ches", pc: "Vitesse 1x, 2x, 3x (ici : fl\u00e8ches)" },
 	}
 	# Some games write their own Sprite and Viewport on top of these.
-	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= visible= opacity= disposed? dispose], Viewport => %i[initialize z= visible= disposed? dispose] }
+	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= visible= opacity= disposed? dispose], Viewport => %i[initialize rect z= visible= disposed? dispose] }
 		.map { |k, names| [k, names.map { |n| [n, k.instance_method(n)] }.to_h] }.to_h
+	# A game can hide every Viewport before one of its screens and show them again
+	# after, ours too: gone in the meantime, it must not look alive. Rejuvenation
+	# asks with "rect", which it writes on its own (the CyberNav: "disposed viewport").
+	module Ours
+		def rect
+			raise 'disposed viewport' if RetrodexKeysPage.set(self, :disposed?)
+			RetrodexKeysPage.set(self, :rect)
+		end
+
+		# Its place is not the game's to change.
+		def rect=(_)
+		end
+	end
 	KEY = Input.method(:pressex?)
 	MOUSE_Y = Input.method(:mouse_y)
 	ASPECT = %i[fixed_aspect_ratio fixed_aspect_ratio=].map { |n| Graphics.method(n) }
@@ -18243,7 +18256,10 @@ module RetrodexKeysPage
 	end
 
 	def self.make(kind, *args)
-		kind.allocate.tap { |o| set(o, :initialize, *args) }
+		kind.allocate.tap do |o|
+			o.extend(Ours) if kind == Viewport
+			set(o, :initialize, *args)
+		end
 	end
 
 	def self.set(object, name, *args)
