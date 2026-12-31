@@ -40,9 +40,11 @@ import {
   SevenZip,
 } from './archives';
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
+import { isPaper, MAX_PAPER, MAX_PAPERS, paperLines, romVersions, rpgFacts } from './version-facts';
 import {
   isCartridgeSave,
   isEncrypted,
+  isJunk,
   isRomPatch,
   isSystem,
   MAX_SAVE,
@@ -105,7 +107,7 @@ export type Host = {
 
 const MAC = process.platform === 'darwin';
 
-type Meta = Record<string, string | number | boolean | undefined>;
+type Meta = Record<string, string | number | boolean | undefined | { of: string; lines: string[] }>;
 type Prepared = { path: string; inner: string | null; dir: string };
 type Picked = { uri: string; name: string; size: number };
 
@@ -136,6 +138,17 @@ const FILTERS = ['none', 'smooth', 'lcd', 'crt'];
 const CHEATS_FILE = 'cheats.txt';
 const ART = ['custom', 'hero', 'grid'] as const;
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
+
+/** Changes with the game and its patch: what was found for another key is looked for again. */
+const versionBase = (meta: Meta) => [meta.importedAt ?? 0, meta.patchedAt ?? 0, meta.patchName ?? ''].join('|');
+
+/** Lines of the patch's own papers, unless they are of an older patch. */
+function patchTexts(meta: Meta): string[] | null {
+  const kept = meta.versionTexts as { of: string; lines: string[] } | undefined;
+  return kept?.of === versionBase(meta) ? kept.lines : null;
+}
+
+const versionKey = (meta: Meta) => `${versionBase(meta)}|${patchTexts(meta)?.length ?? '-'}`;
 
 export class Engine {
   private prepared = new Map<string, Prepared>();
@@ -238,6 +251,8 @@ export class Engine {
           gridCredit: art.gridCredit,
           patchLanguage: meta.patchLanguage as string | undefined,
           patchAuthor: meta.patchAuthor as string | undefined,
+          versionKey: versionKey(meta),
+          versions: meta.versions as string | undefined,
           ...(system && { ...this.romFacts(path, system, meta), cheatsOn: this.cheatsOn(path) }),
         };
         return {
@@ -269,6 +284,61 @@ export class Engine {
       renamed: meta.renamed ? '1' : undefined,
       described: meta.described ? '1' : undefined,
     };
+  }
+
+  /** What versions.ts needs to say which version of the game and of the patch this is. */
+  async versionFacts(path: string) {
+    const game = this.game(path);
+    const meta = this.meta(game);
+    const system = this.system(game);
+    const text = (key: string) => (meta[key] ? String(meta[key]) : null);
+    return {
+      system: system ?? 'rgss',
+      ...(system ? { code: [], texts: [] } : rpgFacts(game)),
+      patchTexts: patchTexts(meta) ?? [],
+      rom: system === 'gba' ? romVersions(this.rom(game)) : [],
+      iniTitle: system ? null : this.iniTitle(game),
+      source: text('source'),
+      folder: basename(game),
+      patchName: text('patchName'),
+      patchSource: text('patchSource'),
+      patchLanguage: text('patchLanguage'),
+    };
+  }
+
+  /** Keeps what versions.ts found, unless the game changed meanwhile. */
+  async keepVersions(path: string, key: string, versions: string): Promise<void> {
+    const game = this.game(path);
+    if (versionKey(this.meta(game)) === key) this.writeMeta(game, { versions });
+  }
+
+  /** The same lines from the readme and changelog of a picked patch. */
+  async patchTexts(uri: string): Promise<string[]> {
+    const path = this.source(uri);
+    if (isFolder(path) || !archiveType(path)) return [];
+    const papers = (await this.zip().list(path))
+      .filter((e) => !isJunk(e.name) && e.name.split('/').length <= 3 && e.size <= MAX_PAPER && isPaper(basename(e.name)))
+      .sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)))
+      .slice(0, MAX_PAPERS);
+    const work = this.temp(randomUUID());
+    try {
+      const lines: string[] = [];
+      for (const [i, e] of papers.entries()) {
+        const file = join(work, String(i));
+        mkdirSync(work, { recursive: true });
+        await this.takeFile(uri, path, e.name, file, () => {});
+        lines.push(...paperLines(basename(e.name), readFileSync(file, 'utf8')));
+      }
+      return lines;
+    } finally {
+      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    }
+  }
+
+  /** Called once the patch is in the game. */
+  async keepPatchTexts(path: string, lines: string[]): Promise<void> {
+    const game = this.game(path);
+    this.writeMeta(game, { versionTexts: { of: versionBase(this.meta(game)), lines } });
   }
 
   /** Keeps the name found by titles.ts, never over the player's, and the language of games added by older versions. */
@@ -497,8 +567,7 @@ export class Engine {
   }
 
   /** One file, from an archive or as it is, copied to `dest`. */
-  private async takeFile(uri: string, path: string, entry: string | null, dest: string): Promise<void> {
-    const report = this.progress(uri);
+  private async takeFile(uri: string, path: string, entry: string | null, dest: string, report = this.progress(uri)): Promise<void> {
     if (entry === null) {
       const total = statSync(path).size;
       let done = 0;
