@@ -1351,7 +1351,6 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 @property (nonatomic, copy) NSString *gameTitle;
 @property (nonatomic, copy) NSString *saveDir;
 @property (nonatomic, copy, nullable) void (^onExit)(void);
-@property (nonatomic) BOOL leaving; // the app behind is upright: so is this screen, from now
 // "Button and screen layout" from the Settings: no game runs, a sample picture
 // is in its place and the page is open; closing it closes the screen.
 @property (nonatomic) BOOL setup;
@@ -1419,7 +1418,6 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   if (gTestTurn) return gTestTurn;
   if (getenv("RETRODEX_TEST_TURN")) return UIInterfaceOrientationMaskLandscape;
 #endif
-  if (_leaving) return UIInterfaceOrientationMaskPortrait;
   // GBA in landscape (either way), or upright by choice; DS turns freely, like on Android.
   if (self.isUpright)
     return UIInterfaceOrientationMaskPortrait;
@@ -3198,21 +3196,13 @@ static void CoreOptions(NSString *system)
 {
   UIWindow *app = [self appWindow];
   __weak UIWindow *weakApp = app;
-  __weak RetrodexEmuViewController *weakGame = vc;
   vc.onExit = ^{
-    UIWindow *appWindow = weakApp;
-    // iPadOS 26 does not turn back a scene that a sideways window still holds: the
-    // Library stayed small in the middle, and the next game could open half turned.
-    weakGame.leaving = YES;
-    if (@available(iOS 16.0, *)) [weakGame setNeedsUpdateOfSupportedInterfaceOrientations];
-    appWindow.hidden = NO;
-    [appWindow makeKeyAndVisible];
-    sWindow.hidden = YES;
-    sWindow.windowScene = nil; // now, not when the last block that holds it is gone
-    sWindow = nil;
-    sRunning = NO;
-    [RetrodexGameLauncher standUp:appWindow];
-    if (completion) completion();
+    [RetrodexGameLauncher showApp:weakApp after:sWindow then:^{
+      sWindow.windowScene = nil; // now, not when the last block that holds it is gone
+      sWindow = nil;
+      sRunning = NO;
+      if (completion) completion();
+    }];
   };
   UIWindow *window = app.windowScene ? [[RetrodexEmuWindow alloc] initWithWindowScene:app.windowScene]
                                      : [[RetrodexEmuWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
