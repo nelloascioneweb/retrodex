@@ -333,6 +333,8 @@ public class RetrodexEngineModule: Module {
     }
 
     // GBA / GB / DS games (RetrodexEmulator.mm).
+    // Installers made with Inno Setup are opened like an archive.
+    Function("readsInstallers") { true }
     Function("emulatorsInstalled") { RetrodexEmulator.coresInstalled() }
 
     // "Players online": on iOS the app stays in the foreground during a game

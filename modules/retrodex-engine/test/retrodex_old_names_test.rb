@@ -54,4 +54,18 @@ class OldNamesTest < Minitest::Test
     assert_nil RetrodexOldNames.fix("class Bitmap\n  alias size_of text_size\nend\n")
     assert_nil RetrodexOldNames.fix("class Bitmap\n  # alias a draw_text\n  def draw_text\n  end\nend\n")
   end
+
+  # Luka's Scripting Utilities ask method_defined?, which does not know private methods.
+  def test_private_initialize
+    text = "class ColorT\n\talias init_org initialize unless self.method_defined?(:init_org)\n\tdef initialize(*a)\n\t\tinit_org(*a)\n\tend\nend\n"
+    make = lambda do |src|
+      Object.send(:remove_const, :ColorT) if Object.const_defined?(:ColorT)
+      Object.const_set(:ColorT, Class.new { def initialize(r) = @r = r })
+      2.times { eval(src, TOPLEVEL_BINDING) }
+      ColorT.new(5).instance_variable_get(:@r)
+    end
+    assert_raises(SystemStackError) { make.(text) }
+    assert_equal 5, make.(RetrodexOldNames.fix(text))
+    assert_nil RetrodexOldNames.fix(text.gsub('initialize', 'other'))
+  end
 end

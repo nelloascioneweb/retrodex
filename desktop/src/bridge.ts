@@ -62,6 +62,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
     later
   ),
   canSyncSaves: () => true,
+  readsInstallers: () => true,
   canManageSaves: () => true,
   canManageArt: () => true,
   apkUpdatesAllowed: () => true,

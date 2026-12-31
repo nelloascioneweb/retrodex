@@ -204,6 +204,16 @@ jobs:
               uud test_read_format_rar5_encrypted.rar
               host/rdx-list t/test_read_format_rar5_encrypted.rar && { echo "encryption not flagged"; exit 1; }
               host/rdx-list t/test_read_format_rar5_encrypted.rar | grep -x "b.txt encrypted"
+              # Installers made with Inno Setup (invented ones): the game's files
+              # and nothing else, and a refusal for those that cannot be read.
+              python3 emulators/archive/samples/make.py t/inno --print | sort > t/want
+              for f in good old-table; do
+                host/rdx-list "t/inno/$f.bin" | grep -v '^ok' | sort | diff t/want - || { echo "FAIL installer $f"; exit 1; }
+              done
+              for f in cut damaged drive in-pieces locked locked-file not-inno other-version outside; do
+                if host/rdx-list "t/inno/$f.bin" > t/out 2>&1; then echo "FAIL installer $f accepted"; exit 1; fi
+                echo "refused $f: $(tail -1 t/out)"
+              done
               cmake -S src/rdxarchive -B build "${COMMON[@]}" "${ARGS[@]}"
               cmake --build build --target rdxarchive -j"$(nproc)"
               OUT=build/librdxarchive.so; NAME=librdxarchive.so ;;

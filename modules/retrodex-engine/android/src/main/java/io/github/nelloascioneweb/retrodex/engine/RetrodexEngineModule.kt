@@ -672,12 +672,13 @@ class RetrodexEngineModule : Module() {
   }
 
   /**
-   * Turns a .rar or .7z at [uri] into a zip at [dest] ("unpack" progress for
+   * Turns a .rar, a .7z or an installer at [uri] into a zip at [dest] ("unpack" progress for
    * [key]); false when [uri] is not one of those. A password-protected
-   * archive is ERR_ZIP_PASSWORD, a damaged one ERR_ZIP_INCOMPLETE.
+   * archive is ERR_ZIP_PASSWORD, a damaged one ERR_ZIP_INCOMPLETE, a program
+   * that is not an installer Retrodex can open ERR_INSTALLER.
    */
   private fun unpackArchive(uri: Uri, dest: File, key: String): Boolean {
-    val kind = NativeArchive.kindOf(Handheld.readHead(context.contentResolver, uri, 8)) ?: return false
+    val kind = NativeArchive.kindOf(Handheld.readHead(context.contentResolver, uri, NativeArchive.HEAD)) ?: return false
     val pfd = (if (uri.scheme == "file") {
       android.os.ParcelFileDescriptor.open(File(uri.path!!), android.os.ParcelFileDescriptor.MODE_READ_ONLY)
     } else {
@@ -693,6 +694,7 @@ class RetrodexEngineModule : Module() {
         throw CodedException("ERR_ZIP_PASSWORD", "$kind: ${e.message}", e)
       } catch (e: IOException) {
         if (e.message == "librdxarchive is missing") throw e
+        if (e.message?.startsWith("installer:") == true) throw CodedException("ERR_INSTALLER", "$kind: ${e.message}", e)
         throw CodedException("ERR_ZIP_INCOMPLETE", "$kind: ${e.message ?: "Damaged archive"}", e)
       }
     }
@@ -1818,6 +1820,9 @@ class RetrodexEngineModule : Module() {
       if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $gamePath")
       writeMeta(game) { it.put("versionTexts", JSONObject().put("of", versionBase(it)).put("lines", org.json.JSONArray(lines))) }
     }
+
+    // Installers made with Inno Setup are opened like an archive.
+    Function("readsInstallers") { true }
 
     Function("emulatorsInstalled") {
       val dir = File(context.applicationInfo.nativeLibraryDir)

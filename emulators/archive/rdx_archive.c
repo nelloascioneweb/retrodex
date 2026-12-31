@@ -1,6 +1,7 @@
 /*
  * librdxarchive: reads .rar (RAR4 and RAR5) and .7z archives for Retrodex,
- * entry by entry, through libarchive (BSD-2-Clause) with liblzma (0BSD).
+ * entry by entry, through libarchive (BSD-2-Clause) with liblzma (0BSD), and
+ * the installers (.exe) made with Inno Setup (rdx_inno.c), never run.
  * Java side: io.github.nelloascioneweb.retrodex.engine.NativeArchive.
  * The app turns such an archive into a plain zip in its cache, so the rest
  * of the import reads it like any other zip.
@@ -11,9 +12,12 @@
 #include <string.h>
 #include <archive.h>
 #include <archive_entry.h>
+#include <unistd.h>
 #include "rdx_archive.h"
+#include "rdx_inno.h"
 
 struct rdx_archive {
+	struct rdx_inno *inno; /* an installer: libarchive is not used */
 	struct archive *a;
 	struct archive_entry *entry;
 	/* Current libarchive block, served to rdx_read() piece by piece. */
@@ -44,6 +48,11 @@ struct rdx_archive *rdx_open_fd_block(int fd, size_t block)
 	struct rdx_archive *r = calloc(1, sizeof(*r));
 	if (!r)
 		return NULL;
+	uint8_t head[2];
+	if (pread(fd, head, 2, 0) == 2 && head[0] == 'M' && head[1] == 'Z') {
+		r->inno = rdx_inno_open(fd, r->error);
+		return r;
+	}
 	r->a = archive_read_new();
 	archive_read_support_format_rar(r->a);
 	archive_read_support_format_rar5(r->a);
@@ -74,6 +83,10 @@ int rdx_next(struct rdx_archive *r, const char **name, int64_t *size, int *is_di
 {
 	if (r->error[0])
 		return -1;
+	if (r->inno) {
+		*is_dir = 0;
+		return rdx_inno_next(r->inno, name, size, encrypted, r->error);
+	}
 	r->block = NULL;
 	r->block_len = 0;
 	r->block_off = r->out_off = 0;
@@ -103,6 +116,8 @@ int rdx_next(struct rdx_archive *r, const char **name, int64_t *size, int *is_di
  * cleanly there (the file CRC is checked by libarchive either way). */
 int64_t rdx_read(struct rdx_archive *r, void *buf, size_t len)
 {
+	if (r->inno)
+		return rdx_inno_read(r->inno, buf, len, r->error);
 	uint8_t *out = buf;
 	size_t done = 0;
 	while (done < len) {
@@ -153,7 +168,7 @@ int64_t rdx_read(struct rdx_archive *r, void *buf, size_t len)
 /* Compressed bytes consumed so far (for the progress bar). */
 int64_t rdx_position(struct rdx_archive *r)
 {
-	return archive_filter_bytes(r->a, -1);
+	return r->inno ? rdx_inno_position(r->inno) : r->a ? archive_filter_bytes(r->a, -1) : 0;
 }
 
 const char *rdx_error(struct rdx_archive *r)
@@ -165,6 +180,7 @@ void rdx_close(struct rdx_archive *r)
 {
 	if (!r)
 		return;
+	rdx_inno_close(r->inno);
 	if (r->a)
 		archive_read_free(r->a);
 	free(r);

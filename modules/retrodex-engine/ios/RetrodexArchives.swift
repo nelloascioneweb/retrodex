@@ -3,15 +3,16 @@ import Foundation
 import ZIPFoundation
 
 // Archives the zip reader (ZIPFoundation) cannot open: .rar (RAR4/RAR5),
-// .7z, and zips whose entries use LZMA, XZ or BZip2. They are read with
+// .7z, zips whose entries use LZMA, XZ or BZip2, and installers (.exe) made
+// with Inno Setup, never run. They are read with
 // libarchive (rdxtools.xcframework) and rewritten once as a plain zip in the
 // cache, so the rest of the import reads them like any other zip — the same
 // approach as Android (prepareZip there).
 enum RetrodexArchives {
-  enum Kind { case rar, sevenZip, oddZip }
+  enum Kind { case rar, sevenZip, oddZip, program }
 
   static func kind(_ url: URL) -> Kind? {
-    let h = [UInt8](RetrodexHandheld.head(url, 8))
+    let h = [UInt8](RetrodexHandheld.head(url, 4096))
     if h.count >= 6 && h[0] == 0x52 && h[1] == 0x61 && h[2] == 0x72 && h[3] == 0x21 && h[4] == 0x1A && h[5] == 0x07 {
       return .rar
     }
@@ -20,6 +21,11 @@ enum RetrodexArchives {
     }
     if h.count >= 2 && h[0] == 0x50 && h[1] == 0x4B, let methods = zipMethods(url), !methods.isSubset(of: [0, 8]) {
       return .oddZip
+    }
+    // "MZ", and "PE" where the header says: a Windows program.
+    if h.count >= 64 && h[0] == 0x4D && h[1] == 0x5A {
+      let at = Int(h[60]) | Int(h[61]) << 8 | Int(h[62]) << 16 | Int(h[63]) << 24
+      if at + 4 <= h.count && Array(h[at..<at + 4]) == [0x50, 0x45, 0, 0] { return .program }
     }
     return nil
   }
@@ -147,6 +153,9 @@ enum RetrodexArchives {
 
   private static func readError(_ reader: OpaquePointer) -> Error {
     let message = rdx_error(reader).map { String(cString: $0) } ?? "Cannot read the archive"
+    if message.hasPrefix("installer:") {
+      return Exception(name: "ERR_INSTALLER", description: message, code: "ERR_INSTALLER")
+    }
     let lower = message.lowercased()
     if lower.contains("passphrase") || lower.contains("encrypt") || lower.contains("password") {
       return Exception(name: "ERR_ZIP_PASSWORD", description: message, code: "ERR_ZIP_PASSWORD")
