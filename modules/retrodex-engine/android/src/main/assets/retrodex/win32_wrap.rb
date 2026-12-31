@@ -3044,9 +3044,10 @@ module RetrodexControls
 			name = label == :speed ? "#{RetrodexSpeed.speed}x" : label
 			name = RetrodexFilter::SHORT[RetrodexFilter.name] if label == :filter
 			if keyboard?
-				cap = { speed: 'F', filter: RetrodexKeysPage::APPLE ? 'Fn + F3' : 'F3' }[label] || PC_LONG[lang][label] || label(label)
+				cap = { speed: 'F', filter: RetrodexKeysPage::APPLE ? 'Fn + F3' : 'F3', full: RetrodexFullScreen.key }[label] || PC_LONG[lang][label] || label(label)
 				pill(b, 10, y, 74, size, label, cap, WHITE, DARK, CAP)
-				symbol(b, 88, y, 40, size, label, name)
+				symbol(b, 88, y, 40, size, label, label == :full ? '' : name)
+				frame(b, 99, y + 4, 18, size - 10, 2, WHITE) if label == :full
 			else
 				symbol(b, 10, y, 64, size, label, name)
 			end
@@ -4995,6 +4996,13 @@ module RetrodexXeno
 	]
 	POKEWES = [['_INTL("Press Z to open the Retrodex")', 'RetrodexXeno.phone_keys(_INTL("Press Z to open the Retrodex"))']]
 
+	# In a single battle, when the player's Pokemon is already down as the foe
+	# chooses (it came in and fell at once), the foe looks at the partner, and
+	# there is none: a page of error at every turn, and the foe did nothing.
+	NO_PARTNER = [['opponent=opponent.pbPartner if opponent && opponent.isFainted?',
+		'opponent=opponent.pbPartner if opponent && opponent.isFainted? && opponent.pbPartner && opponent.pbPartner.pokemon'],
+		['basedamage=(basedamage*100.0/opponent.hp)', 'basedamage=(basedamage*100.0/[opponent.hp,1].max)']]
+
 	# Its own fix for mkxp (249_Comp) asks the engine for a method that this
 	# mkxp-z does not have: battle intros start from the engine's capture.
 	COMP_SNAP = [["    def self.snap_to_bitmap\n      return Graphics.mkxp_snap_to_bitmap\n    end\n", ""]]
@@ -5380,6 +5388,7 @@ module RetrodexXeno
 		Y_SCREENS.each do |file, (code, what)|
 			RetrodexSource.patch_file(file, "Xenoverse: #{what}", [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]])
 		end
+		RetrodexSource.patch_file('072_PokeBattle_AI.rb', 'Xenoverse: a foe that chooses with no one in front', NO_PARTNER)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: ground of the large maps drawn a row at a time', RetrodexMapLayer::WRAPPED)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
@@ -17782,6 +17791,7 @@ module RetrodexKeysPage
 	def self.tick
 		Graphics.win32wrap_update
 		Input.retrodex_native_update
+		RetrodexFullScreen.frame
 	end
 
 	def self.show(first = false)
@@ -17903,7 +17913,7 @@ end
 # phone it is) to none; with a controller, whose buttons have the phone's names,
 # there is no small one. The row of a key lights up while it is held. Without
 # the panel, a reminder of F1 stays for a while at the start and when the mouse
-# moves. A click on either is an F1.
+# moves. A click on either is an F1, but on the row of the full screen it does that.
 module RetrodexKeysPanel
 	GLASS = Color.new(27, 19, 64, 166)
 	LIT = Color.new(124, 255, 196, 120)
@@ -17994,6 +18004,7 @@ module RetrodexKeysPanel
 			list = RetrodexKeysPage.rows
 			return list.reject { |label, _| label == :speed } unless RetrodexControls.keyboard?
 			list += [[:filter, RetrodexFilter.texts[:row]]] if RetrodexFilter.available?
+			list += [[:full, RetrodexFullScreen.text]] if RetrodexFullScreen.available?
 			# "(here: arrows)" is true only on the page.
 			list.map { |label, text| [label, label == :speed ? text.sub(/ \(.*\)/, '') : text] }
 		end
@@ -18075,6 +18086,7 @@ module RetrodexKeysPanel
 		def held?(label)
 			return RetrodexKeysPage::KEY.call(:F) ? true : false if label == :speed
 			return RetrodexKeysPage::KEY.call(RetrodexFilter::KEY) ? true : false if label == :filter
+			return RetrodexFullScreen.held? if label == :full
 			buttons = label == :dpad ? ARROWS : [BUTTONS[label]].compact
 			buttons.any? { |b| RETRODEX_NATIVE_PRESS.call(b) }
 		end
@@ -18095,7 +18107,17 @@ module RetrodexKeysPanel
 			@down = down
 			return false unless new && @things
 			x, y = @mouse
-			x.between?(@left, @left + @size[0]) && y.between?(@top, @top + @size[1])
+			return false unless x.between?(@left, @left + @size[0]) && y.between?(@top, @top + @size[1])
+			return true unless row_at(y) == :full
+			RetrodexFullScreen.turn
+			false
+		end
+
+		def row_at(y)
+			return nil unless @rows && @mode
+			small = @mode == :small
+			i = ((y - @top) / @zoom - RetrodexControls::PANEL_TOP[small]) / RetrodexControls.panel_step(@rows.length, small)
+			i < 0 ? nil : @rows[i.floor]&.first
 		end
 	end
 end
@@ -18240,6 +18262,76 @@ module RetrodexFilter
 end
 # <<< retrodex-filter
 
+# >>> retrodex-full-screen (tested by modules/retrodex-engine/test/retrodex_full_screen_test.rb)
+# The full screen on a computer: F11, as in the GBA and DS games, or a click on
+# its row of the panel. The engine has only the left Alt with the big Enter, and
+# takes that press for itself; here also the right Alt and the numbers' Enter.
+# On a Mac F11 belongs to the system, so there the texts say Alt.
+module RetrodexFullScreen
+	KEY = :F11
+	ALTS = %i[LALT RALT]
+	ENTERS = %i[RETURN KP_ENTER]
+	TEXT = { 'it' => 'Schermo intero', 'en' => 'Full screen', 'es' => 'Pantalla completa', 'fr' => "Plein \u00e9cran" }
+	ALT_ENTER = { 'it' => 'Alt + Invio', 'en' => 'Alt + Enter', 'es' => 'Alt + Intro', 'fr' => "Alt + Entr\u00e9e" }
+	# The engine's own, kept before a game puts something else there.
+	NOW, SET = %i[fullscreen fullscreen=].map { |n| Graphics.respond_to?(n) ? Graphics.method(n) : nil }
+
+	class << self
+		def available?
+			$RETRODEX_DESKTOP && !@off && SET ? true : false
+		end
+
+		def text
+			TEXT[RetrodexControls.lang]
+		end
+
+		def key
+			RetrodexKeysPage::APPLE ? ALT_ENTER[RetrodexControls.lang] : 'F11'
+		end
+
+		def held?
+			any?([KEY]) || (any?(ALTS) && any?(ENTERS))
+		end
+
+		def turn
+			SET.call(!NOW.call)
+		end
+
+		# After every frame, of the game or of the page of the keys. The Enter must
+		# come after the Alt: with the other order the engine sees it as well.
+		def frame
+			return unless available?
+			alt = any?(ALTS)
+			enter = any?(ENTERS)
+			f11 = any?([KEY])
+			turn if (f11 && !@f11) || (alt && @alt && enter && !@enter)
+			@alt, @enter, @f11 = alt, enter, f11
+		rescue Exception => e
+			raise if e.is_a?(SystemExit) || e.is_a?(Interrupt) || e.class.name =~ /Reset|Hangup/
+			@off = true
+			System.puts("[Retrodex] full screen: #{e.class}: #{e.message}") rescue nil
+		end
+
+		def run
+			return unless available?
+			class << Graphics
+				alias_method(:retrodex_update_before_full_screen, :update)
+				def update
+					retrodex_update_before_full_screen
+					RetrodexFullScreen.frame
+				end
+			end
+		end
+
+		private
+
+		def any?(keys)
+			keys.any? { |k| RetrodexKeysPage::KEY.call(k) }
+		end
+	end
+end
+# <<< retrodex-full-screen
+
 # >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
 # How fast the game really runs, in the log that "Report a problem" sends: a
 # test computer cannot tell for a player's phone. At most a line a minute, and
@@ -18312,6 +18404,114 @@ module RetrodexSpeedReport
 	end
 end
 
+# Xenoverse on a Pixel 5 goes back to the Library after battles, at any speed,
+# and Android tells the app nothing (reports 261, 263, 268; 120 battles here
+# never closed). So, only in that game and only on Android, a note is kept from
+# the start of a battle to 15 seconds after it: how much memory there is, what
+# the game was doing, and which script called exit if one did. The note goes
+# away when all is well or the player leaves; one still there at the next start
+# is sent as an error report.
+module RetrodexAfterBattle
+	KEEP = 15.0
+	EVERY = 0.5
+
+	def self.run(dir = File.join(File.dirname(ENV['RETRODEX_PRELOAD'].to_s), 'reports'))
+		return unless RUBY_PLATFORM =~ /android/ && RetrodexControls.game_title =~ /\AXenoverse/i
+		start(dir)
+	end
+
+	def self.start(dir)
+		Dir.mkdir(dir) unless File.directory?(dir)
+		@file = File.join(dir, '.after-battle')
+		report(dir) if File.file?(@file)
+		@stage = nil
+		Object.prepend(Exit)
+		at_exit { left($!) }
+		@on = true
+	rescue StandardError => e
+		System.puts("[Retrodex] after-battle note not ready: #{e.class}: #{e.message}") rescue nil
+	end
+
+	# exit in the game's scripts, Kernel's or its own.
+	module Exit
+		private
+
+		def exit(*args)
+			RetrodexAfterBattle.closing(caller(1, 6))
+			super
+		end
+	end
+
+	def self.battle(on)
+		return unless @on
+		@stage = on ? 'in battle' : 'battle over'
+		@since = RetrodexSpeedLog.now
+		note
+	end
+
+	def self.frame(now)
+		return if @stage.nil? || now - @noted < EVERY
+		return forget if @stage == 'battle over' && now - @since > KEEP
+		note
+	end
+
+	def self.closing(from)
+		return if @stage.nil?
+		@closing = from
+		note
+	end
+
+	# The Ruby of the game ends in order: the player left, unless the game asked.
+	def self.left(why)
+		return if @stage.nil? || @closing
+		# The engine ends the scripts with a SystemExit that says " ".
+		return forget if why.nil? || (why.is_a?(SystemExit) && why.message.strip.empty?)
+		closing(["#{why.class}: #{why.message}"] + why.backtrace.to_a.first(6))
+	end
+
+	def self.forget
+		@stage = nil
+		File.delete(@file) if File.file?(@file)
+	end
+
+	def self.note
+		@noted = RetrodexSpeedLog.now
+		scene = $scene.class.name
+		lines = ["#{Time.now.strftime('%H:%M:%S')} #{@stage} for #{(@noted - @since).round(1)} s, scene #{scene}, speed #{RetrodexSpeed.speed}x", memory]
+		lines += ['exit called:'] + @closing if @closing
+		part = "#{@file}.part"
+		File.open(part, 'wb') { |f| f.write(lines.join("\n")) }
+		File.rename(part, @file)
+	rescue StandardError => e
+		@on = false
+		@stage = nil
+		System.puts("[Retrodex] after-battle note stopped: #{e.class}: #{e.message}") rescue nil
+	end
+
+	def self.memory
+		own = File.read('/proc/self/status')[/VmRSS:\s*(\d+)/, 1].to_i / 1024
+		swap = File.read('/proc/self/status')[/VmSwap:\s*(\d+)/, 1].to_i / 1024
+		free = File.read('/proc/meminfo')[/MemAvailable:\s*(\d+)/, 1].to_i / 1024 rescue 0
+		"memory #{own} MB, swapped #{swap} MB, free on the phone #{free} MB, objects #{GC.stat(:heap_live_slots)}"
+	rescue StandardError
+		'memory not known'
+	end
+
+	def self.report(dir)
+		text = File.binread(@file).force_encoding(Encoding::UTF_8).scrub('?')
+		File.delete(@file)
+		how = text.include?("\nexit called:") ? 'the game closed itself' : 'the game was closed without a word'
+		json = { kind: 'native', message: "After a battle #{how}", game_path: Dir.pwd, log_tail: text }.map { |k, v| "\"#{k}\":#{quote(v)}" }.join(',')
+		name = File.join(dir, "#{(Time.now.to_f * 1000).to_i}-battle")
+		File.open("#{name}.part", 'wb') { |f| f.write("{#{json}}") }
+		File.rename("#{name}.part", "#{name}.json")
+	end
+
+	def self.quote(text)
+		'"' + text.to_s.gsub(/["\\]/) { |c| "\\#{c}" }.gsub(/[\u0000-\u001f]/) { |c| format('\\u%04x', c.ord) } + '"'
+	end
+end
+
 module RetrodexSpeedLog
 	EVERY = 60.0
 	# Longer than this between two frames: the app was away, or a loading.
@@ -18337,7 +18537,10 @@ module RetrodexSpeedLog
 	end
 
 	class << self
-		attr_writer :battle
+		def battle=(on)
+			@battle = on
+			RetrodexAfterBattle.battle(on)
+		end
 
 		# The engine drew other frames by itself (a fade, a film): the time since
 		# the last one that the game asked for says nothing.
@@ -18394,9 +18597,10 @@ module RetrodexSpeedLog
 	def self.frame(from, to)
 		last, @last = @last, to
 		gc_last, @gc_last = @gc_last, gc_time
+		RetrodexAfterBattle.frame(to)
 		return if last.nil?
+		what = doing # at any speed: here battles begin to be seen
 		return if RetrodexSpeed.speed > 1 # more frames than it draws
-		what = doing
 		RetrodexSpeedReport.frame(to - last, what)
 		return if to - last > PAUSE
 		@frames += 1
@@ -18890,6 +19094,7 @@ module RetrodexOldNames
 
 	def self.fix(src)
 		return unless src.is_a?(String) && src.include?('alias') && !src.include?('RetrodexOldNames')
+		require 'zlib' unless defined?(Zlib)
 		lines = src.lines
 		found = false
 		id = nil
@@ -18955,9 +19160,11 @@ RetrodexEssentialsFixes.run
 RetrodexSpeed.run
 RetrodexKeysPage.run
 RetrodexFilter.run
+RetrodexFullScreen.run
 RetrodexFarSprites.run
 RetrodexQuietEvents.run
 RetrodexSpeedLog.run
+RetrodexAfterBattle.run
 RetrodexStalls.run
 RetrodexStuck.run if $RETRODEX_DESKTOP
 RetrodexOffline.run
