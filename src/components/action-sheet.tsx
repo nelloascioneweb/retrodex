@@ -24,7 +24,9 @@ type Props = {
  *
  * On iPhone and iPad the choice waits until the menu is gone: a file picker
  * opened over a closing menu went away with it, without a word (30/12: "Import
- * saves" and "Export saves" did nothing in every game).
+ * saves" and "Export saves" did nothing in every game). On computers too: the
+ * closing menu took the keys back from the box that had just opened, and what
+ * was written there was lost.
  */
 export function ActionSheet({ title, note, actions, cancelLabel, onClose }: Props) {
   const insets = useSafeAreaInsets();
@@ -42,9 +44,9 @@ export function ActionSheet({ title, note, actions, cancelLabel, onClose }: Prop
     // Another line tapped while the menu goes down does not count.
     if (chosen.current) return;
     onClose();
-    if (Platform.OS !== 'ios') return action.onPress();
+    if (Platform.OS === 'android') return action.onPress();
     chosen.current = action.onPress;
-    // In case iOS never says that the menu is gone.
+    // In case the system never says that the menu is gone.
     timer.current = setTimeout(run, GONE_AFTER_MS);
   };
   return (
