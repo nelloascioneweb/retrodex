@@ -21,9 +21,8 @@ on:
         type: boolean
         default: false
       fights:
-        description: "Many battles in a row too, for the memory (yes, or only = the start and them)"
-        type: choice
-        options: ["", "yes", "only"]
+        description: "Many battles in a row too, for the memory (yes, or the slugs of some games; only = the start and them)"
+        required: false
         default: ""
   push:
     # Those only publish a correction (desktop-update.yml).

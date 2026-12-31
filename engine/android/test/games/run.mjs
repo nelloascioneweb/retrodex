@@ -303,8 +303,9 @@ try {
   sh('wm size 540x1200; wm density 210');
   if (info.system) await handheld(folder, info);
   else {
-    // FIGHTS: many battles too, "only" = nothing else (how much memory they take).
-    const fights = process.env.FIGHTS;
+    // FIGHTS: many battles too, in every game or in those named; "only" =
+    // nothing else (how much memory they take).
+    const fights = [slug, 'yes', 'only'].find((word) => (process.env.FIGHTS ?? '').split(/\s+/).includes(word));
     const parts = [...(fights === 'only' ? game.parts.slice(0, 1) : game.parts), ...(fights ? [['fights', 45]] : [])];
     for (const [part, minutes] of parts) await run(part, folder, minutes);
   }
