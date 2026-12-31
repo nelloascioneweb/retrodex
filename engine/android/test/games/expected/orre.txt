@@ -24,8 +24,9 @@
 = fix: Deluxe Battle Kit/[000] Essentials Patches/[002] Damage Calc Refactor.rb: damage with a defense of 0
 = fix: Auto Multi Save/Auto Multi Save.rb: a saved language the game does not have is left out
 = step: start: the page of the controls opens and closes
-= fix: online request without an answer
+= fix: online request in the background: not made
 = step: start: from the title to the first map
+= step: tower: drawn
 = step: maps: 40 of 40 seen
 = step: maps: few or no pictures all black
 = step: save: done
