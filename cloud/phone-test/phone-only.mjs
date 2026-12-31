@@ -67,8 +67,9 @@ try {
   // without space.
   await importZip('Little Space', () => {
     const free = Number(sh('df -k /data').trim().split('\n').at(-1).trim().split(/\s+/)[3]);
-    // The app wants 100 MB more than the game; this leaves 60.
-    sh(`fallocate -l ${(free - 60 * 1024) * 1024} /data/local/tmp/full`);
+    // The app wants 100 MB more than the game. This leaves it about 70: of the
+    // 130 left here the system keeps 60 to itself.
+    sh(`fallocate -l ${(free - 130 * 1024) * 1024} /data/local/tmp/full`);
     console.log(sh('df -k /data').trim().split('\n').at(-1));
   });
   await find(en.add.spaceTitle, 30);
