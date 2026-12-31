@@ -66,11 +66,12 @@ try {
   // Full only once the file is chosen: the phone's own file window does not open
   // without space.
   await importZip('Little Space', () => {
-    const free = Number(sh('df -k /data').trim().split('\n').at(-1).trim().split(/\s+/)[3]);
-    // The app wants 100 MB more than the game. This leaves it about 70: of the
-    // 130 left here the system keeps 60 to itself.
-    sh(`fallocate -l ${(free - 130 * 1024) * 1024} /data/local/tmp/full`);
-    console.log(sh('df -k /data').trim().split('\n').at(-1));
+    // As the app counts it: the system keeps a part of the space from the apps.
+    const uid = sh(`stat -c %u ${FILES}`).trim();
+    const free = () => Number(sh(`su ${uid} df -k ${FILES}`).trim().split('\n').at(-1).trim().split(/\s+/)[3]);
+    // The app wants 100 MB more than the game; this leaves 70.
+    sh(`fallocate -l ${(free() - 70 * 1024) * 1024} /data/local/tmp/full`);
+    console.log(`${free()} KB free for the app`);
   });
   await find(en.add.spaceTitle, 30);
   shot('space');
