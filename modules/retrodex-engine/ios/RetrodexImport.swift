@@ -144,7 +144,11 @@ enum RetrodexImport {
   }
 
   static func guessLanguage(_ archiveName: String, _ names: [String]) -> String? {
-    let words = ([archiveName] + names.map { ($0 as NSString).lastPathComponent }).joined(separator: " ").lowercased()
+    let inside = names.map { ($0 as NSString).lastPathComponent.lowercased() }
+    // Several of these: the game itself lets the player choose the language.
+    let languages = "^(english|italian|spanish|french|german|portuguese|chinese|japanese|korean)\\.dat$"
+    let choice = Set(inside.filter { $0.range(of: languages, options: .regularExpression) != nil })
+    let words = ([archiveName] + (choice.count > 1 ? inside.filter { !choice.contains($0) } : inside)).joined(separator: " ").lowercased()
     let rules: [(String, [String])] = [
       ("ITA", ["ita", "italian", "italiano", "leggimi", "traduzione"]),
       ("ESP", ["esp", "spa", "spanish", "espanol", "español", "leeme", "léeme", "traduccion", "traducción"]),

@@ -66,7 +66,8 @@ enum RetrodexArt {
 
   static func checkGame(_ gamePath: String) throws -> URL {
     let game = URL(fileURLWithPath: gamePath)
-    guard FileManager.default.fileExists(atPath: game.appendingPathComponent("Game.ini").path) else {
+    // GBA and DS games too: without this none of them ever took a cover on iPhone.
+    guard RetrodexHandheld.isGameDir(game) else {
       throw Exception(name: "ERR_NO_GAME", description: "Game.ini not found in \(gamePath)", code: "ERR_NO_GAME")
     }
     return game
