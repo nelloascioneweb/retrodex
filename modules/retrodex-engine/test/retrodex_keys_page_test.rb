@@ -455,8 +455,8 @@ class KeysPageTest < Minitest::Test
 
   # The engine keeps only the address of the text, and reads it later.
   def test_the_title_lives_until_the_engine_has_read_it
-    id = [1].map { System.window_title = +'A title long enough not to be inside the object'; System.window_title.object_id }.first
     title = System.window_title.dup
+    id = [1].map { System.window_title = +'A title long enough not to be inside the object'; System.window_title.object_id }.first
     System.instance_variable_set(:@window_title, nil)
     10.times { Array.new(20_000) { +'x' * 60 }; GC.start }
     assert(ObjectSpace.each_object(String).any? { |s| s.object_id == id }, 'freed')
