@@ -1,6 +1,5 @@
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
-import * as Linking from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -25,6 +24,7 @@ import { useConsent } from '@/lib/consent';
 import { isReportingEnabled, setReportingEnabled } from '@/lib/error-report';
 import { isGamesUpright, setGamesUpright } from '@/lib/games-screen';
 import { keyNames } from '@/lib/key-names';
+import { openLink } from '@/lib/links';
 import { canNotify, chooseNotify, notifyAllowed, useNotifyChoices, type NotifyKind } from '@/lib/notifications';
 import { isOnlineEnabled, setOnlineEnabled, useOnlineCount } from '@/lib/online-players';
 import { canReportSpeed, isSpeedReportEnabled, setSpeedReportEnabled } from '@/lib/speed-report';
@@ -296,10 +296,10 @@ export default function SettingsScreen() {
       <Text style={styles.section}>{t('settings.about')}</Text>
       <Card style={styles.list}>
         <InfoRow label={t('settings.license')} value="GPL v3" />
-        <Pressable onPress={() => Linking.openURL(SOURCE_URL)} accessibilityRole="link">
+        <Pressable onPress={() => openLink(SOURCE_URL)} accessibilityRole="link">
           <InfoRow label={t('settings.sourceCode')} value="GitHub ↗" divider link />
         </Pressable>
-        <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} accessibilityRole="link">
+        <Pressable onPress={() => openLink(PRIVACY_URL)} accessibilityRole="link">
           <InfoRow label={t('cloud.privacy')} value="↗" divider link />
         </Pressable>
         <ComponentsRows />
@@ -512,7 +512,7 @@ function ComponentsRows() {
                 <Pressable
                   key={c.name}
                   accessibilityRole="link"
-                  onPress={() => Linking.openURL(c.url)}
+                  onPress={() => openLink(c.url)}
                   style={[styles.row, styles.component]}>
                   <View style={styles.shrink}>
                     <Text style={styles.componentName}>{c.name}</Text>
