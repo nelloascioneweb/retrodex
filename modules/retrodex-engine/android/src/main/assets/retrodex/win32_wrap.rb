@@ -18412,7 +18412,9 @@ module RetrodexKeysPage
 			if $RETRODEX_DESKTOP
 				alias_method(:retrodex_set_window_title, :set_window_title)
 				def set_window_title(text)
-					retrodex_set_window_title(RetrodexKeysPage.title(text))
+					# The engine reads the text later, without a copy: Ruby must not free it before.
+					@retrodex_titles = [*@retrodex_titles, RetrodexKeysPage.title(text).dup].last(20)
+					retrodex_set_window_title(@retrodex_titles.last)
 				end
 
 				def window_title=(text)
