@@ -4,6 +4,7 @@ log = []
 waits = File.join(ENV['RETRODEX_SAVE_DIR'], 'waits')
 if File.exist?(waits)
   how = File.read(waits)
+  $RETRODEX_FIRST_TIME = false # its page would wait for a key
   Graphics.update
   File.write(waits + '-now', '')
   loop { Graphics.update unless how == 'frozen' }

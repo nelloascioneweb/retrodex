@@ -160,7 +160,10 @@ try {
   await picture('4-library');
   await backAfter('the game');
   // The open game closed from the app: one that plays, then one that is frozen.
-  for (const how of ['open', 'frozen']) {
+  // mac-apple-chip.yml may try the app of main, from before this function.
+  const closes = await page.evaluate(() => !!window.__RETRODEX_WEB_PREVIEW__.desktop.closeGame);
+  if (!closes) console.log('This app cannot close a game yet: not tried');
+  for (const how of closes ? ['open', 'frozen'] : []) {
     const waits = join(saves, 'waits');
     writeFileSync(waits, how);
     await page.evaluate((path) => window.__RETRODEX_WEB_PREVIEW__.launchGame(path), join(data, 'Retrodex', 'games', 'Test game'));
