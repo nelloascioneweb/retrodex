@@ -116,7 +116,7 @@ try {
     shell.openExternal = async (url) => void globalThis.links.push(url);
   });
   await press(/^(Codice sorgente|Source code)$/);
-  await until('the source code in the browser', () => app.evaluate(() => globalThis.links.includes('https://github.com/nelloascioneweb/retrodex')));
+  await until('the source code in the browser', () => app.evaluate(() => globalThis.links.some((l) => l === 'https://github.com/nelloascioneweb/retrodex')));
   console.log('A link opens in the browser.');
 
   const broken = join(temp, 'broken');
