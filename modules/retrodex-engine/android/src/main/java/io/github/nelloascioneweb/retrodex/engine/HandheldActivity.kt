@@ -10,6 +10,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.RectF
+import android.hardware.input.InputManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -19,6 +20,7 @@ import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.util.Log
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceView
@@ -114,6 +116,8 @@ class HandheldActivity : Activity() {
   private var padHome: PadLayout? = null
   /** Open while the player moves the buttons; the game waits. */
   private var padEditor: PadEditor? = null
+  /** The player is using a controller, or the buttons of a console like the Retroid: those on the screen are away. */
+  private var padHidden = false
   private var dialog: AlertDialog? = null
   private var backCallback: Any? = null
 
@@ -332,6 +336,7 @@ class HandheldActivity : Activity() {
       }
     }
     registerBack()
+    inputs.registerInputDeviceListener(controllers, handler)
   }
 
   private fun refreshRate(): Float = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -410,16 +415,7 @@ class HandheldActivity : Activity() {
     if (system == "nds") {
       showScreens(w, h)
     } else {
-      val at = if (mode == Mode.GBA_PORTRAIT) {
-        val r = screens!!.get(DsScreens.UPPER)
-        RectF(r.x.toFloat(), r.y.toFloat(), r.right().toFloat(), r.bottom().toFloat())
-      } else {
-        // GBA (3:2) centred, keeping room on both sides for the buttons.
-        val frame = minOf(h * 3f / 2f, w - 2 * GBA_SIDE_BAND * h / 380f, w)
-        RectF((w - frame) / 2f, (h - frame * 2f / 3f) / 2f, (w + frame) / 2f, (h + frame * 2f / 3f) / 2f)
-      }
-      sample?.put(at)
-      if (started) LibretroDroidSession.viewport = RectF(at.left / w, at.top / h, at.right / w, at.bottom / h)
+      showPicture(w, h)
     }
     if (!leaving) buildControls(w, h)
     padEditor?.let { showIn(it, w, h) }
@@ -430,6 +426,21 @@ class HandheldActivity : Activity() {
       if (system == "nds" || (h > w) == upright || setupWaited) openPadEditor()
       else handler.postDelayed({ setupWaited = true; relayout() }, 1500)
     }
+  }
+
+  /** The one picture of a GBA or Game Boy game. */
+  private fun showPicture(w: Float, h: Float) {
+    val at = if (mode == Mode.GBA_PORTRAIT) {
+      val r = screens!!.get(DsScreens.UPPER)
+      RectF(r.x.toFloat(), r.y.toFloat(), r.right().toFloat(), r.bottom().toFloat())
+    } else {
+      // GBA (3:2) centred, keeping room on both sides for the buttons when they are there.
+      val band = if (padHidden) 0f else GBA_SIDE_BAND * h / 380f
+      val frame = minOf(h * 3f / 2f, w - 2 * band)
+      RectF((w - frame) / 2f, (h - frame * 2f / 3f) / 2f, (w + frame) / 2f, (h + frame * 2f / 3f) / 2f)
+    }
+    sample?.put(at)
+    if (started) LibretroDroidSession.viewport = RectF(at.left / w, at.top / h, at.right / w, at.bottom / h)
   }
 
   /** The editor gets screens of its own: what the player moves there is not saved yet. */
@@ -656,11 +667,48 @@ class HandheldActivity : Activity() {
       }
     }
     showSpeed()
-    overlay.visibility = if (padEditor == null) View.VISIBLE else View.INVISIBLE
+    overlay.visibility = if (padEditor == null && !padHidden) View.VISIBLE else View.INVISIBLE
+  }
+
+  /**
+   * The on-screen buttons go away at the first press on a controller and come
+   * back at a touch, as in RPG Maker games. Not at a touch on the DS touch
+   * screen: that one is for the game ([onScreenTouch]).
+   */
+  private fun hidePad(hide: Boolean) {
+    if (hide == padHidden || leaving || padEditor != null) return
+    padHidden = hide
+    Log.i(TAG, "buttons on the screen: ${if (hide) "hidden" else "shown"}")
+    overlay.animate().cancel()
+    if (hide) {
+      // Invisible at the end, and not only see-through: it must not take the touches for the game.
+      overlay.animate().alpha(0f).setDuration(PAD_FADE_MS).withEndAction { if (padHidden) overlay.visibility = View.INVISIBLE }
+    } else {
+      overlay.visibility = View.VISIBLE
+      // Android works out what lies over the game's surface only at a layout: after one
+      // made while the buttons were away (the phone turned) they would work but not be seen.
+      overlay.requestLayout()
+      overlay.animate().alpha(1f).setDuration(PAD_FADE_MS)
+    }
+    // Sideways a GBA picture is as big as the buttons let it be. The DS screens
+    // stay: the touch screen must not move while the player plays on it.
+    if (mode == Mode.GBA) showPicture(root.width.toFloat(), root.height.toFloat())
+  }
+
+  private val inputs get() = getSystemService(INPUT_SERVICE) as InputManager
+  /** A controller that goes away (battery, out of reach) leaves the player with the buttons on the screen. */
+  private val controllers = object : InputManager.InputDeviceListener {
+    override fun onInputDeviceAdded(id: Int) {}
+    override fun onInputDeviceChanged(id: Int) {}
+    override fun onInputDeviceRemoved(id: Int) {
+      val left = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.run { !isVirtual && supportsSource(InputDevice.SOURCE_GAMEPAD) } == true }
+      if (!left) hidePad(false)
+    }
   }
 
   private fun openPadEditor() {
     if (padHome == null) return
+    hidePad(false)
     val editor = PadEditor(this) {
       padEditor = null
       if (setup) {
@@ -789,13 +837,20 @@ class HandheldActivity : Activity() {
    * for the edge of the lower one).
    */
   private fun onScreenTouch(v: View, e: MotionEvent): Boolean {
-    if (leaving || system != "nds" || v.width == 0 || v.height == 0) return false
+    if (leaving || v.width == 0 || v.height == 0) return false
+    if (system != "nds") {
+      if (e.actionMasked == MotionEvent.ACTION_DOWN) hidePad(false)
+      return false
+    }
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
         val at = screens?.get(DsScreens.TOUCH) ?: return true
         val px = e.x.toDouble().coerceIn(at.x + 0.5, at.right() - 0.5)
         val py = e.y.toDouble().coerceIn(at.y + 0.5, at.bottom() - 0.5)
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) touching = Math.hypot(e.x - px, e.y - py) < 1
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+          touching = Math.hypot(e.x - px, e.y - py) < 1
+          if (!touching) hidePad(false)
+        }
         if (!touching) return true
         // Normalized device coordinates, as LibretroDroid's layout expects.
         LibretroDroidSession.sendTouchEvent((px / v.width * 2 - 1).toFloat(), (py / v.height * 2 - 1).toFloat())
@@ -826,6 +881,9 @@ class HandheldActivity : Activity() {
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     // A physical gamepad: its buttons go to the game.
     if (keyCode != KeyEvent.KEYCODE_BACK && (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode))) {
+      // Also the stick and the cross of a controller: Android turns them into these keys.
+      // Not the repeats: a touch while one is held would show the buttons for an instant.
+      if (event.repeatCount == 0) hidePad(true)
       if (started && !leaving) LibretroDroidSession.sendKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
       return true
     }
@@ -1431,6 +1489,9 @@ class HandheldActivity : Activity() {
         var data = withTimeout(3000) { LibretroDroidSession.serializeSRAM() }
         if (data.isNotEmpty() && isWriting(data)) {
           overlay.removeAllViews()
+          overlay.animate().cancel()
+          overlay.alpha = 1f
+          overlay.visibility = View.VISIBLE
           overlay.addView(finishingLabel(), FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
           LibretroDroidSession.audioEnabled = false
           LibretroDroidSession.frameSpeed = 2
@@ -1516,6 +1577,7 @@ class HandheldActivity : Activity() {
   }
 
   override fun onDestroy() {
+    inputs.unregisterInputDeviceListener(controllers)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       (backCallback as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
     }
@@ -1587,6 +1649,7 @@ class HandheldActivity : Activity() {
     /** The picture of the layout page: two DS screens, twice their size. */
     private const val PICTURE_MAX = 768
     private const val BUTTON_ALPHA = 0.55f
+    private const val PAD_FADE_MS = 250L
     /** Width kept free at the right of the DS landscape picture (layout units of 380 = height). */
     private const val DS_RIGHT_BAND = 150f
     /** Top of L and R in DS portrait, on a screen 380 wide and 780 tall (measured from the bottom). */
