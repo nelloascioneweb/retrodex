@@ -24,7 +24,7 @@ permissions:
 
 env:
   ENGINE_REPO: https://codeberg.org/warmwinter/mkxp-z.git
-  # A fixed commit: to take newer engine code, read its changes and update both workflows.
+  # A fixed commit: to take newer engine code, read its changes and follow .github/scripts/engine-source.sh.
   ENGINE_REF: ${{ github.event.inputs.ref || '17a5ec6cb3e8d2de05a82451bc4910f36517d322' }}
   # Only main writes engine-ios-build: another branch builds into engine-ios-build--<branch>,
   # so a test build never reaches what the others use (engine/IOS_RELEASE…).
@@ -64,14 +64,7 @@ jobs:
           xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-version
           cmake --version | head -1; meson --version; ruby --version; gperf --version | head -1
       - name: Clone engine
-        run: |
-          # Codeberg sometimes drops the connection: try a few times.
-          for i in 1 2 3 4; do
-            rm -rf mkxp-z
-            git clone "$ENGINE_REPO" mkxp-z && (cd mkxp-z && git checkout "$ENGINE_REF") && break
-            echo "clone failed, retry $i"; sleep $((i * 20))
-          done
-          cd mkxp-z && git log -1 --format='%H %ci %s'
+        run: .github/scripts/engine-source.sh
       - name: Apply Retrodex patches
         run: |
           shopt -s nullglob

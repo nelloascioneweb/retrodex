@@ -4,6 +4,8 @@
 require 'minitest/autorun'
 require 'minitest/mock'
 
+class RGSSError < StandardError; end
+
 class Color
   def initialize(*) = nil
 end
@@ -30,6 +32,8 @@ end
 
 class Viewport
   attr_accessor :z, :visible
+  attr_writer :rect
+  def rect = disposed? ? raise(RGSSError, 'disposed viewport') : :engine
   def initialize(*) = Sprite::LIVE << self
   def disposed? = !Sprite::LIVE.include?(self)
   def dispose = Sprite::LIVE.delete(self)
@@ -139,6 +143,13 @@ RetrodexKeysPage.run
 class Sprite
   def x=(_); raise('the game was asked'); end
   def bitmap=(_); raise('the game was asked'); end
+end
+# Rejuvenation and Reborn: the place as the game asked for it, nothing in ours.
+class Viewport
+  def rect = @resized
+  def rect=(value)
+    @resized = value if value
+  end
 end
 
 class KeysPageTest < Minitest::Test
@@ -406,6 +417,28 @@ class KeysPageTest < Minitest::Test
       panel([:F1], [])
       assert_nil RetrodexKeysPanel.mode
     end
+  end
+
+  # As in Rejuvenation: hidden when the CyberNav opens, shown again when it closes.
+  def test_a_game_that_shows_every_viewport_again_leaves_out_one_that_is_gone
+    gone = lambda do |view|
+      view.rect = view.rect
+      false
+    rescue StandardError
+      true
+    end
+    view = RetrodexKeysPage.make(Viewport, 0, 0, 10, 10)
+    refute gone.call(view)
+    assert_equal :engine, view.rect, 'the game did not move it'
+    RetrodexKeysPage.set(view, :dispose)
+    assert gone.call(view)
+  end
+
+  # Essentials' Sprite_Resizer, when a game starts: any other error closes the game.
+  def test_a_gone_viewport_says_so_with_the_error_of_the_engine
+    view = RetrodexKeysPage.make(Viewport, 0, 0, 10, 10)
+    RetrodexKeysPage.set(view, :dispose)
+    assert_raises(RGSSError) { view.rect = view.rect }
   end
 
   def test_if_the_panel_fails_f1_opens_the_page

@@ -52,6 +52,7 @@ final class NotifyTests: XCTestCase {
     app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
     button(text["skip"]!, seconds: 120).tap()
+    button(text["gotIt"]!).tap()
     // The anonymous data waits for a yes.
     _ = button(text["help"]!)
     try picture("consent")

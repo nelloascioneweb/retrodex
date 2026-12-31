@@ -5813,6 +5813,16 @@ module RetrodexXeno
 	POST_STRING = [["    keyString   = key.to_s\n    valueString = value.to_s\n",
 	                "    keyString   = key.to_s.dup\n    valueString = value.to_s.dup\n"]]
 
+	# PBS/credits.txt has one Windows-1252 letter (the accented e of "Pokemon
+	# Essentials"). Ruby 1.8 split any bytes; Ruby 3 raises ArgumentError, and the
+	# game stopped where the final credits begin. Same line twice: the first one
+	# (exportCredits) is only for the game's authors.
+	CREDITS = [["File.open(\"PBS/credits.txt\").read.split", "RetrodexXeno.credits_text(File.open(\"PBS/credits.txt\").read).split"]] * 2
+
+	def self.credits_text(text)
+		RetrodexScriptNames.fix_encoding(text) || text
+	end
+
 	# The game's sockets are Winsock calls through Win32API, which do not exist
 	# on the phone: every online request (lobby, gifts, special skins) failed
 	# inside pbHttpRequest (connect on nil after a failed host lookup) and
@@ -5896,6 +5906,7 @@ module RetrodexXeno
 			RetrodexSource.patch_file(file, "Xenoverse: #{what}", [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]])
 		end
 		RetrodexSource.patch_file('072_PokeBattle_AI.rb', 'Xenoverse: a foe that chooses with no one in front', NO_PARTNER)
+		RetrodexSource.patch_file('237_Credits2.0.rb', 'Xenoverse: final credits', CREDITS)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: ground of the large maps drawn a row at a time', RetrodexMapLayer::WRAPPED)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
@@ -18203,8 +18214,23 @@ module RetrodexKeysPage
 		'fr' => { touch: "Vitesse : touche ici, ou fl\u00e8ches", pc: "Vitesse 1x, 2x, 3x (ici : fl\u00e8ches)" },
 	}
 	# Some games write their own Sprite and Viewport on top of these.
-	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= visible= opacity= disposed? dispose], Viewport => %i[initialize z= visible= disposed? dispose] }
+	RAW = { Sprite => %i[initialize bitmap= x= y= z= zoom_x= zoom_y= visible= opacity= disposed? dispose], Viewport => %i[initialize rect z= visible= disposed? dispose] }
 		.map { |k, names| [k, names.map { |n| [n, k.instance_method(n)] }.to_h] }.to_h
+	# A game can hide every Viewport before one of its screens and show them again
+	# after, ours too: gone in the meantime, it must not look alive. Rejuvenation
+	# asks with "rect", which it writes on its own (the CyberNav: "disposed viewport").
+	module Ours
+		def rect
+			# The engine's own class: Essentials (Sprite_Resizer) goes through every
+			# Viewport, gone ones too, and lets only that error pass.
+			raise RGSSError, 'disposed viewport' if RetrodexKeysPage.set(self, :disposed?)
+			RetrodexKeysPage.set(self, :rect)
+		end
+
+		# Its place is not the game's to change.
+		def rect=(_)
+		end
+	end
 	KEY = Input.method(:pressex?)
 	MOUSE_Y = Input.method(:mouse_y)
 	ASPECT = %i[fixed_aspect_ratio fixed_aspect_ratio=].map { |n| Graphics.method(n) }
@@ -18258,7 +18284,10 @@ module RetrodexKeysPage
 	end
 
 	def self.make(kind, *args)
-		kind.allocate.tap { |o| set(o, :initialize, *args) }
+		kind.allocate.tap do |o|
+			o.extend(Ours) if kind == Viewport
+			set(o, :initialize, *args)
+		end
 	end
 
 	def self.set(object, name, *args)
