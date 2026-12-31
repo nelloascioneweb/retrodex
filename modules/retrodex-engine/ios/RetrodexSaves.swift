@@ -37,9 +37,19 @@ enum RetrodexPickers {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { show(picker, over: under, tries: tries - 1, failed: failed) }
       return
     }
-    vc.present(picker, animated: true)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-      if picker.presentingViewController == nil { failed() }
+    // The system's pickers are another process, and open once that is ready: on
+    // a slow device well after a second. One that comes after the app was told
+    // it did not open would have nobody to answer to, so it goes away again.
+    var opened = false, late = false
+    vc.present(picker, animated: true) {
+      opened = true
+      if late { picker.dismiss(animated: false) }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+      guard !opened, picker.viewIfLoaded?.window == nil else { return }
+      late = true
+      NSLog("[Retrodex] a picker did not open")
+      failed()
     }
   }
 }
