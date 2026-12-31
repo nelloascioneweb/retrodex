@@ -309,6 +309,7 @@ try {
   const PLAY = /^\W*(play|continue)\W*$/i;
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await tap(en.guide.skip, 90);
+  await tap(en.guide.ok);
   await go(en.tabs.settings, en.settings.gamesScreen);
   shot('settings');
   await tap(en.settings.gamesUpright);

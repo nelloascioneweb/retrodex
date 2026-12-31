@@ -4,6 +4,8 @@
 require 'minitest/autorun'
 require 'minitest/mock'
 
+class RGSSError < StandardError; end
+
 class Color
   def initialize(*) = nil
 end
@@ -31,7 +33,7 @@ end
 class Viewport
   attr_accessor :z, :visible
   attr_writer :rect
-  def rect = disposed? ? raise('disposed viewport') : :engine
+  def rect = disposed? ? raise(RGSSError, 'disposed viewport') : :engine
   def initialize(*) = Sprite::LIVE << self
   def disposed? = !Sprite::LIVE.include?(self)
   def dispose = Sprite::LIVE.delete(self)
@@ -430,6 +432,13 @@ class KeysPageTest < Minitest::Test
     assert_equal :engine, view.rect, 'the game did not move it'
     RetrodexKeysPage.set(view, :dispose)
     assert gone.call(view)
+  end
+
+  # Essentials' Sprite_Resizer, when a game starts: any other error closes the game.
+  def test_a_gone_viewport_says_so_with_the_error_of_the_engine
+    view = RetrodexKeysPage.make(Viewport, 0, 0, 10, 10)
+    RetrodexKeysPage.set(view, :dispose)
+    assert_raises(RGSSError) { view.rect = view.rect }
   end
 
   def test_if_the_panel_fails_f1_opens_the_page

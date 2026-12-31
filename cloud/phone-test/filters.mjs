@@ -128,7 +128,10 @@ try {
   // The Settings.
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await wait(8000);
-  if (screen().some(([t]) => t === en.guide.skip)) await tap(en.guide.skip);
+  if (screen().some(([t]) => t === en.guide.skip)) {
+    await tap(en.guide.skip);
+    await tap(en.guide.ok);
+  }
   await tap(en.tabs.settings);
   const [w, h] = size();
   for (let i = 0; i < 15 && !screen().some(([t, , y]) => t === en.settings.filters.crt && y < h * 0.8); i++) {

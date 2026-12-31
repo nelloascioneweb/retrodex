@@ -39,7 +39,10 @@ async function library() {
   await wait(1500);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await wait(8000);
-  if (screen().some(([t]) => t === en.guide.skip)) await tap(en.guide.skip);
+  if (screen().some(([t]) => t === en.guide.skip)) {
+    await tap(en.guide.skip);
+    await tap(en.guide.ok);
+  }
   await find(PLAY, 60);
 }
 /** Waits for the phone to turn off and on again. */
