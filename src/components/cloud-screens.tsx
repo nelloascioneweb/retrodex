@@ -1,5 +1,4 @@
 import { Image } from 'expo-image';
-import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import type { TFunction } from 'i18next';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -60,6 +59,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useWideWindow } from '@/hooks/use-wide-window';
+import { openLink } from '@/lib/links';
 
 /** Everything about the cloud that opens on top of the app: pages, questions, short messages. */
 export function CloudScreens() {
@@ -194,7 +194,7 @@ const NAMES: Record<Provider, string> = {
 function PrivacyLink() {
   const { t } = useTranslation();
   return (
-    <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(PRIVACY_URL)} hitSlop={8}>
+    <Pressable accessibilityRole="link" onPress={() => void openLink(PRIVACY_URL)} hitSlop={8}>
       <Text style={styles.link}>{t('cloud.privacy')} ↗</Text>
     </Pressable>
   );

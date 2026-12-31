@@ -159,6 +159,22 @@ test('old copies made by the game stay on the device, however many they are', as
   assert.deepEqual([...phone.errors, ...pc.errors], []);
 });
 
+test("Infinite Fusion's ten copies of each save stay on the device", async () => {
+  const phone = await device('copies-fusion', 'Phone');
+  const p = phone.install('Fusion', '1');
+  const slots = ['File A', 'File B', 'File H', 'Auto 1', 'Auto 2'];
+  for (const slot of slots) {
+    for (let n = 10; n < 20; n++) phone.write(p, `${slot} ${n}`, `${slot}_202612301159${n}.rxdata`);
+    phone.write(p, slot, `${slot}.rxdata`);
+  }
+  // Deleted in the game: only its copy is left. And a copy made before updating an old save.
+  phone.write(p, 'gone', 'File C_20261230115900.rxdata');
+  phone.write(p, 'before', 'Backup000.rxdata');
+  assert.equal(await phone.sync.send(p), 'sent');
+  const sent = (await phone.sync.known())[0].files.map((f) => f.name).sort();
+  assert.deepEqual(sent, [...slots.map((s) => `${s}.rxdata`), 'File C_20261230115900.rxdata', 'Backup000.rxdata'].sort());
+});
+
 test('old copies sent by an older app are not a different save', async () => {
   const phone = await device('copies-older', 'Phone');
   const p = phone.install('Older', '1');

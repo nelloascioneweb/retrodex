@@ -811,6 +811,8 @@ static const char *t(const char *key) {
       {"speed", {"Velocità: %dx", "Speed: %dx", "Velocidad: %dx", "Vitesse : %dx"}},
       {"speedKey", {"Velocità 1x, 2x, 3x", "Speed 1x, 2x, 3x", "Velocidad 1x, 2x, 3x", "Vitesse 1x, 2x, 3x"}},
       {"keys", {"Comandi", "Controls", "Controles", "Commandes"}},
+      {"F11", {"F11", "F11", "F11", "F11"}},
+      {"altEnter", {"Alt + Invio", "Alt + Enter", "Alt + Intro", "Alt + Entrée"}},
       {"full", {"Schermo intero", "Full screen", "Pantalla completa", "Plein écran"}},
       {"play", {"Gioca", "Play", "Jugar", "Jouer"}},
       {"library", {"Torna alla libreria", "Back to library", "Volver a la biblioteca", "Retour à la bibliothèque"}},
@@ -1524,8 +1526,10 @@ void Window::menuBack() {
 
 #ifdef __APPLE__
 static const char *const KEYS_KEY = "Fn + F1"; // F1 alone changes the brightness
+static const char *const FULL_KEY = "altEnter"; // F11 belongs to the system
 #else
 static const char *const KEYS_KEY = "F1";
+static const char *const FULL_KEY = "F11";
 #endif
 
 /** The keyboard's keys, or with a controller only what is not written on it. */
@@ -1643,7 +1647,7 @@ void Window::drawMenu() {
     }
     keys.push_back({t("quickSave"), "F5"});
     keys.push_back({t("quickLoad"), "F8"});
-    keys.push_back({t("full"), "F11"});
+    keys.push_back({t("full"), t(FULL_KEY)});
     keys.push_back({t("keys"), KEYS_KEY});
     keys.push_back({"Menu", pad ? t("stickR") : "Esc"});
   }
@@ -1815,7 +1819,7 @@ static int buttonOf(SDL_Scancode key) {
 void Window::press(SDL_Keysym key, bool down) {
   if (down) {
     const bool alt = key.mod & (KMOD_ALT | KMOD_GUI);
-    if (key.scancode == SDL_SCANCODE_F11 || (alt && key.scancode == SDL_SCANCODE_RETURN)) return fullscreen();
+    if (key.scancode == SDL_SCANCODE_F11 || (alt && (key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER))) return fullscreen();
     if (key.scancode == SDL_SCANCODE_F1) return page == Page::Keys ? menuBack() : page == Page::None ? nextPanel() : showKeys();
     if (page != Page::None) {
       switch (key.scancode) {
@@ -1932,7 +1936,7 @@ void Window::events() {
         quit = true;
         break;
       case SDL_KEYDOWN:
-        if (!e.key.repeat || page != Page::None) press(e.key.keysym, true);
+        if (!e.key.repeat || (page != Page::None && !(e.key.keysym.mod & (KMOD_ALT | KMOD_GUI)) && e.key.keysym.scancode != SDL_SCANCODE_F11)) press(e.key.keysym, true);
         break;
       case SDL_KEYUP:
         press(e.key.keysym, false);
