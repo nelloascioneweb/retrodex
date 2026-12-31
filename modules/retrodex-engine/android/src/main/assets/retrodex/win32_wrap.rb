@@ -3042,9 +3042,10 @@ module RetrodexControls
 			name = label == :speed ? "#{RetrodexSpeed.speed}x" : label
 			name = RetrodexFilter::SHORT[RetrodexFilter.name] if label == :filter
 			if keyboard?
-				cap = { speed: 'F', filter: RetrodexKeysPage::APPLE ? 'Fn + F3' : 'F3' }[label] || PC_LONG[lang][label] || label(label)
+				cap = { speed: 'F', filter: RetrodexKeysPage::APPLE ? 'Fn + F3' : 'F3', full: RetrodexFullScreen.key }[label] || PC_LONG[lang][label] || label(label)
 				pill(b, 10, y, 74, size, label, cap, WHITE, DARK, CAP)
-				symbol(b, 88, y, 40, size, label, name)
+				symbol(b, 88, y, 40, size, label, label == :full ? '' : name)
+				frame(b, 99, y + 4, 18, size - 10, 2, WHITE) if label == :full
 			else
 				symbol(b, 10, y, 64, size, label, name)
 			end
@@ -17205,6 +17206,7 @@ module RetrodexKeysPage
 	def self.tick
 		Graphics.win32wrap_update
 		Input.retrodex_native_update
+		RetrodexFullScreen.frame
 	end
 
 	def self.show(first = false)
@@ -17326,7 +17328,7 @@ end
 # phone it is) to none; with a controller, whose buttons have the phone's names,
 # there is no small one. The row of a key lights up while it is held. Without
 # the panel, a reminder of F1 stays for a while at the start and when the mouse
-# moves. A click on either is an F1.
+# moves. A click on either is an F1, but on the row of the full screen it does that.
 module RetrodexKeysPanel
 	GLASS = Color.new(27, 19, 64, 166)
 	LIT = Color.new(124, 255, 196, 120)
@@ -17417,6 +17419,7 @@ module RetrodexKeysPanel
 			list = RetrodexKeysPage.rows
 			return list.reject { |label, _| label == :speed } unless RetrodexControls.keyboard?
 			list += [[:filter, RetrodexFilter.texts[:row]]] if RetrodexFilter.available?
+			list += [[:full, RetrodexFullScreen.text]] if RetrodexFullScreen.available?
 			# "(here: arrows)" is true only on the page.
 			list.map { |label, text| [label, label == :speed ? text.sub(/ \(.*\)/, '') : text] }
 		end
@@ -17498,6 +17501,7 @@ module RetrodexKeysPanel
 		def held?(label)
 			return RetrodexKeysPage::KEY.call(:F) ? true : false if label == :speed
 			return RetrodexKeysPage::KEY.call(RetrodexFilter::KEY) ? true : false if label == :filter
+			return RetrodexFullScreen.held? if label == :full
 			buttons = label == :dpad ? ARROWS : [BUTTONS[label]].compact
 			buttons.any? { |b| RETRODEX_NATIVE_PRESS.call(b) }
 		end
@@ -17518,7 +17522,17 @@ module RetrodexKeysPanel
 			@down = down
 			return false unless new && @things
 			x, y = @mouse
-			x.between?(@left, @left + @size[0]) && y.between?(@top, @top + @size[1])
+			return false unless x.between?(@left, @left + @size[0]) && y.between?(@top, @top + @size[1])
+			return true unless row_at(y) == :full
+			RetrodexFullScreen.turn
+			false
+		end
+
+		def row_at(y)
+			return nil unless @rows && @mode
+			small = @mode == :small
+			i = ((y - @top) / @zoom - RetrodexControls::PANEL_TOP[small]) / RetrodexControls.panel_step(@rows.length, small)
+			i < 0 ? nil : @rows[i.floor]&.first
 		end
 	end
 end
@@ -17662,6 +17676,76 @@ module RetrodexFilter
 	end
 end
 # <<< retrodex-filter
+
+# >>> retrodex-full-screen (tested by modules/retrodex-engine/test/retrodex_full_screen_test.rb)
+# The full screen on a computer: F11, as in the GBA and DS games, or a click on
+# its row of the panel. The engine has only the left Alt with the big Enter, and
+# takes that press for itself; here also the right Alt and the numbers' Enter.
+# On a Mac F11 belongs to the system, so there the texts say Alt.
+module RetrodexFullScreen
+	KEY = :F11
+	ALTS = %i[LALT RALT]
+	ENTERS = %i[RETURN KP_ENTER]
+	TEXT = { 'it' => 'Schermo intero', 'en' => 'Full screen', 'es' => 'Pantalla completa', 'fr' => "Plein \u00e9cran" }
+	ALT_ENTER = { 'it' => 'Alt + Invio', 'en' => 'Alt + Enter', 'es' => 'Alt + Intro', 'fr' => "Alt + Entr\u00e9e" }
+	# The engine's own, kept before a game puts something else there.
+	NOW, SET = %i[fullscreen fullscreen=].map { |n| Graphics.respond_to?(n) ? Graphics.method(n) : nil }
+
+	class << self
+		def available?
+			$RETRODEX_DESKTOP && !@off && SET ? true : false
+		end
+
+		def text
+			TEXT[RetrodexControls.lang]
+		end
+
+		def key
+			RetrodexKeysPage::APPLE ? ALT_ENTER[RetrodexControls.lang] : 'F11'
+		end
+
+		def held?
+			any?([KEY]) || (any?(ALTS) && any?(ENTERS))
+		end
+
+		def turn
+			SET.call(!NOW.call)
+		end
+
+		# After every frame, of the game or of the page of the keys. The Enter must
+		# come after the Alt: with the other order the engine sees it as well.
+		def frame
+			return unless available?
+			alt = any?(ALTS)
+			enter = any?(ENTERS)
+			f11 = any?([KEY])
+			turn if (f11 && !@f11) || (alt && @alt && enter && !@enter)
+			@alt, @enter, @f11 = alt, enter, f11
+		rescue Exception => e
+			raise if e.is_a?(SystemExit) || e.is_a?(Interrupt) || e.class.name =~ /Reset|Hangup/
+			@off = true
+			System.puts("[Retrodex] full screen: #{e.class}: #{e.message}") rescue nil
+		end
+
+		def run
+			return unless available?
+			class << Graphics
+				alias_method(:retrodex_update_before_full_screen, :update)
+				def update
+					retrodex_update_before_full_screen
+					RetrodexFullScreen.frame
+				end
+			end
+		end
+
+		private
+
+		def any?(keys)
+			keys.any? { |k| RetrodexKeysPage::KEY.call(k) }
+		end
+	end
+end
+# <<< retrodex-full-screen
 
 # >>> retrodex-speed-log (tested by modules/retrodex-engine/test/retrodex_speed_log_test.rb)
 # How fast the game really runs, in the log that "Report a problem" sends: a
@@ -18366,6 +18450,7 @@ RetrodexEssentialsFixes.run
 RetrodexSpeed.run
 RetrodexKeysPage.run
 RetrodexFilter.run
+RetrodexFullScreen.run
 RetrodexFarSprites.run
 RetrodexQuietEvents.run
 RetrodexSpeedLog.run
