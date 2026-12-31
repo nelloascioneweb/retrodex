@@ -8,6 +8,7 @@ static volatile bool stop = false;
 static bool slow;
 
 static DWORD WINAPI game(void *) {
+  winFrozen::thisIsTheGame();
   while (!stop) {
     ++retrodexPictures;
     Sleep(16);
@@ -25,9 +26,8 @@ int main(int count, char **) {
   slow = count > 1;
   InitializeCriticalSection(&lock);
   EnterCriticalSection(&lock);
-  DWORD id;
-  CreateThread(0, 0, game, 0, 0, &id);
-  winFrozen::start(id);
+  CreateThread(0, 0, game, 0, 0, 0);
+  winFrozen::start();
   Sleep(1500);
   stop = true;
   Sleep(slow ? 22000 : 12000);

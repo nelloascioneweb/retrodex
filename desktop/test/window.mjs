@@ -176,7 +176,7 @@ try {
     const end = readFileSync(join(data, 'Retrodex', 'engine.log'), 'utf8').slice(-12_000);
     console.log(`closed from the app, ${how}: ${seconds} s\n${end}`);
     if (how === 'open' ? seconds > 10 : seconds < 11 || seconds > 25) throw new Error(`The ${how} game: ${seconds} s to close`);
-    if (how === 'frozen' && process.platform === 'win32' && !/frozen: no new picture for 10 s[^]*thread rgss: \S+\+/.test(end)) throw new Error('The engine did not tell where it was frozen');
+    if (how === 'frozen' && process.platform === 'win32' && !/frozen: no new picture for 10 s[^]*thread of the game: \S+\+[^\n]*\n(?!\[Retrodex\] frozen)/.test(end)) throw new Error('The engine did not tell where it was frozen');
     rmSync(waits, { force: true });
     rmSync(waits + '-now', { force: true });
     await backAfter(`closing the ${how} game`);

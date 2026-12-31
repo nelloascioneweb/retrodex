@@ -25,7 +25,7 @@ index 0c6f40e..2d322b6 100644
      uint32_t frames = round(shState->graphics().averageFrameRate());
      updateTouchBarFPSDisplay(frames);
 diff --git a/src/main.cpp b/src/main.cpp
-index dc4d59e..ba16bcc 100644
+index dc4d59e..e101d9d 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -53,6 +53,7 @@
@@ -36,13 +36,23 @@ index dc4d59e..ba16bcc 100644
  
  // Try to work around buggy GL drivers that tend to be in Optimus laptops
  // by forcing MKXP to use the dedicated card instead of the integrated one
-@@ -542,6 +543,11 @@ int main(int argc, char *argv[]) {
+@@ -123,6 +124,9 @@ static SDL_GLContext initGL(SDL_Window *win, Config &conf,
+                             RGSSThreadData *threadData);
+ 
+ int rgssThreadFun(void *userdata) {
++#ifdef __WIN32__
++  winFrozen::thisIsTheGame();
++#endif
+   RGSSThreadData *threadData = static_cast<RGSSThreadData *>(userdata);
+ 
+ #ifdef MKXPZ_INIT_GL_LATER
+@@ -542,6 +546,11 @@ int main(int argc, char *argv[]) {
      /* Start RGSS thread */
      SDL_Thread *rgssThread = SDL_CreateThread(rgssThreadFun, "rgss", &rtData);
  
 +#ifdef __WIN32__
 +    if (rgssThread)
-+      winFrozen::start((DWORD)SDL_GetThreadID(rgssThread));
++      winFrozen::start();
 +#endif
 +
      /* Start event processing */
@@ -50,10 +60,10 @@ index dc4d59e..ba16bcc 100644
  
 diff --git a/src/util/win-frozen.h b/src/util/win-frozen.h
 new file mode 100644
-index 0000000..fad7601
+index 0000000..768405a
 --- /dev/null
 +++ b/src/util/win-frozen.h
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,155 @@
 +#ifndef WIN_FROZEN_H
 +#define WIN_FROZEN_H
 +
@@ -84,6 +94,8 @@ index 0000000..fad7601
 +typedef HRESULT(WINAPI *NameOf)(HANDLE, PWSTR *);
 +
 +static DWORD mainThread;
++/* Said by the thread itself: SDL knows it only after it has started. */
++static std::atomic<DWORD> gameThread(0);
 +static DWORD64 stack[8192]; /* 64 KB */
 +
 +static void say(const char *text) {
@@ -122,7 +134,7 @@ index 0000000..fad7601
 +  if (SuspendThread(t) != (DWORD)-1) {
 +    ok = GetThreadContext(t, &c);
 +    /* A shorter piece near the bottom of the stack. */
-+    for (SIZE_T want = sizeof(stack); ok && want >= 1024 && !size; want /= 2)
++    for (SIZE_T want = sizeof(stack); ok && want >= 64 && !size; want /= 2)
 +      if (!ReadProcessMemory(GetCurrentProcess(), (void *)c.Rsp, stack, want, &size))
 +        size = 0;
 +    ResumeThread(t);
@@ -137,7 +149,7 @@ index 0000000..fad7601
 +  }
 +  CloseHandle(t);
 +  int used = snprintf(line, sizeof(line), "[Retrodex] frozen, thread %s:",
-+                      id == mainThread ? "of the window" : name[0] ? name : "?");
++                      id == mainThread ? "of the window" : id == gameThread ? "of the game" : name[0] ? name : "?");
 +  if (ok && place(c.Rip, one, sizeof(one)))
 +    used += snprintf(line + used, sizeof(line) - used, "%s |", one);
 +  for (SIZE_T i = 0, found = 0; ok && i < size / 8 && found < (SIZE_T)most; ++i) {
@@ -172,7 +184,7 @@ index 0000000..fad7601
 +  tell(game, 40, nameOf);
 +}
 +
-+static DWORD WINAPI watch(void *game) {
++static DWORD WINAPI watch(void *) {
 +  /* Found now: later the loader may be held. */
 +  NameOf nameOf = (NameOf)(void *)GetProcAddress(
 +      GetModuleHandleA("kernel32.dll"), "GetThreadDescription");
@@ -188,15 +200,18 @@ index 0000000..fad7601
 +    char line[80];
 +    snprintf(line, sizeof(line), "[Retrodex] frozen: no new picture for %d s\n", still);
 +    say(line);
-+    tellAll((DWORD)(DWORD_PTR)game, nameOf);
++    tellAll(gameThread, nameOf);
 +  }
 +  return 0;
 +}
 +
++/* From the thread of the game, as its first thing. */
++static void thisIsTheGame() { gameThread = GetCurrentThreadId(); }
++
 +/* From the thread of the window. */
-+static void start(DWORD game) {
++static void start() {
 +  mainThread = GetCurrentThreadId();
-+  HANDLE t = CreateThread(0, 0, watch, (void *)(DWORD_PTR)game, 0, 0);
++  HANDLE t = CreateThread(0, 0, watch, 0, 0, 0);
 +  if (t)
 +    CloseHandle(t);
 +}

@@ -67,7 +67,8 @@ jobs:
           "$RUNNER_TEMP/frozen.exe" 2>&1 | tee frozen.txt
           grep -q 'no new picture for 10 s' frozen.txt
           grep -q 'thread of the window:.*frozen.exe+' frozen.txt
-          grep -Eq 'thread \?:.* \| .*frozen.exe\+' frozen.txt
+          # The game's thread comes last, where a report keeps it.
+          tail -1 frozen.txt | grep -Eq 'thread of the game:.* \| .*frozen.exe\+'
           "$RUNNER_TEMP/frozen.exe" slow 2>&1 | tee frozen.txt
           grep -q 'no new picture for 10 s' frozen.txt
           grep -q 'the slow game went on' frozen.txt
