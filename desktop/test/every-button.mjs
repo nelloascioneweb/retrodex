@@ -14,7 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync, utimesSync } from 'nod
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
-import { cartridge, closeAll, cloud, en, escape, gba, programs, root, rpg, show, slowUpdates, start, tmp, touched, wait } from './buttons/app.mjs';
+import { cartridge, closeAll, cloud, en, escape, gba, programs, root, rpg, show, slowUpdates, start, tmp, touched, wait, words } from './buttons/app.mjs';
 import { put, zip } from './helpers.mjs';
 
 const check = (ok, what) => {
@@ -27,16 +27,66 @@ const picture = join(tmp, 'cover.png');
 const at = (file, time) => (utimesSync(file, new Date(time), new Date(time)), file);
 const HOUR = 3_600_000;
 
+/** What the tutorial says now. */
+const said = (a) => a.page.locator('[aria-live=polite]').first().getAttribute('aria-label');
+/** A click on the scene of the tutorial, over the words. */
+async function scene(a) {
+  const box = await a.page.locator('[aria-live=polite]').first().boundingBox();
+  await a.page.mouse.click(box.x + box.width / 2, box.y - 90);
+}
+/** The tutorial from its first step to the last question: every challenge first wrong, and once "Do it" instead of the right place. */
+async function tutorial(a) {
+  const visible = (id) => a.page.getByTestId(id).filter({ visible: true });
+  let helped = false;
+  await a.see('guide.next');
+  for (let i = 0; i < 40; i++) {
+    await wait(1200);
+    if (await a.page.getByText(words('guide.yesHere')).filter({ visible: true }).count()) return;
+    const before = await said(a);
+    if (await visible('guide-wrong').count()) {
+      await a.press(visible('guide-wrong').first());
+      await a.until(async () => (await said(a)) !== before, 'a wrong answer is explained');
+      await wait(400);
+      await a.press(visible('guide-target').first());
+      await wait(500);
+      await a.tap('guide.next');
+    } else if (!(await visible('guide-target').count())) await a.tap('guide.next');
+    else if (helped) await a.press(visible('guide-target').first());
+    else {
+      await a.tap('guide.doIt');
+      helped = true;
+    }
+    await a.until(async () => (await said(a)) !== before, `the step after "${before}"`);
+  }
+  throw new Error('The tutorial never ends');
+}
+
 const SCENES = {
-  /** The first start: the guide, then the empty Library. */
+  /** The first start: the tutorial, skipped, then the empty Library. */
   async guide() {
     const a = await start('guide', { guide: true });
+    const first = await said(a);
+    const goesOn = (from) => a.until(async () => (await said(a)) !== from, 'the next step');
     await a.tap('guide.next');
-    await a.see('guide.back');
+    await goesOn(first);
+    const second = await said(a);
+    await wait(1000);
     await a.tap('guide.back');
-    await a.gone('guide.back');
+    await a.until(async () => (await said(a)) === first, 'back to the first step');
+    await wait(1000);
+    // On the scene, while the words are being written: they end. Once more: it goes on.
+    await scene(a);
+    await wait(300);
+    check((await said(a)) === first, 'the first click only ends the words');
+    await scene(a);
+    await a.until(async () => (await said(a)) === second, 'a click on the scene goes on');
+    await wait(1000);
     await a.tap('guide.skip');
-    await a.gone('guide.skip');
+    await a.tap('guide.resume');
+    await a.tap('guide.skip');
+    await a.see('guide.recapSkipped');
+    await a.tap('guide.ok');
+    await a.gone('guide.ok');
     await a.tap('library.signIn');
     await a.see('cloud.intro');
     await a.tap('cloud.privacy');
@@ -47,12 +97,33 @@ const SCENES = {
     await a.see('add.intro');
     await a.go('settings');
     await a.tap('settings.openGuide');
-    for (let i = 0; i < 12 && !(await a.page.getByText(new RegExp(`^${en.guide.start}$`)).filter({ visible: true }).count()); i++) {
-      await a.tap('guide.next');
-      await wait(400);
-    }
-    await a.tap('guide.start');
-    await a.see('settings.openGuide');
+    await a.see('guide.chaptersBody');
+    await a.tap('guide.close');
+    await a.gone('guide.chaptersBody');
+    await a.tap('settings.openGuide');
+    await a.tap('guide.ch1');
+    await tutorial(a);
+    await a.tap('guide.yesHere');
+    await a.see('add.intro');
+    return a;
+  },
+
+  /** Who had the app before the tutorial: the Library offers it once. */
+  async invite() {
+    const a = await start('invite', { invite: true });
+    await a.tap('guide.inviteNo');
+    await a.gone('guide.invite');
+    await a.reload();
+    await wait(1000);
+    check(!(await a.page.getByText(words('guide.invite')).count()), 'asked once');
+    await a.page.evaluate(() => localStorage.removeItem('retrodex.guide.tutorial'));
+    await a.reload();
+    await a.tap('guide.inviteYes');
+    await tutorial(a);
+    await a.tap('guide.notYet');
+    await a.see('guide.recapTitle');
+    await a.tap('guide.ok');
+    await a.gone('guide.ok');
     return a;
   },
 

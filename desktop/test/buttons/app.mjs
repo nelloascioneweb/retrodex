@@ -135,7 +135,7 @@ export const show = (scene) => Promise.all([...open].filter((a) => a.name === sc
  * Opens the app of one player. `who`: the account of the cloud; `data`: a
  * computer that already has something; `before(storage)`: what its pages had kept.
  */
-export async function start(name, { data = join(tmp, name), who = name, guide = false, updates = 'http://127.0.0.1:9/', releases = [], notices = [], art = [], width } = {}) {
+export async function start(name, { data = join(tmp, name), who = name, guide = false, invite = false, updates = 'http://127.0.0.1:9/', releases = [], notices = [], art = [], width } = {}) {
   mkdirSync(data, { recursive: true });
   const home = join(tmp, name + '-home');
   for (const d of ['Desktop', 'Documents', 'Downloads', '.config']) mkdirSync(join(home, d), { recursive: true });
@@ -184,8 +184,12 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
       if (back) await fetch(back);
     };
   }, who);
-  // Reloaded with the answers above in place, and past the guide.
-  await page.evaluate((g) => (localStorage.setItem('retrodex.language', 'en'), g || localStorage.setItem('retrodex.guide.seen', '1')), guide);
+  // Reloaded with the answers above in place, and past the guide and its invitation.
+  await page.evaluate(([g, i]) => {
+    localStorage.setItem('retrodex.language', 'en');
+    if (!g) localStorage.setItem('retrodex.guide.seen', '1');
+    if (!g && !i) localStorage.setItem('retrodex.guide.tutorial', '1');
+  }, [guide, invite]);
   const me = {
     name, app, page, data, home, sent, answers, errors,
     /** Real mouse, in the middle of what shows the text. */
