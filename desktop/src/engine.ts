@@ -332,7 +332,7 @@ export class Engine {
       }
       return lines;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
