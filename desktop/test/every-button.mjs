@@ -427,6 +427,18 @@ const SCENES = {
     await a.opened();
     await a.tap('updates.fromBrowser');
     await a.until(async () => (await a.opened()).some((u) => u.includes('Retrodex.')), 'the browser downloads it');
+    // Downloaded: installed later, then now. (test/updates.mjs really installs, on Windows and Mac.)
+    for (const button of ['updates.later', 'updates.restartInstall']) {
+      await a.page.evaluate(() => localStorage.removeItem('retrodex.updates.apkCheck'));
+      await a.store('retrodex.updates.dismissed', '{}');
+      await a.reload();
+      await a.page.evaluate(() => Object.assign(globalThis.__RETRODEX_WEB_PREVIEW__.desktop, { downloadApp: async () => {}, installApp: async () => void (globalThis.installed = true) }));
+      await a.tap('updates.install');
+      await a.see('updates.restartInstall');
+      await a.tap(button);
+      if (button === 'updates.later') await a.gone(button);
+      else await a.until(() => a.page.evaluate(() => globalThis.installed), 'the installer opens');
+    }
     a.answers.releases = [];
     slow.close();
 
@@ -440,7 +452,7 @@ const SCENES = {
     put(join(a.data, 'saves', GAME, 'Game.rxdata'), 'now');
     await a.reload();
     await a.press(a.page.getByText(en.review.githubLink).last());
-    await a.until(async () => (await a.opened()).some((u) => u.includes('github.com')), 'the page of the stars');
+    await a.until(async () => (await a.opened()).some((u) => u === 'https://github.com/nelloascioneweb/retrodex'), 'the page of the stars');
     return a;
   },
 
@@ -538,16 +550,187 @@ const SCENES = {
     check(a.save(GAME, 'Game.rxdata'), 'the save of this computer is still here');
     return a;
   },
-};
 
-/** Two computers of one player: every question about which save to go on with. */
-async function twoComputers(name, first, second, here, there) {
-  const [a, b] = await Promise.all([start(name + '-a', { who: name }), start(name + '-b', { who: name })]);
-  await a.add(first);
-  a.plays({ saves: here });
-  return { a, b, second, there };
-}
-void twoComputers;
+  /** Two computers of one player, one game: the save found, a cloud that does not answer, two saves to choose from. */
+  async together() {
+    const [a, b] = await Promise.all(['a', 'b'].map((x) => start('together-' + x, { who: 'together' })));
+    const saved = (x, text) => x.until(() => String(x.save(GAME, 'Game.rxdata')) === text, 'the save is ' + text);
+    /** Plays, writes this save, and waits until the cloud has it. */
+    const goOn = async (x, text) => {
+      x.plays({ saves: { 'Game.rxdata': text } });
+      const copied = x.copied();
+      await x.play(GAME);
+      await saved(x, text);
+      await x.until(() => x.copied() > copied, 'the save is in the cloud');
+      await wait(800);
+    };
+    const signedIn = async (x) => {
+      await x.signIn();
+      await x.see('cloud.mySaves');
+      await x.tap('cloud.back');
+      await x.go('library');
+    };
+    /** The cloud, for a while: slow, or not there. */
+    const cloudIs = async (x, how) => {
+      await x.page.unroute('http://127.0.0.1:8799/**');
+      if (how === 'slow') await x.page.route('http://127.0.0.1:8799/**', async (r) => (await wait(2500), r.continue().catch(() => {})));
+      if (how === 'away') await x.page.route('http://127.0.0.1:8799/**', (r) => r.abort());
+    };
+    await signedIn(a);
+    await a.add(quest);
+    await goOn(a, 'a1');
+
+    await signedIn(b);
+    await b.add(quest);
+    await b.see(/Test Quest/);
+    b.plays({});
+    await cloudIs(b, 'slow');
+    await b.tap('cloud.foundResume');
+    await b.see('cloud.bringing');
+    await b.tap('cloud.cancel');
+    await b.gone('cloud.bringing');
+    check(b.played() === 0, 'the game did not open without its save');
+    // "Play now" with a slow cloud never starts from zero without saying it.
+    await b.play(GAME);
+    await b.see('cloud.checking');
+    await b.tap('cloud.playNow');
+    await b.see('cloud.foundResume');
+    await cloudIs(b);
+    await b.tap('cloud.foundResume');
+    await saved(b, 'a1');
+    await b.until(() => b.played() === 1, 'the game opens with the save of the other computer');
+    await wait(800);
+
+    // The other computer went on, and this one cannot get its save.
+    await goOn(a, 'a2');
+    await b.go('settings');
+    await b.tap('cloud.mySaves');
+    await b.see('cloud.listTitle');
+    await b.tap('cloud.back');
+    await b.go('library');
+    await cloudIs(b, 'away');
+    await b.play(GAME);
+    await b.see('cloud.behindTitle');
+    await b.tap('cloud.behindAgain');
+    await wait(500);
+    await b.see('cloud.behindTitle');
+    b.plays({ saves: { 'Game.rxdata': 'b2' } });
+    await b.tap('cloud.behindStay');
+    await saved(b, 'b2');
+    await wait(800);
+
+    // Two saves went on: later, then a choice that fails, then this one.
+    await cloudIs(b);
+    b.plays({});
+    await b.play(GAME);
+    await b.see('cloud.thisDevice');
+    await b.tap('cloud.pickLater');
+    await b.gone('cloud.thisDevice');
+    check(String(b.save(GAME, 'Game.rxdata')) === 'b2', 'nothing changes without a choice');
+    await b.play(GAME);
+    await b.see('cloud.thisDevice');
+    await cloudIs(b, 'away');
+    await b.tap('cloud.thisDevice');
+    await b.see('cloud.choiceFailed');
+    await b.tap('cloud.ok');
+    await b.gone('cloud.choiceFailed');
+    await cloudIs(b);
+    await b.play(GAME);
+    await b.tap('cloud.thisDevice');
+    await b.until(() => b.played() === 3, 'the game opens with the save of here');
+    check(String(b.save(GAME, 'Game.rxdata')) === 'b2', 'the save of here stayed');
+    await wait(800);
+    a.plays({});
+    await a.play(GAME);
+    await saved(a, 'b2');
+    await wait(800);
+
+    // Again, and now the other one.
+    await goOn(a, 'a3');
+    await cloudIs(b, 'away');
+    b.plays({ saves: { 'Game.rxdata': 'b3' } });
+    await b.play(GAME);
+    await saved(b, 'b3');
+    await wait(800);
+    await cloudIs(b);
+    b.plays({});
+    await b.play(GAME);
+    await b.see('cloud.thisDevice');
+    await b.tap('cloud.cloudFrom');
+    await saved(b, 'a3');
+    return [a, b];
+  },
+
+  /** Other versions of a game, and two adventures in the same one. */
+  async apart() {
+    const [a, b] = await Promise.all(['a', 'b'].map((x) => start('apart-' + x, { who: 'apart' })));
+    const signedIn = async (x) => {
+      await x.signIn();
+      await x.see('cloud.mySaves');
+      await x.tap('cloud.back');
+      await x.go('library');
+    };
+    await signedIn(a);
+    a.plays({ saves: { 'Game.rxdata': 'from version 1' } });
+    for (const name of ['Third Quest', 'Fourth Quest']) {
+      await a.add(rpg(name, { name: name + ' 1.0' }));
+      const copied = a.copied();
+      await a.play(name);
+      await a.until(() => a.copied() > copied, 'the save is in the cloud');
+      await wait(800);
+    }
+    await signedIn(b);
+    for (const name of ['Third Quest', 'Fourth Quest']) await b.add(rpg(name, { version: '2', name: name + ' 2.0' }));
+    b.plays({});
+    await b.play('Third Quest');
+    await b.see('cloud.verTitle');
+    await b.tap('cloud.cancel');
+    await b.gone('cloud.verTitle');
+    check(b.played() === 0, 'the game waits for an answer');
+    await b.play('Third Quest');
+    await b.tap('cloud.verForce');
+    await b.until(() => String(b.save('Third Quest', 'Game.rxdata')) === 'from version 1', 'the save of the other version is here');
+    await b.until(() => b.played() === 1, 'the game opens');
+    await wait(800);
+    await b.play('Fourth Quest');
+    await b.see('cloud.verTitle');
+    await b.tap('cloud.verNew');
+    await b.until(() => b.played() === 2, 'the game opens from the start');
+    check(!b.save('Fourth Quest', 'Game.rxdata'), 'without the save of the other version');
+
+    // The same cartridge begun on both, before the second one signs in.
+    const has = (x, id) => x.save('Big Cartridge', 'game.sav')?.equals(cartridge(id));
+    const c = await start('apart-c', { who: 'apart' });
+    for (const [x, id] of [[a, 0x1111], [c, 0x2222]]) {
+      x.plays({ saves: { 'game.sav': cartridge(id) } });
+      await x.add(gba('Big Cartridge'));
+      const copied = a.copied();
+      await x.play('Big Cartridge');
+      await x.until(() => has(x, id), 'the cartridge saved');
+      if (x === a) await a.until(() => a.copied() > copied, 'the save is in the cloud');
+      await wait(800);
+      x.plays({});
+    }
+    await c.signIn();
+    await c.see('cloud.firstTitle');
+    await c.tap('cloud.firstYes');
+    await c.tap('cloud.toLibrary');
+    // The adventure of the other computer: asked before playing, and from the list.
+    await a.play('Big Cartridge');
+    await a.see('cloud.matchText');
+    await a.tap('cloud.pickLater');
+    await a.gone('cloud.matchText');
+    check(has(a, 0x1111), 'nothing changes without a choice');
+    await c.go('settings');
+    await c.tap('cloud.mySaves');
+    await c.tap('cloud.matchPlay');
+    await c.until(() => has(c, 0x1111), 'the adventure of the other computer is here');
+    await c.see('cloud.matchDone');
+    await c.tap('cloud.matchPlay');
+    await c.until(() => has(c, 0x2222), 'and back to its own');
+    return [a, b, c];
+  },
+};
 
 const asked = process.argv.slice(2);
 const names = asked.length ? asked : Object.keys(SCENES);

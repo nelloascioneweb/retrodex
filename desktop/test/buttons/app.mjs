@@ -61,10 +61,11 @@ export function programs() {
 
 // ---------------------------------------------------------- the games
 
+/** Games with the same code are the same game for the cloud, whatever their names: each has its own. */
 export const rpg = (title, { version = '1', name = title } = {}) =>
   zip(join(tmp, `${name}.zip`), [
     [`${name}/Game.ini`, `[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=${title}\r\n`],
-    [`${name}/Data/Scripts.rxdata`, scripts(`p ${version}`)],
+    [`${name}/Data/Scripts.rxdata`, scripts(`p "${title} ${version}"`)],
     [`${name}/Graphics/Titles/title.png`, readFileSync(join(desktop, 'build', 'icon.png'))],
   ]);
 export function gba(name, code = 'ZZZE') {
@@ -147,6 +148,9 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e.stack ?? e)));
   const sent = [];
+  // Saves that this computer has put in the cloud.
+  let copied = 0;
+  page.on('response', (r) => void (r.url().includes(':8799/v1/saves/') && r.request().method() !== 'GET' && r.ok() && copied++));
   const answers = { releases, notices, art };
   // Nothing of this test reaches the players' counter, the reports or GitHub.
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, async (route) => {
@@ -220,6 +224,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
     opened: () => app.evaluate(() => globalThis.opened.splice(0)),
     /** What the next games do. */
     plays: (todo) => writeFileSync(join(data, 'play.json'), JSON.stringify({ ...todo, saves: Object.fromEntries(Object.entries(todo.saves ?? {}).map(([n, d]) => [n, Buffer.from(d).toString('base64')])) })),
+    copied: () => copied,
     played: () => (existsSync(join(data, 'played.txt')) ? readFileSync(join(data, 'played.txt'), 'utf8').trim().split('\n').length : 0),
     save: (game, file) => {
       const dir = join(data, 'saves');
