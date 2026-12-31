@@ -18,6 +18,8 @@
     "launchError": "Could not start the game: {{message}}",
     "stillOpenTitle": "A game is still open",
     "stillOpenText": "Retrodex did not finish opening or closing a game. Close Retrodex completely, from the screen with the open apps, then open it again and press Play. Your saves stay where they are.",
+    "otherWindowText": "The game is in another window: look in the taskbar or in the Dock. If you can't find it or it is frozen, you can close it from here. Anything you haven't saved in the game is lost.",
+    "closeGame": "Close the game",
     "newAppTitle": "The app needs an update",
     "newAppText": "In this version for iPhone and iPad, GBA and DS games do not open: it is our mistake. The next version of Retrodex, coming soon, corrects it: update the app as soon as it is out. Your games and your saves stay where they are.",
     "archiveTitle": "Retrodex cannot open this game",

@@ -184,6 +184,8 @@ export type DesktopBridge = {
   downloadApp?(version: string): Promise<void>;
   /** Closes the app, installs the downloaded version and opens it. */
   installApp?(): Promise<void>;
+  /** Closes the open game, also one that no longer answers (since 0.2.28). */
+  closeGame?(): Promise<void>;
   /** Files dragged over the window, then dropped (at most two). */
   onFiles?(listener: (over: boolean, files?: PickedZip[]) => void): () => void;
 };

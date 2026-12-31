@@ -94,6 +94,8 @@ export type Paths = {
   };
   /** Another spare sound bank or another address (tests). */
   sound?: Partial<typeof SPARE_SOUND>;
+  /** Milliseconds for a game to close when asked (tests). */
+  patience?: number;
 };
 
 export type Host = {
@@ -157,7 +159,7 @@ export class Engine {
   private preload = '';
   /** What outsideSaves() last found, by game. */
   private outside = new Map<string, string[]>();
-  private running: { path: string } | null = null;
+  private running: { path: string; stop: Stop; stuck?: boolean; over: Promise<void> } | null = null;
   private lastLog: { game: string; text: string } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
@@ -1114,9 +1116,26 @@ export class Engine {
 
   isRunning = () => !!this.running;
 
+  /**
+   * Closes the open game for the player, who may not find its window or finds
+   * it frozen (report 290). First as its X does; a game that does not answer
+   * (the engine itself gives its scripts 10 seconds) is ended.
+   */
+  async closeGame(): Promise<void> {
+    const game = this.running;
+    if (!game) return;
+    game.stop('ask');
+    const late = setTimeout(() => {
+      game.stuck = true;
+      game.stop('end');
+    }, this.paths.patience ?? 12_000);
+    await game.over;
+    clearTimeout(late);
+  }
+
   launchGame(path: string): void {
     const game = this.game(path);
-    if (this.running) throw new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en);
+    if (this.running) throw Object.assign(new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en), { code: 'ERR_GAME_RUNNING' });
     const saves = this.saveDir(game);
     mkdirSync(saves, { recursive: true });
     try {
@@ -1218,10 +1237,12 @@ export class Engine {
     };
     const end = (code: number | null, error?: Error) => {
       if (!this.running) return;
+      const { stuck } = this.running;
       this.running = null;
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
-      if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
+      if (stuck) this.reportCrash(game, code, new Error('the game did not answer, ended by the player'), log);
+      else if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
       for (const extra of asked) {
         this.saveErrorReport(
           JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log), extra })
@@ -1229,9 +1250,11 @@ export class Engine {
       }
       this.host.gameEnded();
       this.host.emit('onGameEnded', reason ? { path: game, reason } : { path: game });
+      over();
     };
-    this.running = { path: game };
-    start(program, keep, end);
+    let over = () => {};
+    const ended = new Promise<void>((done) => (over = done));
+    this.running = { path: game, stop: start(program, keep, end), over: ended };
   }
 
   // ---------- the picture filter ----------
@@ -1311,6 +1334,8 @@ const disk: Disk = {
   write: (file, text) => writeFileSync(file, text),
 };
 
+/** Asks a program to close, as the X of its window does, or ends it. */
+type Stop = (how: 'ask' | 'end') => void;
 type Program = { exe: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
 
 /**
@@ -1318,7 +1343,7 @@ type Program = { exe: string; args: string[]; cwd: string; env: NodeJS.ProcessEn
  * thread of its own: an antivirus that checks a new program holds whoever
  * starts it, even for half a minute, and the app would freeze.
  */
-function start(program: Program, onText: (text: string) => void, onEnd: (code: number | null, error?: Error) => void): void {
+function start(program: Program, onText: (text: string) => void, onEnd: (code: number | null, error?: Error) => void): Stop {
   let ended = false;
   const end = (code: number | null, error?: Error) => {
     if (!ended) onEnd(code, error);
@@ -1330,12 +1355,21 @@ function start(program: Program, onText: (text: string) => void, onEnd: (code: n
     else end(m.code ?? null, m.error ? new Error(m.error) : undefined);
   });
   p.on('error', (e) => end(null, e as Error));
+  return (how) => p.postMessage(how);
 }
 
 const STARTER = `
 const { parentPort, workerData: d } = require('node:worker_threads');
 const send = (m) => parentPort.postMessage(m);
-const p = require('node:child_process').spawn(d.exe, d.args, { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+const { spawn } = require('node:child_process');
+const p = spawn(d.exe, d.args, { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+parentPort.on('message', (how) => {
+  if (how === 'end') p.kill('SIGKILL');
+  else if (process.platform !== 'win32') p.kill('SIGTERM');
+  // On Windows kill() always ends a program at once: taskkill without /F closes its window.
+  else spawn('taskkill', ['/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+});
+parentPort.unref(); // Lasts as long as the game.
 for (const s of [p.stdout, p.stderr]) s?.setEncoding('utf8').on('data', (text) => send({ text }));
 p.on('error', (e) => send({ error: e.message })).on('close', (code) => send({ code }));
 `;

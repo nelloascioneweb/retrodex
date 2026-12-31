@@ -296,7 +296,13 @@ export default function LibraryScreen() {
       if (code === 'ERR_GAME_RUNNING' || /already running/.test(message)) {
         // A second tap while the game opens: it is on its way.
         if (justLaunched()) return false;
-        Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
+        const close = desktopBridge()?.closeGame;
+        if (close) {
+          Alert.alert(t('library.stillOpenTitle'), t('library.otherWindowText'), [
+            { text: t('library.closeGame'), style: 'destructive', onPress: () => void close() },
+            { text: t('library.cancel'), style: 'cancel' },
+          ]);
+        } else Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
       } else if (isHandheld(game) && handheldNeedsNewApp()) {
         sayNewApp();
       } else {
