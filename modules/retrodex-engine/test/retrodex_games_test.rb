@@ -2164,6 +2164,58 @@ class RetrodexGamesTest < Minitest::Test
     assert bars.wide('CANC', :tall, bold: true) <= 28
   end
 
+  def test_rejuv_followers_of_a_mod
+    out = RetrodexSource.apply("    $PokemonStorage         = 1\n\n" + RetrodexRejuv::FOLLOWERS[0][0], RetrodexRejuv::FOLLOWERS, 'test')
+    assert_operator out.index('leave_followers'), :<, out.index('awaitRuntimeData')
+    kept = $PokemonGlobal
+    there = false
+    RetrodexRejuv.singleton_class.send(:alias_method, :mod_kept, :followers_mod?)
+    RetrodexRejuv.define_singleton_method(:followers_mod?) { there }
+    list = %w[PartyFollower Melia PartyFollower6 PartyFollowers].map { |n| [nil] * 8 + [n] } + [[nil] * 9]
+    $PokemonGlobal = Struct.new(:dependentEvents).new(list.dup)
+    RetrodexRejuv.leave_followers
+    assert_equal ['Melia', 'PartyFollowers', nil], $PokemonGlobal.dependentEvents.map { |e| e[8] }
+    there = true
+    $PokemonGlobal.dependentEvents = list.dup
+    RetrodexRejuv.leave_followers
+    assert_equal 5, $PokemonGlobal.dependentEvents.length
+    $PokemonGlobal.dependentEvents = nil
+    there = false
+    RetrodexRejuv.leave_followers
+  ensure
+    $PokemonGlobal = kept
+    RetrodexRejuv.singleton_class.send(:alias_method, :followers_mod?, :mod_kept)
+  end
+
+  def test_rejuv_events_step_on_the_player_with_the_followers_mod
+    kept = Object.const_defined?(:Game_Character) ? Object.send(:remove_const, :Game_Character) : nil
+    player = $game_player
+    Object.const_set(:Game_Character, Class.new do
+      attr_accessor :through, :character_name
+      def initialize(name, through) = (@character_name, @through = name, through)
+      def passableEx?(_x, _y, _d, _strict = false) = @through || @character_name == '' ? :game : false
+    end)
+    RetrodexRejuv.free_events # without the mod nothing changes
+    assert_equal false, Game_Character.ancestors.include?(RetrodexRejuv::Passing)
+    Object.const_set(:PokemonFollowersGameCharacterPatch, Module.new { def passableEx?(*) = :mod })
+    Game_Character.prepend(PokemonFollowersGameCharacterPatch)
+    2.times { RetrodexRejuv.free_events }
+    $game_player = Game_Character.new('', true)
+    seen = [['ball', true], ['', false], ['ball', false]].map { |c| Game_Character.new(*c).passableEx?(1, 1, 4) }
+    assert_equal [:game, :game, :mod, :mod], seen + [$game_player.passableEx?(1, 1, 4, true)]
+  ensure
+    $game_player = player
+    RetrodexRejuv::Passing.game = nil
+    Object.send(:remove_const, :PokemonFollowersGameCharacterPatch) if defined?(::PokemonFollowersGameCharacterPatch)
+    Object.send(:remove_const, :Game_Character) if defined?(::Game_Character)
+    Object.const_set(:Game_Character, kept) if kept
+  end
+
+  def test_rejuv_companions_on_the_edge
+    out = RetrodexSource.apply(RetrodexRejuv::EDGE[0][0] + "          1\n        end\n", RetrodexRejuv::EDGE, 'test')
+    [[nil, false], [[1, 2, 3], true]].each { |place, good| assert_equal good, eval("tile = #{place.inspect}; i = 1\n#{out}passable") }
+  end
+
   def test_rejuv_coins
     line = "pbDrawShadowText(@sprites[\"text\"].bitmap, 8, 82, 118, 26, _INTL(\"Earned coins\"), Color.new(60, 60, 60), Color.new(150, 190, 170), 1)"
     out = RetrodexSource.apply(line.sub('82', '16').sub('Earned', 'Your') + "\n" + line + "\n", RetrodexRejuv::COINS, 'test')

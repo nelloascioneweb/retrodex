@@ -29,6 +29,7 @@
 = fix: Rejuvenation: Field Notes on SELECT: changed
 = fix: Rejuvenation: battle log with Y held: changed
 = fix: Rejuvenation: Field Notes on SELECT, log with Y held (inspect): changed
+= fix: Rejuvenation: companions on the edge of a map: changed
 = fix: Rejuvenation: Y moves, SELECT sorts: changed
 = fix: Rejuvenation: a field move from the quick menu: changed
 = fix: Rejuvenation: Y summary: changed
@@ -38,6 +39,7 @@
 = fix: Rejuvenation: words of a boss at the start: changed
 = fix: Rejuvenation: title menu: changed
 = fix: Rejuvenation: kinds of save: changed
+= fix: Rejuvenation: companions of a mod: changed
 = fix: Rejuvenation: phone controls page: changed
 = fix: Rejuvenation: words: changed
 = fix: Rejuvenation: words of the achievements: changed

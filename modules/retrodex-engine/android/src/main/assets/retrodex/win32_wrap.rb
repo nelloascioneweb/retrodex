@@ -6102,6 +6102,28 @@ module RetrodexRejuv
 		["        $Settings.language = pbChooseLanguage\n        saveSettings\n",
 		 "        $Settings.language = pbChooseLanguage\n        RetrodexRejuv.language_chosen\n        saveSettings\n"],
 	]
+	# The mod with the party walking behind (M44 Followers) saves it as companions
+	# of the story. Without the mod they stayed for good, and the game allows no
+	# bike, Surf or Fly while somebody is there.
+	FOLLOWERS = [["    ThreadLoader.awaitRuntimeData\n\n    # TODO: Move to Reborn `gameSetup`, check hierarchy in map setup\n",
+		"    RetrodexRejuv.leave_followers\n    ThreadLoader.awaitRuntimeData\n\n    # TODO: Move to Reborn `gameSetup`, check hierarchy in map setup\n"]]
+
+	# On the edge of a map with nothing beyond, the place beside the player does not
+	# exist: whoever walks behind ended the game with an error.
+	EDGE = [["        passable = true\n        if i == 0 && !passable && tile &&\n", "        passable = !tile.nil?\n        if i == 0 && !passable && tile &&\n"]]
+
+	def self.followers_mod?
+		Object.private_method_defined?(:pbSelectFollowerMode) || Object.method_defined?(:pbSelectFollowerMode)
+	end
+
+	def self.leave_followers
+		list = $PokemonGlobal.dependentEvents
+		return if followers_mod? || !list
+		gone = list.reject! { |e| e[8].to_s.match?(/\APartyFollower\d?\z/) }
+		RetrodexSource.log('Rejuvenation: companions of a mod that is not there: sent away') if gone
+	rescue StandardError
+		nil
+	end
 	CLIENT = [["  loadSettings\n  Graphics.frameskip", "  loadSettings\n  RetrodexRejuv.first_language\n  Graphics.frameskip"],
 		["  System.set_window_title(GAME_TITLE)\n", "  System.set_window_title(GAME_TITLE)\n  RetrodexRejuv.look_for_settings\n"]]
 	# "Portable Mode" moves the saves into the game's folder: they would seem gone.
@@ -6129,6 +6151,8 @@ module RetrodexRejuv
 	module Buttons
 		def trigger?(b, *rest)
 			return false if b == NONE
+			# The choice of who walks behind, in that mod: SELECT is free on the map.
+			return super || (!RetrodexControls.keyboard? && super(Input::X, *rest)) if b == Input::CTRL && $scene.is_a?(Scene_Map) && RetrodexRejuv.followers_mod? && !($game_temp.blessing_overlay rescue nil)
 			return super || RetrodexRejuv.turbo_key?(super(Input::Z, *rest), time?(Input::Z, asked: false), release?(Input::Z, asked: false)) if b == Input::E
 			RetrodexRejuv.asked if b == Input::Z || b == Input::Y
 			super || (b == Input::Y && super(Input::Z, *rest))
@@ -6579,6 +6603,7 @@ module RetrodexRejuv
 			r = super
 			RetrodexRejuv.drop_moves(@pkmn, @moves)
 			RetrodexRejuv.free_strips
+			RetrodexRejuv.free_events
 			r
 		end
 	end
@@ -6626,6 +6651,27 @@ module RetrodexRejuv
 		RetrodexSource.log('Rejuvenation: animated sprites let go of their pictures')
 	end
 
+	# The followers mod keeps the player's place for itself, even with nobody
+	# behind: an event that goes through everything, or that is not seen, could
+	# not step there any more, and what waits for it never went on.
+	module Passing
+		class << self; attr_accessor :game; end
+		def passableEx?(*a)
+			return super unless Passing.game && !equal?($game_player) && (through || character_name == '')
+			Passing.game.bind_call(self, *a)
+		end
+	end
+
+	def self.free_events
+		return unless defined?(::PokemonFollowersGameCharacterPatch) && !(::Game_Character < Passing)
+		game = ::Game_Character.instance_method(:passableEx?)
+		game = game.super_method while game && game.owner != ::Game_Character
+		return unless game
+		Passing.game = game
+		::Game_Character.prepend(Passing)
+		RetrodexSource.log('Rejuvenation: events step on the player again with the followers mod')
+	end
+
 	def self.run
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
@@ -6656,7 +6702,8 @@ module RetrodexRejuv
 			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
 			'Bag.rb' => [['Y moves, SELECT sorts', BAG], ['descriptions of the items', [], BAG_TEXT]],
 			'Party.rb' => [['Y summary', PARTY]],
-			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
+			'DependentEvents.rb' => [['companions on the edge of a map', EDGE]],
+			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES], ['companions of a mod', FOLLOWERS]],
 			'Battler.rb' => [['name of an ice', ICE]],
 			'Battle_Effects.rb' => [['a stat that goes up or down', STATS], ['why a stat changes', CAUSE]],
 			'Achievements.rb' => [['words of the achievements', ACHIEVEMENTS, ACHIEVEMENTS_MORE]],
