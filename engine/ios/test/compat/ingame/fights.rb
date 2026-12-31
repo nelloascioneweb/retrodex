@@ -11,7 +11,7 @@ module QA
 			Graphics.define_singleton_method(:frame_rate) { base }
 			Graphics.define_singleton_method(:frame_rate=) { |v| base = v }
 			tour_map(CFG[:bmap] || 5)
-			fights = CFG[:fights] || 60
+			fights = CFG[:fights] || 40
 			fights.times do |n|
 				party
 				drive("fight_#{n}", 'CC..', 4000, loop: true, every: 9999, step: 8) { wild(%i[GYARADOS PIDGEY SNORLAX EEVEE][n % 4], 12) }

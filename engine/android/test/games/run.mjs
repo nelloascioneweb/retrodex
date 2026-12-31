@@ -11,7 +11,7 @@
  *   node engine/android/test/games/run.mjs app.apk <slug> <source folder>
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP, adb, find, go, has, install, screen, sh, tap, wait } from '../../../../cloud/phone-test/phone.mjs';
@@ -200,6 +200,35 @@ function why() {
   if (signal) console.log('the engine crashed:', signal.split(',').slice(0, 2).join(','), '\n' + frames.join('\n'));
 }
 
+/**
+ * MB of the emulator itself on this machine, without the phone's memory (its
+ * huge pieces): the pictures given to the graphics are there, and
+ * dumpsys says 0 for them.
+ */
+function graphics() {
+  try {
+    const pid = readdirSync('/proc').find((p) => /^\d+$/.test(p) && readlink(`/proc/${p}/exe`).includes('qemu-system'));
+    let huge = false;
+    let kb = 0;
+    for (const l of readFileSync(`/proc/${pid}/smaps`, 'utf8').split('\n')) {
+      const piece = /^([0-9a-f]+)-([0-9a-f]+) /.exec(l);
+      if (piece) huge = parseInt(piece[2], 16) - parseInt(piece[1], 16) > 1.5 * 2 ** 30;
+      else if (!huge && l.startsWith('Rss:')) kb += Number(/\d+/.exec(l)[0]);
+    }
+    return Math.round(kb / 1024);
+  } catch {
+    return '?';
+  }
+}
+
+function readlink(path) {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return '';
+  }
+}
+
 async function run(part, folder, minutes) {
   console.log(`--- ${part}`);
   sh(`am force-stop ${APP}`);
@@ -259,7 +288,7 @@ async function run(part, folder, minutes) {
       weighed = Date.now();
       const m = sh(`dumpsys meminfo ${running} 2>/dev/null || true`);
       const mb = (r) => Math.round((r.exec(m)?.[1] ?? 0) / 1024);
-      memory.push(`${mb(/TOTAL PSS:\s*(\d+)/)}/${mb(/Native Heap:\s*(\d+)/)}/${mb(/Graphics:\s*(\d+)/)}`);
+      memory.push(`${mb(/TOTAL PSS:\s*(\d+)/)}/${mb(/Native Heap:\s*(\d+)/)}/${graphics()}`);
     }
     if (/^done\t/m.test(raw)) end = 'done';
     else if (gone > 2) end = 'the game closed';
@@ -270,7 +299,7 @@ async function run(part, folder, minutes) {
   const growing = sh(`cd ${QA}/${game.name} 2>/dev/null && wc -c *.txt || true`).trim().split('\n').map((l) => l.trim().replace(/^(\d+) (.*)\.txt$/, '$2 $1')).join(', ');
   if (end !== 'done') console.log(`written by the tools: ${growing}`);
   console.log(`${part}: ${end} after ${Math.round((Date.now() - started) / 1000)} s, last ${at}`);
-  console.log(`${part}: MB in use/native heap/graphics, every 30 s: ${memory.join(' ')}`);
+  console.log(`${part}: MB in use/native heap/emulator's graphics, every 30 s: ${memory.join(' ')}`);
   rows.push(...raw.split('\n'));
   if (filters.length) {
     console.log(`${part}: colours on the screen with each filter: ${Object.entries(drawn).map(([n, c]) => `${n} ${Math.max(...c)} (${c.filter((x) => x < 4).length} of ${c.length} empty)`).join(', ')}`);

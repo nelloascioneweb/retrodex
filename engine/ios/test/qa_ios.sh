@@ -39,6 +39,8 @@ case $NAME in
   void) WILD="wild: %i[TERRADUA CORELET PETITOUR], mn: 5,";;
   # The Pokemon of its first hero never obey: the second one fights.
   reminiscencia) WILD="pl: 1,";;
+  # Another pace for the keys: y_play.rb says why.
+  flame|ice) WILD="pace: 9,";;
   solar) WILD="mdir: 'D', mn: 7,";; *) WILD=;;
 esac
 
