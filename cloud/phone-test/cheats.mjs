@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { back, check, menu, words } from './pad-tools.mjs';
-import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
+import { APP, adb, find, install, passGuide, screen, sh, shot, tap, wait } from './phone.mjs';
 import { en, FILES } from './small-game.mjs';
 
 const [apk, nds] = process.argv.slice(2);
@@ -45,11 +45,7 @@ async function library() {
   sh(`am force-stop ${APP}`);
   await wait(1500);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
-  await wait(8000);
-  if (screen().some(([t]) => t === en.guide.skip)) {
-    await tap(en.guide.skip);
-    await tap(en.guide.ok);
-  }
+  await passGuide(en);
   await find(en.library.options, 60);
 }
 async function play() {

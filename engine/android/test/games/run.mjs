@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP, adb, find, go, has, install, screen, sh, tap, wait } from '../../../../cloud/phone-test/phone.mjs';
+import { APP, adb, find, go, has, install, passGuide, screen, sh, tap, wait } from '../../../../cloud/phone-test/phone.mjs';
 import { gameOf, plain } from './games.mjs';
 import { compare, gather, place, propose } from './lines.mjs';
 
@@ -142,11 +142,7 @@ async function importGame() {
   for (const f of files) adb('push', join('games', f), `/sdcard/Download/${f}`);
   rmSync('games', { recursive: true });
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
-  await wait(8000);
-  if (screen().some(([t]) => has(t, en.guide.skip))) {
-    await tap(en.guide.skip);
-    await tap(en.guide.ok);
-  }
+  await passGuide(en);
   await go(en.tabs.add, en.add.choose);
   await pick(main, 1);
   if (patch) await pick(patch, 2);
