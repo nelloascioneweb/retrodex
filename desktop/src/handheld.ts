@@ -4,7 +4,7 @@
  * and RetrodexHandheld.swift on iPhone, so that a save is shared with them.
  * The ROM always comes from the player.
  */
-import { closeSync, createReadStream, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, fstatSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
 import type { Entry } from './archives';
@@ -161,9 +161,16 @@ const CLOCK_SIZES = [0, 16, 44, 48];
  * export it without an extension. The same rules as Handheld.kt on Android.
  */
 export function readSave(path: string): Buffer | null {
-  const { size } = statSync(path);
-  if (!size || size > MAX_SAVE) return null;
-  const save = plainSave(readFileSync(path));
+  // Measured and read through the same open file: it cannot change in between.
+  const file = openSync(path, 'r');
+  let save: Buffer;
+  try {
+    const { size } = fstatSync(file);
+    if (!size || size > MAX_SAVE) return null;
+    save = plainSave(readFileSync(file));
+  } finally {
+    closeSync(file);
+  }
   if (isCartridgeSave(path)) return save.length ? save : null;
   if (romSystem(path) || isRomPatch(path)) return null;
   return CLOCK_SIZES.some((c) => SAVE_SIZES.includes(save.length - c)) ? save : null;
