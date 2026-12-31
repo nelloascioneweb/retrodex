@@ -376,6 +376,7 @@ function KeysCard() {
     return () => clearInterval(timer);
   }, []);
   const names = keyNames();
+  const full = isMac() ? t('cloud.keysFullscreenKeys') : 'F11';
   // On the keyboard, who comes from the phone also reads the button they know.
   const known = (what: string, button: string) => (pad ? what : t('cloud.keysPhone', { what, button }));
   const rows: [string, string, string][] = [
@@ -387,7 +388,8 @@ function KeysCard() {
     [known(t('cloud.keysPages'), 'L, R'), `${names.L}, ${names.R}`, 'L1 / R1'],
     [known(t('cloud.keysItem'), 'SELECT'), names.SELECT, 'Back / Share'],
     [t('cloud.keysHelp'), isMac() ? 'Fn + F1' : 'F1', t('cloud.keysHelpPad')],
-    [t('cloud.keysFullscreen'), t('cloud.keysFullscreenKeys'), t('cloud.keysFullscreenKeys')],
+    // On a Mac F11 belongs to the system.
+    [t('cloud.keysFullscreen'), full, full],
   ];
   return (
     <>
