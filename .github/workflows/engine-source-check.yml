@@ -1,0 +1,55 @@
+# With Codeberg out of reach, the engine's source comes from the copy on GitHub
+# (.github/scripts/engine-source.sh), on each system that builds the engine.
+name: Engine source check
+
+on:
+  workflow_dispatch:
+  push:
+    # Not for a version's tag: there GitHub ignores "paths" and would run them all.
+    branches: ["**"]
+    paths:
+      - ".github/workflows/engine-source-check.yml"
+      - ".github/scripts/engine-source.sh"
+
+permissions:
+  contents: read
+
+env:
+  # No server answers here: only the copy is left.
+  ENGINE_REPO: https://codeberg.invalid/mkxp-z.git
+  ENGINE_REF: 17a5ec6cb3e8d2de05a82451bc4910f36517d322
+
+jobs:
+  copy:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, shell: "bash", folder: ios }
+          - { os: macos-15-intel, shell: "bash", folder: macos }
+          - { os: windows-latest, shell: "msys2 {0}", folder: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Keep line endings
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: mingw64
+          install: git
+      - name: Source without Codeberg
+        run: .github/scripts/engine-source.sh
+      - name: Our patches go on it
+        run: |
+          grep -q "^$ENGINE_REF " engine-commit.txt
+          [ "$(git -C mkxp-z rev-parse --short HEAD)" = 17a5ec6 ]
+          for p in engine/patches/*.patch engine/${{ matrix.folder }}/patches/*.patch; do
+            git -C mkxp-z apply "$PWD/$p" || exit 1
+          done
