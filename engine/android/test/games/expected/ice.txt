@@ -85,4 +85,4 @@
 = step: play egg: done
 = step: play evo: done
 = step: play: few or no pictures all black
-~ step: fights: 40 battles
+~ step: fights: many battles, all to the end
