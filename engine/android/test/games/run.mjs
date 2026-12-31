@@ -143,7 +143,10 @@ async function importGame() {
   rmSync('games', { recursive: true });
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await wait(8000);
-  if (screen().some(([t]) => has(t, en.guide.skip))) await tap(en.guide.skip);
+  if (screen().some(([t]) => has(t, en.guide.skip))) {
+    await tap(en.guide.skip);
+    await tap(en.guide.ok);
+  }
   await go(en.tabs.add, en.add.choose);
   await pick(main, 1);
   if (patch) await pick(patch, 2);
@@ -172,7 +175,7 @@ function preload(part) {
   const read = (f) => readFileSync(join(tools, f), 'utf8');
   const mine = (f) => readFileSync(join(here, f), 'utf8');
   const all = [`$RETRODEX_LANG = 'it'\n$RETRODEX_FIRST_TIME = ${part === 'start'}\n$RETRODEX_KEYS = {}`, mine('before.rb'),
-    readFileSync(join(source, 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb'), 'utf8')];
+    readFileSync(join(source, 'modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb'), 'utf8'), mine('gone.rb')];
   if (slug === 'oneshot') all.push(read('qa_core.rb'), read('x_maps.rb'), read('y_play.rb'), read('oneshot.rb'), mine('round_oneshot.rb'));
   else if (part === 'start' || part === 'reopen') all.push(mine('start.rb'), game.start ? mine(game.start) : '');
   else {

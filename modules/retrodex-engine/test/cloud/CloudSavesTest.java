@@ -3,6 +3,7 @@ import io.github.nelloascioneweb.retrodex.engine.ResumePoint;
 import io.github.nelloascioneweb.retrodex.engine.SaveFolders;
 import io.github.nelloascioneweb.retrodex.engine.SaveRoom;
 import io.github.nelloascioneweb.retrodex.engine.GameFingerprint;
+import io.github.nelloascioneweb.retrodex.engine.VersionFacts;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -43,6 +44,13 @@ public class CloudSavesTest {
             String fp = GameFingerprint.of(new File(args[0], p[0]));
             ok(fp.equals(p[1]), "fingerprint of " + p[0] + ": " + fp);
         }
+
+        // The lines that may say a version: the same on every device.
+        List<String> lines = new java.util.ArrayList<>();
+        for (String l : VersionFacts.code(new File(args[0], "v"))) lines.add("code " + l);
+        for (String l : VersionFacts.texts(new File(args[0], "v"))) lines.add("text " + l);
+        for (String l : VersionFacts.rom(new File(args[0], "v.gba"))) lines.add("rom " + l);
+        ok(lines.equals(Files.readAllLines(new File(new File(args[1]).getAbsoluteFile().getParentFile(), "versions-expected.txt").toPath())), "versions: " + lines);
 
         long t = 1_700_000_000_000L;
         File root = new File(args[2]);

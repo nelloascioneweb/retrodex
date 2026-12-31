@@ -113,7 +113,7 @@ public final class GameFingerprint {
         return at;
     }
 
-    private static File scriptsFile(File game) {
+    static File scriptsFile(File game) {
         List<String> tries = new ArrayList<>();
         File ini = child(game, "Game.ini");
         if (ini != null) {
@@ -139,7 +139,7 @@ public final class GameFingerprint {
         return null;
     }
 
-    private static void rubyFiles(File dir, String prefix, TreeMap<String, File> out, int depth) {
+    static void rubyFiles(File dir, String prefix, TreeMap<String, File> out, int depth) {
         File[] files = dir.listFiles();
         if (files == null || depth > 6) return;
         for (File f : files) {

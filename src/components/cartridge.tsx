@@ -7,6 +7,8 @@ import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 
 type Props = {
   title: string;
+  /** "v4.1.1 · patch v1.6", when known. */
+  version?: string | null;
   subtitle: string;
   /** Total play time, shown next to the badge. */
   playTime?: string | null;
@@ -30,6 +32,7 @@ type Props = {
 /** A game shown as a pixel-art cartridge: notched shell, ridges, cover label. */
 export function Cartridge({
   title,
+  version,
   subtitle,
   playTime,
   status,
@@ -48,7 +51,7 @@ export function Cartridge({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${playLabel} ${title}`}
+      accessibilityLabel={`${playLabel} ${[title, version].filter(Boolean).join(', ')}`}
       disabled={disabled}
       onPress={onPress}
       onLongPress={onLongPress}
@@ -72,6 +75,11 @@ export function Cartridge({
                 minimumFontScale={0.7}>
                 {title.toUpperCase()}
               </Text>
+              {!!version && (
+                <Text style={styles.version} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {version}
+                </Text>
+              )}
               {status ?? (
                 <Text style={styles.subtitle} numberOfLines={1}>
                   {subtitle}
@@ -149,14 +157,16 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.silhouette,
     borderRadius: 6,
     padding: Spacing.sm,
-    height: 88,
+    height: 100,
   },
   cover: { width: 96, height: 72, borderRadius: 3 },
-  text: { flex: 1, height: 72, justifyContent: 'space-between' },
+  text: { flex: 1, height: 84, justifyContent: 'space-between' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, height: 18 },
   title: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 15, lineHeight: 20 },
   titleLong: { fontSize: 10, lineHeight: 12 },
   titleLongWide: { fontSize: 12, lineHeight: 15 },
+  // Not the pixel letters: there a 4 and a 9 look alike, and with the patch it would not fit a phone.
+  version: { color: Colors.accent, fontSize: 12, fontWeight: '700', lineHeight: 15 },
   subtitle: { color: Colors.textSecondary, fontSize: 12 },
   play: {
     width: 36,

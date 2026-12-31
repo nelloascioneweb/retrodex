@@ -89,6 +89,7 @@ try {
   resolved = [report(9, 'An error nobody wrote about', 'ruby')];
   start();
   await tap(en.guide.skip, 90);
+  await tap(en.guide.ok);
 
   console.log('--- a notice about an error, then the question, closed without an answer');
   await find('An error nobody wrote about', 60);

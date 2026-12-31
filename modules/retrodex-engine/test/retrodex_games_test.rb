@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-reminiscencia retrodex-infinitefusion retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-reminiscencia retrodex-infinitefusion retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -650,6 +650,21 @@ class RetrodexGamesTest < Minitest::Test
     assert_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page1"
     assert_match RetrodexXeno::CMD_PAGES[1], "Graphics\\Pictures\\NewCmd\\page2.png"
     refute_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page2"
+  end
+
+  def test_xenoverse_final_credits_with_a_windows_1252_letter
+    line = %(    @credits = File.open("PBS/credits.txt").read.split("\\n")\n)
+    out = RetrodexSource.apply(line + line, RetrodexXeno::CREDITS, "test")
+    assert_equal 2, out.scan("RetrodexXeno.credits_text").length
+    text = "Staff\n\"Pok\xE9mon Essentials\" was created by:\nPoccil"
+    assert_raises(ArgumentError) { text.split("\n") }
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p("#{dir}/PBS")
+      File.binwrite("#{dir}/PBS/credits.txt", text)
+      Dir.chdir(dir) { eval(out) }
+    end
+    assert_equal ["Staff", "\"Pok\u00e9mon Essentials\" was created by:", "Poccil"], @credits
+    assert_equal "già", RetrodexXeno.credits_text("già")
   end
 
   # A picture that only remembers what is drawn on it.
