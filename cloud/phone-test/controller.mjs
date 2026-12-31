@@ -19,6 +19,7 @@ import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mj
 const [apk, gba, nds] = process.argv.slice(2);
 const FILES = `/data/data/${APP}/files`;
 const GAMES = `${FILES}/games`;
+// Folders of its own: pad.mjs, just before on the same phone, leaves its quick states in the others.
 const GBA = ['L', 'R', '+', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
 const DS_UP = ['L', 'R', '+', 'X', 'Y', 'A', 'B', 'SELECT', 'START', 'SPEED', 'MENU', 'SAVE', 'LOAD'];
 
@@ -114,19 +115,19 @@ let pad;
 try {
   await install(apk);
   const dir = mkdtempSync(join(tmpdir(), 'controller-'));
-  for (const [name, file, from] of [['PadGba', 'game.gba', gba], ['PadDs', 'game.nds', nds]]) {
+  for (const [name, file, from] of [['ControllerGba', 'game.gba', gba], ['ControllerDs', 'game.nds', nds]]) {
     mkdirSync(join(dir, name));
     writeFileSync(join(dir, name, file), readFileSync(from));
   }
   sh(`mkdir -p ${GAMES}; rm -rf ${FILES}/pad`);
-  for (const g of ['PadGba', 'PadDs']) adb('push', join(dir, g), `${GAMES}/`);
+  for (const g of ['ControllerGba', 'ControllerDs']) adb('push', join(dir, g), `${GAMES}/`);
   const owner = sh(`stat -c %U ${FILES}`).trim();
   sh(`chown -R ${owner}:${owner} ${GAMES}; restorecon -R ${GAMES}`);
   sh('wm size 1080x1920; wm density 420');
   await turn(0);
 
   console.log('--- gba');
-  await start('PadGba', 'game.gba', 'gba');
+  await start('ControllerGba', 'game.gba', 'gba');
   await are(true, 'the buttons are there at the start');
   const small = wordsWide();
   shot('gba-touch');
@@ -143,7 +144,7 @@ try {
   await touchAt(at.SAVE.x, at.SAVE.y);
   await are(true, 'a touch brings them back');
   check(near(wordsWide(), small, 4), 'and the picture makes room for them');
-  check(!sh(`ls ${FILES}/saves/PadGba`).includes('rapid'), 'without pressing the one under the finger');
+  check(!sh(`ls ${FILES}/saves/ControllerGba`).includes('rapid'), 'without pressing the one under the finger');
   await pad.press(ABS, ABS_X, -32767);
   await are(false, 'the stick hides them');
   await touchAt(at.L.x, at.L.y);
@@ -169,7 +170,7 @@ try {
 
   console.log('--- ds');
   pad = plug();
-  await start('PadDs', 'game.nds', 'nds');
+  await start('ControllerDs', 'game.nds', 'nds');
   await are(true, 'the buttons are there at the start');
   const keys = buttons(DS_UP);
   const [w, h] = size();
