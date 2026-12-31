@@ -15842,6 +15842,12 @@ module RetrodexFlameIce
 		"      rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n         @tileSrcWidth,@tileSrcHeight)\n      rect = TileWrap::getWrappedRect(rect) if @shouldWrap\n      sprite.src_rect = rect\n",
 		"      sprite.src_rect = ((@retrodex_places ||= {})[@shouldWrap] ||= {})[id] ||= begin\n        rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n           @tileSrcWidth,@tileSrcHeight)\n        @shouldWrap ? TileWrap::getWrappedRect(rect) : rect\n      end\n",
 	]]
+	# The outdoor tileset is 45186 pixels high: 48 MB, read and cut in columns
+	# again for each map around the player, up to three times at once.
+	TILESET = [
+		["    @tilemap.tileset = pbGetTileset(@map.tileset_name)\n", "    RetrodexFlameIce.tileset(@tilemap, @map.tileset_name)\n"],
+		["    @tilemap.tileset.dispose\n", "    RetrodexFlameIce.free_tileset(@tilemap.tileset)\n"],
+	]
 	# Luka's Scripting Utilities looked for a key by listing all of them, in every
 	# table of the game: the map asks it for each terrain on each frame.
 	KEYS = [["    for key in args\n      return false if !self.keys.include?(key)\n", "    for key in args\n      return false if !self.key?(key)\n"]]
@@ -16215,6 +16221,38 @@ module RetrodexFlameIce
 		text.gsub(SOUND) { |s| sounds.shift || s }
 	end
 
+	# The maps with the same tall tileset show the same picture. Two are kept,
+	# also when nobody shows them: a house and the town outside.
+	def self.tileset(loader, name)
+		@tilesets = (@tilesets || []).reject { |t| t[:bitmap].disposed? }
+		map = loader.instance_variable_get(:@tilemap)
+		if (kept = @tilesets.find { |t| t[:name] == name })
+			map.tileset = kept[:bitmap]
+			map.instance_variable_set(:@shouldWrap, true)
+			kept[:shown] += 1
+			return
+		end
+		fewer_tilesets(2)
+		loader.tileset = pbGetTileset(name)
+		return unless map.instance_variable_get(:@shouldWrap)
+		@tilesets << { name: name, bitmap: loader.tileset, shown: 1 }
+	end
+
+	def self.free_tileset(bitmap)
+		kept = (@tilesets || []).find { |t| t[:bitmap].equal?(bitmap) }
+		return bitmap.dispose unless kept
+		kept[:shown] -= 1
+		fewer_tilesets(3)
+	end
+
+	# The oldest go, among those that nobody shows.
+	def self.fewer_tilesets(than)
+		while @tilesets.length >= than && (old = @tilesets.find { |t| t[:shown] <= 0 })
+			@tilesets.delete(old)
+			old[:bitmap].dispose
+		end
+	end
+
 	def self.starter(pkmn)
 		types = pkmn.types.compact.uniq.map { |t| GameData::Type.get(t).name }
 		_INTL("<ac>Would you like to choose {1}, <br>the {2} type Pok\u00e9mon?</ac>", pkmn.name, types.join('/'))
@@ -16303,6 +16341,7 @@ module RetrodexFlameIce
 		patch = RetrodexSource.method(:patch_script)
 		BUGS.each { |name, changes| patch.call(name, "Flame/Ice: errors of #{name}", changes) }
 		patch.call('CustomTilemap', 'Flame/Ice: trees and roofs', TREES)
+		patch.call('Spriteset_Map', 'Flame/Ice: one picture of the tall tilesets', TILESET)
 		patch.call('Scene_Map', 'Flame/Ice: X/START menu', RetrodexInfiniteFusion::SCENE_MAP)
 		patch.call('Game_Player_Visuals', 'Flame/Ice: hold B to run', RetrodexInfiniteFusion::RUN[0, 1])
 		patch.call('UI_Options', 'Flame/Ice: no PC options', OPTIONS)

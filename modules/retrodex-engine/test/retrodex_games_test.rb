@@ -1341,6 +1341,69 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [10, 4], [old::TileWrap.asked, new::TileWrap.asked]
   end
 
+  # One picture for the maps with the same tall tileset, never freed while shown.
+  def test_flameice_tilesets
+    picture = Struct.new(:name, :tall) do
+      def dispose = @gone = true
+      def disposed? = !!@gone
+    end
+    map = Class.new do
+      attr_reader :tileset
+      def tileset=(v)
+        @shouldWrap = v.tall
+        @tileset = v.tall ? v.dup.tap { |b| b.tall = false } : v
+        v.dispose if v.tall
+      end
+      def shouldWrap = @shouldWrap
+    end
+    loader = Class.new do
+      attr_reader :map
+      def initialize(m) = @tilemap = @map = m
+      def tileset = @tilemap.tileset
+      def tileset=(v)
+        @tilemap.tileset = v
+      end
+    end
+    read = []
+    get = ->(name) { read << name; picture.new(name, name != "Small") }
+    mod = RetrodexFlameIce
+    mod.instance_variable_set(:@tilesets, nil)
+    show = ->(name) { loader.new(map.new).tap { |l| mod.tileset(l, name) } }
+    mod.define_singleton_method(:pbGetTileset, &get)
+    begin
+      a, b = show.("Outdoor"), show.("Outdoor")
+      assert_same a.tileset, b.tileset
+      assert_equal [true, true, ["Outdoor"]], [a.map.shouldWrap, b.map.shouldWrap, read]
+      mod.free_tileset(a.tileset)
+      refute b.tileset.disposed?
+      mod.free_tileset(b.tileset)
+      refute b.tileset.disposed? # for the way back
+      house = show.("Small")
+      assert_equal [false, false], [house.map.shouldWrap, b.tileset.disposed?]
+      mod.free_tileset(house.tileset)
+      assert house.tileset.disposed?
+      c = show.("Outdoor")
+      assert_same b.tileset, c.tileset
+      cave = show.("Cave")
+      mod.free_tileset(c.tileset)
+      refute c.tileset.disposed? # two are kept
+      mod.free_tileset(cave.tileset)
+      snow = show.("Snow")
+      assert_equal [true, false, false], [c, cave, snow].map { |l| l.tileset.disposed? }
+      d, e = show.("Cave"), show.("Outdoor") # three on the screen at once
+      assert_equal [false] * 3, [d, e, snow].map { |l| l.tileset.disposed? }
+      mod.free_tileset(snow.tileset)
+      assert_equal [true, false, false], [snow, d, e].map { |l| l.tileset.disposed? }
+      d.tileset.dispose # as F12 does
+      again = show.("Cave")
+      refute again.tileset.disposed?
+      assert_equal %w[Outdoor Small Cave Snow Outdoor Cave], read
+    end
+  ensure
+    mod.instance_variable_set(:@tilesets, nil)
+    mod.singleton_class.send(:remove_method, :pbGetTileset)
+  end
+
   def test_flameice_keys
     table = Class.new(Hash)
     table.class_eval(flame_ice("keys", :KEYS).("  def has_key?(*args)\n    for key in args\n      return false if !self.keys.include?(key)\n    end\n    return true\n  end\n"))
