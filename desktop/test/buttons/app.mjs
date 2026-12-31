@@ -249,7 +249,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
       await me.press(page.getByText(words(`tabs.${tab}`)).filter({ visible: true }).last());
     },
     async options(game) {
-      const big = page.getByLabel(new RegExp(`^(${en.library.continue}|${en.library.play}) ${escape(game)}$`, 'i')).filter({ visible: true }).first();
+      const big = page.getByLabel(new RegExp(`^(${en.library.continue}|${en.library.play}) ${escape(game)}(, .+)?$`, 'i')).filter({ visible: true }).first();
       const small = page.getByLabel(`${en.library.options} ${game}`, { exact: true }).filter({ visible: true }).first();
       if (await small.count()) await me.press(small);
       else await me.press(big.getByLabel(en.library.options, { exact: true }));
@@ -262,7 +262,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
       await me.tap(line);
     },
     async play(game) {
-      await me.press(page.getByLabel(new RegExp(`^(${en.library.continue}|${en.library.play}) ${escape(game)}$`, 'i')).filter({ visible: true }).first(), { position: { x: 40, y: 40 } });
+      await me.press(page.getByLabel(new RegExp(`^(${en.library.continue}|${en.library.play}) ${escape(game)}(, .+)?$`, 'i')).filter({ visible: true }).first(), { position: { x: 40, y: 40 } });
     },
     async until(test, what) {
       for (let i = 0; i < PATIENCE / 100; i++, await wait(100)) if (await test()) return;
