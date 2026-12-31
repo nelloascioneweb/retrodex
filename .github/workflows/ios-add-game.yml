@@ -59,12 +59,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ inputs.main && 'main' || github.ref_name }}
-          COMMIT: ${{ inputs.main && 'none' || github.sha }}
+          COMMIT: 1ecc04b2
         run: |
           # Or this branch's own, when ios-check.yml has built one: for a change to the native
           # part, run this again once that build is done.
           ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-simulator-app&per_page=100" \
-            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0] | \"\(.id) \(.workflow_run.head_branch) \(.workflow_run.head_sha)\"")
+            --jq "[.artifacts[] | select(.expired | not)] | (map(select(.workflow_run.head_sha[:8] == \"$COMMIT\")) + map(select(.workflow_run.head_branch == \"$BRANCH\")) + map(select(.workflow_run.head_branch == \"main\")))[0] | \"\(.id) \(.workflow_run.head_branch) \(.workflow_run.head_sha)\"")
           read -r ID FROM BUILT <<< "$ID"
           [ "$ID" != null ] || { echo "::error::run ios-check.yml on main first"; exit 1; }
           # An app built before a native part it needs hides what the tests look for.
@@ -87,7 +87,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(inputs.only && format('[{0}]', toJSON(inputs.only)) || '["iPhone SE", "iPhone 16", "iPad"]') }}
+        device: ["iPad"]
+        plist: ["as-is", "all-ways"]
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -102,18 +103,25 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Set :EXUpdatesEnabled false' Retrodex.app/Expo.plist
           mv js/rom rom
           cp -R js/ Retrodex.app/
+          P=Retrodex.app/Info.plist
+          if [ "${{ matrix.plist }}" = all-ways ]; then
+            /usr/libexec/PlistBuddy -c 'Delete :UISupportedInterfaceOrientations~ipad' $P || true
+            /usr/libexec/PlistBuddy -c 'Add :UISupportedInterfaceOrientations~ipad array' $P
+            for W in LandscapeRight LandscapeLeft PortraitUpsideDown Portrait; do /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations~ipad:0 string UIInterfaceOrientation$W" $P; done
+          fi
+          plutil -p $P | grep -A5 -i 'orientation\|fullscreen'
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj -v 1.27.0 --no-document
       - name: Import, menus, Settings, buttons of a game
         env:
           ADD_ALL: ${{ inputs.all && '1' || '' }}
           ADD_ONLY: ${{ matrix.device }}
-          ADD_TEST: ${{ inputs.test }}
+          ADD_TEST: test0Handheld
           ADD_DS_ROM: rom/RetrodexDS.nds
         run: engine/ios/test/add/run.sh Retrodex.app pictures
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ios-add-game-pictures ${{ matrix.device }}
+          name: ios-add-game-pictures ${{ matrix.device }} ${{ matrix.plist }}
           path: pictures
           if-no-files-found: ignore

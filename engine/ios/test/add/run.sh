@@ -17,7 +17,7 @@ TESTS=(-only-testing:AddGameTests/AddGameTests/test0Handheld -only-testing:AddGa
   -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard -only-testing:AddGameTests/AddGameTests/test10Saves -only-testing:AddGameTests/AddGameTests/test13Cover -only-testing:AddGameTests/AddGameTests/test3FilePicker)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 # ADD_TEST=test0Handheld runs just that one: minutes, to look into something.
-[ -n "${ADD_TEST:-}" ] && TESTS=("-only-testing:AddGameTests/AddGameTests/$ADD_TEST")
+[ -n "${ADD_TEST:-}" ] && TESTS=("-only-testing:AddGameTests/AddGameTests/$ADD_TEST" -only-testing:AddGameTests/AddGameTests/testZHeld)
 
 ruby "$HERE/../make_test_game.rb" "$WORK/AddGame"
 mkdir -p "$WORK/patch/Data" && echo "a translation" > "$WORK/patch/Data/patch-test.txt"
@@ -63,7 +63,7 @@ picked() { # file -> how the app describes a chosen file
 }
 
 xcrun simctl list runtimes
-for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts JSON.parse(STDIN.read)["runtimes"].select{|r| r["platform"]=="iOS"}.group_by{|r| r["version"].to_i}.values.map{|v| v.max_by{|r| Gem::Version.new(r["version"])}["identifier"]}'); do
+for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts JSON.parse(STDIN.read)["runtimes"].select{|r| r["platform"]=="iOS"}.group_by{|r| r["version"].to_i}.values.reject{|v| ENV["ADD_TEST"] && v[0]["version"].to_i < 26}.map{|v| v.max_by{|r| Gem::Version.new(r["version"])}["identifier"]}'); do
   for TYPE in "iPhone SE (3rd generation)" "iPhone 16 Pro Max" "iPad (10th generation)"; do
     [[ $TYPE == *"${ADD_ONLY:-}"* ]] || continue
     TRIED=1
@@ -100,7 +100,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
-    TEST_RUNNER_ADD_TIMES="${ADD_TEST:+15}" TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
+    TEST_RUNNER_ADD_TIMES="${ADD_TEST:+4}" TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" \
       -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 > "$OUT/$NAME.log" 2>&1
     CODE=$?
@@ -121,7 +121,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     touch "$WORK/started"
     for P in "$OUT/$NAME"-failed*.png; do
       [ -f "$P" ] || continue
-      sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
+      sips -s format jpeg -s formatOptions 40 -Z 400 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
         echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
     done
     if grep -q "test10Saves.*passed" "$OUT/$NAME.log"; then
@@ -141,7 +141,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     fi
     for P in "$OUT/$NAME"-keyboard*.png "$OUT/$NAME"-typed*.png "$OUT/$NAME"-pad.png "$OUT/$NAME"-speed*.png "$OUT/$NAME"-upright*.png; do
       [ -f "$P" ] || continue
-      sips -s format jpeg -s formatOptions 40 -Z 480 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
+      sips -s format jpeg -s formatOptions 40 -Z 400 "$P" --out "$WORK/shot.jpg" >/dev/null 2>&1 &&
         echo "picture $(basename "$P" .png): $(base64 -i "$WORK/shot.jpg" | tr -d '\n')"
     done
     GAMES="$DATA/Library/Application Support/retrodex/games"

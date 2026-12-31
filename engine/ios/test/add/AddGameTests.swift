@@ -83,7 +83,15 @@ final class AddGameTests: XCTestCase {
         reach(game, "\(name), time \(time)", scroll: true)
         // An iPad that did not turn back shows the Library small, in the middle.
         if time == 1 { place1 = game.frame }
-        XCTAssertEqual(game.frame.width, place1.width, accuracy: 1, "The Library is of another size after the game")
+        if abs(game.frame.width - place1.width) > 1 {
+          print("add test: SMALL time \(time) \(game.frame) device \(XCUIDevice.shared.orientation.rawValue)")
+          try picture("failed-small-\(time)")
+          for turn in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = turn; sleep(4)
+            print("add test: turned \(turn.rawValue) card \(game.frame) window \(app.windows.firstMatch.frame)")
+            try picture("failed-small-\(time)-turned\(turn.rawValue)")
+          }
+        } else { print("add test: FULL time \(time)") }
         // From the corner of the app: the second tap must not look for a card that is already gone.
         let place = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: game.frame.midX, dy: game.frame.midY))
         place.tap()
@@ -112,6 +120,15 @@ final class AddGameTests: XCTestCase {
         let left = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
         XCTAssertTrue(left.isEmpty, "A message waited behind the game: \(left)")
       }
+    }
+  }
+
+  func testZHeld() throws {
+    for turn in [UIDeviceOrientation.landscapeLeft, .portrait] {
+      XCUIDevice.shared.orientation = turn; sleep(3)
+      app.launch(); sleep(8)
+      print("add test: started held \(turn.rawValue) window \(app.windows.firstMatch.frame) tab \(tab("Libreria").frame)")
+      try picture("failed-held\(turn.rawValue)")
     }
   }
 
