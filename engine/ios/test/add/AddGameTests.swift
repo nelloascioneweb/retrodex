@@ -47,7 +47,7 @@ final class AddGameTests: XCTestCase {
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     let first = skip.waitForExistence(timeout: 5)
-    if first { skip.tap() }
+    if first { skip.tap(); app.buttons["Ho capito"].firstMatch.tap() }
     answerConsent(first: first)
 
     var link = URLComponents(string: "retrodex:///add")!
@@ -150,7 +150,7 @@ final class AddGameTests: XCTestCase {
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     let first = skip.waitForExistence(timeout: 3)
-    if first { skip.tap() }
+    if first { skip.tap(); app.buttons["Ho capito"].firstMatch.tap() }
     answerConsent(first: first)
   }
 

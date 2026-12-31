@@ -18853,7 +18853,9 @@ module RetrodexKeysPage
 	# asks with "rect", which it writes on its own (the CyberNav: "disposed viewport").
 	module Ours
 		def rect
-			raise 'disposed viewport' if RetrodexKeysPage.set(self, :disposed?)
+			# The engine's own class: Essentials (Sprite_Resizer) goes through every
+			# Viewport, gone ones too, and lets only that error pass.
+			raise RGSSError, 'disposed viewport' if RetrodexKeysPage.set(self, :disposed?)
 			RetrodexKeysPage.set(self, :rect)
 		end
 

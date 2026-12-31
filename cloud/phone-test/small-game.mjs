@@ -48,7 +48,10 @@ export async function importZip(name) {
   await wait(6000);
   // The welcome page of the first start, which a slow computer shows later.
   for (let i = 0; i < 10 && !screen().some(([t]) => has(t, en.guide.skip) || has(t, en.tabs.add)); i++) await wait(3000);
-  if (screen().some(([t]) => has(t, en.guide.skip))) await tap(en.guide.skip);
+  if (screen().some(([t]) => has(t, en.guide.skip))) {
+    await tap(en.guide.skip);
+    await tap(en.guide.ok);
+  }
   await go(en.tabs.add, en.add.choose);
   // The first of the two boxes: the game, not the patch.
   const [, x, y] = screen().find(([t]) => has(t, en.add.choose));
