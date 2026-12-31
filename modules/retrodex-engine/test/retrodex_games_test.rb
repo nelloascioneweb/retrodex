@@ -3057,6 +3057,39 @@ class RetrodexGamesTest < Minitest::Test
     refute RetrodexVoid.game?
   end
 
+  # A tileset that remembers which tiles something was drawn on.
+  class OrreSheet
+    attr_reader :width, :height, :tiles
+    def initialize(width, height, alpha = 0) @width, @height, @alpha, @tiles = width, height, alpha, {} end
+    def get_pixel(*) Color.new(0, 0, 0, @alpha) end
+    def dispose; end
+    def fill_rect(x, y, w, h, color)
+      raise "no color" unless color.is_a?(Color)
+      raise "outside: #{[x, y, w, h]}" if x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > @width || y + h > @height
+      (y / 32..(y + h - 1) / 32).each { |r| (x / 32..(x + w - 1) / 32).each { |c| @tiles[r * 8 + c] = true } }
+    end
+    def blt(x, y, _from, rect) fill_rect(x, y, rect.width, rect.height, Color.new(0, 0, 0)) end
+  end
+
+  # The Tin Tower: every tile its three maps ask for is drawn, and only once.
+  def test_orre_tower
+    rect = Struct.new(:x, :y, :width, :height)
+    Object.const_set(:Rect, rect) unless (had = Object.const_defined?(:Rect))
+    draw = ->(sheet) { Bitmap.stub(:new, ->(*a) { OrreSheet.new(*a) }) { RetrodexOrre::Tower.draw(sheet) }; sheet.tiles.keys }
+    tiles = draw.(OrreSheet.new(256, 16064))
+    rooms = [*10..15, *18..21, 23, *26..31, 43, *104..108, *112..116, *120..124, *128..132, *109..111, *117..119, 134, 174, 182, 190,
+             210, 212, 214, 218, 220, 221, 222, 242, 249, 251, *257..259, *265..267, *244..246, *252..254, *260..262, *268..270,
+             *288..290, 297, *304..306, *312..314, *328..331, 336, 337, *332..335, *340..343, *348..351]
+    roof = [712, 716, 718, 719, *720..724, 726, 727, 728, 732, 736, 740, 744, 748, 752, 756, *760..764, *769..771, *777..779, *793..795, *801..803,
+            *880..1135, *1160..1415, *1440..1695]
+    pillar = [384, 387, 464, 467, 544, 547, 624].flat_map { |t| (0..9).flat_map { |r| (0..2).map { |c| t + r * 8 + c } } }
+    assert_empty rooms + roof + pillar - tiles
+    assert_empty tiles.select { |t| t > 1975 }, "over the pictures the game has"
+    assert_empty draw.(OrreSheet.new(256, 16064, 255)), "a tileset that has the tower was drawn over"
+  ensure
+    Object.send(:remove_const, :Rect) if had == false
+  end
+
   # Pokemon Orre: Copper's keys and pages, and the defects of its plugins.
   def test_orre_changes
     RetrodexControls.stub(:game_title, "Pokemon Orre") { assert RetrodexOrre.game? }
