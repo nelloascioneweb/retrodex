@@ -1,14 +1,14 @@
-# Tests for Pathname on phones (engine preload, section "retrodex-pathname"):
-# the engine has only its C half. Each test is a Ruby of its own, without its
-# pathname.rb. Run: ruby modules/retrodex-engine/test/retrodex_pathname_test.rb
+# Tests for what a phone lacks of Ruby's library when a game does not bring it
+# (engine preload, section "retrodex-ruby-library"): half of Pathname, and
+# Gem::Version. Each test is a Ruby of its own, without those files. Run: ruby modules/retrodex-engine/test/retrodex_ruby_library_test.rb
 require "minitest/autorun"
 require "open3"
 require "rbconfig"
 require "tmpdir"
 
-class RetrodexPathnameTest < Minitest::Test
+class RetrodexRubyLibraryTest < Minitest::Test
   PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
-  SECTION = File.read(PRELOAD)[/^# >>> retrodex-pathname .*?^# <<< retrodex-pathname$/m] or raise "retrodex-pathname section not found"
+  SECTION = File.read(PRELOAD)[/^# >>> retrodex-ruby-library .*?^# <<< retrodex-ruby-library$/m] or raise "retrodex-ruby-library section not found"
   LIB, ARCH = RbConfig::CONFIG.values_at("rubylibdir", "rubyarchdir")
 
   # What the script prints, with a load path that has pathname.so and no pathname.rb (or both).
@@ -66,5 +66,38 @@ class RetrodexPathnameTest < Minitest::Test
     out, ok = run_ruby('require "stringio"; p defined?(Pathname)')
     assert ok, out
     assert_equal "nil\n", out
+  end
+
+  VERSIONS = <<~'RUBY'
+    require "rubygems"
+    list = %w[14.0.27 14.0.32 14.0.5 13.5 14.0 14 14.0.0.a 14.0.0.b1 14.1-2 0]
+    list.product(list) { |a, b| print Gem::Version.new(a) <=> Gem::Version.new(b), " " }
+    puts Gem::Version.new("14.0.27") < Gem::Version.new("14.0.32"), Gem::Version.new("1.2.3").bump, Gem::Version.new("1.2.b").release
+    puts Gem::Version.correct?("x y").inspect, Gem::Version.create("3.1").segments.inspect, Gem::Version.new("2.0").prerelease?
+    begin; Gem::Version.new("x y"); rescue ArgumentError => e; puts e.message; end
+  RUBY
+
+  # Rejuvenation opening a save (report 277).
+  def test_versions_without_rubygems
+    out, ok = run_ruby(VERSIONS, preload: false)
+    refute ok
+    assert_match(/cannot load such file -- rubygems/, out)
+    ours, ok = run_ruby(VERSIONS)
+    assert ok, ours
+    real, ok = run_ruby(VERSIONS, preload: false, lib: true)
+    assert ok, real
+    assert_equal real, ours
+  end
+
+  def test_a_game_with_its_own_rubygems
+    out, ok = run_ruby('require "rubygems"; puts Gem::Version.instance_method(:bump).source_location[0]', lib: true)
+    assert ok, out
+    assert_equal "#{File.join(LIB, "rubygems/version.rb")}\n", out
+  end
+
+  def test_other_missing_libraries_still_raise
+    out, ok = run_ruby('begin; require "rubygems/no_such"; rescue LoadError => e; puts e.message; end')
+    assert ok, out
+    assert_equal "cannot load such file -- rubygems/no_such\n", out
   end
 end
