@@ -63,6 +63,12 @@ jobs:
         env:
           RETRODEX_7Z: ${{ github.workspace }}\desktop\resources\7zip\7z.exe
         run: npm test
+      # Deleting files is not the same in every Node: the app has the one inside Electron.
+      - name: Read-only files, with the Node of the app
+        env:
+          RETRODEX_7Z: ${{ github.workspace }}\desktop\resources\7zip\7z.exe
+          ELECTRON_RUN_AS_NODE: "1"
+        run: ./node_modules/electron/dist/electron.exe test/read-only.test.mjs
       - name: Engine of the last good build
         run: |
           mkdir -p resources/7zip
