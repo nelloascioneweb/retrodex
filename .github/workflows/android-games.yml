@@ -20,6 +20,11 @@ on:
         description: "With the picture filters on, changing as the game goes"
         type: boolean
         default: false
+      fights:
+        description: "Many battles in a row too, for the memory (yes, or only = the start and them)"
+        type: choice
+        options: ["", "yes", "only"]
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -172,6 +177,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
           FILTERS: ${{ inputs.filters && '1' || '' }}
+          FIGHTS: ${{ inputs.fights }}
         with:
           api-level: 34
           target: google_apis

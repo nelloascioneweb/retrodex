@@ -180,8 +180,8 @@ function preload(part) {
   else if (part === 'start' || part === 'reopen') all.push(mine('start.rb'), game.start ? mine(game.start) : '');
   else {
     all.push(...game.early.map(read), read('qa_core.rb'), read('x_maps.rb'), ...game.late.map(read));
-    if (part === 'play') all.push(read('y_play.rb'));
-    all.push(...game.own.map(read), mine('round.rb'));
+    if (part === 'play' || part === 'fights') all.push(read('y_play.rb'));
+    all.push(...game.own.map(read), mine('round.rb'), part === 'fights' ? read('fights.rb') : '');
   }
   if (filters.length) all.push(mine('filters.rb'));
   return all.join('\n');
@@ -225,6 +225,8 @@ async function run(part, folder, minutes) {
   let scene = Date.now();
   let seen = 0;
   let end;
+  const memory = [];
+  let weighed = 0;
   while (!end) {
     await wait(4000);
     raw = sh(`cat ${QA}/round.txt 2>/dev/null || true`);
@@ -251,7 +253,14 @@ async function run(part, folder, minutes) {
     if ((part === 'start' || part === 'reopen') && Date.now() - scene > 45_000) {
       sh(`input keyevent --longpress KEYCODE_${['ENTER', 'ENTER', 'DPAD_LEFT', 'ENTER', 'DPAD_UP'][real++ % 5]}`);
     }
-    gone = engine() ? 0 : gone + 1;
+    const running = engine();
+    gone = running ? 0 : gone + 1;
+    if (running && Date.now() - weighed > 30_000) {
+      weighed = Date.now();
+      const m = sh(`dumpsys meminfo ${running} 2>/dev/null || true`);
+      const mb = (r) => Math.round((r.exec(m)?.[1] ?? 0) / 1024);
+      memory.push(`${mb(/TOTAL PSS:\s*(\d+)/)}/${mb(/Native Heap:\s*(\d+)/)}/${mb(/Graphics:\s*(\d+)/)}`);
+    }
     if (/^done\t/m.test(raw)) end = 'done';
     else if (gone > 2) end = 'the game closed';
     else if (Date.now() - moved > (part === 'start' || part === 'reopen' ? 600_000 : 300_000)) end = 'the game hangs';
@@ -261,6 +270,7 @@ async function run(part, folder, minutes) {
   const growing = sh(`cd ${QA}/${game.name} 2>/dev/null && wc -c *.txt || true`).trim().split('\n').map((l) => l.trim().replace(/^(\d+) (.*)\.txt$/, '$2 $1')).join(', ');
   if (end !== 'done') console.log(`written by the tools: ${growing}`);
   console.log(`${part}: ${end} after ${Math.round((Date.now() - started) / 1000)} s, last ${at}`);
+  console.log(`${part}: MB in use/native heap/graphics, every 30 s: ${memory.join(' ')}`);
   rows.push(...raw.split('\n'));
   if (filters.length) {
     console.log(`${part}: colours on the screen with each filter: ${Object.entries(drawn).map(([n, c]) => `${n} ${Math.max(...c)} (${c.filter((x) => x < 4).length} of ${c.length} empty)`).join(', ')}`);
@@ -292,7 +302,12 @@ try {
   // The pictures are drawn by the processor here: a quarter of the points, more frames.
   sh('wm size 540x1200; wm density 210');
   if (info.system) await handheld(folder, info);
-  else for (const [part, minutes] of game.parts) await run(part, folder, minutes);
+  else {
+    // FIGHTS: many battles too, "only" = nothing else (how much memory they take).
+    const fights = process.env.FIGHTS;
+    const parts = [...(fights === 'only' ? game.parts.slice(0, 1) : game.parts), ...(fights ? [['fights', 45]] : [])];
+    for (const [part, minutes] of parts) await run(part, folder, minutes);
+  }
 } catch (e) {
   problem(`the round stopped: ${String(e.message).split('. There is:')[0].split('\n')[0].slice(0, 1500)}`);
   why();
