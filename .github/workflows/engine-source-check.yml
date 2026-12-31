@@ -25,9 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, shell: "bash", folder: ios }
-          - { os: macos-15-intel, shell: "bash", folder: macos }
-          - { os: windows-latest, shell: "msys2 {0}", folder: windows }
+          - { os: ubuntu-latest, shell: "bash", patches: "ios" }
+          - { os: macos-15-intel, shell: "bash", patches: "windows macos" }
+          - { os: windows-latest, shell: "msys2 {0}", patches: "windows" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -50,6 +50,7 @@ jobs:
         run: |
           grep -q "^$ENGINE_REF " engine-commit.txt
           [ "$(git -C mkxp-z rev-parse --short HEAD)" = 17a5ec6 ]
-          for p in engine/patches/*.patch engine/${{ matrix.folder }}/patches/*.patch; do
-            git -C mkxp-z apply "$PWD/$p" || exit 1
+          for folder in engine ${{ matrix.patches }}; do
+            [ $folder = engine ] || folder=engine/$folder
+            for p in $folder/patches/*.patch; do git -C mkxp-z apply "$PWD/$p" || exit 1; done
           done
