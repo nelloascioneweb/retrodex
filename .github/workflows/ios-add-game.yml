@@ -81,7 +81,7 @@ jobs:
 
   simulator:
     needs: javascript
-    runs-on: macos-15
+    runs-on: macos-26
     # One Mac for each device: all of them one after another take longer than
     # the limit, so that the check could never pass.
     strategy:
