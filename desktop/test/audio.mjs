@@ -1,7 +1,7 @@
 /**
  * Headphones that go away and come back while a game plays (Windows, on GitHub's
- * machine only: it switches a virtual sound card off and on).
- *   node test/audio.mjs <folder of the engine> <peak.exe> <name of the sound card> [times]
+ * machine only: it switches the only sound output off and on).
+ *   node test/audio.mjs <folder of the engine> <peak.exe> [times]
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { scripts } from './zip.mjs';
 
 assert.ok(process.env.CI && process.platform === 'win32', 'only on GitHub: it switches the sound card off');
-const [engine, peak, card, times = '12'] = process.argv.slice(2);
+const [engine, peak, times = '12'] = process.argv.slice(2);
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
 
 const game = mkdtempSync(join(tmpdir(), 'retrodex-audio-'));
@@ -54,8 +54,7 @@ let code = null;
 p.on('exit', (c) => (code = c ?? -1));
 
 const loud = () => execFileSync(peak, { encoding: 'utf8' }).trim();
-const headphones = (on) =>
-  execFileSync('powershell', ['-NoProfile', '-Command', `Get-PnpDevice -Class MEDIA -FriendlyName '${card}' | ${on ? 'Enable' : 'Disable'}-PnpDevice -Confirm:$false`], { stdio: 'inherit' });
+const headphones = (on) => execFileSync(peak, [on ? 'on' : 'off'], { stdio: 'inherit' });
 /** Where the game is: its clock, the place in the song, its longest pause so far. */
 const now = () => {
   for (let i = 0; ; i++) {

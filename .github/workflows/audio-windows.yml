@@ -53,7 +53,7 @@ jobs:
         run: |
           $zip = "$env:RUNNER_TEMP\cable.zip"; $dir = "$env:RUNNER_TEMP\cable"
           Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 5
-          Get-FileHash $zip | Format-List
+          if ((Get-FileHash $zip).Hash -ne '66FD0A4D9F4896FF41632B7E3D53892C085C4561F53E8AE8D0F0BC10EEDD1CDD') { throw 'Not the file tried on 31 December 2026' }
           Expand-Archive $zip $dir
           # Its maker is trusted on this machine, so that Windows asks nothing.
           Get-ChildItem $dir -Filter *.cat | ForEach-Object {
@@ -71,4 +71,4 @@ jobs:
         timeout-minutes: 12
         env:
           GALLIUM_DRIVER: llvmpipe
-        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/peak.exe" "VB-Audio Virtual Cable"
+        run: node desktop/test/audio.mjs "$PWD/engine-built" "$PWD/peak.exe"
