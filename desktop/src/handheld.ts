@@ -4,7 +4,7 @@
  * and RetrodexHandheld.swift on iPhone, so that a save is shared with them.
  * The ROM always comes from the player.
  */
-import { closeSync, createReadStream, fstatSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
 import type { Entry } from './archives';
