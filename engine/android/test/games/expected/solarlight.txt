@@ -50,6 +50,8 @@
 = fix: map ground drawn a row at a time
 = step: start: from the title to the first map
 = fix: dark of the caves painted only when it changes
+~ fix: Animated Tiles : the engine's own methods kept after F12
+~ fix: Debug Passability: the engine's own methods kept after F12
 = step: maps: 40 of 40 seen
 = step: maps: few or no pictures all black
 = step: save: done
