@@ -40,6 +40,12 @@
 = fix: Insurgence: maps in perspective drawn by the engine
 = step: start: the page of the controls opens and closes
 = fix: map ground drawn a row at a time
+~ fix: RebindControls: the engine's own methods kept after F12
+~ fix: Keys: the engine's own methods kept after F12
+~ fix: Crash_Stopper: the engine's own methods kept after F12
+~ fix: DexNav: the engine's own methods kept after F12
+~ fix: passability_DEBUG: the engine's own methods kept after F12
+~ fix: thing: the engine's own methods kept after F12
 = step: start: from the title to the first map
 = step: maps: 40 of 40 seen
 = step: maps: few or no pictures all black

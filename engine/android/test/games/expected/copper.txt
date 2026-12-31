@@ -20,6 +20,7 @@
 = fix: Copper: Pokedex in the save window (Auto Multi Save): changed
 = fix: Generation 9 Pack/[002] Battle_AI/[000] Battle_AI.rb: damage with a defense of 0
 = fix: Advanced AI System/4_Battle_Strategy/Switch_Intelligence.rb: damage with a defense of 0
+~ fix: Essentials-SetControls: the engine's own methods kept after F12
 = step: start: the page of the controls opens and closes
 = step: start: from the title to the first map
 = step: maps: 40 of 40 seen

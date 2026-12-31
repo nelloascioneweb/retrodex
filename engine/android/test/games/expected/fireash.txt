@@ -46,6 +46,7 @@
 = step: texts: 18 in the files still name a key of a PC
 = step: texts: 0 in the scripts still name a key of a PC
 = fix: old Essentials names for events: PBItems, PBSpecies, PBMoves, PBNatures, PBAbilities, PBTypes, shop lists
+= fix: BetterFastForward: the engine's own methods kept after F12
 = step: reopen: the save goes on from where it was
 = step: play wild_RATTATA: done
 = step: play wild_GYARADOS: done

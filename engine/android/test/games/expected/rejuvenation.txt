@@ -76,6 +76,7 @@
 = step: maps: few or no pictures all black
 = step: save: done
 = fix: TilemapXP.rb: map ground ready to be drawn a row at a time
+= fix: Compiler.rb: back to the title after an error
 = text: then press the C key\.: used
 = text: the Q and W keys: finds nothing
 = text: \bi tasti Q e W\b: finds nothing
