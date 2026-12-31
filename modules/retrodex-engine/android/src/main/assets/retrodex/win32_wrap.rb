@@ -778,10 +778,12 @@ class Win32API
 		func = kappatalize(func)
 
 		if !System.is_windows? or !NATIVE_ON_WINDOWS
-			if Win32API_Impl.const_defined?(dll)
-				dll_impl = Win32API_Impl.const_get(dll)
-				if dll_impl.const_defined?(func)
-					@mkxp_wrap_impl = dll_impl.const_get(func).new
+			# Only ours (false): Rejuvenation keeps its Win32API in a constant with the
+			# function's name, and after F12 that one was found here.
+			if Win32API_Impl.const_defined?(dll, false)
+				dll_impl = Win32API_Impl.const_get(dll, false)
+				if dll_impl.const_defined?(func, false)
+					@mkxp_wrap_impl = dll_impl.const_get(func, false).new
 					return
 				end
 			end
@@ -16576,6 +16578,16 @@ module RetrodexEssentialsFixes
 		RetrodexDarkness.fix(src)
 	end
 
+	# Rejuvenation 14: after the window of an error the game only draws the last
+	# picture for ever, and just F12 gets out of it. OK brings back the title, as
+	# the game itself does for a script that takes too long. An error that comes
+	# back within a minute stays there: no window after window.
+	def self.fix_after_error(src)
+		return unless src.include?('def pbCriticalCode')
+		out = src.sub(/(logError\(e, display: true\)\s*\n\s*)if e\.is_a\?\(Hangup\)(\s*\n\s*ret = 2\s*\n\s*raise Reset\.new)/) { "#{$1}if e.is_a?(Hangup) || RetrodexAfterError.title?#{$2}" }
+		out unless out == src
+	end
+
 	def self.fix_file_char(src)
 		RetrodexFileChar.fix(src)
 	end
@@ -16592,6 +16604,7 @@ module RetrodexEssentialsFixes
 		[:fix_outline, 'outline of the chosen Pokemon drawn in one go'],
 		[:fix_circle, 'circles drawn in one go'],
 		[:fix_comment_list, 'event comments read without copying the list'],
+		[:fix_after_error, 'back to the title after an error'],
 		[:fix_file_char, 'missing pictures known at once'],
 		[:fix_saved_language, 'a saved language the game does not have is left out'],
 		[:fix_badge, 'badge turned around in one go'],
@@ -18829,6 +18842,15 @@ module RetrodexStuck
 	end
 end
 # <<< retrodex-stuck
+
+module RetrodexAfterError
+	def self.title?
+		now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+		last = $retrodex_error_at
+		$retrodex_error_at = now
+		last.nil? || now - last > 60
+	end
+end
 
 RetrodexUsing.run
 RetrodexSnapshot.run
