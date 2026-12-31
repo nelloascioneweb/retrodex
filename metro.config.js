@@ -9,4 +9,10 @@ const { getDefaultConfig } = require('expo/metro-config');
 
 execFileSync(process.execPath, [join(__dirname, 'scripts', 'gen-preload.mjs'), '--quiet'], { cwd: __dirname, stdio: 'inherit' });
 
-module.exports = getDefaultConfig(__dirname);
+const config = getDefaultConfig(__dirname);
+// Only for desktop/test/every-button.mjs: pages that write down what is touched.
+if (process.env.RETRODEX_TOUCHES) {
+  config.transformer.babelTransformerPath = join(__dirname, 'scripts', 'touches.cjs');
+  config.cacheVersion = 'touches';
+}
+module.exports = config;

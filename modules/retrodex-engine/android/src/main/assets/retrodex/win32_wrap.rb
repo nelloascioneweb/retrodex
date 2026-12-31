@@ -4994,6 +4994,13 @@ module RetrodexXeno
 	]
 	POKEWES = [['_INTL("Press Z to open the Retrodex")', 'RetrodexXeno.phone_keys(_INTL("Press Z to open the Retrodex"))']]
 
+	# In a single battle, when the player's Pokemon is already down as the foe
+	# chooses (it came in and fell at once), the foe looks at the partner, and
+	# there is none: a page of error at every turn, and the foe did nothing.
+	NO_PARTNER = [['opponent=opponent.pbPartner if opponent && opponent.isFainted?',
+		'opponent=opponent.pbPartner if opponent && opponent.isFainted? && opponent.pbPartner && opponent.pbPartner.pokemon'],
+		['basedamage=(basedamage*100.0/opponent.hp)', 'basedamage=(basedamage*100.0/[opponent.hp,1].max)']]
+
 	# Its own fix for mkxp (249_Comp) asks the engine for a method that this
 	# mkxp-z does not have: battle intros start from the engine's capture.
 	COMP_SNAP = [["    def self.snap_to_bitmap\n      return Graphics.mkxp_snap_to_bitmap\n    end\n", ""]]
@@ -5379,6 +5386,7 @@ module RetrodexXeno
 		Y_SCREENS.each do |file, (code, what)|
 			RetrodexSource.patch_file(file, "Xenoverse: #{what}", [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]])
 		end
+		RetrodexSource.patch_file('072_PokeBattle_AI.rb', 'Xenoverse: a foe that chooses with no one in front', NO_PARTNER)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: ground of the large maps drawn a row at a time', RetrodexMapLayer::WRAPPED)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
@@ -5965,8 +5973,72 @@ module RetrodexRejuv
 		'Overview:' => 'Riepilogo:', 'Task:' => 'Compito:', 'Location:' => 'Luogo:', 'Stage %d/%d' => 'Fase %d/%d',
 		'Quest received from:' => 'Affidata da:', 'Quest expiration point:' => 'Scadenza:', 'Never!' => 'Mai!', 'Reward: ' => 'Ricompensa: ',
 		'Quest discovered in:' => 'Scoperta a:', 'Quest discovered on:' => 'Scoperta sul:',
+		'New quest discovered!' => 'Nuova missione scoperta!', 'New task added!' => 'Nuovo compito aggiunto!',
+		'Quest completed!' => 'Missione completata!', 'Quest failed!' => 'Missione fallita!',
+		'Check your quest log for more details!' => 'Leggi i dettagli nel registro missioni!',
+		'Your quest log has been updated!' => "Il registro missioni \u00e8 aggiornato!",
+		'and ' => 'e ', 'or ' => 'o ', '-type' => '', 'Used' => 'Usata', 'Charge: %d/%d' => 'Carica: %d/%d', 'Reroll forecast?' => 'Vuoi un nuovo meteo?',
 	}
 	say = ->(word) { "\#{RetrodexRejuv.say('#{word}')}" }
+	# The four notices of a quest have the code of a colour in their text: never
+	# the sentence that the patch translates.
+	QUEST_NOTICES = [['New quest discovered!', 'Check your quest log for more details!'], ['Quest failed!', 'Your quest log has been updated!'],
+		['Quest completed!', 'Your quest log has been updated!'], ['New task added!', 'Your quest log has been updated!']].map { |a, z| [">#{a}</c2>\\n#{z}</ac>", ">#{say[a]}</c2>\\n#{say[z]}</ac>"] }
+	# The RiftDex keeps its texts from before the language is loaded.
+	RIFT = [
+		['riftNotes.push($game_switches[rift] ? RIFTDATA[rift][:name]', 'riftNotes.push($game_switches[rift] ? RetrodexRejuv.rift(RIFTDATA[rift])[:name]'],
+		['@riftData = RIFTDATA[@rift].clone', '@riftData = RetrodexRejuv.rift(RIFTDATA[@rift])'],
+		["      pbSetSmallFont(bitmap)\n      lineheight = 24\n", "      pbSetSmallFont(bitmap)\n      lineheight = RetrodexRejuv.rift_line(bitmap, abilities)\n"],
+		['drawFormattedTextEx(bitmap, 230, 72, 250, @curtext,', 'RetrodexRejuv.fit_text(288, bitmap, 230, 72, 250, @curtext,'],
+		['drawFormattedTextEx(bitmap, 18, 50, 480, @curtext,', 'RetrodexRejuv.fit_text(312, bitmap, 18, 50, 480, @curtext,'],
+		['data = RIFTDATA.find { |key, value| key == sym }[1]', 'data = RetrodexRejuv.rift(RIFTDATA.find { |key, value| key == sym }[1])'],
+	] + [[', RIFTDATA[@rift][:name]))', ', RetrodexRejuv.rift(RIFTDATA[@rift])[:name]))']] * 4
+	STATUS_NAMES = [['ret += BlessingTables::Statuses[v]', 'ret += RetrodexRejuv.speak(BlessingTables::Statuses[v])'],
+		['value = BlessingTables::Statuses[value]', 'value = RetrodexRejuv.speak(BlessingTables::Statuses[value])']]
+	# The words between two names. The Italian sentence already says "di tipo".
+	JOINED = [*[['ret += "and " if', "ret += RetrodexRejuv.say('and ') if"]] * 2, ['ret += "or " if', "ret += RetrodexRejuv.say('or ') if"],
+		['ret += "-type" if', "ret += RetrodexRejuv.say('-type') if"], ['getTypeName(value) + "-type"', "getTypeName(value) + RetrodexRejuv.say('-type')"]]
+	CHARGE = [['accstring = sprintf("Used")', "accstring = RetrodexRejuv.say('Used')"], ['accstring = sprintf("Charge: %d/%d",', "accstring = sprintf(RetrodexRejuv.say('Charge: %d/%d'),"]]
+	FORECAST = [['Kernel.pbMessage("Reroll forecast?"', "Kernel.pbMessage(RetrodexRejuv.say('Reroll forecast?')"]]
+	COINS = [['16', 'Your coins'], ['82', 'Earned coins']].map do |y, words|
+		line = %{pbDrawShadowText(@sprites["text"].bitmap, 8, #{y}, 118, 26, _INTL("#{words}"), Color.new(60, 60, 60), Color.new(150, 190, 170), 1)}
+		[line, %{RetrodexRejuv.fit_row(@sprites["text"].bitmap, _INTL("#{words}"), 114) { #{line} }}]
+	end
+	# Boxes made for the length of the English words (see fit_lines).
+	DRAW_TEXT = <<~'RUBY'
+		# Retrodex: a longer text stays inside its box.
+		alias retrodex_draw_text_ex drawTextEx
+		def drawTextEx(bitmap, x, y, width, numlines, text, baseColor, shadowColor, lineheight = 32)
+			fit = numlines > 1 && !y.is_a?(Proc) && RetrodexRejuv.fit_lines(bitmap, width, numlines, text, lineheight)
+			return retrodex_draw_text_ex(bitmap, x, y, width, numlines, text, baseColor, shadowColor, lineheight) unless fit
+			font = [bitmap.font.name, bitmap.font.size]
+			bitmap.font.name, bitmap.font.size = fit[0]
+			lines = retrodex_draw_text_ex(bitmap, x, y - fit[2], width, 99, text, baseColor, shadowColor, fit[1])
+			bitmap.font.name, bitmap.font.size = font
+			lines
+		end
+	RUBY
+	ABILITY_PAGE = [['drawFormattedTextEx(overlay, 232, 78, 272, memo)', 'RetrodexRejuv.fit_ability(overlay, 232, 78, 272, memo)']]
+	BAG_TEXT = <<~'RUBY'
+		class PokemonBag_Scene
+			alias retrodex_item_description drawBagItemDescription
+			def drawBagItemDescription(sprite, item)
+				RetrodexRejuv.fit_window(sprite) { retrodex_item_description(sprite, item) }
+			end
+		end
+	RUBY
+	MART_TEXT = BAG_TEXT.sub('PokemonBag_Scene', 'PokemonMartScene').gsub('drawBagItem', 'drawMartItem')
+	DEX_PAGE = <<~'RUBY'
+		class AdvancedPokedexScene
+			alias retrodex_page_info pageInfo
+			def pageInfo(page, interrupt = true)
+				return retrodex_page_info(page, interrupt) unless RetrodexRejuv.italian? && page.between?(2, 3)
+				pbSetSystemFont(@sprites["overlay"].bitmap)
+				rows = RetrodexRejuv.dex_rows(@sprites["overlay"].bitmap, @infoArray[page * 2 - 2], @infoArray[page * 2 - 1], EXTRA_X, Graphics.width - (BASE_X * 1.5).round)
+				drawPage(rows.map { |text, x, line, joined| [text, BASE_X + x, BASE_Y + EXTRA_Y * line, joined] }, [], interrupt)
+			end
+		end
+	RUBY
 	# What bosses and trainers say in battle was shown without looking for a
 	# translation: now it is, in the three places that all of it goes through.
 	SPEAK = %w[pbDisplay(msg,\ color:\ nil) pbDisplayPaused(msg,\ color:\ nil) pbDisplayAutoPaused(msg)].map { |d| ["  def #{d}\n", "  def #{d}\n    msg = RetrodexRejuv.speak(msg)\n"] }
@@ -5983,6 +6055,8 @@ module RetrodexRejuv
 	ACHIEVEMENTS = [
 		['Kernel.pbMessage(\\"Achievement', 'Kernel.pbMessage(RetrodexRejuv.reached \\"Achievement'],
 		['LocationWindow.new(\\"Achievement', 'LocationWindow.new(RetrodexRejuv.reached \\"Achievement'],
+		# Reached with the Pokegear open: that scene has no map to put the card on.
+		['if $scene.spriteset == nil', 'if !$scene.respond_to?(:spriteset) || $scene.spriteset.nil?'],
 	]
 	ACHIEVEMENTS_MORE = <<~'RUBY'
 		# Retrodex: in Italian too.
@@ -6021,6 +6095,9 @@ module RetrodexRejuv
 		['>New Activity:</c2>', ">#{say['New Activity:']}</c2>"], ['>Overview:</c2>', ">#{say['Overview:']}</c2>"],
 		["    questName = $quest_data.getName(quest.id)\n", "    questName = $quest_data.getName(quest.id)\n    RetrodexRejuv.fit_title(@sprites[\"overlay2\"].bitmap, questName, 424)\n"],
 		['if questStageLocation == "nil" ||', 'if questStageLocation.nil? || questStageLocation == "nil" ||'],
+		['drawFormattedTextEx(@sprites["overlay3"].bitmap, 38, 44, 436, questDesc,', 'RetrodexRejuv.fit_text(256, @sprites["overlay3"].bitmap, 38, 44, 436, questDesc,'],
+		['drawFormattedTextEx(@sprites["overlay3"].bitmap, 36, 312, 436,', 'RetrodexRejuv.quest_task(@sprites["overlay3"].bitmap, 36, 312, 436,'],
+		['drawFormattedTextEx(@sprites["overlay3"].bitmap, 38, 341, 436,', 'RetrodexRejuv.quest_place(@sprites["overlay3"].bitmap, 38, 341, 436,'],
 		['>Task:</c2>', ">#{say['Task:']}</c2>"], ['>Location:</c2>', ">#{say['Location:']}</c2>"],
 		['if questGiver == "nil" ||', 'if questGiver.nil? || questGiver == "nil" ||'],
 		['if questReward == "nil" ||', 'if questReward.nil? || questReward == "nil" ||'],
@@ -6036,6 +6113,52 @@ module RetrodexRejuv
 		["        $Settings.language = pbChooseLanguage\n        saveSettings\n",
 		 "        $Settings.language = pbChooseLanguage\n        RetrodexRejuv.language_chosen\n        saveSettings\n"],
 	]
+	# The mod with the party walking behind (M44 Followers) saves it as companions
+	# of the story. Without the mod they stayed for good, and the game allows no
+	# bike, Surf or Fly while somebody is there.
+	FOLLOWERS = [["    ThreadLoader.awaitRuntimeData\n\n    # TODO: Move to Reborn `gameSetup`, check hierarchy in map setup\n",
+		"    RetrodexRejuv.leave_followers\n    ThreadLoader.awaitRuntimeData\n\n    # TODO: Move to Reborn `gameSetup`, check hierarchy in map setup\n"]]
+
+	# On the edge of a map with nothing beyond, the place beside the player does not
+	# exist: whoever walks behind ended the game with an error.
+	EDGE = [["        passable = true\n        if i == 0 && !passable && tile &&\n", "        passable = !tile.nil?\n        if i == 0 && !passable && tile &&\n"]]
+
+	# The archive of that mod has its scripts and its folder of pictures at the top:
+	# put on the game as it is they end beside the game, where it looks for none.
+	# They start as from patch/Mods, unless they are there too. No file moves.
+	LOOSE_MODS = [[%{    Dir["./patch/Mods/*.rb"].each do |file|\n      loadScript(file)\n    end\n}, %{    Dir["./patch/Mods/*.rb"].each do |file|\n      loadScript(file)\n    end\n    RetrodexRejuv.loose_mods\n}]]
+	LOOSE = /\A(?:(M44Followers).*|(PokemonFormItems))\.rb\z/i
+
+	def self.loose_mods
+		placed = File.directory?('patch/Mods') ? Dir.children('patch/Mods') : []
+		return if placed.any? { |f| f[LOOSE, 1] }
+		mine = Dir.children('.').select { |f| f.match?(LOOSE) && File.file?(f) }
+		main = mine.select { |f| f[LOOSE, 1] }.max_by { |f| f.scan(/\d+/).drop(1).map(&:to_i) } or return
+		others = placed.any? { |f| f[LOOSE, 2] } ? [] : mine.select { |f| f[LOOSE, 2] }.first(1)
+		pictures = Dir.children('.').find { |f| f.casecmp?('Followers') && File.directory?(f) }
+		pictures = nil if placed.any? { |f| f.casecmp?('Followers') }
+		[main, *others].each do |file|
+			code = File.open(file, 'r:UTF-8') { |f| f.read }.delete_prefix("\uFEFF")
+			code = code.gsub('patch/Mods/Followers/') { "#{pictures}/" } if pictures
+			eval(code, TOPLEVEL_BINDING.dup, "./#{file}")
+			RetrodexSource.log("Rejuvenation: mod beside the game started: #{file}")
+		end
+	rescue StandardError, ScriptError => e
+		RetrodexSource.log("Rejuvenation: mod beside the game not started: #{e.class}: #{e.message}")
+	end
+
+	def self.followers_mod?
+		Object.private_method_defined?(:pbSelectFollowerMode) || Object.method_defined?(:pbSelectFollowerMode)
+	end
+
+	def self.leave_followers
+		list = $PokemonGlobal.dependentEvents
+		return if followers_mod? || !list
+		gone = list.reject! { |e| e[8].to_s.match?(/\APartyFollower\d?\z/) }
+		RetrodexSource.log('Rejuvenation: companions of a mod that is not there: sent away') if gone
+	rescue StandardError
+		nil
+	end
 	CLIENT = [["  loadSettings\n  Graphics.frameskip", "  loadSettings\n  RetrodexRejuv.first_language\n  Graphics.frameskip"],
 		["  System.set_window_title(GAME_TITLE)\n", "  System.set_window_title(GAME_TITLE)\n  RetrodexRejuv.look_for_settings\n"]]
 	# "Portable Mode" moves the saves into the game's folder: they would seem gone.
@@ -6063,6 +6186,8 @@ module RetrodexRejuv
 	module Buttons
 		def trigger?(b, *rest)
 			return false if b == NONE
+			# The choice of who walks behind, in that mod: SELECT is free on the map.
+			return super || (!RetrodexControls.keyboard? && super(Input::X, *rest)) if b == Input::CTRL && $scene.is_a?(Scene_Map) && RetrodexRejuv.followers_mod? && !($game_temp.blessing_overlay rescue nil)
 			return super || RetrodexRejuv.turbo_key?(super(Input::Z, *rest), time?(Input::Z, asked: false), release?(Input::Z, asked: false)) if b == Input::E
 			RetrodexRejuv.asked if b == Input::Z || b == Input::Y
 			super || (b == Input::Y && super(Input::Z, *rest))
@@ -6210,6 +6335,146 @@ module RetrodexRejuv
 		@title_size ||= bitmap.font.size
 		size = bitmap.font.size = @title_size
 		bitmap.font.size = (size -= 1) while size > 16 && bitmap.text_size(name).width > width
+	end
+
+	# How a text longer than its box was made for stays inside it: lines closer to
+	# each other, then the narrow letters of the game, then its small ones (where
+	# the box has a stripe for each line, the letters come first). Each kind: name, size, height it takes. The block tells how many lines it makes.
+	# [kind, from line to line, how much up]
+	def self.kinds(font)
+		small = pbSmallFontName
+		[[font.name, font.size, font.name == small ? 19 : 25], [pbNarrowFontName, 31, 23], [small, 25, 19], [small, 23, 17]].drop_while { |k| font.name == small && k[0] != small }.uniq
+	end
+
+	def self.squeeze(font, height, line, striped = false)
+		all = kinds(font)
+		whole = all.first(striped ? 4 : 2).find { |kind| yield(kind) * line <= height }
+		return if whole == all[0]
+		return [whole, line, 0] if whole
+		all.each do |kind|
+			n = yield(kind)
+			top = (height - kind[2] * n).clamp(0, 4) # off the edge above, when there is room
+			step = n > 1 ? [(height - top - kind[2]) / (n - 1), line].min : line
+			return [kind, step, step == line ? 0 : (32 - kind[2]) / 2 - top] if step >= kind[2] || kind == all[-1]
+		end
+	end
+
+	def self.with(kind, text)
+		"<fn=#{kind[0]}><fs=#{kind[1]}>#{text}</fs></fn>"
+	end
+
+	# The same for drawTextEx, which left out the lines after the last one.
+	def self.fit_lines(bitmap, width, count, text, line)
+		return unless italian? && text.is_a?(String) && bitmap && !bitmap.disposed?
+		font = bitmap.font.clone
+		squeeze(font, count * line, line, true) do |kind|
+			bitmap.font.name, bitmap.font.size = kind
+			(getLineBrokenChunks(bitmap, text, width, nil, true, line).map { |c| c[2] }.max || 0) / line + 1
+		end
+	ensure
+		bitmap.font.name, bitmap.font.size = font.name, font.size if font
+	end
+
+	def self.formatted_lines(bitmap, width, text, kind)
+		rows = getFormattedText(bitmap, 0, 0, width, -1, with(kind, text), 32).reject { |c| c[0] == "\n" }.map { |c| c[2] }
+		rows.empty? ? 0 : (rows.max - rows.min) / 32 + 1 # the empty ones too
+	end
+
+	# Three rows on their own stripes, then the description in what is left.
+	def self.fit_ability(bitmap, x, y, width, text)
+		head = text[/\A(?:[^\n]*\n){3}/]
+		return drawFormattedTextEx(bitmap, x, y, width, text) unless italian? && head && formatted_lines(bitmap, width, text, kinds(bitmap.font)[0]) > 9
+		drawFormattedTextEx(bitmap, x, y, width, head)
+		fit_text(192, bitmap, x, y + 96, width, text[head.length..])
+	end
+
+	# drawFormattedTextEx in a box this high.
+	def self.fit_text(height, bitmap, x, y, width, text, base = nil, shadow = nil, line = 32)
+		kind, step, up = squeeze(bitmap.font, height, line) { |k| formatted_lines(bitmap, width, text, k) } if italian?
+		return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow, line) unless kind
+		drawFormattedTextEx(bitmap, x, y - up, width, with(kind, text), base, shadow, step)
+	end
+
+	# What to do and where share their box, of two lines.
+	def self.quest_task(bitmap, x, y, width, text, base, shadow)
+		return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow) unless italian?
+		@task = text
+	end
+
+	def self.quest_place(bitmap, x, y, width, text, base, shadow)
+		task, @task = @task, nil
+		return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow) unless task
+		kind, step, up = squeeze(bitmap.font, 66, 32) { |k| [task, text].sum { |t| formatted_lines(bitmap, width, t, k) } }
+		unless kind
+			drawFormattedTextEx(bitmap, x - 2, 312, width, task, base, shadow)
+			return drawFormattedTextEx(bitmap, x, y, width, text, base, shadow)
+		end
+		top = 311 - up
+		drawFormattedTextEx(bitmap, x, top, width, with(kind, task), base, shadow, step)
+		drawFormattedTextEx(bitmap, x, top + step * formatted_lines(bitmap, width, task, kind), width, with(kind, text), base, shadow, step)
+	end
+
+	# The description of an item: its window has room for three lines.
+	def self.fit_window(window)
+		pbSetSystemFont(window.contents) if italian?
+		yield
+		return unless italian? && window.lines > 3
+		kind, step, up = squeeze(window.contents.font.clone, 88, 28) do |k|
+			window.contents.font.name, window.contents.font.size = k
+			window.refresh
+			window.lines
+		end
+		window.contents.font.name, window.contents.font.size = kind
+		window.lineHeight = step
+		window.y = 276 - up
+	end
+
+	# Two columns of data: the right one makes room for the left one, and a row
+	# still too long has narrower letters. Data: a text, or { where => text }.
+	def self.dex_rows(bitmap, left, right, column, width)
+		wide = ->(t, k) { getFormattedText(bitmap, 0, 0, 4000, -1, with(k, t), 32).map { |c| c[1] + c[3] }.max || 0 }
+		all = kinds(bitmap.font)
+		head = left.grep(Hash).filter_map { |h| h[0] }[0]
+		place = lambda do |line, k|
+			x = 0
+			row = left[line].is_a?(Hash) ? left[line].map { |at, t| [t, at == 0 ? 0 : wide[head.to_s, k], at != 0] } : [[left[line].to_s, 0, false]]
+			row.each { |t, at, _| x = [x, at + wide[t, k]].max unless t.empty? }
+			from = [column, x + 14].max
+			other = right[line].to_s
+			x = from + wide[other, k] unless other.empty?
+			row << [other, from, false] unless other.empty?
+			[row, x]
+		end
+		sizes = 6.times.map { |line| all.find { |k| place[line, k][1] <= width } || all[-1] }
+		items = 6.times.select { |line| left[line].is_a?(Hash) }
+		# Two items have a name too long for any letters: no spaces around the picture.
+		items.each { |line| left = left.dup.tap { |l| l[line] = l[line].transform_values { |t| t.gsub(/ *(<icon=[^>]*>) */, '\1') } } if place[line, sizes[line]][1] > width }
+		items.each { |line| sizes[line] = sizes.values_at(*items).max_by { |k| all.index(k) } }
+		6.times.flat_map { |line| place[line, sizes[line]][0].map { |t, x, j| [sizes[line] == all[0] || t.empty? ? t : with(sizes[line], t), x, line, j] } }
+	end
+
+	# One line in the letters that fit; the block writes it.
+	def self.fit_row(bitmap, text, width)
+		return yield unless italian?
+		font = bitmap.font.clone
+		all = kinds(font)
+		bitmap.font.name, bitmap.font.size = all.find { |k| bitmap.font.name, bitmap.font.size = k; bitmap.text_size(text).width <= width } || all[-1]
+		yield
+		bitmap.font.name, bitmap.font.size = font.name, font.size
+	end
+
+	# An entry of the RiftDex with its texts in the language of the game.
+	def self.rift(data)
+		data && data.to_h { |k, v| [k, %i[name desc notes].include?(k) ? speak(v) : v] }
+	end
+
+	# The descriptions of two abilities in the space of the page.
+	def self.rift_line(bitmap, abilities)
+		return 24 unless italian?
+		texts = abilities.uniq.map { |a| getAbilityDesc(a) }
+		size, line = [[25, 24], [25, 21], [25, 19], [23, 17]].find { |s, l| 100 + texts.sum { |t| 32 + formatted_lines(bitmap, 250, t, [bitmap.font.name, s]) * l } <= 366 } || [23, 17]
+		bitmap.font.size = size if line < 24
+		line
 	end
 
 	def self.speak(text)
@@ -6373,6 +6638,7 @@ module RetrodexRejuv
 			r = super
 			RetrodexRejuv.drop_moves(@pkmn, @moves)
 			RetrodexRejuv.free_strips
+			RetrodexRejuv.free_events
 			r
 		end
 	end
@@ -6420,6 +6686,27 @@ module RetrodexRejuv
 		RetrodexSource.log('Rejuvenation: animated sprites let go of their pictures')
 	end
 
+	# The followers mod keeps the player's place for itself, even with nobody
+	# behind: an event that goes through everything, or that is not seen, could
+	# not step there any more, and what waits for it never went on.
+	module Passing
+		class << self; attr_accessor :game; end
+		def passableEx?(*a)
+			return super unless Passing.game && !equal?($game_player) && (through || character_name == '')
+			Passing.game.bind_call(self, *a)
+		end
+	end
+
+	def self.free_events
+		return unless defined?(::PokemonFollowersGameCharacterPatch) && !(::Game_Character < Passing)
+		game = ::Game_Character.instance_method(:passableEx?)
+		game = game.super_method while game && game.owner != ::Game_Character
+		return unless game
+		Passing.game = game
+		::Game_Character.prepend(Passing)
+		RetrodexSource.log('Rejuvenation: events step on the player again with the followers mod')
+	end
+
 	def self.run
 		return unless game?
 		Input.singleton_class.prepend(Buttons)
@@ -6427,7 +6714,15 @@ module RetrodexRejuv
 			'Updater.rb' => [['no update of its own', UPDATER]],
 			'PBIntl.rb' => [['no translation of a missing text', TEXT_KEY]],
 			'UI.rb' => [['quests', QUESTS]],
-			'Summary.rb' => [['words about a Pokemon', ORIGIN]],
+			'Quest.rb' => [['notices of a quest', QUEST_NOTICES]],
+			'RiftDex.rb' => [['texts of the RiftDex', RIFT]],
+			'CustomDataObjects.rb' => [['names of the statuses in a blessing', STATUS_NAMES], ['words of a blessing', JOINED]],
+			'VoltorbFlip.rb' => [['words of Voltorb Flip', COINS]],
+			'TimeWeather.rb' => [['a new forecast', FORECAST]],
+			'DrawText.rb' => [['texts longer than their box', [], DRAW_TEXT]],
+			'Mart.rb' => [['descriptions of the items (shop)', [], MART_TEXT]],
+			'PokedexAdvanced.rb' => [['rows of the Pokedex data', [], DEX_PAGE]],
+			'Summary.rb' => [['words about a Pokemon', ORIGIN], ['page of the ability', ABILITY_PAGE]],
 			'PurifyChamber.rb' => [['words', PURIFY]],
 			'MoveTutor.rb' => [['a move to pay for', TUTOR]],
 			'DataObjects.rb' => [['name of a currency', CURRENCY]],
@@ -6436,13 +6731,15 @@ module RetrodexRejuv
 			'Scene_Map.rb' => [['X/START menu, L quick save, R items', SCENE_MAP]],
 			'Walk_Run.rb' => [['hold B to run', RUN]],
 			'Overrides.rb' => [['hold B to run (speed)', RUN]],
-			'Battle_Scene.rb' => [['article joined to the word before', MESSAGE], ['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG]],
+			'Battle_Scene.rb' => [['article joined to the word before', MESSAGE], ['Field Notes on SELECT', NOTES], ['battle log with Y held', BATTLE_LOG], ['charge of a special move', CHARGE]],
 			'Battle_Inspect.rb' => [['Field Notes on SELECT, log with Y held (inspect)', INSPECT]],
 			'BlessingsOverlay.rb' => [['blessings on X/START in battle', BLESSINGS]],
 			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
-			'Bag.rb' => [['Y moves, SELECT sorts', BAG]],
+			'Bag.rb' => [['Y moves, SELECT sorts', BAG], ['descriptions of the items', [], BAG_TEXT]],
 			'Party.rb' => [['Y summary', PARTY]],
-			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES]],
+			'ScriptLoader.rb' => [['mods beside the game', LOOSE_MODS]],
+			'DependentEvents.rb' => [['companions on the edge of a map', EDGE]],
+			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES], ['companions of a mod', FOLLOWERS]],
 			'Battler.rb' => [['name of an ice', ICE]],
 			'Battle_Effects.rb' => [['a stat that goes up or down', STATS], ['why a stat changes', CAUSE]],
 			'Achievements.rb' => [['words of the achievements', ACHIEVEMENTS, ACHIEVEMENTS_MORE]],
@@ -6784,7 +7081,7 @@ module RetrodexRejuvBars
 	TINY = { 'A' => '3755755', 'B' => '3656556', 'C' => '3744447', 'D' => '3655556', 'E' => '3744647', 'F' => '3744644', 'G' => '3744557', 'H' => '3555755',
 		'I' => '1111111', 'L' => '3444447', 'M' => '3577555', 'N' => '3755555', 'O' => '3755557', 'P' => '3755744', 'Q' => '3755571', 'R' => '3755665', 'S' => '3744316',
 		'T' => '3722222', 'U' => '3555557', 'V' => '3555552', 'X' => '3552255', 'Y' => '3555222', 'Z' => '3711247', ':' => '1010010', '.' => '1000001', '-' => '3000700',
-		'/' => '3112244', ' ' => '1000000' }.freeze
+		'/' => '3112244', ' ' => '1000000', '+' => '3022720', "'" => '1111000' }.freeze
 	WHITE = Color.new(248, 248, 248)
 	DARK = Color.new(61, 23, 25)
 	EXIT = ['#####.#...#.#.#####', '#......#.#..#...#..'].freeze
@@ -6795,7 +7092,8 @@ module RetrodexRejuvBars
 		'bug' => 'COLEOTT.', 'ghost' => 'SPETTRO', 'steel' => 'ACCIAIO', 'fire' => 'FUOCO', 'water' => 'ACQUA', 'grass' => 'ERBA', 'electric' => 'ELETTRO',
 		'psychic' => 'PSICO', 'ice' => 'GHIACCIO', 'dragon' => 'DRAGO', 'dark' => 'BUIO', 'fairy' => 'FOLLETTO', 'shadow' => 'OMBRA' }.freeze
 	SHORT = { 'ELETTRO' => 'ELETT.', 'SPETTRO' => 'SPETT.', 'GHIACCIO' => 'GHIACC.', 'FOLLETTO' => 'FOLL.' }.freeze
-	STATUSES = { 'burn' => 'SCT', 'fainted' => 'ESA', 'frozen' => 'CGL', 'poison' => 'AVV', 'sleep' => 'SON' }.freeze
+	STATUSES = { 'burn' => 'SCT', 'fainted' => 'ESA', 'frozen' => 'CGL', 'poison' => 'AVV', 'sleep' => 'SON',
+		'faint' => 'ESA', 'freeze' => 'CGL', 'poisonstatus' => 'AVV', 'nofreeze' => 'CGL', 'nosleep' => 'SON', 'allstat' => 'SCT' }.freeze
 	# The words that were on each of them (see mask).
 	SEEN = {
 		'icons/typebug' => 'qor6oi', 'icons/typedark' => '1bqgbt8', 'icons/typedragon' => 'mba0er', 'icons/typeelectric' => 'udo0rp', 'icons/typefairy' => 'is6qg5',
@@ -6811,7 +7109,8 @@ module RetrodexRejuvBars
 		'riftdex/typerock' => '7m0og4', 'riftdex/typesteel' => '1ezjkuy', 'riftdex/typewater' => 'xlyx4p', 'party/statusburn' => 'vtvaej', 'party/statusfainted' => 'uhau7q',
 		'party/statusfrozen' => '4cwgkp', 'party/statuspoison' => 'ar6i2b', 'party/statussleep' => 'txh10p', 'battle/battlestatusesburn' => '1grq056', 'battle/battlestatusesdburn' => '67jim0',
 		'battle/battlestatusesdfrozen' => 'n1nopi', 'battle/battlestatusesdpoison' => '1xb6frg', 'battle/battlestatusesdsleep' => '1kteuzh', 'battle/battlestatusesfrozen' => '1ugfnlu', 'battle/battlestatusespoison' => '1rk75om',
-		'battle/battlestatusessleep' => 'v97nwh',
+		'battle/battlestatusessleep' => 'v97nwh', 'icons/fieldburn' => '1snnwv1', 'icons/fieldfaint' => '1ntxq1e', 'icons/fieldfreeze' => '1cai2ph', 'icons/fieldpoisonstatus' => '1mrf55o',
+		'icons/fieldsleep' => 'mv2fri', 'icons/fieldnofreeze' => 'g43w79', 'icons/fieldnosleep' => 's3f8uq', 'icons/fieldallstat' => '1wxf35b',
 	}.freeze
 
 	def self.rows(char, font)
@@ -6882,6 +7181,14 @@ module RetrodexRejuvBars
 			return unless ink
 			b.fill_rect(b.rect, Color.new(255, 255, 255, 0))
 			write(b, word, 24, 0, ink, :tall, gap: 2, align: 1)
+		elsif name.include?('/fieldno')
+			b.fill_rect(10, 10, 32, 12, b.get_pixel(8, 14))
+			write(b, word, 26, 10, WHITE, :low, align: 1)
+		elsif name.include?('/field')
+			b.fill_rect(4, 2, 32, 12, b.get_pixel(2, 8))
+			write(b, word, 20, 2, WHITE, :low, align: 1)
+			return unless b.height == 32
+			[['CGL', 0], ['AVV', 40]].each { |w, x| b.fill_rect(x + 4, 18, 32, 12, b.get_pixel(x + 2, 24)); write(b, w, x + 20, 18, WHITE, :low, align: 1) }
 		else
 			rub(b, 8, 2, 28, 12, 6)
 			write(b, word, 22, 2, WHITE, :low, align: 1)
@@ -6890,9 +7197,9 @@ module RetrodexRejuvBars
 
 	def self.known(b, name)
 		return unless RetrodexRejuv.italian?
-		kind = name[/(?:type|pokedex|battlestatusesd?|status)([a-z]+)\z/, 1] or return
+		kind = name[/(?:type|pokedex|battlestatusesd?|icons\/field|status)([a-z]+)\z/, 1] or return
 		return unless SEEN[name] && SEEN[name] == mask(b)
-		name =~ /status/ ? status(b, name, STATUSES[kind]) : type(b, name, TYPES[kind])
+		name =~ /status|field/ ? status(b, name, STATUSES[kind]) : type(b, name, TYPES[kind])
 	end
 
 	# EXIT and its button, on every screen with the bar at the top.
@@ -7011,7 +7318,153 @@ module RetrodexRejuvBars
 	SIGNS = {
 		'storage/boxpartytab' => '1eew7tq', 'storage/boxsides' => 'bicftz', 'summary/summaryability' => 'kqjxqz', 'roulette/creditbox' => '1wykh70',
 		'slot machine/bg' => '1bno2hn', 'slot machine/insert' => 'qorfot', 'slot machine/win' => '1ksflgw', 'slot machine/lose' => '50m08d',
+		'riftdex/angelofdeath' => 'toil39', 'riftdex/chitwo' => '1jopso9', 'riftdex/dufaux' => 'lz4i96', 'riftdex/earthshatterer' => 'iy5ue', 'riftdex/kingsofapples' => '3j9u00',
+		'riftdex/queennihilego' => '1bslpx7', 'riftdex/riftaelita' => '113q7qd', 'riftdex/riftcarnivine' => '1ufd9ds', 'riftdex/riftchandelure' => '1pce18i', 'riftdex/riftferrothorn' => '1yzw37e',
+		'riftdex/riftgalvantula' => '1ihatkk', 'riftdex/riftgarbodor' => '1p5e24u', 'riftdex/riftgyarados' => 'wq1d4y', 'riftdex/rifthippowdon' => '1s99f2', 'riftdex/riftvolcanion' => 'p0kl66',
+		'riftdex/rift' => '1rumjsc', 'riftdex/twindancers' => '1tat5f5', 'riftdex/nodata' => '405jlh', 'riftdex/angelofdeathnotes' => 'g16unk',
+		'naming/namingmode' => 'coqihe', 'naming/namingcontrols' => 'emonic', 'voltorb flip/memo' => '11p5hb2', 'voltorb flip/boardbg' => '1hjsqb3', 'pokedex/pokedexmapfocus' => 'c6nqu',
+		'blessingui/blessingoverlay' => '6m0q4j', 'gameover_3' => '3nswa6', 'runestory_8' => '14yyf3a', 'sakibrainstorming' => '15dq0pp', 'sakibrainstorming1' => 'eoj8lq',
 	}.freeze
+
+	# The cards of the RiftDex: ability (in one line or two), plates of the types.
+	RIFTS = {
+		'angelofdeath' => ['ESECUZIONE', 'BUIO', 'FOLLETTO'], 'chitwo' => ['ALI DELLA ROVINA', 'GHIACCIO', 'PSICO', 'ACQUA', 'LOTTA'],
+		'dufaux' => ['MUTAMENTO|TEMPORALE', 'ELETTRO', 'FOLLETTO'], 'earthshatterer' => ['GUSCIOSCUDO|+ SILICOFORZA', 'TERRA', 'GHIACCIO', 'ERBA', 'FUOCO'],
+		'kingsofapples' => ['UNA MELA MARCIA', 'VELENO', 'DRAGO'], 'queennihilego' => ['MAGICSCUDO'], 'riftaelita' => ['COLPO SICURO', 'ROCCIA', 'LOTTA'],
+		'riftcarnivine' => ['MENTE LOCALE', 'ERBA', 'DRAGO'], 'riftchandelure' => ['TRACCIA', 'FUOCO'], 'riftferrothorn' => ['FORZABRUTA', 'FUOCO', 'ACCIAIO'],
+		'riftgalvantula' => ['AGITAZIONE', 'VELENO', 'ELETTRO'], 'riftgarbodor' => ['VELENCURA', 'VELENO', 'BUIO'], 'riftgyarados' => ['PREPOTENZA', 'ACQUA', 'SPETTRO'],
+		'rifthippowdon' => ['ACCUMULO', 'TERRA', 'VELENO'], 'riftvolcanion' => ['ASSORBACQUA', 'ACQUA', 'FUOCO'],
+		'twindancers' => ['CORPOSGARGIANTE|+ SCROCCO', 'SPETTRO', 'LOTTA', 'ERBA', 'LOTTA'], 'rift' => [nil],
+	}.freeze
+
+	def self.rift(b, name)
+		return unless RetrodexRejuv.italian?
+		ability, *types = RIFTS[name]
+		orange = Color.new(200, 125, 55)
+		black = b.get_pixel(150, 232)
+		b.fill_rect(152, 226, 40, 12, black)
+		write(b, 'TIPO', 152, 228, orange, :short)
+		b.fill_rect(28, 338, 120, 26, black)
+		one, two = ability.to_s.split('|')
+		write(b, "ABILITA'", 28, 340, orange, :short) unless two
+		if two
+			[one, two].each_with_index { |t, i| write(b, t, 28, 340 + i * 12, Color.new(252, 226, 131), :short) }
+		elsif one
+			write(b, one, wide(one, :short) > 54 ? 28 : 36, 352, Color.new(252, 226, 131), :short)
+		end
+		types.each_with_index do |word, i|
+			plate = Bitmap.new(60, 26)
+			plate.blt(0, 0, b, Rect.new(150, [242, 270, 308, 336][i], 60, 26))
+			type(plate, 'riftdex/', word)
+			b.fill_rect(150, [242, 270, 308, 336][i], 60, 26, black)
+			b.blt(150, [242, 270, 308, 336][i], plate, plate.rect)
+			plate.dispose
+		end
+	end
+
+	def self.no_data(b)
+		return unless RetrodexRejuv.italian?
+		ink = b.get_pixel(56, 120)
+		rub(b, 48, 114, 92, 14, 44)
+		write(b, 'NESSUN DATO', 94, 116, ink, :short, align: 1)
+	end
+
+	def self.corrupted(b)
+		return unless RetrodexRejuv.italian?
+		b.fill_rect(148, 160, 208, 28, Color.new(0, 0, 0))
+		write(b, 'DATI', 200, 166, WHITE, :tall, bold: true, gap: 2, align: 1)
+		write(b, 'CORROTTI', 286, 166, WHITE, :tall, bold: true, gap: 2, align: 1)
+	end
+
+	# Words in the game's letters with an edge all around.
+	def self.edged(b, str, cx, y, size, ink, edge, max: 480)
+		[-2, 0, 2].product([-2, 0, 2]).each { |dx, dy| RetrodexRejuvArt.line(b, [[str, edge]], cx + dx, y + dy, size, max: max, shade: nil) unless dx == 0 && dy == 0 }
+		RetrodexRejuvArt.line(b, [[str, ink]], cx, y, size, max: max, shade: nil)
+	end
+
+	# A name written letter by letter: the three pages of letters.
+	def self.pages(b, x, y, step, ink, edge)
+		%w[ABC abc 1!?].each_with_index do |word, i|
+			b.fill_rect(x + i * step - 26, y, 52, 24, b.get_pixel(x + i * step - 26, y))
+			edged(b, word, x + i * step, y - 2, 30, ink, edge, max: 60)
+		end
+	end
+
+	def self.naming(b)
+		phone = !RetrodexControls.keyboard?
+		return unless RetrodexRejuv.italian? || phone
+		pale = Color.new(240, 240, 224)
+		[[124, 56, phone ? 'SELECT' : 'TASTO A'], [334, 64, phone ? 'B' : 'TASTO X'], [416, 64, phone ? 'Y' : 'TASTO S']].each do |cx, w, word|
+			b.fill_rect(cx - w / 2, 4, w, 14, b.get_pixel(cx - w / 2, 4))
+			word.length == 1 ? write(b, word, cx, 5, pale, :tiny, align: 1) : write(b, word, cx, 6, pale, :short, align: 1)
+		end
+		return unless RetrodexRejuv.italian?
+		pages(b, 62, 34, 64, Color.new(200, 168, 64), Color.new(120, 120, 120))
+		b.fill_rect(304, 34, 56, 24, b.get_pixel(304, 34))
+		write(b, 'CANC', 333, 38, Color.new(224, 224, 224), :tall, shade: Color.new(120, 104, 160), bold: true, align: 1)
+	end
+
+	# Voltorb Flip: the notes and the way out, with the button of the phone.
+	def self.memo(b, word, cx, y)
+		b.fill_rect(cx - 44, y, 88, 26, b.get_pixel(cx - 46, y + 12))
+		edged(b, word, cx, y - 4, 30, WHITE, Color.new(56, 56, 56), max: 84)
+	end
+
+	def self.flip(b)
+		italian = RetrodexRejuv.italian?
+		phone = !RetrodexControls.keyboard?
+		return unless italian || phone
+		memo(b, 'Apri', 64, 246) if italian
+		dark = Color.new(56, 56, 56)
+		if phone
+			b.fill_rect(58, 218, 12, 12, dark)
+			write(b, 'X', 61, 219, WHITE, :short)
+		end
+		rub(b, 24, 338, 82, 30, 16)
+		edged(b, "#{phone ? 'B' : 'X'}:#{italian ? 'Esci' : 'Quit'}", 64, 338, 30, WHITE, dark, max: 84)
+	end
+
+	def self.focus(b)
+		phone = !RetrodexControls.keyboard?
+		pale = Color.new(223, 224, 225)
+		clear = Color.new(255, 255, 255, 0)
+		if RetrodexRejuv.italian?
+			[[28, 'CERCA'], [106, 'TASSI']].each { |x, word| b.fill_rect(x, 6, 54, 14, clear); write(b, word, x, 8, pale, :bar) }
+		end
+		[[10, 'A'], [88, 'X']].each { |x, c| key(b, x, 8, c, WHITE) } if phone
+	end
+
+	def self.perk(b)
+		return unless RetrodexRejuv.italian?
+		24.times { |j| b.stretch_blt(Rect.new(2, 22 + j + 2, 372, 1), b, Rect.new(374, 22 + j + 2, 2, 1)) }
+		RetrodexRejuvArt.sign(b, 'SCEGLI UN BONUS', 8, 36, 38, Color.new(255, 250, 224), max: 356, align: 0)
+	end
+
+	def self.over(b)
+		return unless RetrodexRejuv.italian?
+		b.fill_rect(212, 124, 88, 24, Color.new(255, 255, 255, 0))
+		edged(b, 'Hai perso', 257, 118, 30, WHITE, Color.new(0, 0, 0), max: 100)
+	end
+
+	# A letter in a story.
+	def self.letter(b)
+		return unless RetrodexRejuv.italian?
+		paper = b.get_pixel(256, 125)
+		ink = Color.new(15, 16, 19)
+		b.fill_rect(112, 58, 290, 50, paper)
+		b.fill_rect(36, 128, 440, 146, paper)
+		RetrodexRejuvArt.sign(b, 'A RUNE', 256, 84, 44, ink, shade: nil)
+		['SE NON SMETTI DI INDAGARE SUL CASO', 'DEGLI STUDENTI SCOMPARSI, TI FAREMO', 'VIVERE UN INCUBO SENZA FINE.', 'SE TIENI ALLA TUA VITA', 'E A QUELLA DI HUEY, FERMATI.'].each_with_index do |str, i|
+			RetrodexRejuvArt.sign(b, str, 256, 142 + i * 28 + (i > 2 ? 8 : 0), 31, ink, shade: nil, narrow: 0.64, max: 432)
+		end
+	end
+
+	# The words of a guess, as the patch has them in what is said there.
+	def self.guess(b, words)
+		return unless RetrodexRejuv.italian?
+		b.fill_rect(0, 160, 512, 58, Color.new(0, 0, 0))
+		[[-3, [105, 42, 65, 255]], [0, [189, 76, 118, 255]]].each { |up, ink| RetrodexRejuvTitles.tilt(b, words, :c, 256, 190 + up, 42, 0, 496, ink) }
+	end
 
 	# The PC boxes and the ability page of a Pokemon.
 	def self.boxes(b)
@@ -7107,16 +7560,22 @@ module RetrodexRejuvBars
 		'summary/summary1' => ->(b) { points(b, 322, 370, ['#####.##.##.#####', '##....#####.##.##'] + ['####...###..#####', '##....#####.##...', '#####.##.##.##...'], 'ESP', [316, 370]) },
 		'pokegear/barfield' => ->(b) { field(b, false) }, 'pokegear/baroverlay' => ->(b) { field(b, true) },
 		'achievements/achievementsbg' => ->(b) { back(b) }, 'trainer card/trainercard' => ->(b) { card(b) },
-	}.freeze
+		'riftdex/nodata' => ->(b) { no_data(b) }, 'riftdex/angelofdeathnotes' => ->(b) { corrupted(b) },
+		'naming/namingmode' => ->(b) { pages(b, 30, 10, 60, Color.new(224, 224, 224), Color.new(168, 128, 24)) if RetrodexRejuv.italian? }, 'naming/namingcontrols' => ->(b) { naming(b) },
+		'voltorb flip/memo' => ->(b) { memo(b, 'Chiudi', 54, 2) if RetrodexRejuv.italian? }, 'voltorb flip/boardbg' => ->(b) { flip(b) }, 'pokedex/pokedexmapfocus' => ->(b) { focus(b) },
+		'blessingui/blessingoverlay' => ->(b) { perk(b) }, 'gameover_3' => ->(b) { over(b) }, 'runestory_8' => ->(b) { letter(b) },
+		'sakibrainstorming' => ->(b) { guess(b, 'ROUND DI LOTTE') }, 'sakibrainstorming1' => ->(b) { guess(b, 'FORMICHE TURBATE') },
+	}.merge(RIFTS.keys.to_h { |k| ["riftdex/#{k}", ->(b) { rift(b, k) }] }).freeze
 
 	def self.draw(b, name)
+		seen = SIGNS[name] && RetrodexRejuvTitles.code(b)
 		leave(b) if b.width == 512
 		return sort(b) if name.start_with?('bag/')
-		return if SIGNS[name] && SIGNS[name] != RetrodexRejuvTitles.code(b)
+		return if SIGNS[name] != seen
 		OWN[name] ? OWN[name].call(b) : known(b, name)
 	end
 
-	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Titles[/\\]start|Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
+	PICTURES = %r{\AGraphics[/\\](?:Pictures[/\\])?(Titles[/\\]start|Naming[/\\]naming(?:Mode|Controls)|Voltorb Flip[/\\](?:boardbg|memo)|BlessingUI[/\\]blessingOverlay|GameOver_3|RuneStory_8|SakiBrainStorming1?|Icons[/\\]field\w+|fieldapp|jukeboxbg|navbg|spicescentbg|Pokegear[/\\]TimeWeather[/\\]navbgtw|Bag[/\\]bagbg\d|Pokedex[/\\]\w+|Pokegear[/\\](?:pokegearbg|bar\w+)|RiftDex[/\\]\w+|RegionMap[/\\]map(?:overlay|ChangeControls)|Achievements[/\\]achievementsbg|Records(?: Tab)?[/\\]\w+|Party[/\\](?:autohealicon|partyHP\w*|status\w+)|Summary[/\\]summary(?:[134]|Ability)|Storage[/\\]box(?:sides|partytab)|Slot Machine[/\\](?:bg|insert|win|lose)|Roulette[/\\]creditbox|Battle[/\\]BattleStatuses\w+|Trainer Card[/\\]trainercard|Icons[/\\]type\w+)(?:\.png)?\z}i
 
 	def self.run
 		RetrodexControls.modify_picture(PICTURES) { |b, name| draw(b, name.downcase.tr('\\', '/')) }
@@ -8732,6 +9191,114 @@ module RetrodexRejuvWords
 1ixu94qfk4f4r Sam e Kat
 064zqbsux0c62 Drake e Sherry
 0dwkre6np306i Vitus e Nym
+1hved969b6fez I tuoi Pok~e9mon sono tornati nelle Pok~e9 Ball.
+3d6zbmxq6qvpk Ora {1} ti segue!
+31f0ozw1yq37s il Pok~e9mon
+0kll96uwe0026 Ora ti seguono {1} Pok~e9mon!
+3ggs141d544u8 \c[2]I Pok~e9mon pi~f9 grandi possono coprirsi tra loro.\c[0]
+1gyracxoc2db8 Non hai Pok~e9mon da far uscire.
+3efj5ny5c3jlk Nessuno
+18qrq3wubre0k Annulla
+1xetmf00m3olh Chi ti segue? Tutti fino a:
+1ljcn45n23ded {1} ~e8 rientrato nella Pok~e9 Ball.
+3c5u4movdnviu Il primo Pok~e9mon della squadra ora non pu~f2 seguirti.
+0t0x6ijcsaj38 Scegli quale Pok~e9mon deve seguirti.
+3exuiyvr4phvw {1} ti segue gi~e0 in quella posizione!
+1m5366h82wbs3 {1} ti segue gi~e0 in un'altra posizione!
+2vdgvmmfjayyu {1} passa in testa alla squadra e ti seguir~e0!
+2sbrngik0afyk {1} passa alla posizione {2} e ti seguir~e0!
+0ck3qjmfzvhne Quel Pok~e9mon ora non pu~f2 seguirti.
+06px3e26teb7r {1} trema per il veleno.
+1hhqkelufejg2 La scottatura di {1} sembra dolorosa.
+08a94mz424g6z {1} trema dal freddo.
+1ueqaa5xngnyy {1} sembra avere molto freddo. ~c8 un blocco di ghiaccio!
+2un3qm0at127t {1} sembra avere molto sonno.
+2oi6foaonuerq {1} resta immobile, scosso da fremiti.
+0nni806bij3rb {1} si sente a suo agio.
+25yik4v5k5yss A {1} sembra piacere il rumore delle onde.
+1t6tzcm5zv55x {1} prova a costruire un castello di sabbia.
+102t9p7n53qt9 {1} guarda gli alberi con grande interesse.
+0qan47ivzq4a7 A {1} sembra piacere il ronzio dei Pok~e9mon Coleottero.
+0g8suah55nbyo {1} salta di qua e di l~e0 nella giungla.
+26c5qdpj0s6uf {1} fa uno sbadiglio beato.
+3b7objzgep37f {1} ha riposato bene e vuole partire!
+2rmyogfbuuteb {1} sembra voler toccare i macchinari.
+0qzkjxx51f27q {1} volta la testa di scatto.
+3t036u08v7waq {1} emette un verso irritato.
+2o63c389x0ej7 {1} ti guarda male: non si fida per niente di te.
+1oqlmyht5fe2l {1} si agita sul posto. ~c8 molto contrariato!
+0qjmadtdzkhvt {1} sembra ferito e non vuole guardarti negli occhi.
+213bfd242n0g9 {1} ti fissa, come per sfidarti ad avvicinarti.
+0y8lsl4bwsbsx {1} sospira e guarda altrove.
+1smp7b3y5c331 {1} sembra perso nei suoi pensieri.
+13grgpbz1s8ba {1} si abbatte un po' ed evita il tuo sguardo.
+19a2caqblmtkk {1} resta vicino, ma sta in guardia.
+2zmalug9w73nl {1} ti d~e0 un'occhiata, poi guarda subito altrove.
+0qtq04tnp7t6r {1} emette un verso basso e inquieto.
+1z7obvipcqucv {1} ti tiene d'occhio in silenzio.
+0bj7u0j0syayx {1} segue con attenzione ogni tuo gesto.
+2v710l5wx0lhf {1} piega la testa: non sa cosa pensare di te.
+0j9b1os89tbwe {1} non sembra convinto, ma nemmeno ostile.
+1idxs79gf13sv {1} esita, come se riflettesse su ci~f2 che prova.
+0hs59kpo4bk7o {1} ti sta vicino, ma con prudenza.
+3neqsncz0h3r1 {1} ti guarda sempre pi~f9 incuriosito.
+0z7ccn7idm50i {1} si avvicina un po', poi si ferma.
+2q67yyzkpob18 {1} ora sembra pi~f9 calmo vicino a te.
+1nrvsvoy1zjpp {1} si rilassa un po' quando ci sei tu.
+1hdrvzy8dz70p {1} ~e8 ancora prudente, ma meno teso.
+0eg42wjz8fh4n {1} ti studia, come se cercasse di capirti.
+16l294txthqz8 {1} canticchia piano mentre ti cammina accanto.
+3podt5otgiogi A {1} sembra bastare starti vicino.
+1iai8alr4opl9 La tua presenza sembra rassicurare {1}.
+0xuaz5ccmvzfj {1} tiene il tuo passo senza pensarci.
+3ebno84dwfn4k {1} ti guarda con tranquilla fiducia.
+2ntcf42mjf22z {1} ti lancia uno sguardo affettuoso.
+1mwy2l9ktjl2r {1} resta proprio al tuo fianco.
+2o7kpjpskosci {1} si sente del tutto a suo agio con te.
+1ywzsyg9uq5r8 {1} fa un verso allegro!
+0wd699h1wdnjv {1} sembra orgoglioso di stare con te.
+2m88p2zstlt7b {1} sembra calmo, felice e rilassato.
+2uuujc9k5q7ii {1} si rianima appena lo guardi.
+3n0ggi634z4uw {1} ti saltella intorno felice!
+1wjh5zi7596cu {1} non riesce proprio a stare fermo!
+354nzj87oyekp {1} sembra molto legato a te.
+2z6tews4v04c3 {1} sembra davvero felice.
+09gfac2j0yfqx {1} saltella tutto eccitato!
+0fuyu28h5wbkh {1} ti sta appiccicato: ti vuole proprio bene.
+3m2y7vgforwgg {1} non sta pi~f9 nella pelle dalla gioia!
+0ns5ep8ltfwgy {1} si mette in mostra per farsi guardare da te!
+3p4hos1jm89ha {1} gira su se stesso tutto eccitato!
+03b74na9x1vkf {1} non riesce a contenere l'entusiasmo!
+2by6tx1uzaeyq {1} ti seguirebbe ovunque!
+0n8e6ztz5th8q {1} ti guarda con totale fiducia.
+0sp8no6btf92p {1} ti resta accanto con tutta la sua devozione.
+0g0pgkmjhh6tm {1} ti guarda con un affetto incrollabile.
+2e4occ5yb7dnh {1} sembra orgoglioso di starti accanto.
+08fk5xpqexlwi {1} si appoggia a te con dolcezza.
+0831ii9fi3k64 {1} ~e8 davvero felice al tuo fianco.
+1gy06geaheee2 {1} ha uno sguardo vivace e sicuro.
+3u7jol4tjl1bd {1} sa che il suo posto ~e8 con te.
+2uon4du7w0c03 {1} ti guarda con profonda gratitudine.
+3or0afquq55n2 {1} sembra commosso solo a starti vicino.
+1ys58r468vxf8 {1} ti guarda con gli occhi lucidi.
+2wghaxp6mfafj {1} sembra tenere a ogni momento con te.
+10ools206nrpl {1} ti mostra in silenzio quanto si fida di te.
+2xo2pfjhfbrnf {1} canticchia piano, in pace con il mondo.
+3ilvg2a3glsbt {1} ti cammina accanto con naturalezza.
+3d41pxttwi94t {1} ~e8 in perfetta sintonia con te.
+2b9wb7c29ke1z Nessuno ti segue nella posizione {1}.
+2eiliykyfk0pf Quale animazione vuoi provare?
+1wvw5vdzfavuu Quale emozione vuoi provare?
+0yjdariqgowgh Parla
+27wapt29ubsad Controlla l'affetto
+00v7i3vldtf4x Riepilogo
+338dexs4u5rub Rimetti nella Pok~e9 Ball
+0ulymwjjbeq2q Scegli chi ti segue
+20tmft0vns610 Metti in testa alla squadra
+1qeulexutjrto Cosa vuoi fare con {1}?
+176bem7gpb1t2 Affetto di {1}: \c[1]({2})\c[0]
+09lg8c8aw5me9 {1} ~e8 tornato nella Pok~e9 Ball.
+27s4x4gz8zama {1} ~e8 passato in testa alla squadra!
 TEXT
 	def self.code(text)
 		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')
@@ -18877,6 +19444,62 @@ module RetrodexStalls
 end
 # <<< retrodex-stalls
 
+# >>> retrodex-stuck (tested by modules/retrodex-engine/test/retrodex_stuck_test.rb)
+# A game that stops for good on a computer: the player closes the window, and
+# the log has to say where it stood (report 266).
+# - What the game itself writes waited in Ruby until there were 8 KB of it, and
+#   was lost with the program: the last line of the log could be minutes old.
+#   Now each line goes out at once.
+# - retrodex-stalls speaks when the next picture comes. Here there is none, so a
+#   thread of its own tells which of the game's methods is running.
+module RetrodexStuck
+	AFTER = [5, 30, 120] # seconds without a new picture
+	LINES = 6 # in the log, for one run of the game
+	DEPTH = 12
+	@pictures = 0
+
+	def self.picture
+		@pictures += 1
+	end
+
+	# Counts its own seconds: a computer that slept is not a game that stopped.
+	def self.watch(main, second = 1)
+		Thread.new do
+			Thread.current.report_on_exception = false
+			lines = still = 0
+			seen = nil
+			while lines < LINES && main.alive?
+				sleep second
+				still = seen == @pictures ? still + 1 : 0
+				seen = @pictures
+				next unless AFTER.include?(still)
+				lines += 1
+				tell(still, main.backtrace(0, DEPTH) || [])
+			end
+		end
+	end
+
+	def self.tell(seconds, at)
+		at = at.map { |l| l =~ /([^\/]*:\d+):in [`'](.*)'/ ? "#{$1} #{$2}" : l }
+		System.puts("[Retrodex] no new picture for #{seconds} s, the game is at: #{at.join(' < ')}")
+	end
+
+	def self.run
+		STDOUT.sync = true
+		class << Graphics
+			alias_method :retrodex_update_before_stuck, :update
+			def update(*args)
+				RetrodexStuck.picture
+				retrodex_update_before_stuck(*args)
+			end
+		end
+		watch(Thread.current)
+	rescue StandardError => e
+		System.puts("[Retrodex] stuck games not watched: #{e.class}: #{e.message}") rescue nil
+	end
+end
+# <<< retrodex-stuck
+
 RetrodexUsing.run
 RetrodexSnapshot.run
 RetrodexDelta.run
@@ -18923,4 +19546,5 @@ RetrodexQuietEvents.run
 RetrodexSpeedLog.run
 RetrodexAfterBattle.run
 RetrodexStalls.run
+RetrodexStuck.run if $RETRODEX_DESKTOP
 RetrodexOffline.run

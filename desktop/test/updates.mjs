@@ -111,6 +111,13 @@ try {
   await page.getByText(/c0ffee1/).first().waitFor();
   await picture('update-2-settings');
   console.log('A correction arrives and stays.');
+  await app.evaluate(({ shell }) => {
+    globalThis.links = [];
+    shell.openExternal = async (url) => void globalThis.links.push(url);
+  });
+  await press(/^(Codice sorgente|Source code)$/);
+  await until('the source code in the browser', () => app.evaluate(() => globalThis.links.some((l) => l === 'https://github.com/nelloascioneweb/retrodex')));
+  console.log('A link opens in the browser.');
 
   const broken = join(temp, 'broken');
   cpSync(web, broken, { recursive: true });
