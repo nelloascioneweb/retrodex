@@ -2634,19 +2634,33 @@ module Kernel
 end
 # <<< retrodex-discord
 
-# >>> retrodex-pathname (tested by modules/retrodex-engine/test/retrodex_pathname_test.rb)
+# >>> retrodex-ruby-library (tested by modules/retrodex-engine/test/retrodex_ruby_library_test.rb)
 # Ruby's Pathname is half in C, inside the engine, and half in pathname.rb,
 # which phones have only if the game brings it. Without it a Pathname has no
 # parent, no "+" and no children: Rejuvenation 14 in its JoiPlay edition stopped
 # at the title, looking for the saves of the author's other game (report 274).
 # This is that half, from Ruby 3.1 (pathname.rb, Copyright (C) Akinori MUSHA and
 # Tanaka Akira; Ruby's licence).
-module RetrodexPathname
+# The same game asks for rubygems when it opens a save, only to compare two
+# versions (report 277): a game that did not bring it gets Gem::Version, also
+# from Ruby 3.1 (rubygems/version.rb; Ruby's licence or MIT).
+module RetrodexRubyLibrary
 	def self.complete(feature)
 		return if !defined?(::Pathname) || ::Pathname.method_defined?(:parent)
 		# pathname.rb asks for the C half first: it is about to bring its own.
 		return if feature.to_s == 'pathname.so' && ($LOAD_PATH.resolve_feature_path('pathname') rescue nil)&.first == :rb
 		TOPLEVEL_BINDING.eval(SOURCE, 'retrodex/pathname.rb')
+	end
+
+	# Only for a rubygems that is not there: one that fails inside says so.
+	def self.gems?(feature, error)
+		feature.to_s.match?(%r{\Arubygems(/version)?(\.rb)?\z}) && error.path == feature.to_s
+	end
+
+	def self.gems
+		return false if defined?(::Gem::Version)
+		TOPLEVEL_BINDING.eval(VERSION, 'retrodex/rubygems/version.rb')
+		true
 	end
 
 	SOURCE = <<'PATHNAME'
@@ -2965,20 +2979,152 @@ class Pathname
 	end
 end
 PATHNAME
+
+	VERSION = <<'VERSION'
+module Gem
+end
+class Gem::Version
+	include Comparable
+	VERSION_PATTERN = '[0-9]+(?>\.[0-9a-zA-Z]+)*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'.freeze
+	ANCHORED_VERSION_PATTERN = /\A\s*(#{VERSION_PATTERN})?\s*\z/.freeze
+	def version
+		@version.dup
+	end
+	alias to_s version
+	def self.correct?(version)
+		!!(version.to_s =~ ANCHORED_VERSION_PATTERN)
+	end
+	def self.create(input)
+		if self === input
+			input
+		elsif input.nil?
+			nil
+		else
+			new input
+		end
+	end
+	@@all = {}
+	@@bump = {}
+	@@release = {}
+	def self.new(version)
+		return super unless Gem::Version == self
+		@@all[version] ||= super
+	end
+	def initialize(version)
+		unless self.class.correct?(version)
+			raise ArgumentError, "Malformed version number string #{version}"
+		end
+		version = 0 if version.is_a?(String) && version =~ /\A\s*\Z/
+		@version = version.to_s.strip.gsub("-",".pre.")
+		@segments = nil
+	end
+	def bump
+		@@bump[self] ||= begin
+			segments = self.segments
+			segments.pop while segments.any? {|s| String === s }
+			segments.pop if segments.size > 1
+			segments[-1] = segments[-1].succ
+			self.class.new segments.join(".")
+		end
+	end
+	def eql?(other)
+		self.class === other && @version == other._version
+	end
+	def hash
+		canonical_segments.hash
+	end
+	def inspect
+		"#<#{self.class} #{version.inspect}>"
+	end
+	def marshal_dump
+		[version]
+	end
+	def marshal_load(array)
+		initialize array[0]
+	end
+	def prerelease?
+		unless instance_variable_defined? :@prerelease
+			@prerelease = !!(@version =~ /[a-zA-Z]/)
+		end
+		@prerelease
+	end
+	def release
+		@@release[self] ||= if prerelease?
+			segments = self.segments
+			segments.pop while segments.any? {|s| String === s }
+			self.class.new segments.join(".")
+		else
+			self
+		end
+	end
+	def segments
+		_segments.dup
+	end
+	def <=>(other)
+		return self <=> self.class.new(other) if (String === other) && self.class.correct?(other)
+		return unless Gem::Version === other
+		return 0 if @version == other._version || canonical_segments == other.canonical_segments
+		lhsegments = canonical_segments
+		rhsegments = other.canonical_segments
+		lhsize = lhsegments.size
+		rhsize = rhsegments.size
+		limit  = (lhsize > rhsize ? lhsize : rhsize) - 1
+		i = 0
+		while i <= limit
+			lhs, rhs = lhsegments[i] || 0, rhsegments[i] || 0
+			i += 1
+			next      if lhs == rhs
+			return -1 if String  === lhs && Numeric === rhs
+			return  1 if Numeric === lhs && String  === rhs
+			return lhs <=> rhs
+		end
+		return 0
+	end
+	def canonical_segments
+		@canonical_segments ||=
+			_split_segments.map! do |segments|
+				segments.reverse_each.drop_while {|s| s == 0 }.reverse
+			end.reduce(&:concat)
+	end
+	def freeze
+		prerelease?
+		canonical_segments
+		super
+	end
+	protected
+	def _version
+		@version
+	end
+	def _segments
+		@segments ||= @version.scan(/[0-9]+|[a-z]+/i).map do |s|
+			/^\d+$/ =~ s ? s.to_i : s
+		end.freeze
+	end
+	def _split_segments
+		string_start = _segments.index {|s| s.is_a?(String) }
+		string_segments = segments
+		numeric_segments = string_segments.slice!(0, string_start || string_segments.size)
+		return numeric_segments, string_segments
+	end
+end
+VERSION
 end
 
 module Kernel
-	alias_method :__retrodex_pathname_require, :require
-	private :__retrodex_pathname_require
+	alias_method :__retrodex_library_require, :require
+	private :__retrodex_library_require
 	def require(feature)
-		loaded = __retrodex_pathname_require(feature)
-		RetrodexPathname.complete(feature)
+		loaded = __retrodex_library_require(feature)
+		RetrodexRubyLibrary.complete(feature)
 		loaded
+	rescue LoadError => e
+		raise unless RetrodexRubyLibrary.gems?(feature, e)
+		RetrodexRubyLibrary.gems
 	end
 	private :require
 end
-RetrodexPathname.complete(nil)
-# <<< retrodex-pathname
+RetrodexRubyLibrary.complete(nil)
+# <<< retrodex-ruby-library
 
 # >>> retrodex-linked (tested by modules/retrodex-engine/test/retrodex_linked_test.rb)
 # On iPhone Ruby's own extensions (socket, io/wait, stringio...) are part of the
