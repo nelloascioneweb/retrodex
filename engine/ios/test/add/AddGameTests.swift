@@ -74,7 +74,7 @@ final class AddGameTests: XCTestCase {
   /// each, with a second tap while the first one opens. Until 0.2.25 the other
   /// trials started them by a command, on another thread than the button does.
   func test0Handheld() throws {
-    let pad = UIDevice.current.userInterfaceIdiom == .pad
+    let pad = env["ADD_NAME"]?.contains("iPad") == true
     for (files, name) in [("ADD_GBA", "StartGba"), ("ADD_DS", "StartDs")] where env[files] != nil {
       try add(files, files == "ADD_GBA" ? "gba" : "ds")
       tab("Libreria").tap()
