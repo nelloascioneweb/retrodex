@@ -87,6 +87,10 @@ test('a ROM: the number of its patch, or the one written inside', () => {
   assert.equal(of({ source: 'Quetzal English Alpha 9v1.gba' }), 'ALPHA 9v1');
   assert.equal(of({ source: 'leggende-sa-beta30d.nds' }), 'BETA 30d');
   assert.deepEqual(rom({ source: 'x.nds' }), { game: undefined });
+  // Wishes of Tomorrow 1.3.1: the Italian patch has a number of its own.
+  assert.deepEqual(rom({ patchName: 'Wishes-of-Tomorrow-ITA-0.9-da-Emerald-USA.bps', rom: ['1.3.1'] }), { game: '1.3.1', patch: '0.9' });
+  assert.deepEqual(rom({ patchName: 'wishes-of-tomorrow-1.3.3.bps', rom: ['1.3.3'] }), { game: '1.3.3' });
+  assert.deepEqual(rom({ patchName: 'Hack ITA 1.5.1.bps', rom: ['1.5'] }), { game: '1.5.1' });
 });
 
 test('the older of two', () => {
