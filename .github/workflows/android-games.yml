@@ -57,7 +57,7 @@ jobs:
           cd engine/android/test/games
           [ "$GITHUB_EVENT_NAME" = push ] && WANTED=$(grep -v '^#' GAMES | tr '\n' ' ' || true)
           gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[] | "\(.name) \(.size)"' > /tmp/names.txt
-          ALL=$(cut -d' ' -f1 /tmp/names.txt | sed -nE 's/^(.+)\.(zip|rar|7z|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
+          ALL=$(cut -d' ' -f1 /tmp/names.txt | sed -nE 's/^(.+)\.(zip|rar|7z|exe|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
           echo "in the store:"; awk '{ sub(/\..*/, "", $1); size[$1] += $2 } END { for (g in size) printf "  %s %d MB\n", g, size[g] / 1e6 }' /tmp/names.txt | sort
           if [ -n "${WANTED// /}" ]; then
             for g in $WANTED; do echo "$ALL" | grep -qx "$g" || { echo "::error::no game called $g"; exit 1; }; done
