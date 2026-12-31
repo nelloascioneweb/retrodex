@@ -1,0 +1,208 @@
+diff --git a/src/audio/alstream.cpp b/src/audio/alstream.cpp
+index a37ea71..77ca2d4 100644
+--- a/src/audio/alstream.cpp
++++ b/src/audio/alstream.cpp
+@@ -20,6 +20,7 @@
+ */
+ 
+ #include "alstream.h"
++#include "audio-output.h"
+ 
+ #include "sharedstate.h"
+ #include "sharedmidistate.h"
+@@ -408,6 +409,17 @@ void ALStream::streamData()
+ 	{
+ 		shState->rtData().syncPoint.passSecondarySync();
+ 
++		/* Retrodex: no output, the song waits for it where it is. A jingle or a
++		 * long cry goes on to its end, as the game may be waiting for that. */
++		if (looped && AL::Source::getState(alSrc) != AL_PLAYING && audioOutput::gone())
++		{
++			if (threadTermReq)
++				break;
++
++			SDL_Delay(AUDIO_SLEEP);
++			continue;
++		}
++
+ 		ALint procBufs = AL::Source::getProcBufferCount(alSrc);
+ 
+ 		while (procBufs--)
+diff --git a/src/audio/audio-output.h b/src/audio/audio-output.h
+new file mode 100644
+index 0000000..c845816
+--- /dev/null
++++ b/src/audio/audio-output.h
+@@ -0,0 +1,131 @@
++#ifndef AUDIO_OUTPUT_H
++#define AUDIO_OUTPUT_H
++
++/* Retrodex: the sound follows the output of the computer. OpenAL stays on the
++ * device it was opened with: when headphones run flat, are unplugged or come
++ * back, the music was gone until the game was started again. A small thread
++ * opens the default output again when it changes, and keeps trying while there
++ * is none. */
++
++#include <SDL_atomic.h>
++#include <SDL_thread.h>
++#include <SDL_timer.h>
++#include <alc.h>
++#include <alext.h>
++
++#include "debugwriter.h"
++
++namespace audioOutput {
++
++struct State {
++  ALCdevice *device;
++  LPALCREOPENDEVICESOFT reopen;
++  SDL_atomic_t changed, gone, stop, done;
++};
++
++inline State &state() {
++  static State s{};
++  return s;
++}
++
++inline bool connected() {
++  ALCint yes = ALC_TRUE;
++  alcGetIntegerv(state().device, ALC_CONNECTED, 1, &yes);
++  return yes != ALC_FALSE;
++}
++
++/* No output at the moment: a song waits here instead of running ahead unheard.
++ * Asked only by a song that stands still, as "connected" may have to wait. */
++inline bool gone() {
++  State &s = state();
++  return s.reopen && (SDL_AtomicGet(&s.gone) || !connected());
++}
++
++inline void ALC_APIENTRY event(ALCenum, ALCenum type, ALCdevice *, ALCsizei,
++                               const ALCchar *, void *) ALC_API_NOEXCEPT17 {
++  if (type == ALC_PLAYBACK_DEVICE_SOFT)
++    SDL_AtomicSet(&state().changed, 1);
++}
++
++inline int follow(void *) {
++  State &s = state();
++  /* As for the context, in main.cpp. */
++  static const ALCint attrs[] = {ALC_HRTF_SOFT, ALC_FALSE, 0};
++  const int pace = 200;
++  int next = 0;
++  bool told = false;
++
++  while (!SDL_AtomicGet(&s.stop)) {
++    SDL_Delay(pace);
++    const bool changed = SDL_AtomicSet(&s.changed, 0);
++    const bool lost = !connected();
++    if (!changed && !lost)
++      continue;
++    if (lost && !told) {
++      Debug() << "[Retrodex] audio output gone";
++      told = true;
++    }
++    if (changed)
++      next = 0;
++    if (next > 0) {
++      next -= pace;
++      continue;
++    }
++    SDL_AtomicSet(&s.gone, lost);
++    const bool open = s.reopen(s.device, NULL, attrs);
++    SDL_AtomicSet(&s.gone, !connected());
++    if (open) {
++      /* Never its name, often a person's: this log goes into the reports. */
++      Debug() << "[Retrodex] audio output opened again";
++      told = false;
++    } else {
++      next = 2000;
++    }
++  }
++  SDL_AtomicSet(&s.done, 1);
++  return 0;
++}
++
++inline void start(ALCdevice *device) {
++  State &s = state();
++  if (!alcIsExtensionPresent(device, "ALC_SOFT_reopen_device"))
++    return;
++  s.device = device;
++  s.reopen =
++      (LPALCREOPENDEVICESOFT)alcGetProcAddress(device, "alcReopenDeviceSOFT");
++  if (!s.reopen)
++    return;
++
++  if (alcIsExtensionPresent(NULL, "ALC_SOFT_system_events")) {
++    LPALCEVENTCALLBACKSOFT callback =
++        (LPALCEVENTCALLBACKSOFT)alcGetProcAddress(NULL, "alcEventCallbackSOFT");
++    LPALCEVENTCONTROLSOFT control =
++        (LPALCEVENTCONTROLSOFT)alcGetProcAddress(NULL, "alcEventControlSOFT");
++    const ALCenum events[] = {ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT};
++    if (callback && control) {
++      callback(event, NULL);
++      control(1, events, ALC_TRUE);
++    }
++  }
++
++  SDL_Thread *thread = SDL_CreateThread(follow, "audio output", NULL);
++  if (thread)
++    SDL_DetachThread(thread);
++  else
++    s.reopen = NULL;
++}
++
++/* False when a driver never answered: closing the device would wait for it too. */
++inline bool finish() {
++  State &s = state();
++  if (!s.reopen)
++    return true;
++  SDL_AtomicSet(&s.stop, 1);
++  for (int i = 0; i < 300 && !SDL_AtomicGet(&s.done); ++i)
++    SDL_Delay(10);
++  return SDL_AtomicGet(&s.done);
++}
++
++} // namespace audioOutput
++
++#endif // AUDIO_OUTPUT_H
+diff --git a/src/main.cpp b/src/main.cpp
+index e101d9d..d6ce3f9 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -25,6 +25,7 @@
+ 
+ #include <alc.h>
+ #include <alext.h>
++#include "audio/audio-output.h"
+ 
+ #include <SDL.h>
+ #include <SDL_image.h>
+@@ -545,6 +546,7 @@ int main(int argc, char *argv[]) {
+ 
+     /* Start RGSS thread */
+     SDL_Thread *rgssThread = SDL_CreateThread(rgssThreadFun, "rgss", &rtData);
++    audioOutput::start(alcDev);
+ 
+ #ifdef __WIN32__
+     if (rgssThread)
+@@ -607,7 +609,8 @@ int main(int argc, char *argv[]) {
+      * Unloading some OpenGL drivers waits forever for their own threads (Mesa,
+      * also inside Microsoft's OpenGL Compatibility Pack), and the game would
+      * stay open, invisible. */
+-    alcCloseDevice(alcDev);
++    if (audioOutput::finish())
++      alcCloseDevice(alcDev);
+     SDL_HideWindow(win);
+     fflush(NULL);
+     std::cout.flush();
+@@ -615,6 +618,10 @@ int main(int argc, char *argv[]) {
+     TerminateProcess(GetCurrentProcess(), 0);
+ #endif
+ 
++    if (!audioOutput::finish()) {
++      fflush(NULL);
++      _exit(0);
++    }
+     alcCloseDevice(alcDev);
+     SDL_DestroyWindow(win);
+ 
