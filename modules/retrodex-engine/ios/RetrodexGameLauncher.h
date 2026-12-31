@@ -1,8 +1,6 @@
 // Starts the mkxp-z engine (SDL_main) on top of the React Native app.
 #import <Foundation/Foundation.h>
 
-@class UIWindow;
-
 NS_ASSUME_NONNULL_BEGIN
 
 @interface RetrodexGameLauncher : NSObject
@@ -14,12 +12,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// and GBA games open that way (DS games turn with the phone as always). Set
 /// before each start; read by whatever shows a game.
 @property (class) BOOL upright;
-
-/// The app's window again after a game, whose window (if any) goes. An iPad on
-/// its side turns first, behind a black screen: with the Library already there
-/// iPadOS 26 could leave it small in a corner, while telling the app that all
-/// was well. `then` runs when the Library is on the screen.
-+ (void)showApp:(nullable UIWindow *)app after:(nullable UIWindow *)game then:(void (^)(void))then;
 
 /// Sets an environment variable read by the engine (RETRODEX_*).
 + (void)setEngineEnv:(NSString *)name value:(nullable NSString *)value;

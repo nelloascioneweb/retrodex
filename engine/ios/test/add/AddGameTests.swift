@@ -74,6 +74,7 @@ final class AddGameTests: XCTestCase {
   /// each, with a second tap while the first one opens. Until 0.2.25 the other
   /// trials started them by a command, on another thread than the button does.
   func test0Handheld() throws {
+    let pad = UIDevice.current.userInterfaceIdiom == .pad
     for (files, name) in [("ADD_GBA", "StartGba"), ("ADD_DS", "StartDs")] where env[files] != nil {
       try add(files, files == "ADD_GBA" ? "gba" : "ds")
       tab("Libreria").tap()
@@ -81,7 +82,7 @@ final class AddGameTests: XCTestCase {
       var place1 = CGRect.zero
       for time in 1...(Int(env["ADD_TIMES"] ?? "") ?? 3) {
         reach(game, "\(name), time \(time)", scroll: true)
-        // An iPad that did not turn back shows the Library small, in the middle.
+        // An iPad whose app did not follow it shows the Library small.
         if time == 1 { place1 = game.frame }
         XCTAssertEqual(game.frame.width, place1.width, accuracy: 1, "The Library is of another size after the game")
         // From the corner of the app: the second tap must not look for a card that is already gone.
@@ -90,6 +91,9 @@ final class AddGameTests: XCTestCase {
         if time == 2 { place.tap() }
         let menu = app.buttons["Menu"].firstMatch
         let there = menu.waitForExistence(timeout: 30)
+        // An iPad is turned by hand to play and turned back after: iPadOS 26 keeps
+        // an upright app small for as long as the iPad itself is on its side.
+        if pad { XCUIDevice.shared.orientation = .landscapeLeft }
         sleep(3)
         try picture("\(files)-\(time)")
         let said = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
@@ -108,6 +112,7 @@ final class AddGameTests: XCTestCase {
         reach(library, "back to the Library").tap()
         for _ in 0..<30 where !tab("Libreria").exists { sleep(1) }
         XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
+        if pad { XCUIDevice.shared.orientation = .portrait }
         sleep(3)
         let left = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
         XCTAssertTrue(left.isEmpty, "A message waited behind the game: \(left)")

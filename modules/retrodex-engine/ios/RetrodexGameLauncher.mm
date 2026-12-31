@@ -14,32 +14,6 @@ extern "C" void RetrodexPictureFilter(int kind);
 static BOOL sRunning = NO;
 static BOOL sUpright = NO;
 
-/// Black, over everything, while an iPad turns: the only screen that may be either
-/// way. A window of its own kind: the app delegate allows only portrait to the
-/// others (RetrodexAppDelegateSubscriber.swift).
-@interface RetrodexTurnWindow : UIWindow
-@end
-@implementation RetrodexTurnWindow
-@end
-@interface RetrodexTurnController : UIViewController
-@property (nonatomic) BOOL turning;
-@end
-@implementation RetrodexTurnController
-- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
-{
-  [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
-  self.turning = YES;
-  [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-    self.turning = NO;
-  }];
-}
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations
-{
-  return UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskLandscape;
-}
-- (BOOL)prefersStatusBarHidden { return YES; }
-@end
-
 @implementation RetrodexGameLauncher
 
 + (BOOL)isRunning
@@ -49,67 +23,6 @@ static BOOL sUpright = NO;
 
 + (BOOL)upright { return sUpright; }
 + (void)setUpright:(BOOL)upright { sUpright = upright; }
-
-static void AskPortrait(UIWindow *window)
-{
-  if (@available(iOS 16.0, *)) {
-    [window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
-    UIWindowSceneGeometryPreferencesIOS *prefs =
-      [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
-    [window.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *error) {
-      NSLog(@"[Retrodex] back to portrait failed: %@", error);
-    }];
-  }
-}
-
-static BOOL Stands(UIWindowScene *scene)
-{
-  CGSize size = scene.coordinateSpace.bounds.size;
-  return UIInterfaceOrientationIsPortrait(scene.interfaceOrientation) && size.height >= size.width;
-}
-
-/// Every 0.1 s: `done` when the screen has stood for half a second (the turn is
-/// over), or after 4 s whatever it does.
-static void WaitUpright(UIWindow *window, int tries, int stood, void (^done)(void))
-{
-  RetrodexTurnController *screen = (RetrodexTurnController *)window.rootViewController;
-  stood = Stands(window.windowScene) && !screen.turning ? stood + 1 : 0;
-  if (stood > 5 || tries >= 40 || !window.windowScene) {
-    NSLog(@"[Retrodex] after the game: %@ after %d00 ms", stood > 5 ? @"upright" : @"still on its side", tries);
-    return done();
-  }
-  if (tries % 10 == 0 && !stood && !screen.turning) AskPortrait(window);
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
-    WaitUpright(window, tries + 1, stood, done);
-  });
-}
-
-+ (void)showApp:(UIWindow *)app after:(UIWindow *)game then:(void (^)(void))then
-{
-  void (^show)(void) = ^{
-    app.hidden = NO;
-    [app makeKeyAndVisible];
-    game.hidden = YES;
-    AskPortrait(app); // a phone turns with the Library already there
-    then();
-  };
-  if (@available(iOS 16.0, *)) {
-    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad && app.windowScene && !Stands(app.windowScene)) {
-      UIWindow *cover = [[RetrodexTurnWindow alloc] initWithWindowScene:app.windowScene];
-      cover.rootViewController = [RetrodexTurnController new];
-      cover.backgroundColor = UIColor.blackColor;
-      cover.windowLevel = UIWindowLevelNormal + 2;
-      [cover makeKeyAndVisible];
-      game.hidden = YES;
-      WaitUpright(cover, 0, 0, ^{
-        show();
-        cover.hidden = YES;
-      });
-      return;
-    }
-  }
-  show();
-}
 
 + (void)setEngineEnv:(NSString *)name value:(NSString *)value
 {
@@ -165,12 +78,18 @@ static void WaitUpright(UIWindow *window, int tries, int stood, void (^done)(voi
     int code = SDL_main(1, argv);
     NSLog(@"[Retrodex] game ended (%d)", code);
     [RetrodexGamepad stop];
-    // Back to portrait for the Library (an iPad stays as it is otherwise).
-    [self showApp:appWindow after:nil then:^{
-      sRunning = NO;
-      if (completion)
-        completion(code);
-    }];
+    sRunning = NO;
+    appWindow.hidden = NO;
+    [appWindow makeKeyAndVisible];
+    if (@available(iOS 16.0, *)) {
+      [appWindow.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+      // Back to portrait for the Library (an iPad stays as it is otherwise).
+      UIWindowSceneGeometryPreferencesIOS *prefs =
+        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+      [appWindow.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:nil];
+    }
+    if (completion)
+      completion(code);
   });
   CFRunLoopWakeUp(CFRunLoopGetMain());
   return YES;
