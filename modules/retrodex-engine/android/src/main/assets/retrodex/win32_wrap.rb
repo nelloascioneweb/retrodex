@@ -4061,8 +4061,14 @@ module RetrodexSource
 
 	# Scripts inside Data/Scripts.rxdata ($RGSS_SCRIPTS): by script name.
 	def self.patch_script(name, what, changes = nil, replace: nil)
-		$RGSS_SCRIPTS.each do |s|
-			next unless s.is_a?(Array) && s[1].to_s == name && s[3].is_a?(String)
+		named = $RGSS_SCRIPTS.select { |s| s.is_a?(Array) && s[1].to_s == name && s[3].is_a?(String) }
+		# Two scripts can have one name (Essentials 19 has two "Trainer"): the one
+		# with the text to change goes first.
+		if changes && named.length > 1
+			old = changes[0][0]
+			named = named.partition { |s| text = s[3].gsub("\r\n", "\n"); old.is_a?(Regexp) ? text.match?(old) : text.include?(old) }.flatten(1)
+		end
+		named.each do |s|
 			if replace
 				s[3] = replace
 				log("#{what}: replaced")
@@ -15829,12 +15835,34 @@ module RetrodexFlameIce
 	# The menu read its words once, before the language was chosen, and wrote the
 	# first player's name over its own entry for good.
 	WORDS = [["    return @@menuEntry[ref][0]\n", "    name = @@menuEntry[ref][0]\n    return name.start_with?(\"\\\\\") ? name.dup : _INTL(name)\n"]]
+	# Every tree and roof on the screen asked where its picture is on every frame
+	# of a walk, with two new objects each: a quarter of the time of the scripts.
+	# The place of a tile does not change: worked out once.
+	TREES = [[
+		"      rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n         @tileSrcWidth,@tileSrcHeight)\n      rect = TileWrap::getWrappedRect(rect) if @shouldWrap\n      sprite.src_rect = rect\n",
+		"      sprite.src_rect = ((@retrodex_places ||= {})[@shouldWrap] ||= {})[id] ||= begin\n        rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n           @tileSrcWidth,@tileSrcHeight)\n        @shouldWrap ? TileWrap::getWrappedRect(rect) : rect\n      end\n",
+	]]
+	# Luka's Scripting Utilities looked for a key by listing all of them, in every
+	# table of the game: the map asks it for each terrain on each frame.
+	KEYS = [["    for key in args\n      return false if !self.keys.include?(key)\n", "    for key in args\n      return false if !self.key?(key)\n"]]
+	# The question for the first Pokemon was made before looking for its
+	# translation: always in English, or always in Italian with two types.
+	STARTER = [
+		["_INTL(\"<ac>Vuoi scegliere \#{@pkmnname}, <br>il Pok\u00e8mon \#{type1}/\#{type2} ?</ac>\")", 'RetrodexFlameIce.starter(@pokemon)'],
+		*[["_INTL(\"<ac>Would you like to choose \#{@pkmnname}, <br>the \#{type1} type Pok\u00e8mon?</ac>\")", 'RetrodexFlameIce.starter(@pokemon)']] * 2,
+		*[['["YES",', '[_INTL("YES"),']] * 2,
+	]
 	TITLE = [["class Scene_Intro\n", "RetrodexFlameIce.ready\nclass Scene_Intro\n"]]
 
 	# The Italian game's words that were left in English, or that a translating
 	# program had taken for something else ("Party" as a feast, "Release" as a
 	# publication, a stat that "rose" as a flower).
 	ITALIAN = {
+		"{1}'s substitute faded!" => "Il sostituto di {1} \u00e8 svanito!",
+		"It was stored in box \"{1}.\"" => "\u00c8 stato messo in {1}.",
+		"It was stored in box \"{1}\"." => "\u00c8 stato messo in {1}.",
+		'YES' => "S\u00cc",
+		"<ac>Would you like to choose {1}, <br>the {2} type Pok\u00e9mon?</ac>" => "<ac>Vuoi scegliere {1}, <br>il Pok\u00e9mon di tipo {2}?</ac>",
 		"{1} survived the poisoning.\\nThe poison faded away!\1" => "{1} \u00e8 sopravvissuto all'avvelenamento.\\nIl veleno \u00e8 svanito!\1",
 		"You put the {1} away\\nin the <icon=bagPocket{2}>\\c[1]{3} Pocket\\c[0]." => "{1} messo via nella tasca\\n<icon=bagPocket{2}>\\c[1]{3}\\c[0].",
 		"{1} forgot how to use {2}.\\nAnd...\1" => "{1} ha dimenticato {2}.\\nE...\1",
@@ -16077,8 +16105,6 @@ module RetrodexFlameIce
 		"Money:\r\n<r>{1}" => "Denaro:\r\n<r>{1}",
 		"Money:\r\n{1}" => "Denaro:\r\n{1}",
 		'In Bag:<r>{1}  ' => 'Nella Borsa:<r>{1}  ',
-		"<c3=404040,B0B0B0>A mysterious Pok\u00e9mon Egg received from <c3=F83820,E09890>{1}<c3=404040,B0B0B0>.\n" => "<c3=404040,B0B0B0>Un misterioso Uovo di Pok\u00e9mon ricevuto a <c3=F83820,E09890>{1}<c3=404040,B0B0B0>.\n",
-		"<c3=404040,B0B0B0>A mysterious Pok\u00e9mon Egg.\n" => "<c3=404040,B0B0B0>Un misterioso Uovo di Pok\u00e9mon.\n",
 		"<c3=404040,B0B0B0>\"The Egg Watch\"\n" => "<c3=404040,B0B0B0>\"Stato dell'Uovo\"\n",
 		"<c3=F83820,E09890>{1}<c3=404040,B0B0B0> nature.\n" => "Natura <c3=F83820,E09890>{1}<c3=404040,B0B0B0>.\n",
 		"<c3=404040,B0B0B0>Egg hatched.\n" => "<c3=404040,B0B0B0>Nato da un Uovo.\n",
@@ -16189,6 +16215,11 @@ module RetrodexFlameIce
 		text.gsub(SOUND) { |s| sounds.shift || s }
 	end
 
+	def self.starter(pkmn)
+		types = pkmn.types.compact.uniq.map { |t| GameData::Type.get(t).name }
+		_INTL("<ac>Would you like to choose {1}, <br>the {2} type Pok\u00e9mon?</ac>", pkmn.name, types.join('/'))
+	end
+
 	def self.italian?
 		($PokemonSystem ? $PokemonSystem.language : 0) == 1
 	end
@@ -16271,6 +16302,7 @@ module RetrodexFlameIce
 		Input.singleton_class.prepend(Buttons)
 		patch = RetrodexSource.method(:patch_script)
 		BUGS.each { |name, changes| patch.call(name, "Flame/Ice: errors of #{name}", changes) }
+		patch.call('CustomTilemap', 'Flame/Ice: trees and roofs', TREES)
 		patch.call('Scene_Map', 'Flame/Ice: X/START menu', RetrodexInfiniteFusion::SCENE_MAP)
 		patch.call('Game_Player_Visuals', 'Flame/Ice: hold B to run', RetrodexInfiniteFusion::RUN[0, 1])
 		patch.call('UI_Options', 'Flame/Ice: no PC options', OPTIONS)
@@ -16280,9 +16312,11 @@ module RetrodexFlameIce
 			RetrodexSource.patch_plugins(data, [
 				['Flame/Ice: X/START close the menu', MENU],
 				['Flame/Ice: words of the menu', WORDS],
+				['Flame/Ice: keys of the tables', KEYS],
 				['Flame/Ice: Muddy Water', WAVE],
 				*OWN_NAMES.map { |c| ["Flame/Ice: names in the game's language", [c]] },
 				['Flame/Ice: names with the letters on screen', NAMES],
+				['Flame/Ice: question for the first one', STARTER],
 				['Flame/Ice: missing scenes and texts', TITLE],
 			])
 		end

@@ -1300,6 +1300,68 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "a.x += (1)*0.1\na.y += (2)*0.1", flame_ice("wave", :WAVE).("a.x += (1)*0.1 + BubbleSplash\na.y += (2)*0.1 - BubbleSplash")
   end
 
+  # Essentials 19 has two scripts called "Trainer": the one with the text is changed.
+  def test_two_scripts_with_one_name
+    before = $RGSS_SCRIPTS
+    $RGSS_SCRIPTS = [[0, "Trainer", "", "class Data\r\nend"], [0, "Trainer", "", "p &&\r\np.hasType(type)"], [0, "Trainer", "", "x"]]
+    changes = [["p &&\np.hasType(type)", "p.hasType?(type)"]]
+    assert RetrodexSource.patch_script("Trainer", "test", changes)
+    assert_equal ["class Data\r\nend", "p.hasType?(type)", "x"], $RGSS_SCRIPTS.map { |s| s[3] }
+    refute RetrodexSource.patch_script("Trainer", "test", changes)
+  ensure
+    $RGSS_SCRIPTS = before
+  end
+
+  # The same piece of the tileset as before, worked out once a tile.
+  def test_flameice_trees
+    body = "  def getRegularTile(sprite,id)\n      rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n         @tileSrcWidth,@tileSrcHeight)\n      rect = TileWrap::getWrappedRect(rect) if @shouldWrap\n      sprite.src_rect = rect\n  end\n"
+    make = lambda do |code|
+      host = Class.new do
+        attr_writer :shouldWrap
+        def initialize = @tileSrcWidth = @tileSrcHeight = 32
+      end
+      host.const_set(:Rect, Struct.new(:x, :y, :width, :height))
+      wrap = Module.new { class << self; attr_accessor :asked; end }
+      wrap.define_singleton_method(:getWrappedRect) { |r| self.asked = asked.to_i + 1; host::Rect.new(r.x + 256, r.y % 64, 32, 32) }
+      host.const_set(:TileWrap, wrap)
+      host.class_eval(code)
+      host
+    end
+    old, new = make.(body), make.(flame_ice("trees", :TREES).(body))
+    a, b = old.new, new.new
+    [false, true, false, true].each do |wrap|
+      a.shouldWrap = b.shouldWrap = wrap
+      [384, 391, 392, 1500, 384].each do |id|
+        x, y = Struct.new(:src_rect).new, Struct.new(:src_rect).new
+        a.getRegularTile(x, id)
+        b.getRegularTile(y, id)
+        assert_equal x.src_rect.to_a, y.src_rect.to_a, "#{id} #{wrap}"
+      end
+    end
+    assert_equal [10, 4], [old::TileWrap.asked, new::TileWrap.asked]
+  end
+
+  def test_flameice_keys
+    table = Class.new(Hash)
+    table.class_eval(flame_ice("keys", :KEYS).("  def has_key?(*args)\n    for key in args\n      return false if !self.keys.include?(key)\n    end\n    return true\n  end\n"))
+    t = table.new.merge!(:a => nil, "b" => 1)
+    def t.keys = raise("all listed")
+    assert_equal [true, true, true, false, false], [t.has_key?(:a), t.has_key?("b"), t.has_key?(:a, "b"), t.has_key?(:c), t.has_key?(:a, :c)]
+  end
+
+  # The question asks for its translation with the name and the types apart.
+  def test_flameice_starter
+    code = <<~'RUBY'
+      a = _INTL("<ac>Vuoi scegliere #{@pkmnname}, <br>il Pokèmon #{type1}/#{type2} ?</ac>")
+      b = _INTL("<ac>Would you like to choose #{@pkmnname}, <br>the #{type1} type Pokèmon?</ac>")
+      c = _INTL("<ac>Would you like to choose #{@pkmnname}, <br>the #{type1} type Pokèmon?</ac>")
+      ["YES",388]
+      ["YES",442]
+    RUBY
+    ask = "RetrodexFlameIce.starter(@pokemon)"
+    assert_equal "a = #{ask}\nb = #{ask}\nc = #{ask}\n[_INTL(\"YES\"),388]\n[_INTL(\"YES\"),442]\n", flame_ice("starter", :STARTER).(code)
+  end
+
   def test_flameice_menu_words
     code = "  def self.name(ref)\n    return @@menuEntry[ref][0]\n  end\n"
     menu = Module.new { def self._INTL(s) = "it:#{s}" }
