@@ -99,7 +99,12 @@ try {
   await tap(PLAY);
   await find(en.library.lostTitle, 30);
   shot('later');
-  await tap(en.library.lostYes);
+  await tap(en.library.lostNo);
+  await opened('the game starts with the save of before, when the player wants that one');
+  check(on('game.sav') === first && on('game.sav.cloudpart') === later, 'both saves are still there');
+  await library();
+  await tap(PLAY);
+  await tap(en.library.lostYes, 30);
   await opened('the game starts with the later save');
   check(on('game.sav') === later, 'the later save is in use');
   check(copies().includes(first), 'the save before is among the safety copies');
