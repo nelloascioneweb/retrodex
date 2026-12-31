@@ -32,7 +32,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          runs() { gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-mac.yml/runs?branch=$1&event=push&per_page=10" --jq '.workflow_runs[].id'; }
+          # A branch that does not touch the app builds it only when started by
+          # hand. On main, where the players' files come from, only pushes count.
+          runs() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-mac.yml/runs?branch=$1&per_page=20" \
+              --jq '.workflow_runs[] | select(.head_repository.id == .repository.id and (.event == "push" or (.event == "workflow_dispatch" and .head_branch != "main"))) | .id'
+          }
           for run in $(runs "$GITHUB_REF_NAME") $(runs main | head -1); do
             built=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=retrodex-mac" --jq '[.artifacts[]|select(.expired|not)]|length')
             if [ "$built" != 0 ]; then

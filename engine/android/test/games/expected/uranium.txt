@@ -73,6 +73,10 @@
 = fix: map ground drawn a row at a time
 = step: start: from the title to the first map
 = fix: dark of the caves painted only when it changes
+~ fix: XInput: the engine's own methods kept after F12
+~ fix: Control Binding: the engine's own methods kept after F12
+~ fix: Mouse Input: the engine's own methods kept after F12
+~ fix: Debug Passability: the engine's own methods kept after F12
 = step: maps: 39 of 40 seen
 ~ error: maps Map999: NoMethodError undefined method `name' @ 101:* PField_Field in block in <main> < 042:EventHandlers v17 in block in trigger < 042:EventHandlers v17 in each
 = step: maps: few or no pictures all black

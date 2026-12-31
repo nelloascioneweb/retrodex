@@ -70,6 +70,13 @@
 = fix: map ground drawn a row at a time
 = step: start: from the title to the first map
 = fix: dark of the caves painted only when it changes
+~ fix: PSystem_Controls: the engine's own methods kept after F12
+~ fix: PSystem_BlackMagicFuckery: the engine's own methods kept after F12
+~ fix: PSystem_Mouse: the engine's own methods kept after F12
+~ fix: BES-T_Turbo: the engine's own methods kept after F12
+~ fix: Outlines: the engine's own methods kept after F12
+~ fix: Better Bitmaps: the engine's own methods kept after F12
+~ fix: Eye of Truth: the engine's own methods kept after F12
 = step: maps: 40 of 40 seen
 = step: maps: few or no pictures all black
 = step: save: done

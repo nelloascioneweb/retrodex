@@ -59,6 +59,7 @@
     "deleteBody": "El juego se quita de este dispositivo. Queda una copia de las partidas guardadas: si lo vuelves a añadir, te pregunto si quieres seguir desde ahí. Al desinstalar Retrodex se pierde también la copia.",
     "deleteError": "No se pudo eliminar el juego: {{message}}",
     "patchBy": "Parche de {{author}}",
+    "patchVersion": "parche {{version}}",
     "exportSaves": "Exportar partidas",
     "importSaves": "Importar partidas",
     "searchSaves": "Buscar mis partidas",

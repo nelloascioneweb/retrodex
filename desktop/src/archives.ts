@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';
 
 import { dataPrefix } from './adaptive-patch';
+import { unlock } from './clear';
 import { isJunk, isRomPatch, romSystem } from './handheld';
 import { otherNames } from './names';
 
@@ -141,6 +142,7 @@ export class SevenZip {
       const all = t.match(/(\d+)%/g);
       if (all) onProgress(Number.parseInt(all[all.length - 1], 10) / 100);
     });
+    await unlock(dest);
     onProgress(1);
   }
 }

@@ -18,6 +18,8 @@ on:
       - "modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine/Cheats.java"
       - "modules/retrodex-engine/test/cheats/**"
       - "modules/retrodex-engine/ios/RetrodexSaveFolders.swift"
+      - "modules/retrodex-engine/ios/RetrodexVersionFacts.swift"
+      - "modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine/VersionFacts.java"
       - ".github/workflows/cloud-test.yml"
 
 permissions:
@@ -56,7 +58,7 @@ jobs:
           T=modules/retrodex-engine/test/cloud
           S=modules/retrodex-engine/android/src/main/java/io/github/nelloascioneweb/retrodex/engine
           ruby $T/make-games.rb games
-          javac -d classes $S/GameFingerprint.java $S/CloudSaves.java $S/SaveFolders.java $S/ResumePoint.java $S/SaveRoom.java $T/CloudSavesTest.java
+          javac -d classes $S/GameFingerprint.java $S/CloudSaves.java $S/SaveFolders.java $S/ResumePoint.java $S/SaveRoom.java $S/VersionFacts.java $T/CloudSavesTest.java
           mkdir work && java -cp classes CloudSavesTest games $T/expected.txt work
           javac -cp classes -d classes $S/Cheats.java modules/retrodex-engine/test/cheats/CheatsTest.java
           java -cp classes CheatsTest
@@ -74,5 +76,5 @@ jobs:
         run: |
           T=modules/retrodex-engine/test/cloud
           ruby $T/make-games.rb games
-          swiftc modules/retrodex-engine/ios/RetrodexCloudSaves.swift modules/retrodex-engine/ios/RetrodexSaveFolders.swift $T/main.swift -o cloud-saves
+          swiftc modules/retrodex-engine/ios/RetrodexCloudSaves.swift modules/retrodex-engine/ios/RetrodexSaveFolders.swift modules/retrodex-engine/ios/RetrodexVersionFacts.swift $T/main.swift -o cloud-saves
           mkdir work && ./cloud-saves games $T/expected.txt work

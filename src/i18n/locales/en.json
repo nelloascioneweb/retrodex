@@ -57,6 +57,7 @@
     "deleteBody": "The game is removed from this device. A copy of its saves stays: if you add it again, I will ask if you want to go on from there. Uninstalling Retrodex deletes the copy too.",
     "deleteError": "Could not delete the game: {{message}}",
     "patchBy": "Patch by {{author}}",
+    "patchVersion": "patch {{version}}",
     "exportSaves": "Export saves",
     "importSaves": "Import saves",
     "searchSaves": "Find my saves",
