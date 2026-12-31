@@ -160,6 +160,7 @@ try {
   console.log('--- first phone, before the account');
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await tap(en.guide.skip, 90);
+  await tap(en.guide.ok);
   await addGame();
   await find(PLAY, 90);
   shot('library');
@@ -187,6 +188,7 @@ try {
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   // Signed in first: as soon as the game is added, its save is offered.
   await tap(en.guide.skip, 90);
+  await tap(en.guide.ok);
   await signIn();
   shot('second-signed-in');
   await go(/^\W*back$/i, en.tabs.library);
