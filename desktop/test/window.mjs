@@ -28,6 +28,27 @@ const game = zip(join(data, 'Test game.zip'), [
   ['Test game/Graphics/Titles/title.png', readFileSync(join(desktop, 'build', 'icon.png'))],
 ]);
 
+/** Real keys of Windows for the engine's window: [virtual key, scan code, 1 for the keys at the right]. */
+const KEYS = { F11: [0x7a, 0x57, 0], left: [0xa4, 0x38, 0], right: [0xa5, 0x38, 1], Enter: [0x0d, 0x1c, 0], numbers: [0x0d, 0x1c, 1] };
+function pressKeys(name) {
+  const alt = /^(left|right) Alt/.exec(name)?.[1];
+  const key = name.startsWith('F11') ? 'F11' : name.includes('numbers') ? 'numbers' : 'Enter';
+  const send = (k, up) => `[K.U]::keybd_event(${KEYS[k][0]}, ${KEYS[k][1]}, ${KEYS[k][2] | (up ? 2 : 0)}, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60`;
+  const lines = [
+    `Add-Type -Name U -Namespace K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);'`,
+    `$g = Get-Process mkxp-z`,
+    // Windows' notice that there is no Game Bar for the controller stays in front until its OK.
+    `for ($i = 0; $i -lt 15 -and [K.U]::GetForegroundWindow() -ne $g.MainWindowHandle; $i++) { [K.U]::keybd_event(0x0d, 0x1c, 0, [UIntPtr]::Zero); [K.U]::keybd_event(0x0d, 0x1c, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200; $null = [K.U]::SetForegroundWindow($g.MainWindowHandle); Start-Sleep -Milliseconds 400; $g.Refresh() }`,
+    `Write-Output "in front: $([K.U]::GetForegroundWindow() -eq $g.MainWindowHandle)"`,
+    ...(alt ? [send(alt)] : []),
+    ...Array(name.endsWith('held') ? 12 : 1).fill(send(key)),
+    send(key, true),
+    ...(alt ? [send(alt, true)] : []),
+  ];
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', lines.join('\n')], { encoding: 'utf8' });
+  console.log('keys', name, (r.stdout + r.stderr).trim());
+}
+
 const controller = process.env.CONTROLLER
   ? spawn('python', [join(desktop, 'test', 'controller.py'), process.env.CONTROLLER], { stdio: 'inherit' })
   : null;
@@ -39,6 +60,7 @@ const app = await _electron.launch({
     RETRODEX_DATA: join(data, 'Retrodex'),
     // No corrections from GitHub: this is a test of the installer's own pages.
     RETRODEX_UPDATES_URL: 'http://127.0.0.1:9/',
+    ...(process.platform === 'win32' && process.env.CI && { RETRODEX_TEST_KEYS: '1' }),
     // On GitHub's machine no window is sure to have the focus, and SDL reads controllers only for the one that does.
     ...(controller && { RETRODEX_TEST_CONTROLLER: '1', SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: '1' }),
     RETRODEX_HANDHELD_SCRIPT: 'wait 400;key Return;wait 200;key Escape;key Down;key Return;wait 5;key Return;wait 60;quit',
@@ -91,6 +113,10 @@ try {
     // The game asks for a picture of its panel of the keys, and goes on after it.
     for (const f of readdirSync(saves).filter((name) => name.startsWith('look-'))) {
       await wholeScreen('2-' + f);
+      rmSync(join(saves, f), { force: true });
+    }
+    for (const f of readdirSync(saves).filter((name) => name.startsWith('key-'))) {
+      pressKeys(f.slice(4));
       rmSync(join(saves, f), { force: true });
     }
     await page.waitForTimeout(200);

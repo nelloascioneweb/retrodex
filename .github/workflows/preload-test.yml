@@ -32,9 +32,11 @@ jobs:
           ruby-version: "3.1"
       - run: ruby -c modules/retrodex-engine/android/src/main/assets/retrodex/win32_wrap.rb
       - run: ruby modules/retrodex-engine/test/retrodex_path_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_new_pictures_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_speed_log_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_shape_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_filter_test.rb
+      - run: ruby modules/retrodex-engine/test/retrodex_full_screen_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_far_sprites_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_quiet_events_test.rb
       - run: ruby modules/retrodex-engine/test/retrodex_file_char_test.rb

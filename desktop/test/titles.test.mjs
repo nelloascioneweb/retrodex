@@ -48,4 +48,6 @@ test('an RPG Maker game whose author left "Untitled" takes the name of its folde
   assert.equal(rpgName('Untitled', 'OneShot The Pancake Episode v1-26-12-10-00'), 'OneShot The Pancake Episode');
   assert.equal(rpgName('Untitled', 'Game'), 'Untitled');
   assert.equal(rpgName('Pokemon Opalo', 'Opalo v2-1-1-0'), 'Pokemon Opalo');
+  // Pokemon Infinite Fusion's Game.ini.
+  assert.equal(rpgName('infinitefusion', 'Pokemon Infinite Fusion 6.9.5'), 'Infinite Fusion');
 });
