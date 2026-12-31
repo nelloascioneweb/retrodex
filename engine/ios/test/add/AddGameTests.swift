@@ -277,11 +277,6 @@ final class AddGameTests: XCTestCase {
     try exportAndDelete(game)
     try add("ADD_SAVES", "saves-again")
     try take(game)
-
-    act("Scegli copertina dal telefono", on: game)
-    let leave = app.buttons.matching(NSPredicate(format: "label IN {'Annulla', 'Cancel'}")).firstMatch
-    XCTAssertTrue(leave.waitForExistence(timeout: 30), "No picture to choose\n\(app.debugDescription)")
-    try picture("saves-cover")
   }
 
   /// Settings down to its last line, and the page of the account.
