@@ -197,7 +197,14 @@ final class AddGameTests: XCTestCase {
     let done = app.buttons.matching(NSPredicate(format: "label IN {'Apri', 'Open'}")).firstMatch
     if file.waitForNonExistence(timeout: 3) { return }
     XCTAssertTrue(done.waitForExistence(timeout: 10), "\(name) is marked, with no way to go on")
-    done.tap()
+    // On an iPhone with iOS 18 a tap on "Open" was lost once, the button there and lit (31/12):
+    // as a player would, tap again, and say it.
+    for time in 1...3 {
+      print("add test: open \(name), tap \(time), \(done.frame) hittable \(done.isHittable)")
+      done.tap()
+      if done.waitForNonExistence(timeout: 8) { return }
+    }
+    XCTFail("\(name): 'Open' does nothing\n\(app.debugDescription)")
   }
 
   /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
