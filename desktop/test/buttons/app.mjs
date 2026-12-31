@@ -142,7 +142,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
   writeFileSync(join(home, '.config/user-dirs.dirs'), ['DESKTOP', 'DOCUMENTS', 'DOWNLOAD'].map((d) => `XDG_${d}_DIR="$HOME/${d === 'DOWNLOAD' ? 'Downloads' : d[0] + d.slice(1).toLowerCase()}"\n`).join(''));
   const app = await _electron.launch({
     // No other computer can be reached; what the pages ask of them is answered below.
-    args: ['--no-sandbox', '--lang=en-US', '--password-store=basic', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', desktop],
+    args: ['--no-sandbox', '--lang=en-US', '--password-store=basic', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', desktop],
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), LANGUAGE: 'en', LC_ALL: 'en_US.UTF-8', RETRODEX_DATA: data, RETRODEX_UPDATES_URL: updates },
   });
   const page = await app.firstWindow();
@@ -159,12 +159,13 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
     const url = route.request().url();
     const json = (x) => route.fulfill({ json: x, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
     sent.push([url, route.request().postData()]);
-    if (url.includes('api.github.com')) return json(answers.releases);
+    const { hostname } = new URL(url);
+    if (hostname === 'api.github.com') return json(answers.releases);
     if (url.includes('rpc/retrodex_resolved_seen')) return json(null);
     if (url.includes('rpc/retrodex_resolved')) return json(answers.notices);
     if (url.includes('retrodex-steamgriddb')) return json({ success: true, data: url.includes('autocomplete') ? answers.art.map((n, i) => ({ id: i + 1, name: n })) : [] });
     if (/rpc\/retrodex_(online|heartbeat)/.test(url)) return json({ online: 3, playing: 1 });
-    if (url.includes('supabase.co')) return json(null);
+    if (hostname.endsWith('.supabase.co')) return json(null);
     return route.abort();
   });
   await app.evaluate(({ dialog, shell, safeStorage }, as) => {
@@ -177,7 +178,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
     shell.openExternal = async (url) => {
       g.opened.push(url);
       // The browser of this player, already signed in at the test's provider.
-      if (!url.includes(':8799/') || g.noBrowser) return;
+      if (!url.startsWith('http://127.0.0.1:8799/') || g.noBrowser) return;
       const answer = await fetch(`${url}&as=${as}`).then((r) => r.text());
       const back = /http:\/\/127\.0\.0\.1:\d+\/auth\?[^"'<>\s]+/.exec(answer)?.[0].replaceAll('&amp;', '&');
       if (back) await fetch(back);
