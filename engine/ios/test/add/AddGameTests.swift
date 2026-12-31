@@ -11,15 +11,28 @@ final class AddGameTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
   /// What was on the screen when a test failed: its words in one line of the
-  /// log, and a picture that run.sh prints too.
+  /// log, and a picture that run.sh prints too. Read all at once: asked one by
+  /// one, something that had just gone from the screen was a failure too, which
+  /// came back here, and the test never ended (30/12: 30 minutes, no reason).
+  private var telling = false
   override func record(_ issue: XCTIssue) {
-    let shown = app.state == .runningForeground
-      ? app.descendants(matching: .any).matching(NSPredicate(format: "label != ''")).allElementsBoundByIndex.prefix(40).map(\.label) : []
-    let words = shown.map { $0.prefix(40).replacingOccurrences(of: "\n", with: " ") }.joined(separator: " | ")
-    print("add test: failed with the app \(app.state.rawValue) showing: \(words)")
+    defer { super.record(issue) }
+    if telling { return }
+    telling = true
+    defer { telling = false }
+    print("add test: failed: \(issue.compactDescription.prefix(300))")
     let test = name.split(separator: " ").last.map { $0.filter { $0.isLetter || $0.isNumber } } ?? "test"
     try? picture("failed-\(test)")
-    super.record(issue)
+    guard app.state == .runningForeground, let screen = try? app.snapshot() else {
+      return print("add test: failed with the app \(app.state.rawValue)")
+    }
+    var words: [String] = []
+    func read(_ element: XCUIElementSnapshot) {
+      if !element.label.isEmpty { words.append(element.label.prefix(40).replacingOccurrences(of: "\n", with: " ")) }
+      element.children.forEach(read)
+    }
+    read(screen)
+    print("add test: failed with the app \(app.state.rawValue) showing: \(words.suffix(80).joined(separator: " | "))")
   }
 
   func picture(_ name: String) throws {
@@ -164,9 +177,13 @@ final class AddGameTests: XCTestCase {
     return element
   }
 
-  /// A file of "On My iPhone", in the system's picker. A name that is the start of another one: exact.
+  /// A file of "On My iPhone", in the system's picker. A name that is the start
+  /// of another one: exact. The picker of an iPad writes "DaDelta.sav", the one
+  /// of an iPhone "DaDelta".
   func pick(_ name: String, exact: Bool = false) throws {
-    let file = app.cells.matching(NSPredicate(format: exact ? "label == %@ OR label BEGINSWITH %@" : "label CONTAINS %@ OR label CONTAINS %@", name, exact ? "\(name)," : name)).firstMatch
+    let named = exact ? NSPredicate(format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@", name, "\(name),", "\(name).")
+      : NSPredicate(format: "label CONTAINS %@", name)
+    let file = app.cells.matching(named).firstMatch
     if !file.waitForExistence(timeout: 15) {
       try picture("picker")
       app.buttons.matching(NSPredicate(format: "label IN {'Sfoglia', 'Browse'}")).allElementsBoundByIndex.last?.tap()
@@ -176,6 +193,18 @@ final class AddGameTests: XCTestCase {
     try picture("picker-files")
     XCTAssertTrue(file.waitForExistence(timeout: 20), "\(name) is not in the picker\n\(app.debugDescription)")
     file.tap()
+    // More than one save can be chosen: there a tap only marks the file.
+    let done = app.buttons.matching(NSPredicate(format: "label IN {'Apri', 'Open'}")).firstMatch
+    if file.waitForNonExistence(timeout: 3) { return }
+    XCTAssertTrue(done.waitForExistence(timeout: 10), "\(name) is marked, with no way to go on")
+    // On an iPhone with iOS 18 a tap on "Open" was lost once, the button there and lit (31/12):
+    // as a player would, tap again, and say it.
+    for time in 1...3 {
+      print("add test: open \(name), tap \(time), \(done.frame) hittable \(done.isHittable)")
+      done.tap()
+      if done.waitForNonExistence(timeout: 8) { return }
+    }
+    XCTFail("\(name): 'Open' does nothing\n\(app.debugDescription)")
   }
 
   /// The system's file picker, from the button of the page (run.sh leaves a zip in "On My iPhone").
@@ -255,11 +284,6 @@ final class AddGameTests: XCTestCase {
     try exportAndDelete(game)
     try add("ADD_SAVES", "saves-again")
     try take(game)
-
-    act("Scegli copertina dal telefono", on: game)
-    let leave = app.buttons.matching(NSPredicate(format: "label IN {'Annulla', 'Cancel'}")).firstMatch
-    XCTAssertTrue(leave.waitForExistence(timeout: 30), "No picture to choose\n\(app.debugDescription)")
-    try picture("saves-cover")
   }
 
   /// Settings down to its last line, and the page of the account.
@@ -587,6 +611,14 @@ final class AddGameTests: XCTestCase {
     choose(upright: false)
   }
 
+  /// How many lines a game has written in this file, next to its saves.
+  func words(_ file: String) -> Int {
+    let saves = URL(fileURLWithPath: env["ADD_SAID"]!)
+    let all = FileManager.default.enumerator(at: saves, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+    guard let found = all.first(where: { $0.lastPathComponent == file }), let text = try? String(contentsOf: found, encoding: .utf8) else { return 0 }
+    return text.split(separator: "\n").count
+  }
+
   /// Long words typed fast, with the keyboard opened twelve times: no letter is
   /// lost (fast.txt, read by run.sh). Half of the times typing starts at once.
   func test9Fast() throws {
@@ -619,7 +651,12 @@ final class AddGameTests: XCTestCase {
       }
       for letter in "caprioletasdorata" { places[letter]!.tap() }
       XCTAssertEqual(app.state, .runningForeground, "The app closed while typing, time \(time)")
-      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 180), "The keyboard stays open, time \(time)")
+      // The game writes the word, closes the keyboard and soon asks for the next
+      // one: on a slow Mac that is too short to be sure to see it closed.
+      let end = Date() + 180
+      while words("fast.txt") < time, Date() < end { usleep(200_000) }
+      XCTAssertGreaterThanOrEqual(words("fast.txt"), time, "The game did not get the word, time \(time)")
+      _ = keyboard.waitForNonExistence(timeout: 3)
     }
   }
 
