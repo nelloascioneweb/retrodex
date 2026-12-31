@@ -96,6 +96,7 @@ try {
     if (process.env.CI) console.log(`picture ${name}: ${jpg}`);
   };
   await press(/^(Salta|Skip)$/);
+  await press(/^(Ho capito|Got it)$/);
   // Dropping a file on the window cannot be imitated; what follows can.
   await press(/^(Aggiungi|Add)$/);
   await press(/^(Scegli file|Choose file)$/);

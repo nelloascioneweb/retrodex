@@ -1,0 +1,43 @@
+# The tutorial of the first start, touched step by step in a browser: small and
+# large phones, a computer, the four languages.
+name: Tutorial test
+
+on:
+  workflow_dispatch:
+  push:
+    # Those only publish a correction (desktop-update.yml).
+    branches-ignore: ["ota/**"]
+    paths:
+      - "src/components/guide/**"
+      - "src/components/welcome-guide.tsx"
+      - "src/i18n/**"
+      - "src/app/index.tsx"
+      - "src/app/settings.tsx"
+      - "desktop/test/guide.mjs"
+      - ".github/workflows/guide-test.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guide-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tutorial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx expo export -p web --output-dir "$RUNNER_TEMP/web"
+      - run: npm install --no-save --ignore-scripts playwright@1 && npx playwright install --with-deps chromium
+      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" it 360x660 phone
+      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" fr 320x568 phone
+      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" es 820x1180 phone
+      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" en 1100x720 windows
+      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" it 900x600 mac

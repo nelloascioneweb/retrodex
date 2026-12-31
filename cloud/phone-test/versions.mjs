@@ -41,7 +41,10 @@ try {
   open();
   await wait(6000);
   for (let i = 0; i < 10 && !screen().some(([t]) => has(t, en.guide.skip) || has(t, en.tabs.add)); i++) await wait(3000);
-  if (screen().some(([t]) => has(t, en.guide.skip))) await tap(en.guide.skip);
+  if (screen().some(([t]) => has(t, en.guide.skip))) {
+    await tap(en.guide.skip);
+    await tap(en.guide.ok);
+  }
   for (const v of ['v2.0.3', 'v2.1.0', 'v4.1.1']) await find(new RegExp(`(^|, )${v.replaceAll('.', '\\.')}$`), 60);
   shot('library');
   console.log('ok: games that were already there');

@@ -86,7 +86,9 @@ try {
     if (await restart.first().isVisible().catch(() => false)) break;
     await closeNewVersion();
     try {
-      await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
+      const gotIt = page.getByText(/^(Ho capito|Got it)$/).first();
+      if (!(await gotIt.isVisible())) await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
+      await gotIt.click({ timeout: 3000 });
       break;
     } catch (e) {
       if (tries >= 20) {
