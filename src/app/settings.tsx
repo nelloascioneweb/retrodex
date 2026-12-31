@@ -256,6 +256,7 @@ export default function SettingsScreen() {
             <View style={styles.switchRow}>
               <Text style={styles.rowLabel}>{t('settings.reportsSend')}</Text>
               <Switch
+                accessibilityLabel={t('settings.reportsSend')}
                 value={reports}
                 onValueChange={toggleReports}
                 trackColor={{ true: Colors.accent, false: Colors.border }}
@@ -268,6 +269,7 @@ export default function SettingsScreen() {
                 <View style={[styles.switchRow, styles.rowDivider, styles.onlineSwitch]}>
                   <Text style={[styles.rowLabel, styles.onlineSwitchLabel]}>{t('settings.speedSend')}</Text>
                   <Switch
+                    accessibilityLabel={t('settings.speedSend')}
                     value={speed}
                     onValueChange={toggleSpeed}
                     trackColor={{ true: Colors.accent, false: Colors.border }}
