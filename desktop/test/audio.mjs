@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { scripts } from './helpers.mjs';
+import { scripts } from './zip.mjs';
 
 assert.ok(process.env.CI && process.platform === 'win32', 'only on GitHub: it switches the sound card off');
 const [engine, peak, card, times = '12'] = process.argv.slice(2);
