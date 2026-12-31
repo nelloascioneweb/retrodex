@@ -711,6 +711,24 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # Report 271: the only one of the player is down, and has no partner.
+  def test_xenoverse_foe_with_no_one_in_front
+    line = "    opponent=opponent.pbPartner if opponent && opponent.isFainted?\r\n"
+    score = "        basedamage=(basedamage*100.0/opponent.hp)\r\n"
+    out, score = RetrodexSource.apply(line + score, RetrodexXeno::NO_PARTNER, "test").lines
+    battler = Struct.new(:pokemon, :hp, :pbPartner) { def isFainted?; hp <= 0; end }
+    pick = ->(opponent) { eval(out); opponent }
+    down = battler.new(:down, 0, battler.new(nil, 0))
+    assert_same down, pick.(down)
+    other = battler.new(:other, 5)
+    assert_same other, pick.(battler.new(:down, 0, other))
+    assert_same other, pick.(other)
+    assert_nil pick.(nil)
+    share = ->(opponent, basedamage) { eval(score); basedamage }
+    assert_equal 0, share.(down, 0)
+    assert_equal 200, share.(other, 10)
+  end
+
   def test_xenoverse_text_entry
     src = "    if Input.triggerex?(0x1B)\n      ret=currenttext\n    end\n    if Input.triggerex?(13)\n      ret=window.text\n    end\n" \
       "      if Input.triggerex?(0x1B) && @minlength==0\n      if Input.triggerex?(13) && @sprites[\"entry\"].text.length>=@minlength\n" \

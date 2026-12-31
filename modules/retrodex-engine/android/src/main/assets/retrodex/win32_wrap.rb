@@ -4994,6 +4994,13 @@ module RetrodexXeno
 	]
 	POKEWES = [['_INTL("Press Z to open the Retrodex")', 'RetrodexXeno.phone_keys(_INTL("Press Z to open the Retrodex"))']]
 
+	# In a single battle, when the player's Pokemon is already down as the foe
+	# chooses (it came in and fell at once), the foe looks at the partner, and
+	# there is none: a page of error at every turn, and the foe did nothing.
+	NO_PARTNER = [['opponent=opponent.pbPartner if opponent && opponent.isFainted?',
+		'opponent=opponent.pbPartner if opponent && opponent.isFainted? && opponent.pbPartner && opponent.pbPartner.pokemon'],
+		['basedamage=(basedamage*100.0/opponent.hp)', 'basedamage=(basedamage*100.0/[opponent.hp,1].max)']]
+
 	# Its own fix for mkxp (249_Comp) asks the engine for a method that this
 	# mkxp-z does not have: battle intros start from the engine's capture.
 	COMP_SNAP = [["    def self.snap_to_bitmap\n      return Graphics.mkxp_snap_to_bitmap\n    end\n", ""]]
@@ -5379,6 +5386,7 @@ module RetrodexXeno
 		Y_SCREENS.each do |file, (code, what)|
 			RetrodexSource.patch_file(file, "Xenoverse: #{what}", [[code, code.sub('Input.trigger?(Input::Y)', 'RetrodexXeno.y_button?')]])
 		end
+		RetrodexSource.patch_file('072_PokeBattle_AI.rb', 'Xenoverse: a foe that chooses with no one in front', NO_PARTNER)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: engine screen captures', COMP_SNAP)
 		RetrodexSource.patch_file('249_Comp.rb', 'Xenoverse: ground of the large maps drawn a row at a time', RetrodexMapLayer::WRAPPED)
 		RetrodexSource.patch_file('045_Messages.rb', 'Xenoverse: phone keys in messages', MESSAGES)
