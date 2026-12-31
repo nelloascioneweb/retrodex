@@ -19,6 +19,7 @@ const GAMES = {
   reminiscencia: { bmap: 2, more: 'pl: 1,', own: ['reminiscencia.rb'] },
   infinitefusion: { bmap: 42, own: ['infinitefusion.rb'] },
   copper: { own: ['copper.rb'] },
+  orre: { bmap: 77, own: ['orre.rb'] },
   sevii: { own: ['sevii.rb'] },
   rejuvenation: { own: ['rejuvenation.rb'] },
   flame: { bmap: 376 },

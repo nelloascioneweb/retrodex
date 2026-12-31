@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -3588,6 +3588,87 @@ class RetrodexGamesTest < Minitest::Test
     assert RetrodexVoid::PICTURES.values.all? { |d| d.respond_to?(:call) }
     RetrodexVoid::GLYPHS.each { |n, g| assert_equal 1, g.map(&:length).uniq.length, n }
     refute RetrodexVoid.game?
+  end
+
+  # A tileset that remembers which tiles something was drawn on.
+  class OrreSheet
+    attr_reader :width, :height, :tiles
+    def initialize(width, height, alpha = 0) @width, @height, @alpha, @tiles = width, height, alpha, {} end
+    def get_pixel(*) Color.new(0, 0, 0, @alpha) end
+    def dispose; end
+    def fill_rect(x, y, w, h, color)
+      raise "no color" unless color.is_a?(Color)
+      raise "outside: #{[x, y, w, h]}" if x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > @width || y + h > @height
+      (y / 32..(y + h - 1) / 32).each { |r| (x / 32..(x + w - 1) / 32).each { |c| @tiles[r * 8 + c] = true } }
+    end
+    def blt(x, y, _from, rect) fill_rect(x, y, rect.width, rect.height, Color.new(0, 0, 0)) end
+  end
+
+  # The Tin Tower: every tile its three maps ask for is drawn, and only once.
+  def test_orre_tower
+    rect = Struct.new(:x, :y, :width, :height)
+    Object.const_set(:Rect, rect) unless (had = Object.const_defined?(:Rect))
+    draw = ->(sheet) { Bitmap.stub(:new, ->(*a) { OrreSheet.new(*a) }) { RetrodexOrre::Tower.draw(sheet) }; sheet.tiles.keys }
+    tiles = draw.(OrreSheet.new(256, 16064))
+    rooms = [*10..15, *18..21, 23, *26..31, 43, *104..108, *112..116, *120..124, *128..132, *109..111, *117..119, 134, 174, 182, 190,
+             210, 212, 214, 218, 220, 221, 222, 242, 249, 251, *257..259, *265..267, *244..246, *252..254, *260..262, *268..270,
+             *288..290, 297, *304..306, *312..314, *328..331, 336, 337, *332..335, *340..343, *348..351]
+    roof = [712, 716, 718, 719, *720..724, 726, 727, 728, 732, 736, 740, 744, 748, 752, 756, *760..764, *769..771, *777..779, *793..795, *801..803,
+            *880..1135, *1160..1415, *1440..1695]
+    pillar = [384, 387, 464, 467, 544, 547, 624].flat_map { |t| (0..9).flat_map { |r| (0..2).map { |c| t + r * 8 + c } } }
+    assert_empty rooms + roof + pillar - tiles
+    assert_empty tiles.select { |t| t > 1975 }, "over the pictures the game has"
+    assert_empty draw.(OrreSheet.new(256, 16064, 255)), "a tileset that has the tower was drawn over"
+  ensure
+    Object.send(:remove_const, :Rect) if had == false
+  end
+
+  # Pokemon Orre: Copper's keys and pages, and the defects of its plugins.
+  def test_orre_changes
+    RetrodexControls.stub(:game_title, "Pokemon Orre") { assert RetrodexOrre.game? }
+    RetrodexControls.stub(:game_title, "Pokemon Copper") { refute RetrodexOrre.game? }
+    assert_equal %w[en es fr it], RetrodexOrre::ROWS.keys.sort
+    RetrodexOrre::ROWS.each do |lang, rows|
+      assert_equal RetrodexCopper::ROWS[lang].map(&:first), rows.map(&:first)
+      assert_equal RetrodexOrre::READY[lang], rows.assoc("Y")[1]
+    end
+    fix = ->(name, code) { RetrodexSource.apply(code, RetrodexOrre::PLUGINS.assoc(name)[1], "test") }
+    keys = fix.("Orre: phone buttons in Pika Fly", '[["ENTER - Play Again", 1], ["ESC - Quit", 2]]')
+    RetrodexControls.stub(:keyboard?, false) { assert_equal [["A - Play Again", 1], ["B - Quit", 2]], eval(keys) }
+    RetrodexControls.stub(:keyboard?, true) { assert_equal [["ENTER - Play Again", 1], ["ESC - Quit", 2]], eval(keys) }
+    # A Pokemon never looked at, on the page where the save is chosen (no switches).
+    calc = "if @shiny.nil?\nd = 100\nif $game_switches[237]\nchance = 2048\nelse\nchance = 16\nend\n@shiny = d < chance\nend\n@shiny"
+    calc = RetrodexSource.apply(calc, RetrodexOrre::PATCHES.assoc("override shiny odds")[2], "test")
+    pkmn = Class.new { class_eval "def shiny?\n#{calc}\nend" }.new
+    saved = $game_switches
+    begin
+      $game_switches = nil
+      refute pkmn.shiny?
+      $game_switches = { 237 => true }
+      assert pkmn.shiny?, "the colour was kept before the save was loaded"
+    ensure
+      $game_switches = saved
+    end
+    # Me First against a move that does damage: no error, and the move goes on.
+    move = Struct.new(:function_code)
+    code = fix.("Orre: Me First", "@moveBlacklist.include?(oppMove.function)")
+    obj = Object.new
+    obj.instance_variable_set(:@moveBlacklist, ["CounterPhysicalDamage"])
+    run = ->(opp) { obj.instance_exec(opp) { |oppMove| eval(code, binding) } }
+    refute run.(move.new("None"))
+    assert run.(move.new("CounterPhysicalDamage"))
+    assert_equal "return Effectiveness::NORMAL_EFFECTIVE if !other_type",
+                 fix.("Orre: no other type", "return Effectiveness::NORMAL_EFFECTIVE_ONE if !other_type")
+    assert_includes fix.("Orre: Pokedex in the save window", '    @sprites["slotinfo"].y = 160'), "? 176 : 160"
+  end
+
+  # The texts of Orre that name keys, and no change where the words differ.
+  def test_orre_key_texts
+    rows = SRC[/^\t\t'RetrodexOrre' => \[\n.*?^\t\t\],\n/m]
+    table = eval("{#{rows}}")['RetrodexOrre']
+    fix = ->(t) { table.reduce(t) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "Press A to continue.", fix.("Press Enter to continue.")
+    ["Come back when you want to battle again!", "Stay / Back", "Shopping Center"].each { |t| assert_equal t, fix.(t) }
   end
 
   # Pokemon Copper: the options, the texts and the phone's buttons.
