@@ -11,15 +11,28 @@ final class AddGameTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
   /// What was on the screen when a test failed: its words in one line of the
-  /// log, and a picture that run.sh prints too.
+  /// log, and a picture that run.sh prints too. Read all at once: asked one by
+  /// one, something that had just gone from the screen was a failure too, which
+  /// came back here, and the test never ended (30/12: 30 minutes, no reason).
+  private var telling = false
   override func record(_ issue: XCTIssue) {
-    let shown = app.state == .runningForeground
-      ? app.descendants(matching: .any).matching(NSPredicate(format: "label != ''")).allElementsBoundByIndex.prefix(40).map(\.label) : []
-    let words = shown.map { $0.prefix(40).replacingOccurrences(of: "\n", with: " ") }.joined(separator: " | ")
-    print("add test: failed with the app \(app.state.rawValue) showing: \(words)")
+    defer { super.record(issue) }
+    if telling { return }
+    telling = true
+    defer { telling = false }
+    print("add test: failed: \(issue.compactDescription.prefix(300))")
     let test = name.split(separator: " ").last.map { $0.filter { $0.isLetter || $0.isNumber } } ?? "test"
     try? picture("failed-\(test)")
-    super.record(issue)
+    guard app.state == .runningForeground, let screen = try? app.snapshot() else {
+      return print("add test: failed with the app \(app.state.rawValue)")
+    }
+    var words: [String] = []
+    func read(_ element: XCUIElementSnapshot) {
+      if !element.label.isEmpty { words.append(element.label.prefix(40).replacingOccurrences(of: "\n", with: " ")) }
+      element.children.forEach(read)
+    }
+    read(screen)
+    print("add test: failed with the app \(app.state.rawValue) showing: \(words.suffix(80).joined(separator: " | "))")
   }
 
   func picture(_ name: String) throws {
