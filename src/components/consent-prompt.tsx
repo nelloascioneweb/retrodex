@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { Linking, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { PRIVACY_URL } from '@/cloud/config';
 import { Button } from '@/components/button';
 import { PromptFrame, promptStyles as styles } from '@/components/prompt-frame';
 import { Colors } from '@/constants/theme';
 import { answerConsent } from '@/lib/consent';
+import { openLink } from '@/lib/links';
 
 /** iPhone and iPad, once, after the guide: may the anonymous data be sent? */
 export function ConsentPrompt() {
@@ -32,7 +33,7 @@ export function ConsentPrompt() {
       <Text style={styles.hint}>{t('consent.hint')}</Text>
       <Text
         accessibilityRole="link"
-        onPress={() => void Linking.openURL(PRIVACY_URL)}
+        onPress={() => void openLink(PRIVACY_URL)}
         style={[styles.hint, { color: Colors.accent }]}>
         {t('cloud.privacy')}
       </Text>
