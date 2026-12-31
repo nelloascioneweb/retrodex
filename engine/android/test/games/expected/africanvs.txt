@@ -65,6 +65,8 @@
 = fix: StringInput#getc returns bytes (Ruby 1.8), getc from RetrodexStringInput18
 = step: start: the page of the controls opens and closes
 = fix: map ground drawn a row at a time
+~ fix: MKXP_Compatibility: the engine's own methods kept after F12
+~ fix: Turbo: the engine's own methods kept after F12
 = step: start: from the title to the first map
 = step: maps: 40 of 40 seen
 = step: maps: few or no pictures all black
