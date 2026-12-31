@@ -200,6 +200,7 @@ try {
   const before = calls.length;
   start();
   await tap(en.guide.skip, 90);
+  await tap(en.guide.ok);
   await tap(en.resolved.backToPlaying, 60);
   await tap(en.notify.no, 30);
   await find(en.notify.reportsOff);

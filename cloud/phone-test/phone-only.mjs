@@ -16,7 +16,10 @@ async function start() {
   await wait(2500);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
   await wait(8000);
-  if (screen().some(([t]) => t === en.guide.skip)) await tap(en.guide.skip);
+  if (screen().some(([t]) => t === en.guide.skip)) {
+    await tap(en.guide.skip);
+    await tap(en.guide.ok);
+  }
 }
 /** The switch with this name: is it on? */
 function isOn(name) {
