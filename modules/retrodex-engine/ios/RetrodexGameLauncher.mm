@@ -14,10 +14,25 @@ extern "C" void RetrodexPictureFilter(int kind);
 static BOOL sRunning = NO;
 static BOOL sUpright = NO;
 
-/// Black, over everything, while an iPad turns: the only screen that may be either way.
+/// Black, over everything, while an iPad turns: the only screen that may be either
+/// way. A window of its own kind: the app delegate allows only portrait to the
+/// others (RetrodexAppDelegateSubscriber.swift).
+@interface RetrodexTurnWindow : UIWindow
+@end
+@implementation RetrodexTurnWindow
+@end
 @interface RetrodexTurnController : UIViewController
+@property (nonatomic) BOOL turning;
 @end
 @implementation RetrodexTurnController
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
+{
+  [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+  self.turning = YES;
+  [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+    self.turning = NO;
+  }];
+}
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
   return UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskLandscape;
@@ -57,12 +72,13 @@ static BOOL Stands(UIWindowScene *scene)
 /// over), or after 4 s whatever it does.
 static void WaitUpright(UIWindow *window, int tries, int stood, void (^done)(void))
 {
-  stood = Stands(window.windowScene) ? stood + 1 : 0;
+  RetrodexTurnController *screen = (RetrodexTurnController *)window.rootViewController;
+  stood = Stands(window.windowScene) && !screen.turning ? stood + 1 : 0;
   if (stood > 5 || tries >= 40 || !window.windowScene) {
     NSLog(@"[Retrodex] after the game: %@ after %d00 ms", stood > 5 ? @"upright" : @"still on its side", tries);
     return done();
   }
-  if (tries % 10 == 0 && !stood) AskPortrait(window);
+  if (tries % 10 == 0 && !stood && !screen.turning) AskPortrait(window);
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
     WaitUpright(window, tries + 1, stood, done);
   });
@@ -79,7 +95,7 @@ static void WaitUpright(UIWindow *window, int tries, int stood, void (^done)(voi
   };
   if (@available(iOS 16.0, *)) {
     if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad && app.windowScene && !Stands(app.windowScene)) {
-      UIWindow *cover = [[UIWindow alloc] initWithWindowScene:app.windowScene];
+      UIWindow *cover = [[RetrodexTurnWindow alloc] initWithWindowScene:app.windowScene];
       cover.rootViewController = [RetrodexTurnController new];
       cover.backgroundColor = UIColor.blackColor;
       cover.windowLevel = UIWindowLevelNormal + 2;
