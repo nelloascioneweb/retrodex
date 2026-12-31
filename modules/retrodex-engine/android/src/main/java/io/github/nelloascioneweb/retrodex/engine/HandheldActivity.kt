@@ -685,6 +685,9 @@ class HandheldActivity : Activity() {
       overlay.animate().alpha(0f).setDuration(PAD_FADE_MS).withEndAction { if (padHidden) overlay.visibility = View.INVISIBLE }
     } else {
       overlay.visibility = View.VISIBLE
+      // Android works out what lies over the game's surface only at a layout: after one
+      // made while the buttons were away (the phone turned) they would work but not be seen.
+      overlay.requestLayout()
       overlay.animate().alpha(1f).setDuration(PAD_FADE_MS)
     }
     // Sideways a GBA picture is as big as the buttons let it be. The DS screens

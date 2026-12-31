@@ -71,9 +71,21 @@ function shown() {
   }
   throw new Error('no buttons in the list of views');
 }
+/**
+ * And to the eye: Android can have them in its list and not draw them. The
+ * place of L is of one colour without the button, and of many with it.
+ */
+let place;
+function drawn() {
+  const p = pixels();
+  const colours = new Set();
+  for (let x = place.x - place.w / 2; x < place.x + place.w / 2; x += 2) colours.add(p.at(Math.round(x), Math.round(place.y)).join());
+  return colours.size > 4;
+}
 const are = async (there, what) => {
-  for (let i = 0; i < 6 && shown() !== there; i++) await wait(700);
-  check(shown() === there, what);
+  const now = () => shown() === there && (!place || drawn() === there);
+  for (let i = 0; i < 6 && !now(); i++) await wait(700);
+  check(now(), `${what}${place ? '' : ' (from the list only)'}`);
 };
 function pixels() {
   const raw = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 1 << 26 });
@@ -132,6 +144,8 @@ try {
   const small = wordsWide();
   shot('gba-touch');
   const at = buttons(GBA);
+  place = at.L;
+  await are(true, 'and are drawn');
   pad = plug();
   await wait(4000);
   await are(true, 'a controller only connected changes nothing');
@@ -169,10 +183,13 @@ try {
   await wait(2500);
 
   console.log('--- ds');
+  place = undefined;
   pad = plug();
   await start('ControllerDs', 'game.nds', 'nds');
   await are(true, 'the buttons are there at the start');
   const keys = buttons(DS_UP);
+  place = keys.L;
+  await are(true, 'and are drawn');
   const [w, h] = size();
   await pad.press(ABS, HAT_X, 1);
   await are(false, 'the cross hides them');
@@ -193,10 +210,13 @@ try {
   const left = (w - lower.wide) / 2;
   check(b > 235 && near((r / 255) * 31 * 8 + 4, ((keys.L.x - left) / lower.wide) * 256, 14), 'the game gets the touch where the button was');
   await are(false, 'and the buttons stay away');
+  place = undefined; // L is elsewhere
   await turn(1);
   await are(false, 'also when the console is turned');
   shot('ds-controller-sideways');
   await turn(0);
+  place = keys.L;
+  await are(false, 'and turned back');
   await touchAt(w / 2, lower.top / 2);
   await are(true, 'a touch on the other screen brings them back');
   shot('ds-touch');
