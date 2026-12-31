@@ -24,6 +24,31 @@ static BOOL sUpright = NO;
 + (BOOL)upright { return sUpright; }
 + (void)setUpright:(BOOL)upright { sUpright = upright; }
 
++ (void)standUp:(UIWindow *)window { [self standUp:window time:1]; }
+
++ (void)standUp:(UIWindow *)window time:(int)time
+{
+  if (@available(iOS 16.0, *)) {
+    // The next game may already be open: its window decides.
+    if (!window.windowScene || sRunning || RetrodexEmulator.isRunning) return;
+    [window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+    UIWindowSceneGeometryPreferencesIOS *prefs =
+      [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+    [window.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *error) {
+      NSLog(@"[Retrodex] back to portrait failed: %@", error);
+    }];
+    __weak UIWindow *weakWindow = window;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      UIWindowScene *scene = weakWindow.windowScene;
+      if (!scene) return;
+      CGSize size = scene.coordinateSpace.bounds.size;
+      NSLog(@"[Retrodex] after the game, request %d: orientation %ld, screen %@", time, (long)scene.interfaceOrientation, NSStringFromCGSize(size));
+      if (time < 6 && (UIInterfaceOrientationIsLandscape(scene.interfaceOrientation) || size.width > size.height))
+        [self standUp:weakWindow time:time + 1];
+    });
+  }
+}
+
 + (void)setEngineEnv:(NSString *)name value:(NSString *)value
 {
   if (value.length > 0)
@@ -81,13 +106,8 @@ static BOOL sUpright = NO;
     sRunning = NO;
     appWindow.hidden = NO;
     [appWindow makeKeyAndVisible];
-    if (@available(iOS 16.0, *)) {
-      [appWindow.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
-      // Back to portrait for the Library (an iPad stays as it is otherwise).
-      UIWindowSceneGeometryPreferencesIOS *prefs =
-        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
-      [appWindow.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:nil];
-    }
+    // Back to portrait for the Library (an iPad stays as it is otherwise).
+    [self standUp:appWindow];
     if (completion)
       completion(code);
   });

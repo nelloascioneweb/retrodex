@@ -79,7 +79,7 @@ final class AddGameTests: XCTestCase {
       tab("Libreria").tap()
       let game = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
       var place1 = CGRect.zero
-      for time in 1...3 {
+      for time in 1...(Int(env["ADD_TIMES"] ?? "") ?? 3) {
         reach(game, "\(name), time \(time)", scroll: true)
         // An iPad that did not turn back shows the Library small, in the middle.
         if time == 1 { place1 = game.frame }

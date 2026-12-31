@@ -3208,16 +3208,10 @@ static void CoreOptions(NSString *system)
     appWindow.hidden = NO;
     [appWindow makeKeyAndVisible];
     sWindow.hidden = YES;
+    sWindow.windowScene = nil; // now, not when the last block that holds it is gone
     sWindow = nil;
     sRunning = NO;
-    if (@available(iOS 16.0, *)) {
-      [appWindow.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
-      UIWindowSceneGeometryPreferencesIOS *prefs =
-        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
-      [appWindow.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *e) {
-        EmuLog(@"back to portrait failed: %@", e);
-      }];
-    }
+    [RetrodexGameLauncher standUp:appWindow];
     if (completion) completion();
   };
   UIWindow *window = app.windowScene ? [[RetrodexEmuWindow alloc] initWithWindowScene:app.windowScene]
