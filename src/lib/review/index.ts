@@ -11,9 +11,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useSyncExternalStore } from 'react';
-import { AppState, Linking, Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { apkUpdatesAllowed, listErrorReports } from '../../../modules/retrodex-engine';
+import { openLink } from '../links';
 import { isTrouble, plan, type Milestone, type Plan, type ReviewState } from './core';
 
 export type { Milestone, Plan };
@@ -35,7 +36,7 @@ const PAGES: Record<Store, string> = {
 
 /** The page where a review is written, or the project's on GitHub. */
 export function openReviewPage(): void {
-  void Linking.openURL(PAGES[store()]).catch(() => {});
+  void openLink(PAGES[store()]).catch(() => {});
 }
 
 // Not the package's own import: this code also reaches, over the air, apps built without it.

@@ -30,7 +30,6 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import * as Linking from 'expo-linking';
 import * as Updates from 'expo-updates';
 import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -56,6 +55,7 @@ import {
 import i18n from '@/i18n';
 import { Alert } from '@/lib/alert';
 import { reportError } from '@/lib/error-report';
+import { openLink } from '@/lib/links';
 
 const RELEASES_URL = 'https://api.github.com/repos/nelloascioneweb/retrodex/releases?per_page=20';
 /** Release tags of the app: "v0.2.9" or "0.2.9" (engine releases are "engine-…"). */
@@ -470,7 +470,7 @@ export async function installApkUpdate(apk: ApkRelease): Promise<void> {
   if (desktop && canInstallApkUpdates() && state.apkDownload.phase !== 'error') return installDesktopUpdate(apk);
   if (desktop || !canInstallApkUpdates()) {
     // Older APK: let the browser download it; the user opens it from the notification.
-    await Linking.openURL(apk.url);
+    await openLink(apk.url);
     return;
   }
   const current = state.apkDownload;
