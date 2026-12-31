@@ -167,6 +167,15 @@ jobs:
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
         run: bash engine/android/test/games/open.sh "${{ matrix.game }}"
+      # Its download breaks off now and then ("Premature EOF", twice on 31/12) and
+      # the step below gives up at once: here it is asked for again.
+      - name: The emulator
+        run: |
+          for i in 1 2 3 4; do
+            yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator --channel=0 > /dev/null && [ -x "$ANDROID_HOME/emulator/emulator" ] && exit 0
+            sleep 15
+          done
+          exit 1
       # No name server: the emulator only reaches this machine, so the round
       # never counts as a player nor sends error reports.
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
