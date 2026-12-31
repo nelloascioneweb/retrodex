@@ -305,7 +305,8 @@ final class AddGameTests: XCTestCase {
     let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Foto' OR label BEGINSWITH 'Photo' OR identifier == 'PXGGridLayout-Info'")).firstMatch
     XCTAssertTrue(photo.waitForExistence(timeout: 30), "No picture to choose\n\(app.debugDescription)")
     try picture("cover-picker")
-    photo.tap()
+    // The picker is another program: on iOS 26 its pictures never count as in reach.
+    photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     sleep(3)
     XCTAssertFalse(app.alerts.firstMatch.exists, "The picture is refused")
     try picture("cover-chosen")

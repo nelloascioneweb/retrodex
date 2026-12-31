@@ -1,0 +1,59 @@
+# Every button of the app is pressed with the mouse in the computer app, and
+# something must come of it (desktop/test/every-button.mjs). A new button that
+# no test presses makes this fail.
+name: Every button
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: ["ota/**"]
+    paths:
+      - "src/**"
+      - "desktop/**"
+      - "cloud/server/**"
+      - "scripts/touches.cjs"
+      - "metro.config.js"
+      - "package-lock.json"
+      - ".github/workflows/every-button.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: every-button-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  buttons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: The app's pages, that write down what is touched
+        run: |
+          npm ci --ignore-scripts
+          RETRODEX_TOUCHES=1 EXPO_PUBLIC_CLOUD_URL=http://127.0.0.1:8799 npx expo export -p web --output-dir desktop/resources/web
+      - name: The saves server
+        working-directory: cloud/server
+        run: |
+          npm ci
+          npx esbuild src/index.ts --bundle --format=esm '--external:cloudflare:*' --outfile=dist/index.js --log-level=error --tsconfig=tsconfig.json
+      - name: The app
+        working-directory: desktop
+        run: |
+          npm ci
+          node node_modules/electron/install.js
+          npm install --no-save --ignore-scripts playwright-core@1
+          npm run build
+          npm run test:build
+      - name: Every button
+        working-directory: desktop
+        run: xvfb-run -a -s "-screen 0 1280x900x24" node test/every-button.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: every-button-pictures
+          path: desktop/test/pictures

@@ -14,7 +14,7 @@ ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
 TESTS=(-only-testing:AddGameTests/AddGameTests/test0Handheld -only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard
   -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9Fast -only-testing:AddGameTests/AddGameTests/test9PadSetup
-  -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard -only-testing:AddGameTests/AddGameTests/test10Saves -only-testing:AddGameTests/AddGameTests/test13Cover)
+  -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard -only-testing:AddGameTests/AddGameTests/test10Saves -only-testing:AddGameTests/AddGameTests/test13Cover -only-testing:AddGameTests/AddGameTests/test3FilePicker)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 # ADD_TEST=test0Handheld runs just that one: minutes, to look into something.
 [ -n "${ADD_TEST:-}" ] && TESTS=("-only-testing:AddGameTests/AddGameTests/$ADD_TEST")
