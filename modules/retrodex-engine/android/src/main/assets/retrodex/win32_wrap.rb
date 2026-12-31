@@ -6046,6 +6046,8 @@ module RetrodexRejuv
 	ACHIEVEMENTS = [
 		['Kernel.pbMessage(\\"Achievement', 'Kernel.pbMessage(RetrodexRejuv.reached \\"Achievement'],
 		['LocationWindow.new(\\"Achievement', 'LocationWindow.new(RetrodexRejuv.reached \\"Achievement'],
+		# Reached with the Pokegear open: that scene has no map to put the card on.
+		['if $scene.spriteset == nil', 'if !$scene.respond_to?(:spriteset) || $scene.spriteset.nil?'],
 	]
 	ACHIEVEMENTS_MORE = <<~'RUBY'
 		# Retrodex: in Italian too.
@@ -6111,6 +6113,30 @@ module RetrodexRejuv
 	# On the edge of a map with nothing beyond, the place beside the player does not
 	# exist: whoever walks behind ended the game with an error.
 	EDGE = [["        passable = true\n        if i == 0 && !passable && tile &&\n", "        passable = !tile.nil?\n        if i == 0 && !passable && tile &&\n"]]
+
+	# The archive of that mod has its scripts and its folder of pictures at the top:
+	# put on the game as it is they end beside the game, where it looks for none.
+	# They start as from patch/Mods, unless they are there too. No file moves.
+	LOOSE_MODS = [[%{    Dir["./patch/Mods/*.rb"].each do |file|\n      loadScript(file)\n    end\n}, %{    Dir["./patch/Mods/*.rb"].each do |file|\n      loadScript(file)\n    end\n    RetrodexRejuv.loose_mods\n}]]
+	LOOSE = /\A(?:(M44Followers).*|(PokemonFormItems))\.rb\z/i
+
+	def self.loose_mods
+		placed = File.directory?('patch/Mods') ? Dir.children('patch/Mods') : []
+		return if placed.any? { |f| f[LOOSE, 1] }
+		mine = Dir.children('.').select { |f| f.match?(LOOSE) && File.file?(f) }
+		main = mine.select { |f| f[LOOSE, 1] }.max_by { |f| f.scan(/\d+/).drop(1).map(&:to_i) } or return
+		others = placed.any? { |f| f[LOOSE, 2] } ? [] : mine.select { |f| f[LOOSE, 2] }.first(1)
+		pictures = Dir.children('.').find { |f| f.casecmp?('Followers') && File.directory?(f) }
+		pictures = nil if placed.any? { |f| f.casecmp?('Followers') }
+		[main, *others].each do |file|
+			code = File.open(file, 'r:UTF-8') { |f| f.read }.delete_prefix("\uFEFF")
+			code = code.gsub('patch/Mods/Followers/') { "#{pictures}/" } if pictures
+			eval(code, TOPLEVEL_BINDING.dup, "./#{file}")
+			RetrodexSource.log("Rejuvenation: mod beside the game started: #{file}")
+		end
+	rescue StandardError, ScriptError => e
+		RetrodexSource.log("Rejuvenation: mod beside the game not started: #{e.class}: #{e.message}")
+	end
 
 	def self.followers_mod?
 		Object.private_method_defined?(:pbSelectFollowerMode) || Object.method_defined?(:pbSelectFollowerMode)
@@ -6702,6 +6728,7 @@ module RetrodexRejuv
 			'Messages.rb' => [['message log with Y held', MESSAGES], ['choices in a message', CHOICES]],
 			'Bag.rb' => [['Y moves, SELECT sorts', BAG], ['descriptions of the items', [], BAG_TEXT]],
 			'Party.rb' => [['Y summary', PARTY]],
+			'ScriptLoader.rb' => [['mods beside the game', LOOSE_MODS]],
 			'DependentEvents.rb' => [['companions on the edge of a map', EDGE]],
 			'Load.rb' => [['title menu', LOAD], ['kinds of save', SAVES], ['companions of a mod', FOLLOWERS]],
 			'Battler.rb' => [['name of an ice', ICE]],
@@ -9155,6 +9182,114 @@ module RetrodexRejuvWords
 1ixu94qfk4f4r Sam e Kat
 064zqbsux0c62 Drake e Sherry
 0dwkre6np306i Vitus e Nym
+1hved969b6fez I tuoi Pok~e9mon sono tornati nelle Pok~e9 Ball.
+3d6zbmxq6qvpk Ora {1} ti segue!
+31f0ozw1yq37s il Pok~e9mon
+0kll96uwe0026 Ora ti seguono {1} Pok~e9mon!
+3ggs141d544u8 \c[2]I Pok~e9mon pi~f9 grandi possono coprirsi tra loro.\c[0]
+1gyracxoc2db8 Non hai Pok~e9mon da far uscire.
+3efj5ny5c3jlk Nessuno
+18qrq3wubre0k Annulla
+1xetmf00m3olh Chi ti segue? Tutti fino a:
+1ljcn45n23ded {1} ~e8 rientrato nella Pok~e9 Ball.
+3c5u4movdnviu Il primo Pok~e9mon della squadra ora non pu~f2 seguirti.
+0t0x6ijcsaj38 Scegli quale Pok~e9mon deve seguirti.
+3exuiyvr4phvw {1} ti segue gi~e0 in quella posizione!
+1m5366h82wbs3 {1} ti segue gi~e0 in un'altra posizione!
+2vdgvmmfjayyu {1} passa in testa alla squadra e ti seguir~e0!
+2sbrngik0afyk {1} passa alla posizione {2} e ti seguir~e0!
+0ck3qjmfzvhne Quel Pok~e9mon ora non pu~f2 seguirti.
+06px3e26teb7r {1} trema per il veleno.
+1hhqkelufejg2 La scottatura di {1} sembra dolorosa.
+08a94mz424g6z {1} trema dal freddo.
+1ueqaa5xngnyy {1} sembra avere molto freddo. ~c8 un blocco di ghiaccio!
+2un3qm0at127t {1} sembra avere molto sonno.
+2oi6foaonuerq {1} resta immobile, scosso da fremiti.
+0nni806bij3rb {1} si sente a suo agio.
+25yik4v5k5yss A {1} sembra piacere il rumore delle onde.
+1t6tzcm5zv55x {1} prova a costruire un castello di sabbia.
+102t9p7n53qt9 {1} guarda gli alberi con grande interesse.
+0qan47ivzq4a7 A {1} sembra piacere il ronzio dei Pok~e9mon Coleottero.
+0g8suah55nbyo {1} salta di qua e di l~e0 nella giungla.
+26c5qdpj0s6uf {1} fa uno sbadiglio beato.
+3b7objzgep37f {1} ha riposato bene e vuole partire!
+2rmyogfbuuteb {1} sembra voler toccare i macchinari.
+0qzkjxx51f27q {1} volta la testa di scatto.
+3t036u08v7waq {1} emette un verso irritato.
+2o63c389x0ej7 {1} ti guarda male: non si fida per niente di te.
+1oqlmyht5fe2l {1} si agita sul posto. ~c8 molto contrariato!
+0qjmadtdzkhvt {1} sembra ferito e non vuole guardarti negli occhi.
+213bfd242n0g9 {1} ti fissa, come per sfidarti ad avvicinarti.
+0y8lsl4bwsbsx {1} sospira e guarda altrove.
+1smp7b3y5c331 {1} sembra perso nei suoi pensieri.
+13grgpbz1s8ba {1} si abbatte un po' ed evita il tuo sguardo.
+19a2caqblmtkk {1} resta vicino, ma sta in guardia.
+2zmalug9w73nl {1} ti d~e0 un'occhiata, poi guarda subito altrove.
+0qtq04tnp7t6r {1} emette un verso basso e inquieto.
+1z7obvipcqucv {1} ti tiene d'occhio in silenzio.
+0bj7u0j0syayx {1} segue con attenzione ogni tuo gesto.
+2v710l5wx0lhf {1} piega la testa: non sa cosa pensare di te.
+0j9b1os89tbwe {1} non sembra convinto, ma nemmeno ostile.
+1idxs79gf13sv {1} esita, come se riflettesse su ci~f2 che prova.
+0hs59kpo4bk7o {1} ti sta vicino, ma con prudenza.
+3neqsncz0h3r1 {1} ti guarda sempre pi~f9 incuriosito.
+0z7ccn7idm50i {1} si avvicina un po', poi si ferma.
+2q67yyzkpob18 {1} ora sembra pi~f9 calmo vicino a te.
+1nrvsvoy1zjpp {1} si rilassa un po' quando ci sei tu.
+1hdrvzy8dz70p {1} ~e8 ancora prudente, ma meno teso.
+0eg42wjz8fh4n {1} ti studia, come se cercasse di capirti.
+16l294txthqz8 {1} canticchia piano mentre ti cammina accanto.
+3podt5otgiogi A {1} sembra bastare starti vicino.
+1iai8alr4opl9 La tua presenza sembra rassicurare {1}.
+0xuaz5ccmvzfj {1} tiene il tuo passo senza pensarci.
+3ebno84dwfn4k {1} ti guarda con tranquilla fiducia.
+2ntcf42mjf22z {1} ti lancia uno sguardo affettuoso.
+1mwy2l9ktjl2r {1} resta proprio al tuo fianco.
+2o7kpjpskosci {1} si sente del tutto a suo agio con te.
+1ywzsyg9uq5r8 {1} fa un verso allegro!
+0wd699h1wdnjv {1} sembra orgoglioso di stare con te.
+2m88p2zstlt7b {1} sembra calmo, felice e rilassato.
+2uuujc9k5q7ii {1} si rianima appena lo guardi.
+3n0ggi634z4uw {1} ti saltella intorno felice!
+1wjh5zi7596cu {1} non riesce proprio a stare fermo!
+354nzj87oyekp {1} sembra molto legato a te.
+2z6tews4v04c3 {1} sembra davvero felice.
+09gfac2j0yfqx {1} saltella tutto eccitato!
+0fuyu28h5wbkh {1} ti sta appiccicato: ti vuole proprio bene.
+3m2y7vgforwgg {1} non sta pi~f9 nella pelle dalla gioia!
+0ns5ep8ltfwgy {1} si mette in mostra per farsi guardare da te!
+3p4hos1jm89ha {1} gira su se stesso tutto eccitato!
+03b74na9x1vkf {1} non riesce a contenere l'entusiasmo!
+2by6tx1uzaeyq {1} ti seguirebbe ovunque!
+0n8e6ztz5th8q {1} ti guarda con totale fiducia.
+0sp8no6btf92p {1} ti resta accanto con tutta la sua devozione.
+0g0pgkmjhh6tm {1} ti guarda con un affetto incrollabile.
+2e4occ5yb7dnh {1} sembra orgoglioso di starti accanto.
+08fk5xpqexlwi {1} si appoggia a te con dolcezza.
+0831ii9fi3k64 {1} ~e8 davvero felice al tuo fianco.
+1gy06geaheee2 {1} ha uno sguardo vivace e sicuro.
+3u7jol4tjl1bd {1} sa che il suo posto ~e8 con te.
+2uon4du7w0c03 {1} ti guarda con profonda gratitudine.
+3or0afquq55n2 {1} sembra commosso solo a starti vicino.
+1ys58r468vxf8 {1} ti guarda con gli occhi lucidi.
+2wghaxp6mfafj {1} sembra tenere a ogni momento con te.
+10ools206nrpl {1} ti mostra in silenzio quanto si fida di te.
+2xo2pfjhfbrnf {1} canticchia piano, in pace con il mondo.
+3ilvg2a3glsbt {1} ti cammina accanto con naturalezza.
+3d41pxttwi94t {1} ~e8 in perfetta sintonia con te.
+2b9wb7c29ke1z Nessuno ti segue nella posizione {1}.
+2eiliykyfk0pf Quale animazione vuoi provare?
+1wvw5vdzfavuu Quale emozione vuoi provare?
+0yjdariqgowgh Parla
+27wapt29ubsad Controlla l'affetto
+00v7i3vldtf4x Riepilogo
+338dexs4u5rub Rimetti nella Pok~e9 Ball
+0ulymwjjbeq2q Scegli chi ti segue
+20tmft0vns610 Metti in testa alla squadra
+1qeulexutjrto Cosa vuoi fare con {1}?
+176bem7gpb1t2 Affetto di {1}: \c[1]({2})\c[0]
+09lg8c8aw5me9 {1} ~e8 tornato nella Pok~e9 Ball.
+27s4x4gz8zama {1} ~e8 passato in testa alla squadra!
 TEXT
 	def self.code(text)
 		bytes = text.b.gsub(/[ \t\r\n\f\v]+/n, ' ').gsub(/\A +| +\z/n, '')

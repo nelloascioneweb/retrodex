@@ -1932,6 +1932,21 @@ class RetrodexGamesTest < Minitest::Test
     keep.each { |m, f| rejuv.define_singleton_method(m, f) }
   end
 
+  # Reached where there is no map (the Pokegear): a message, not an error.
+  def test_rejuv_achievement_without_a_map
+    line = '          if $scene.spriteset == nil'
+    was = RetrodexRejuv::ACHIEVEMENTS.last
+    now = line.sub(was[0]) { was[1] }
+    refute_equal line, now
+    before = $scene
+    said = ->(scene) { $scene = scene; eval("#{now} then :message else :card end") }
+    assert_equal :message, said.(Object.new)
+    assert_equal :message, said.(Struct.new(:spriteset).new(nil))
+    assert_equal :card, said.(Struct.new(:spriteset).new(1))
+  ensure
+    $scene = before
+  end
+
   # A choice inside a message: the name alone is translated, by the patch in
   # any of its lists or by us; its price and level stay.
   def test_rejuv_choices
@@ -2214,6 +2229,33 @@ class RetrodexGamesTest < Minitest::Test
   def test_rejuv_companions_on_the_edge
     out = RetrodexSource.apply(RetrodexRejuv::EDGE[0][0] + "          1\n        end\n", RetrodexRejuv::EDGE, 'test')
     [[nil, false], [[1, 2, 3], true]].each { |place, good| assert_equal good, eval("tile = #{place.inspect}; i = 1\n#{out}passable") }
+  end
+
+  def test_rejuv_mods_beside_the_game
+    out = RetrodexSource.apply(RetrodexRejuv::LOOSE_MODS[0][0], RetrodexRejuv::LOOSE_MODS, 'test')
+    assert out.end_with?("end\n    RetrodexRejuv.loose_mods\n")
+    here = Dir.pwd
+    run = lambda do |files|
+      $loose = []
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir)
+        %w[Followers patch patch/Mods patch/Mods/Followers].each { |d| Dir.mkdir(d) if files.any? { |f| f.start_with?("#{d}/") } }
+        files.each { |f| File.write(f, "$loose << [#{File.basename(f).inspect}, 'patch/Mods/Followers/001']") }
+        RetrodexRejuv.loose_mods
+        assert_equal files.sort, Dir.glob('**/*').select { |f| File.file?(f) }.sort
+      ensure
+        Dir.chdir(here)
+      end
+      $loose
+    end
+    beside = %w[M44Followers1.2.4.2.rb M44Followers1.2.3.rb PokemonFormItems.rb Followers/001.png Other.rb]
+    assert_equal [['M44Followers1.2.4.2.rb', 'Followers/001'], ['PokemonFormItems.rb', 'Followers/001']], run.(beside)
+    assert_equal [], run.(beside + ['patch/Mods/M44Followers1.2.3.rb'])
+    assert_equal [], run.(%w[PokemonFormItems.rb Other.rb])
+    assert_equal [['M44Followers1.2.4.2.rb', 'patch/Mods/Followers/001']], run.(%w[M44Followers1.2.4.2.rb patch/Mods/PokemonFormItems.rb patch/Mods/Followers/001.png Followers/001.png])
+  ensure
+    Dir.chdir(here) if here
+    $loose = nil
   end
 
   def test_rejuv_coins

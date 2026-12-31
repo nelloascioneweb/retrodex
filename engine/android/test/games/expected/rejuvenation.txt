@@ -1,5 +1,6 @@
 = step: import: the patch changed 3 files, 0 notes, 0 unknown sentences
 = fix: Rejuvenation: phone buttons ready, Y = turbo
+= fix: Rejuvenation: mods beside the game: changed
 = fix: Rejuvenation: sounds that changed name: changed
 = fix: Scene_Intro.rb: delete save data with Down + B + L
 = fix: RejuvIntro.rb: delete save data with Down + B + L
