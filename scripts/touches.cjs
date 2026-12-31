@@ -1,3 +1,4 @@
+/* global __dirname */
 /**
  * Everything of the app that can be touched, read from its code, and a copy of
  * the app that writes down what was really touched.

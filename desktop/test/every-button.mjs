@@ -14,7 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync, utimesSync } from 'nod
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
-import { cartridge, closeAll, cloud, en, escape, gba, programs, rpg, show, slowUpdates, start, tmp, touched, wait } from './buttons/app.mjs';
+import { cartridge, closeAll, cloud, en, escape, gba, programs, root, rpg, show, slowUpdates, start, tmp, touched, wait } from './buttons/app.mjs';
 import { put, zip } from './helpers.mjs';
 
 const check = (ok, what) => {
@@ -73,7 +73,7 @@ const SCENES = {
     await a.label(en.settings.language);
     await a.tap(/^Italiano$/);
     await a.until(async () => (await a.page.getByText('Impostazioni', { exact: true }).count()) > 0, 'the app in Italian');
-    await a.label('Lingua dell\u2019app').catch(() => a.page.getByText(/^Italiano$/).first().click());
+    await a.label(JSON.parse(readFileSync(join(root, 'src/i18n/locales/it.json'), 'utf8')).settings.language);
     await a.tap(/^English$/);
     await a.see('settings.sourceCode');
 
@@ -94,7 +94,7 @@ const SCENES = {
     const links = [];
     await a.until(async () => links.push(...(await a.opened())) >= 3, 'three links open');
     await a.tap('updates.checkNow');
-    await a.see('updates.upToDate').catch(() => a.see('updates.checkError'));
+    await a.see('updates.checkError');
     return a;
   },
 
@@ -110,7 +110,7 @@ const SCENES = {
     await a.tap('add.remove');
     await a.see('add.choose');
     await a.tap('add.import');
-    await a.see('library.neverPlayed').catch(() => a.see('library.readyToPlay'));
+    await a.see('library.neverPlayed');
     // Two games: which one gets the patch?
     await a.add(rpg('Other Quest'));
     await a.go('add');
@@ -698,6 +698,19 @@ const SCENES = {
     await b.until(() => b.played() === 2, 'the game opens from the start');
     check(!b.save('Fourth Quest', 'Game.rxdata'), 'without the save of the other version');
 
+    // The same version, but the player starts over.
+    a.plays({ saves: { 'Game.rxdata': 'the old adventure' } });
+    await a.add(rpg('Fifth Quest'));
+    const before = a.copied();
+    await a.play('Fifth Quest');
+    await a.until(() => a.copied() > before, 'the save is in the cloud');
+    await wait(800);
+    await b.add(rpg('Fifth Quest'));
+    await b.tap('cloud.foundNew');
+    await b.until(() => b.played() === 3, 'the game opens from the start');
+    check(!b.save('Fifth Quest', 'Game.rxdata'), 'without the old adventure');
+    await wait(800);
+
     // The same cartridge begun on both, before the second one signs in.
     const has = (x, id) => x.save('Big Cartridge', 'game.sav')?.equals(cartridge(id));
     const c = await start('apart-c', { who: 'apart' });
@@ -739,7 +752,7 @@ const server = await cloud();
 const failures = [];
 const one = async (name) => {
   const begun = Date.now();
-    try {
+  try {
     const apps = [await SCENES[name]()].flat();
     for (const a of apps) {
       if (a.errors.length) throw new Error(a.errors.join('\n'));
@@ -760,11 +773,20 @@ const { list } = createRequire(import.meta.url)('../../scripts/touches.cjs');
 const elsewhere = JSON.parse(readFileSync(new URL('./buttons/elsewhere.json', import.meta.url), 'utf8'));
 const all = list().map((t) => t.id);
 const missing = all.filter((id) => !touched[id] && !elsewhere[id]);
-console.log(`${all.length} things to touch, ${all.filter((id) => touched[id]).length} pressed here, ${all.filter((id) => !touched[id] && elsewhere[id]).length} only on a phone.`);
-if (!asked.length || process.env.MISSING) {
+const phone = all.filter((id) => !touched[id] && elsewhere[id]);
+const todo = phone.filter((id) => elsewhere[id].startsWith('TO DO: '));
+console.log(`${all.length} things to touch: ${all.filter((id) => touched[id]).length} pressed here, ${phone.length - todo.length} by a test on a phone, ${todo.length} only on phones and still without a test.`);
+if (!asked.length) {
+  for (const id of todo) console.log(`Still without a test: ${id} (${elsewhere[id].slice(7)})`);
   for (const id of missing) console.log('Never pressed:', id);
   const old = Object.keys(elsewhere).filter((id) => !all.includes(id) || (touched[id] && !failures.length));
   for (const id of old) console.log('No longer needed in elsewhere.json:', id);
-  if (missing.length || old.length) failures.push('list');
+  // The test on a phone must be there, with that button.
+  const wrong = phone.filter((id) => !todo.includes(id)).filter((id) => {
+    const [file, button] = elsewhere[id].split(': ');
+    return !existsSync(join(root, file)) || !readFileSync(join(root, file), 'utf8').includes(button);
+  });
+  for (const id of wrong) console.log('Not in the test that elsewhere.json names:', id);
+  if (missing.length || old.length || wrong.length) failures.push('list');
 }
 process.exit(failures.length ? 1 : 0);

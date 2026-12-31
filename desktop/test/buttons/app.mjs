@@ -11,10 +11,12 @@ import { _electron } from 'playwright-core';
 import { put, scripts, seven, zip } from '../helpers.mjs';
 
 export const desktop = fileURLToPath(new URL('../..', import.meta.url));
-const root = join(desktop, '..');
+export const root = join(desktop, '..');
 export const en = JSON.parse(readFileSync(join(root, 'src/i18n/locales/en.json'), 'utf8'));
 export const pictures = join(desktop, 'test', 'pictures');
 export const tmp = mkdtempSync(join(tmpdir(), 'retrodex-buttons-'));
+/** How long something may take to come: GitHub's machines are slow. */
+const PATIENCE = process.env.CI ? 30_000 : 10_000;
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A text of the app as it is drawn, whatever goes in its {{places}}. */
@@ -144,7 +146,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), LANGUAGE: 'en', LC_ALL: 'en_US.UTF-8', RETRODEX_DATA: data, RETRODEX_UPDATES_URL: updates },
   });
   const page = await app.firstWindow();
-  page.setDefaultTimeout(10_000);
+  page.setDefaultTimeout(PATIENCE);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e.stack ?? e)));
   const sent = [];
@@ -213,7 +215,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
       await page.getByText(typeof what === 'string' ? words(what) : what).filter({ visible: true }).first().waitFor();
     },
     async gone(what) {
-      for (let i = 0; i < 100; i++, await wait(100)) if (!(await page.getByText(typeof what === 'string' ? words(what) : what).filter({ visible: true }).count())) {
+      for (let i = 0; i < PATIENCE / 100; i++, await wait(100)) if (!(await page.getByText(typeof what === 'string' ? words(what) : what).filter({ visible: true }).count())) {
         // A sheet keeps the keys until it has gone down.
         await wait(300);
         return;
@@ -262,7 +264,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
       await me.press(page.getByLabel(new RegExp(`^(${en.library.continue}|${en.library.play}) ${escape(game)}$`, 'i')).filter({ visible: true }).first(), { position: { x: 40, y: 40 } });
     },
     async until(test, what) {
-      for (let i = 0; i < 100; i++, await wait(100)) if (await test()) return;
+      for (let i = 0; i < PATIENCE / 100; i++, await wait(100)) if (await test()) return;
       throw new Error('Never happened: ' + what);
     },
     async add(game, { patch } = {}) {
