@@ -160,7 +160,7 @@ export class Engine {
   /** What outsideSaves() last found, by game. */
   private outside = new Map<string, string[]>();
   private running: { path: string; stop: Stop; stuck?: boolean; over: Promise<void> } | null = null;
-  private lastLog: { game: string; text: string } | null = null;
+  private lastLog: { game: string; text: string; card: string } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
   private readonly sound: typeof SPARE_SOUND;
@@ -1206,6 +1206,9 @@ export class Engine {
     words: { open: string; failed: (log: string, code: number | null) => string | undefined }
   ): void {
     let log = '';
+    // The graphics card, written at the start: the log's end alone would not say it.
+    let first = '';
+    let card = '';
     let open = false;
     // "Report a problem" in the GBA/DS menu: saved with this game's log when it closes.
     let line = '';
@@ -1213,8 +1216,9 @@ export class Engine {
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
     const keep = (d: string) => {
+      if (!card && first.length < 8000) card = /^GL Renderer\s*:.*(?=\r?\n)/m.exec((first += d))?.[0] ?? '';
       log = (log + d).slice(-60_000);
-      this.lastLog = { game, text: log };
+      this.lastLog = { game, text: log, card };
       const lines = (line + d).split(/\r?\n/);
       line = lines.pop() ?? '';
       for (const l of lines) {
@@ -1241,11 +1245,11 @@ export class Engine {
       this.running = null;
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
-      if (stuck) this.reportCrash(game, code, new Error('the game did not answer, ended by the player'), log);
-      else if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
+      if (stuck) this.reportCrash(game, code, new Error('the game did not answer, ended by the player'), log, card);
+      else if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log, card);
       for (const extra of asked) {
         this.saveErrorReport(
-          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log), extra })
+          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log, card), extra })
         );
       }
       this.host.gameEnded();
@@ -1291,13 +1295,13 @@ export class Engine {
 
   // ---------- error reports ----------
 
-  private reportCrash(game: string, code: number | null, error: Error | undefined, log: string): void {
+  private reportCrash(game: string, code: number | null, error: Error | undefined, log: string, card: string): void {
     this.saveErrorReport(
       JSON.stringify({
         kind: 'native',
         message: `${MAC ? 'Mac' : 'Windows'}: ${error ? error.message : `engine closed with code ${code}`}`,
         game_path: game.replaceAll('\\', '/'),
-        log_tail: logTail(log),
+        log_tail: logTail(log, card),
       })
     );
   }
@@ -1307,7 +1311,7 @@ export class Engine {
     mkdirSync(dir, { recursive: true });
     const said = JSON.parse(json) as Record<string, unknown>;
     // Written by the player: what the game did the last time helps to understand.
-    if (said.kind === 'user_report' && this.lastLog && this.lastLog.game === said.game_path) said.log_tail = logTail(this.lastLog.text);
+    if (said.kind === 'user_report' && this.lastLog && this.lastLog.game === said.game_path) said.log_tail = logTail(this.lastLog.text, this.lastLog.card);
     const report = { occurred_at: new Date().toISOString(), ...said };
     writeFileSync(join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.json`), JSON.stringify(report));
     const all = readdirSync(dir).sort();
@@ -1381,7 +1385,8 @@ const ALREADY_OPEN: Record<string, string> = {
   fr: 'Un jeu est déjà ouvert. Ferme-le pour en ouvrir un autre.',
 };
 
-const logTail = (log: string) =>
+const logTail = (log: string, card: string) =>
+  (card && card + '\n') +
   log
     .split('\n')
     .filter((l) => !l.includes('warning:') && !l.includes('bLocation'))

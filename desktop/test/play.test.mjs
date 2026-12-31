@@ -237,7 +237,7 @@ test("Rejuvenation's saves are found in the folder its scripts use, and only cop
 test('the open game can be closed from the app, also when it does not answer', { skip: process.platform === 'win32' }, async () => {
   const engine = join(root, 'engine-open');
   const play = (does) => {
-    put(join(engine, ENGINE_EXE), `#!/usr/bin/env node\nprocess.on('SIGTERM', () => { ${does} });\nconsole.log('[Retrodex] preload active: x');\nsetInterval(() => {}, 1000);\n`);
+    put(join(engine, ENGINE_EXE), `#!/usr/bin/env node\nprocess.on('SIGTERM', () => { ${does} });\nconsole.log('GL Renderer  : Test card\\n[Retrodex] preload active: x' + '.'.repeat(9000));\nsetInterval(() => {}, 1000);\n`);
     chmodSync(join(engine, ENGINE_EXE), 0o755);
   };
   play('process.exit(0)');
@@ -261,6 +261,7 @@ test('the open game can be closed from the app, also when it does not answer', {
   assert.ok((await close()) >= 700);
   const [r] = app.engine.listErrorReports();
   assert.match(JSON.parse(r.json).message, /did not answer/);
+  assert.match(JSON.parse(r.json).log_tail, /^GL Renderer  : Test card\n/);
   await app.engine.closeGame(); // Nothing open: nothing to do.
 });
 
