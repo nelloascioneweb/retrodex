@@ -70,7 +70,8 @@ class RetrodexRubyLibraryTest < Minitest::Test
 
   VERSIONS = <<~'RUBY'
     require "rubygems"
-    list = %w[14.0.27 14.0.32 14.0.5 13.5 14.0 14 14.0.0.a 14.0.0.b1 14.1-2 0]
+    $VERBOSE = nil # the real one advises against nil, which old saves have
+    list = %w[14.0.27 14.0.32 14.0.9 14.0.10 13.5 14.0 14 14.0.0 14.0.0-beta.1 14.0.0-beta.12 14.0.0.a 15.0.0-alpha.0 14.1-2 0] + [nil, ""]
     list.product(list) { |a, b| print Gem::Version.new(a) <=> Gem::Version.new(b), " " }
     puts Gem::Version.new("14.0.27") < Gem::Version.new("14.0.32"), Gem::Version.new("1.2.3").bump, Gem::Version.new("1.2.b").release
     puts Gem::Version.correct?("x y").inspect, Gem::Version.create("3.1").segments.inspect, Gem::Version.new("2.0").prerelease?
