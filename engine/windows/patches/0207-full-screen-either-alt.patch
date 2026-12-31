@@ -1,0 +1,30 @@
+diff --git a/src/eventthread.cpp b/src/eventthread.cpp
+index d820d29..0c6f40e 100644
+--- a/src/eventthread.cpp
++++ b/src/eventthread.cpp
+@@ -204,7 +204,7 @@ void EventThread::process(RGSSThreadData &rtData)
+ #endif
+     
+     fullscreen = rtData.config.fullscreen;
+-    int toggleFSMod = rtData.config.anyAltToggleFS ? KMOD_ALT : KMOD_LALT;
++    int toggleFSMod = KMOD_ALT;
+     
+     bool displayingFPS = rtData.config.displayFPS;
+     
+@@ -389,9 +389,15 @@ void EventThread::process(RGSSThreadData &rtData)
+                 break;
+                 
+             case SDL_KEYDOWN :
+-                if (event.key.keysym.scancode == SDL_SCANCODE_RETURN &&
++                /* Retrodex: either Alt, either Enter, and once for each press:
++                 * a key held down comes again and again. */
++                if ((event.key.keysym.scancode == SDL_SCANCODE_RETURN ||
++                     event.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) &&
+                     (event.key.keysym.mod & toggleFSMod))
+                 {
++                    if (event.key.repeat)
++                        break;
++                    
+                     setFullscreen(win, !fullscreen);
+                     if (!fullscreen && havePendingTitle)
+                     {
