@@ -5,7 +5,7 @@
  *   node cloud/phone-test/phone-only.mjs app.apk
  */
 import { check } from './pad-tools.mjs';
-import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
+import { APP, adb, find, install, nodes, screen, sh, shot, tap, wait } from './phone.mjs';
 import { en, FILES, importZip, makeZip, PLAY } from './small-game.mjs';
 
 // Where a game is copied by hand, over USB: what a phone shows as Android/data.
@@ -23,8 +23,7 @@ async function start() {
 }
 /** The switch with this name: is it on? */
 function isOn(name) {
-  sh('uiautomator dump /sdcard/ui.xml');
-  const node = sh('cat /sdcard/ui.xml').match(/<node [^>]*>/g).find((n) => n.includes(`content-desc="${name}"`));
+  const node = nodes().match(/<node [^>]*>/g)?.find((n) => n.includes(`content-desc="${name}"`));
   return node && node.includes('checked="true"');
 }
 async function speedSwitch() {
