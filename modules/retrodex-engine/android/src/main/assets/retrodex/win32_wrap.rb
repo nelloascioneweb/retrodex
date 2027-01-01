@@ -17743,7 +17743,7 @@ RetrodexReadPictures.run
 # >>> retrodex-adreno-710 (tested by modules/retrodex-engine/test/retrodex_adreno_710_test.rb)
 # On the one phone known with this graphics chip (reports 309 and 311: OPPO
 # CPH2801, driver V@0800.64) a picture that is emptied keeps what was on it, and
-# a copy from picture to picture does not arrive: the pages of a Pokémon's data
+# a copy from picture to picture does not arrive: the pages of a Pokemon's data
 # are drawn over each other, each text on a patch of old colours. What is drawn
 # does arrive. So there, and only there, pictures are emptied and filled by
 # drawing (gradient_fill_rect: one quad) and the engine copies by drawing too,
