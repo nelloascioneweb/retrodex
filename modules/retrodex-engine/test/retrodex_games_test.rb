@@ -4411,6 +4411,77 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal 2, out.scan(/resize_screen\(.*\)\n +RetrodexSevii\.shape\n/).length
   end
 
+  # Southern Island: a wild double battle with one Pokemon that can fight starts
+  # with the second place empty; with two, or against a trainer, nothing changes.
+  class SeviiOneBattler
+    attr_reader :pokemon, :index
+    def initialize(index) @index = index end
+    def pbInitialize(pkmn, _i, _batonpass) @pokemon = pkmn end
+    def name() @pokemon.name end
+  end
+
+  def sevii_one_battle(hps, opponent = nil)
+    one = RetrodexSevii::ONE_POKEMON
+    body = "        sendout1=pbFindNextUnfainted(@party1,0)\n        sendout2=pbFindNextUnfainted(@party1,sendout1+1)\n" +
+           one[0][0] + " have two\")\n        end\n        @battlers[0].pbInitialize(@party1[sendout1],sendout1,false)\n" +
+           one[1][0] + "getBattlerPokemon(@battlers[0]).name,getBattlerPokemon(@battlers[2]).name))\n      end\n" + one[3][0]
+    src = "class SeviiOneBattle\n  attr_reader :battlers, :shown, :sent\n" \
+          "  def initialize(party, opponent) @party1 = party; @opponent = opponent; @doublebattle = true; @battlers = (0..3).map { |i| RetrodexGamesTest::SeviiOneBattler.new(i) }; @shown = []; @scene = self end\n" \
+          "  def sprites() {\"battlebox2\" => nil} end\n" \
+          "  def pbFindNextUnfainted(party, start) (start...party.length).find { |i| party[i].hp > 0 } || -1 end\n" \
+          "  def getBattlerPokemon(b) b end\n" \
+          "  def _INTL(s, *a) s.gsub(/\\{(\\d)\\}/) { a[$1.to_i - 1] } end\n" \
+          "  def pbDisplayBrief(m) @shown << m end\n" \
+          "  def pbSendOutInitial(*a) @sent = a end\n" \
+          "  def start\n      if false\n      else\n" + RetrodexSource.apply(body, one, "test") + "  end\nend\n"
+    eval(src, TOPLEVEL_BINDING)
+    mon = Struct.new(:name, :hp)
+    party = hps.each_with_index.map { |hp, i| mon.new("P#{i}", hp) }
+    battle = SeviiOneBattle.new(party, opponent)
+    battle.start
+    [battle, party]
+  end
+
+  def test_sevii_double_battle_with_one_pokemon
+    battle, party = sevii_one_battle([50, 0])
+    assert_equal ["Go! P0!"], battle.shown
+    assert_same party[0], battle.battlers[0].pokemon
+    assert_nil battle.battlers[2].pokemon, "the second place stays empty"
+    assert_equal [false, 0, party[0]], battle.sent[0, 3]
+    battle, party = sevii_one_battle([0, 30, 0])
+    assert_same party[1], battle.battlers[0].pokemon
+    battle, party = sevii_one_battle([50, 0, 40])
+    assert_equal ["Go! P0 and P2!"], battle.shown
+    assert_same party[2], battle.battlers[2].pokemon
+    assert_equal [true, 0, party[0], 2, party[2]], battle.sent
+    assert_raises(RuntimeError) { sevii_one_battle([50], :trainer) }
+    assert_raises(RuntimeError) { sevii_one_battle([0, 0]) }
+  end
+
+  def test_sevii_empty_box_and_send_out
+    box_class = Class.new do
+      attr_accessor :battler, :shown, :made
+      def setUp() @made = true end
+      def visible=(v) @shown = v end
+    end
+    box = box_class.new
+    box.battler = SeviiOneBattler.new(2)
+    RetrodexSevii.empty_box(box)
+    assert box.made
+    box.visible = true
+    assert_equal false, box.shown, "no box while the place is empty"
+    box.battler.pbInitialize(Struct.new(:name).new("Revived"), 1, false)
+    box.visible = true
+    assert_equal true, box.shown, "a Pokemon sent there later shows its box"
+    RetrodexSevii.empty_box(Object.new)
+    # Only the player's send out changes, not the trainer's one above it.
+    old, new = RetrodexSevii::ONE_SENDOUT[0]
+    trainer = "    max = @firstsendout ? (@battle.doublebattle ? 2 : 1) : 1\n    # sets up\n"
+    out = RetrodexSource.apply(trainer + old + " = 1\n", RetrodexSevii::ONE_SENDOUT, "test")
+    assert_equal trainer + new + " = 1\n", out
+    assert_includes new, "@battle.battlers[2].pokemon ? 2 : 1"
+  end
+
   # Every change to a script expects a text that is there once per change.
   def test_sevii_errors
     contrary = RetrodexSevii::BUGS.assoc("PokeBattle_BattlerEffects")[1]
