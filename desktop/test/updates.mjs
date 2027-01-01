@@ -49,6 +49,31 @@ const app = await _electron.launch({
 });
 const page = await app.firstWindow();
 page.setDefaultTimeout(30_000);
+// Twice on GitHub's Macs the tutorial was open at its first step after "Got it", and never in 800 tries
+// made on purpose: when this test fails, it writes what was touched, saved and drawn.
+const notes = [];
+await page.evaluate(() => {
+  const seen = (globalThis.__seen = [`${innerWidth}x${innerHeight}`]);
+  const note = (text) => seen.length < 400 && seen.push(`${Math.round(performance.now())} ${text}`);
+  for (const k of ['retrodex.guide.seen', 'retrodex.guide.tutorial']) note(`${k} was ${localStorage.getItem(k)}`);
+  for (const type of ['mousedown', 'mouseup', 'click', 'resize', 'error', 'unhandledrejection'])
+    addEventListener(type, (e) => note(`${type} ${e.message ?? e.reason ?? ''}${String(e.target?.textContent ?? '').slice(0, 25)} ${e.clientX ?? ''},${e.clientY ?? ''} ${innerWidth}x${innerHeight}`), true);
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k, v) {
+    set.call(this, k, v);
+    if (k.startsWith('retrodex.guide')) note(`saved ${k} ${v}`);
+  };
+  const words = ['Salta', 'Skip', 'Ho capito', 'Got it', 'Riavvia ora', 'Restart now'];
+  new MutationObserver((changes) => {
+    for (const c of changes)
+      for (const [sign, nodes] of [['+', c.addedNodes], ['-', c.removedNodes]])
+        for (const n of nodes) {
+          const found = words.filter((w) => n.textContent?.includes(w));
+          if (found.length) note(sign + found.join());
+        }
+  }).observe(document, { childList: true, subtree: true });
+}).catch((e) => notes.push(`not watched: ${e.message.split('\n')[0]}`));
+page.on('framenavigated', (f) => notes.push(`${new Date().toISOString()} opened ${f.url()}`));
 const state = () => JSON.parse(readFileSync(join(data, 'pages', 'state.json'), 'utf8'));
 const until = async (what, done, seconds = 30) => {
   for (let i = 0; i < seconds * 2; i++) {
@@ -89,8 +114,10 @@ try {
       const gotIt = page.getByText(/^(Ho capito|Got it)$/).first();
       if (!(await gotIt.isVisible())) await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
       await gotIt.click({ timeout: 3000 });
+      notes.push(`${new Date().toISOString()} try ${tries}: closed the tutorial`);
       break;
     } catch (e) {
+      notes.push(`${new Date().toISOString()} try ${tries}: ${e.message.split('\n')[0]}`);
       if (tries >= 20) {
         // What covers the first page, for the log.
         console.log('Covering Skip:\n' + (await page.locator('body').innerText().catch(() => '?')));
@@ -191,6 +218,7 @@ try {
   }
 } catch (e) {
   failed = e;
+  console.log([...notes, ...(await page.evaluate(() => globalThis.__seen ?? ['the page was opened again']).catch((x) => [x.message]))].join('\n'));
   await page.screenshot({ path: join(pictures, 'update-failed.png'), timeout: 5000 }).catch(() => {});
 }
 if (failed || !NEWER) {
