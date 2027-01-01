@@ -17759,7 +17759,11 @@ module RetrodexAdreno710
 
 	def self.chip
 		return '' unless System.respond_to?(:is_android?) && System.is_android?
-		MiniFFI.new('libGLESv2.so', 'glGetString', ['i'], 'p').call(GL_RENDERER).to_s
+		# The engine's own way: the Win32API above takes the library's name for a
+		# constant of ours, and "libGLESv2.so" cannot be one (NameError).
+		gl = MiniFFI.allocate
+		gl.send(:mkxp_native_initialize, 'libGLESv2.so', 'glGetString', ['i'], 'p')
+		gl.send(:mkxp_native_call, GL_RENDERER).to_s
 	rescue StandardError, LoadError => e
 		System.puts("[Retrodex] graphics chip not known: #{e.class}: #{e.message}") rescue nil
 		''

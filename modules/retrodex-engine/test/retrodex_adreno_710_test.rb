@@ -46,15 +46,26 @@ end
 module ChipSystem
   def self.lines; @lines ||= []; end
   def self.puts(line) lines << line; end
-  def self.is_android?; false; end
+  class << self; attr_accessor :android; end
+  def self.is_android?; android; end
+  def self.is_windows?; false; end
 end
 
 module RetrodexReadPictures
   def self.let_go(_bitmap) raise "the chip's own clear"; end
 end
 
-MiniFFI = Class.new
+# The engine's class under the preload's own Win32API, as in a game.
+class Win32API
+  class << self; attr_accessor :chip; end
+  def initialize(dll, func, *) @real = [dll, func]; end
+  def call(name) @real == ["libGLESv2.so", "glGetString"] && name == 0x1F01 ? Win32API.chip : raise("not that"); end
+end
+MiniFFI = Win32API
+module Win32API_Impl; end
 PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", __dir__)
+WRAPPER = File.read(PRELOAD)[/^def kappatalize.*?(?=^# >>> retrodex-win32-kept)/m] || raise("Win32API not found")
+eval(WRAPPER.gsub(/\bSystem\b/, "ChipSystem"), TOPLEVEL_BINDING, PRELOAD)
 SECTION = File.read(PRELOAD)[/^# >>> retrodex-adreno-710.*?^# <<< retrodex-adreno-710$/m] || raise("section not found")
 CODE = SECTION.gsub(/\b(Bitmap|Graphics|Sprite|System)\b(?!Call)/) { "Chip#{$1}" }
 ChipBitmap.class_eval { nil }
@@ -68,6 +79,16 @@ class RetrodexAdreno710Test < Minitest::Test
     refute ChipBitmap.method_defined?(:retrodex_adreno_clear)
     assert_equal 0, ChipGraphics.smooth_scaling
     assert_empty ChipSystem.lines
+  end
+
+  def test_1_the_name_of_the_chip_is_read_past_our_win32api
+    Win32API.chip = "Adreno (TM) 710"
+    assert_equal "", RetrodexAdreno710.chip
+    ChipSystem.android = true
+    assert_equal "Adreno (TM) 710", RetrodexAdreno710.chip
+    assert_match RetrodexAdreno710::CHIP, RetrodexAdreno710.chip
+  ensure
+    ChipSystem.android = false
   end
 
   def test_2_the_chip_of_the_report
