@@ -17740,6 +17740,205 @@ end
 RetrodexReadPictures.run
 # <<< retrodex-read-pictures
 
+# >>> retrodex-adreno-710 (tested by modules/retrodex-engine/test/retrodex_adreno_710_test.rb)
+# On the one phone known with this graphics chip (reports 309 and 311: OPPO
+# CPH2801, driver V@0800.64) a picture that is emptied keeps what was on it, and
+# a copy from picture to picture does not arrive: the pages of a Pokémon's data
+# are drawn over each other, each text on a patch of old colours. What is drawn
+# does arrive. So there, and only there, pictures are emptied and filled by
+# drawing (gradient_fill_rect: one quad) and the engine copies by drawing too,
+# as it always does on Windows ("enableBlitting": false in the mkxp.json of the
+# game's save folder, read at the next start; until then a smooth_scaling that
+# the chip's own copy does not know). The log says what a small trial finds.
+module RetrodexAdreno710
+	CHIP = /\AAdreno \(TM\) 710\b/
+	GL_RENDERER = 0x1F01
+	BICUBIC = 2
+	OPTION = '"enableBlitting"'
+	OLD = {}
+
+	def self.chip
+		return '' unless System.respond_to?(:is_android?) && System.is_android?
+		MiniFFI.new('libGLESv2.so', 'glGetString', ['i'], 'p').call(GL_RENDERER).to_s
+	rescue StandardError, LoadError => e
+		System.puts("[Retrodex] graphics chip not known: #{e.class}: #{e.message}") rescue nil
+		''
+	end
+
+	# True when the engine started with the option already there.
+	def self.keep_option(dir)
+		return false if dir.to_s.empty?
+		file = File.join(dir, 'mkxp.json')
+		text = File.exist?(file) ? File.binread(file) : ''
+		return true if text.include?(OPTION)
+		if text.strip.empty?
+			text = "{#{OPTION}: false}"
+		else
+			return false unless text =~ /\A\s*\{/
+			rest = $'
+			text = "{#{OPTION}: false#{rest =~ /\A\s*\}/ ? '' : ','}#{rest}"
+		end
+		File.binwrite(file, text)
+		false
+	rescue SystemCallError, IOError => e
+		System.puts("[Retrodex] Adreno 710: option not kept: #{e.message}") rescue nil
+		false
+	end
+
+	def self.fill(bitmap, x, y, w, h, color)
+		x, w = x + w, -w if w < 0
+		y, h = y + h, -h if h < 0
+		OLD[:gradient].bind_call(bitmap, x, y, w, h, color, color)
+	end
+
+	def self.nothing
+		@nothing ||= Color.new(0, 0, 0, 0)
+	end
+
+	def self.wrap(klass)
+		return if klass.method_defined?(:retrodex_adreno_clear)
+		OLD[:gradient] = klass.instance_method(:gradient_fill_rect)
+		klass.class_eval do
+			alias_method :retrodex_adreno_initialize, :initialize
+			private :retrodex_adreno_initialize
+			def initialize(*args)
+				retrodex_adreno_initialize(*args)
+				# The engine gives out textures used before, emptied.
+				RetrodexAdreno710.fill(self, 0, 0, width, height, RetrodexAdreno710.nothing) if args.length == 2 && args.all? { |a| a.is_a?(Numeric) }
+			end
+
+			alias_method :retrodex_adreno_clear, :clear
+			def clear
+				RetrodexAdreno710.fill(self, 0, 0, width, height, RetrodexAdreno710.nothing)
+				self
+			end
+
+			alias_method :retrodex_adreno_clear_rect, :clear_rect
+			def clear_rect(*args)
+				x, y, w, h = args.length == 1 ? [args[0].x, args[0].y, args[0].width, args[0].height] : args
+				return retrodex_adreno_clear_rect(*args) unless h
+				RetrodexAdreno710.fill(self, x, y, w, h, RetrodexAdreno710.nothing)
+				self
+			end
+
+			alias_method :retrodex_adreno_fill_rect, :fill_rect
+			def fill_rect(*args)
+				x, y, w, h, color = args.length == 2 ? [args[0].x, args[0].y, args[0].width, args[0].height, args[1]] : args
+				return retrodex_adreno_fill_rect(*args) unless color
+				RetrodexAdreno710.fill(self, x, y, w, h, color)
+				self
+			end
+		end
+	end
+
+	# The chip's own way and ours, on pictures of 8x8 that have been on the screen
+	# as the game's have: nearly transparent, for a few frames.
+	module Trial
+		SIDE = 8
+
+		class << self
+			def start(before, after)
+				@before = before
+				@after = after
+				@frames = 0
+			end
+
+			def frame
+				return unless @frames
+				@frames += 1
+				show if @frames == 120
+				finish if @frames == 124
+			rescue StandardError => e
+				@frames = nil
+				put_away
+				System.puts("[Retrodex] Adreno 710 trial: #{e.class}: #{e.message}") rescue nil
+			end
+
+			def show
+				@things = Array.new(4) do |i|
+					b = Bitmap.new(SIDE, SIDE)
+					RetrodexAdreno710.fill(b, 0, 0, SIDE, SIDE, Color.new(200, 40, 40, 255))
+					s = Sprite.new
+					s.bitmap = b
+					s.x = i * SIDE
+					s.z = 999_999
+					s.opacity = 1
+					s
+				end
+			end
+
+			def finish
+				@frames = nil
+				pictures = @things.map(&:bitmap)
+				pictures[0].retrodex_adreno_clear
+				pictures[1].clear
+				own = empty?(pictures[0])
+				ours = empty?(pictures[1])
+				now = Graphics.smooth_scaling
+				Graphics.smooth_scaling = @before
+				copied = copied?(pictures[2])
+				Graphics.smooth_scaling = @after
+				drawn = copied?(pictures[3])
+				Graphics.smooth_scaling = now
+				word = ->(ok) { ok ? 'works' : 'FAILS' }
+				System.puts("[Retrodex] Adreno 710 trial: emptied by the chip #{word[own]}, by drawing #{word[ours]}; " \
+				            "copied as before #{word[copied]}, now #{word[drawn]}")
+			ensure
+				put_away
+			end
+
+			def empty?(bitmap)
+				bitmap.get_pixel(4, 4).alpha.to_i == 0
+			end
+
+			# Nothing drawn over red leaves red, if the red under it was copied first.
+			def copied?(bitmap)
+				clear = Bitmap.new(SIDE, SIDE)
+				bitmap.blt(0, 0, clear, Rect.new(0, 0, SIDE, SIDE), 128)
+				c = bitmap.get_pixel(4, 4)
+				(c.red - 200).abs < 4 && (c.green - 40).abs < 4 && c.alpha > 250
+			ensure
+				clear.dispose if clear
+			end
+
+			def put_away
+				(@things || []).each do |s|
+					s.bitmap.dispose if s.bitmap && !s.bitmap.disposed?
+					s.dispose unless s.disposed?
+				end
+				@things = nil
+			rescue StandardError
+				@things = nil
+			end
+		end
+	end
+
+	def self.run(name = chip)
+		return unless name =~ CHIP
+		started = keep_option(ENV['RETRODEX_SAVE_DIR'])
+		before = Graphics.smooth_scaling
+		Graphics.smooth_scaling = BICUBIC unless started
+		wrap(Bitmap)
+		# The small clears of retrodex-read-pictures are the chip's own: not here.
+		RetrodexReadPictures.define_singleton_method(:let_go) { |_bitmap| nil }
+		Trial.start(before, Graphics.smooth_scaling)
+		class << Graphics
+			unless method_defined?(:retrodex_adreno_update)
+				alias_method :retrodex_adreno_update, :update
+				def update(*args)
+					RetrodexAdreno710::Trial.frame
+					retrodex_adreno_update(*args)
+				end
+			end
+		end
+		System.puts("[Retrodex] #{name}: pictures emptied and copied by drawing (option #{started ? 'on' : 'from the next start'})")
+	rescue StandardError => e
+		System.puts("[Retrodex] Adreno 710: #{e.class}: #{e.message}") rescue nil
+	end
+end
+RetrodexAdreno710.run if defined?(Bitmap) && defined?(MiniFFI)
+# <<< retrodex-adreno-710
+
 # >>> retrodex-circle (tested by modules/retrodex-engine/test/retrodex_circle_test.rb)
 # Luka S.J.'s utilities and Elite Battle draw a filled circle one point at a
 # time: each point is a texture upload of its own on the phone. Sevii's Mega
