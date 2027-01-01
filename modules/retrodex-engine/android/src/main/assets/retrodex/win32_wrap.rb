@@ -15848,6 +15848,10 @@ module RetrodexFlameIce
 		["    @tilemap.tileset = pbGetTileset(@map.tileset_name)\n", "    RetrodexFlameIce.tileset(@tilemap, @map.tileset_name)\n"],
 		["    @tilemap.tileset.dispose\n", "    RetrodexFlameIce.free_tileset(@tilemap.tileset)\n"],
 	]
+	# The woods have a fog of their own, a picture of 2304x2432. It was read each
+	# time they came into view from the road, and the walk stopped: 0.3 seconds on
+	# a PC. Read on entering the area instead, behind the black screen.
+	FOGS = [["    @spritesetGlobal = Spriteset_Global.new\n", "    @spritesetGlobal = Spriteset_Global.new; RetrodexFlameIce.fogs($game_map.map_id)\n"]]
 	# Luka's Scripting Utilities looked for a key by listing all of them, in every
 	# table of the game: the map asks it for each terrain on each frame.
 	KEYS = [["    for key in args\n      return false if !self.keys.include?(key)\n", "    for key in args\n      return false if !self.key?(key)\n"]]
@@ -16253,6 +16257,34 @@ module RetrodexFlameIce
 		end
 	end
 
+	# The fogs of the maps one can walk to from here. One alone is never let go
+	# while walking, as the next map shows it too: kept only when there are more.
+	def self.fogs(id)
+		names = fogs_around(id)
+		names = [] if names.length < 2
+		@fogs = (@fogs || {}).reject { |_, picture| picture.disposed? } # after F12
+		(@fogs.keys - names).each { |name| @fogs.delete(name).dispose }
+		names.each do |name|
+			file = "Graphics/Fogs/#{name}"
+			@fogs[name] ||= AnimatedBitmap.new(file)
+			# The game forgets the pictures it has read at each change of map.
+			RPG::Cache.setKey(file, @fogs[name].bitmap)
+		end
+	rescue StandardError => e
+		RetrodexSource.log("Flame/Ice: fogs read while walking: #{e.class}: #{e.message}")
+	end
+
+	def self.fogs_around(id)
+		@fogs_around ||= {}
+		return @fogs_around[id] if @fogs_around[id]
+		links = MapFactoryHelper.getMapConnections
+		area = [id]
+		area.each { |map| (links[map] || []).each { |c| [c[0], c[3]].each { |m| area << m unless area.include?(m) } } }
+		names = area.length < 2 ? [] : area.map { |map| $data_tilesets[load_data(format('Data/Map%03d.rxdata', map)).tileset_id].fog_name.to_s }.uniq - ['']
+		area.each { |map| @fogs_around[map] = names }
+		names
+	end
+
 	def self.starter(pkmn)
 		types = pkmn.types.compact.uniq.map { |t| GameData::Type.get(t).name }
 		_INTL("<ac>Would you like to choose {1}, <br>the {2} type Pok\u00e9mon?</ac>", pkmn.name, types.join('/'))
@@ -16343,6 +16375,7 @@ module RetrodexFlameIce
 		patch.call('CustomTilemap', 'Flame/Ice: trees and roofs', TREES)
 		patch.call('Spriteset_Map', 'Flame/Ice: one picture of the tall tilesets', TILESET)
 		patch.call('Scene_Map', 'Flame/Ice: X/START menu', RetrodexInfiniteFusion::SCENE_MAP)
+		patch.call('Scene_Map', 'Flame/Ice: fogs read on entering', FOGS)
 		patch.call('Game_Player_Visuals', 'Flame/Ice: hold B to run', RetrodexInfiniteFusion::RUN[0, 1])
 		patch.call('UI_Options', 'Flame/Ice: no PC options', OPTIONS)
 		patch.call('Utilities', "Flame/Ice: the app's language first", LANGUAGE)
