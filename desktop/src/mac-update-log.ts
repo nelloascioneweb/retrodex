@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
  * which is in the addresses of the files.
  */
 export function macUpdateReason(program: string, home = homedir()): string {
-  const bundle = program.replace(/\/Contents\/MacOS\/[^/]*$/, '');
+  const bundle = dirname(dirname(dirname(program)));
   const canWrite = (path: string) => {
     try {
       accessSync(path, constants.W_OK);
