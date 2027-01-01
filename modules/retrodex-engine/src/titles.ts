@@ -32,6 +32,12 @@ const BY_CRC: Record<string, string> = {
   '67F564C6': 'Team Rocket Edition',
   D8C8F65F: 'Team Rocket Edition',
   '518ADBB7': 'Team Rocket Edition',
+  // Italian 0.9 (made from 1.3.1), English from 1.3.0 to 1.3.3: their header is still the one of Emerald.
+  '1838FA94': 'Wishes of Tomorrow',
+  '5A5FC74F': 'Wishes of Tomorrow',
+  '54687F3B': 'Wishes of Tomorrow',
+  '0E1F6FBC': 'Wishes of Tomorrow',
+  '2C2B73A9': 'Wishes of Tomorrow',
 };
 /** Hacks with a header code of their own: every version of them. */
 const BY_CODE: Record<string, { name: string; short: RegExp }> = {
@@ -55,12 +61,16 @@ const NOISE =
 /** Words that say nothing about the game. */
 const EMPTY = /^(\d+|game|gioco|juego|jeu|rom|roms|gba|gbc|gb|nds|ds|file|download|downloads|xdelta|ups|bps|ips|new|nuovo|nuova|copy|copia|of|di|de|untitled|output|out|temp|tmp|test)$/i;
 
+/** "Some Hack ITA 0.9 da Emerald USA.bps": which cartridge the patch is for, not the game's name. */
+const MADE_FROM = /(\S)[\s_-]+(?:da|from|for|per|para|pour|su|on)[\s_-]+[a-z0-9]+(?:[\s_-]+[a-z0-9]+)?[\s_-]+(?:usa|europe|eur|japan)(?![a-z]).*$/i;
+
 /** A readable name from a file's, or null when it says nothing: "1.xdelta", "game (2).nds". */
 export function nameOfFile(file: string | undefined): string | null {
   if (!file) return null;
   const words = file
     .replace(/^.*[\\/]/, '')
     .replace(/\.[a-z0-9]{2,6}$/i, '')
+    .replace(MADE_FROM, '$1')
     .replace(/[[(][^\])]*[\])]/g, (tag) => ` ${tag.match(BETA)?.[0].slice(1) ?? ''} `)
     .replace(BETA, '$1$2$3')
     .replace(/^\d{3,5}\s*-\s*/, '')

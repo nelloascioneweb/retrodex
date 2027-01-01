@@ -20,6 +20,17 @@ test('a tried hack has its name whatever its file is called', () => {
   assert.equal(rom({ romCrc: 'E6CEE6CB', headerCode: 'AXVE', source: 'Ruby.gba', patchName: 'Pokemon Light Platinum (Ruby USA 1.0).ips' }), 'Pokemon Light Platinum');
   assert.equal(rom({ romCrc: 'CEC21496', headerCode: 'BPEE', source: 'Emerald.gba', patchName: 'Pkmn Team Rocket Edition - Dragonsden -.ups' }), 'Pkmn Team Rocket Edition Dragonsden');
   assert.equal(rom({ romCrc: 'D8C8F65F', headerCode: 'BPEE', source: 'PkmnTeamRocket.gba' }), 'Team Rocket Edition');
+  // The names its authors give to the patches, English and Italian.
+  assert.equal(rom({ romCrc: '1838FA94', headerCode: 'BPEE', source: 'Emerald.gba', patchName: 'Wishes-of-Tomorrow-ITA-0.9-da-Emerald-USA.bps' }), 'Wishes of Tomorrow');
+  assert.equal(rom({ romCrc: '2C2B73A9', headerCode: 'BPEE', source: 'Emerald.gba', patchName: 'wishes-of-tomorrow-1.3.3.bps' }), 'Wishes of Tomorrow');
+});
+
+test('the cartridge a patch is for is not part of the name', () => {
+  assert.equal(nameOfFile('Wishes-of-Tomorrow-ITA-1.0-da-Emerald-USA.bps'), 'Wishes of Tomorrow');
+  assert.equal(nameOfFile('Tiny-Hero-ITA-0.8.2-beta-da-Big-Platinum-USA-Rev1.bps'), 'Tiny Hero');
+  assert.equal(nameOfFile('Tiny Hero from Fire Red (USA).ups'), 'Tiny Hero from Fire Red');
+  assert.equal(nameOfFile('Quest for Emerald.gba'), 'Quest for Emerald');
+  assert.equal(nameOfFile('da Emerald USA.bps'), 'da Emerald');
 });
 
 test('other games: from the patch or the file, from the header when those say nothing', () => {
