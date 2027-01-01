@@ -72,7 +72,7 @@ SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexOpalo\n.*?^end\n/m] || raise("RetrodexOpalo not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-oneshot retrodex-slot-keys retrodex-drawn-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-solareclipse retrodex-oneshot retrodex-slot-keys retrodex-drawn-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1380,6 +1380,404 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [8], RetrodexInfiniteFusion::ROWS.values.map(&:length).uniq
     refute RetrodexInfiniteFusion.game?
     RetrodexControls.stub(:game_title, "infinitefusion") { assert RetrodexInfiniteFusion.game? }
+  end
+
+  # Pokemon Solar Eclipse 1.12.1 (Essentials 19.1, EBDX). Each error is seen
+  # first with the game's own line, then gone with the changed one.
+  def solar_eclipse(name, code)
+    RetrodexSolarEclipse::BUGS.select { |n, _| n == name }.each { |_, list| code = RetrodexSource.apply(code, list, name) || code }
+    code
+  end
+
+  # before: what the original ends with; after: the changed one's result.
+  def assert_mended(name, code, error, after = nil)
+    assert_raises(error) { yield code }
+    now = solar_eclipse(name, code)
+    refute_equal code, now
+    after.nil? ? yield(now) : assert_equal(after, yield(now))
+  end
+
+  def test_solareclipse_game
+    ["Pokemon Solar Eclipse", "Pok\u00e9mon Solar Eclipse 1.12.1"].each { |t| RetrodexControls.stub(:game_title, t) { assert RetrodexSolarEclipse.game? } }
+    ["Pokemon Solar Light", "Pokemon Eclipse", "Pokemon Flame", ""].each { |t| RetrodexControls.stub(:game_title, t) { refute RetrodexSolarEclipse.game? } }
+    assert_equal 1, RetrodexSolarEclipse::ROWS.values.map { |r| r.map(&:first) }.uniq.size
+  end
+
+  def test_solareclipse_anger_shell
+    code = <<~'RUBY'
+      BattleHandlers::AbilityOnHPDroppedBelowHalf.add(:ANGERSHELL,
+        proc { |ability,battler,battle|
+          next if !move.damagingMove?
+          battle.pbShowAbilitySplash(battler,true)
+          battle.pbHideAbilitySplash(battler)
+          showAnim = true
+          battle.pbShowAbilitySplash(target)
+          [:ATTACK].each do |stat|
+            if target.pbRaiseStatStage(stat, 1, user, showAnim)
+              showAnim = false
+            end
+          end
+          battle.pbHideAbilitySplash(target)
+        }
+      )
+
+      BattleHandlers::TargetAbilityOnHit.add(:ELECTROMORPHOSIS,nil)
+      BattleHandlers::AbilityOnHPDroppedBelowHalf[:ANGERSHELL]
+    RUBY
+    table = Class.new(Hash) { def add(k, v) self[k] = v end }
+    log = []
+    battle = Object.new
+    %i[pbShowAbilitySplash pbHideAbilitySplash].each { |m| battle.define_singleton_method(m) { |b, *_| log << [m, b.class] } }
+    klawf = Class.new { define_method(:pbRaiseStatStage) { |*a| log << [a[0], a[2].equal?(self)]; true } }.new
+    run = lambda do |text|
+      Object.const_set(:BattleHandlers, Module.new { const_set(:AbilityOnHPDroppedBelowHalf, table.new); const_set(:TargetAbilityOnHit, table.new) })
+      eval(text).call(:ANGERSHELL, klawf, battle)
+    ensure
+      Object.send(:remove_const, :BattleHandlers)
+    end
+    # Its last lines follow two lists of statistics: here one is enough.
+    code = code.sub("          end\n          battle.pbHide", "          end\n          battle.pbHide")
+    assert_mended("BattleHandlers_Abilities", code, NameError, false, &run)
+    assert_equal [[:pbShowAbilitySplash, klawf.class], [:ATTACK, true], [:pbHideAbilitySplash, klawf.class]], log
+  end
+
+  def test_solareclipse_ability_shield
+    code = <<-'RUBY'
+      if true
+        itemname = GameData::Item.get(target.item).name
+        @battle.pbDisplay(_INTL("{1}'s Ability is protected by the effects of its {2}!",b.pbThis,itemname))
+      end
+    RUBY
+    item = Module.new { const_set(:Item, Class.new { def self.get(i) Struct.new(:name).new("the #{i}") end }) }
+    b = Struct.new(:item, :pbThis).new(:ABILITYSHIELD, "Klawf")
+    Object.const_set(:GameData, item)
+    shown = []
+    battle = Object.new
+    battle.define_singleton_method(:pbDisplay) { |t| shown << t }
+    place = Object.new
+    place.define_singleton_method(:_INTL) { |_, *a| a.join(" ") }
+    assert_mended("BattleHandlers_Abilities", code, NameError) { |t| place.instance_eval("->(b, battle) {\n#{t}\n}").call(b, battle) }
+    assert_equal ["Klawf the ABILITYSHIELD"], shown
+  ensure
+    Object.send(:remove_const, :GameData)
+  end
+
+  def test_solareclipse_jaboca_and_rowap
+    berry = <<-'RUBY'
+    amt = user.totalhp / 8
+    if battler.hasActiveAbility?(:RIPEN)
+      battle.pbShowAbilitySplash(battler)
+      amt *= 2
+    end
+    battle.pbCommonAnimation("EatBerry", target)
+    battle.pbHideAbilitySplash(battler) if battler.hasActiveAbility?(:RIPEN)
+    RUBY
+    # The berries that lessen a blow have the same words, and there they are right.
+    right = "    if battler.hasActiveAbility?(:RIPEN)\n      battle.pbHideAbilitySplash(battler) if battler.hasActiveAbility?(:RIPEN)\n"
+    now = solar_eclipse("BattleHandlers_Items", right + berry + berry)
+    assert now.start_with?(right)
+    refute_includes now[right.size..-1], "battler"
+    log = []
+    battle = Object.new
+    %i[pbShowAbilitySplash pbHideAbilitySplash pbCommonAnimation].each { |m| battle.define_singleton_method(m) { |*a| log << m } }
+    holder = Struct.new(:ripen) { def hasActiveAbility?(_) ripen end }
+    user = Struct.new(:totalhp).new(80)
+    run = ->(text, h) { eval("->(user, target, battle) {\n#{text}\namt }").call(user, holder.new(h), battle) }
+    assert_raises(NameError) { run.(berry, false) }
+    berry2 = now[right.size, now.size].lines.first(7).join
+    assert_equal [10, 20], [run.(berry2, false), run.(berry2, true)]
+    assert_equal %i[pbCommonAnimation pbShowAbilitySplash pbCommonAnimation pbHideAbilitySplash], log
+  end
+
+  def test_solareclipse_red_card
+    Object.const_set(:PokeBattle_SceneConstants, Module.new { const_set(:USE_ABILITY_SPLASH, true) })
+    assert_mended("BattleHandlers_Items", "      if Battle::Scene::USE_ABILITY_SPLASH\n  :splash\nend\n", NameError, :splash) { |t| eval(t) }
+  ensure
+    Object.send(:remove_const, :PokeBattle_SceneConstants)
+  end
+
+  def test_solareclipse_synchronize
+    code = <<-'RUBY'
+  def pbCanInflict?(user)
+    if @safeguard &&
+       !(user && user.hasActiveAbility?(:INFILTRATOR))
+      return false
+    end
+    return true
+  end
+
+  def pbCanSynchronizeStatus?(newStatus,target)
+    if @safeguard &&
+       !(user && user.hasActiveAbility?(:INFILTRATOR))
+      return false
+    end
+    return true
+  end
+
+  #=============================================================================
+  # Generalised infliction of status problem
+    RUBY
+    foe = Struct.new(:through) { def hasActiveAbility?(_) through end }
+    run = ->(t, through = false) { Class.new { def initialize; @safeguard = true end; class_eval(t) }.new.pbCanSynchronizeStatus?(:BURN, foe.new(through)) }
+    assert_mended("Battler_Statuses", code, NameError, false, &run)
+    now = solar_eclipse("Battler_Statuses", code)
+    assert run.(now, true)
+    assert_includes now, "def pbCanInflict?(user)\n    if @safeguard &&\n       !(user && user.has"
+  end
+
+  def test_solareclipse_disobedience
+    code = "  def pbDisobey(choice,badgeLevel)\n    b = 0\n    if !forced\n      b = ((@level+badgeLevel)*@battle.pbRandom(256)/256).floor\n    end\n    b\n  end\n"
+    battle = Object.new
+    def battle.pbRandom(_) 128 end
+    assert_mended("Battler_UseMove_SuccessChecks", code, NameError, 35) do |t|
+      Class.new { class_eval(t) }.new.tap { |b| b.instance_variable_set(:@level, 50); b.instance_variable_set(:@battle, battle) }.pbDisobey(nil, 20)
+    end
+  end
+
+  # Not an error but a method nobody calls: the evasion counted all the same.
+  def test_solareclipse_sacred_sword
+    code = "  def pbCalcAccuracyMultipliers(user,target,multipliers)\n    super\n    modifiers[:evasion_stage] = 0\n  end\n"
+    base = Class.new { def pbCalcAccuracyModifiers(user, target, modifiers) modifiers[:evasion_stage] = 6 end }
+    stage = ->(t) { {}.tap { |m| Class.new(base) { class_eval(t) }.new.pbCalcAccuracyModifiers(nil, nil, m) }[:evasion_stage] }
+    assert_equal 6, stage.(code)
+    assert_equal 0, stage.(solar_eclipse("Move_Effects_080-0FF", code))
+  end
+
+  def test_solareclipse_chilly_reception_shed_tail_doodle
+    moves = (1..2).map { |i| "  def comes_in#{i}(user)\n    @battle.pbOnBattlerEnteringBattle(user.index)\n  end\n" }.join
+    doodle = <<-'RUBY'
+  def doodle(user, oldAbil)
+    @battle.eachSameSideBattler(user).each do |b|
+        b.pbOnLosingAbility(oldAbil)
+        b.pbTriggerAbilityOnGainingIt
+    end
+  end
+    RUBY
+    log = []
+    b = Object.new
+    b.define_singleton_method(:index) { 0 }
+    b.define_singleton_method(:pbEffectsOnSwitchIn) { |come = false| log << [:in, come] }
+    b.define_singleton_method(:pbOnAbilityChanged) { |old| log << old }
+    battle = Object.new
+    # As in the game: it needs a block, and has none to give back.
+    battle.define_singleton_method(:eachSameSideBattler) { |_, &blk| blk.call(b) }
+    make = ->(t) { Class.new { class_eval(t) }.new.tap { |m| m.instance_variable_set(:@battle, battle) } }
+    assert_mended("Move_Effects_180-1FF", moves + doodle, NoMethodError) { |t| make.(t).comes_in1(b) }
+    old = make.(moves + doodle)
+    assert_raises(NoMethodError) { old.comes_in2(b) }
+    assert_raises(NoMethodError) { old.doodle(b, :BLAZE) }
+    log.clear
+    now = make.(solar_eclipse("Move_Effects_180-1FF", moves + doodle))
+    now.comes_in1(b); now.comes_in2(b); now.doodle(b, :BLAZE)
+    assert_equal [[:in, true], [:in, true], :BLAZE, [:in, false]], log
+  end
+
+  def test_solareclipse_trainers_choices
+    battle = Object.new
+    def battle.pbAbleNonActiveCount(_) 2 end
+    user = Struct.new(:index).new(1)
+    able = ->(t) { eval("@battle = battle; #{t}", binding) }
+    assert_mended("AI_Move_EffectScores", "@battle.pbTeamAbleNonActiveCount(user.index) > 1", NoMethodError, true, &able)
+    target, stat, score = Struct.new(:stages).new({ DEFENSE: 2 }), :DEFENSE, 100
+    surge = ->(t) { eval("s = score; #{t}", binding); binding.eval("score") }
+    assert_mended("AI_Move_EffectScores_Gen8", "s += 50 if targets.stages[stat] > 1", NameError, 100, &surge)
+    pkmn = Object.new
+    def pkmn.hasAbility?(a) a == :LEVITATE end
+    assert_mended("AI_Switch", "!pkmn.hasActiveAbility?(:LEVITATE)", NoMethodError, false) { |t| eval(t) }
+    code = "  def pbCalcTypeModPokemon(battlerThis,_battlerOther)\n    mod2 = target.to_f\n      mod2 = mod2.to_f / Effectivenesss::NORMAL_EFFECTIVE\n  end\n"
+    Object.const_set(:Effectiveness, Module.new { const_set(:NORMAL_EFFECTIVE, 8) })
+    assert_mended("AI_Move_Utilities", code, NameError, 2.0) { |t| Class.new { class_eval(t) }.new.pbCalcTypeModPokemon(nil, 16) }
+  ensure
+    Object.send(:remove_const, :Effectiveness) if Object.const_defined?(:Effectiveness, false)
+  end
+
+  def test_solareclipse_boss_beaten
+    foe = Struct.new(:index, :gone) { def fainted?; gone; end }
+    line = RetrodexSolarEclipse::BOSS[0][0]
+    place = Object.new
+    place.define_singleton_method(:battlers) { [foe.new(0), foe.new(1, true), foe.new(2), foe.new(3, false)] }
+    run = ->(t) { place.instance_eval("battler = self.battlers[1]\n#{t}\nbattler.index") }
+    assert_raises(NoMethodError) { run.(line) }
+    now = RetrodexSource.apply(line, RetrodexSolarEclipse::BOSS, "boss")
+    assert_equal 3, run.(now)
+    place.define_singleton_method(:battlers) { [foe.new(0), foe.new(1, true)] }
+    assert_equal 1, run.(now)
+  end
+
+  def test_solareclipse_cards_and_forms
+    code = "      playerTurn, n = true, 0\n      loop do\n        n += 1\n        break if n == 2\n          playerTurn = !playerTurn\n          continue\n      end\n      playerTurn\n"
+    assert_mended("Minigame_TripleTriad", code, NameError, false) { |t| eval(t) }
+    place = Object.new
+    def place._INTL(t, *a) t.sub("{1}", a[0]) end
+    def place.pbMessage(t) t end
+    card = "          pbDisplayPaused(_INTL(\"The {1} card? Oh, no. I can't buy that.\",\"Mew\"))\n"
+    assert_mended("Minigame_TripleTriad", card, NoMethodError, "The Mew card? Oh, no. I can't buy that.") { |t| place.instance_eval(t) }
+    def place.pbLearnMove(pkmn, move, known = false) [pkmn, move, known] end
+    pkmn = Struct.new(:numMoves).new(0)
+    form = "pbLearnMove(:CONFUSION) if pkmn.numMoves == 0\n"
+    assert_mended("FormHandlers", form * 2, ArgumentError, [pkmn, :CONFUSION, true]) { |t| place.instance_exec(pkmn) { |k| eval(t.gsub("pkmn", "k")) } }
+  end
+
+  # The names of the buttons where the characters say which key to press.
+  def test_solareclipse_buttons_named
+    mod = RetrodexSolarEclipse
+    system = Class.new { def controlinput; 0; end; def game_control_code(_) [0x5A] end; prepend mod::Actions }.new
+    keys = Module.new { def self.key_name(c) { 0x5A => "Z" }[c] || "?" end; singleton_class.prepend mod::KeyNames }
+    # The line of the events: the letter of the key when "Gamepad" is chosen.
+    say = lambda do |action, letter|
+      x = keys.key_name(system.game_control_code(action)[0])
+      x = letter if system.controlinput && system.controlinput < 1
+      x
+    end
+    RetrodexControls.stub(:keyboard?, true) { assert_equal "Z", say.("Cancel", "Z") }
+    RetrodexControls.stub(:keyboard?, false) do
+      assert_equal %w[A B X Y L L R], ["Action", "Cancel", "Menu", "Ready Menu", "Quick Save", "Scroll Up", "Scroll Down"].map { |a| say.(a, "Z") }
+      assert_equal "Z", say.("Somersault", "Z").sub("?", "Z")
+      begin
+        $game_map = Struct.new(:map_id).new(mod::FOLLOWER_MAP)
+        assert_equal %w[SELECT R], [say.("Scroll Up", "A"), say.("Scroll Down", "S")]
+      ensure
+        $game_map = nil
+      end
+    end
+  end
+
+  def test_solareclipse_quick_heal
+    command = ->(key) { RPG::EventCommand.new(111, 0, [12, "Input.press?(Input::#{key})"]) }
+    event = ->(name, *list) { Struct.new(:name, :list).new(name, list) }
+    nurse, other = command.("CTRL"), command.("CTRL")
+    RetrodexSolarEclipse.fix_nurse([nil, event.("NurseJoy", nurse, RPG::EventCommand.new(101, 0, ["Hi"])), event.("TV", other)])
+    assert_equal ["RetrodexSolarEclipse.quick_heal?", "Input.press?(Input::CTRL)"], [nurse, other].map { |c| c.parameters[1] }
+    heal = ->(pc, *down) { Input.down = down; RetrodexControls.stub(:keyboard?, pc) { eval(nurse.parameters[1]) } }
+    assert_equal [true, false, true, false], [heal.(false, Input::B), heal.(true, Input::B), heal.(true, Input::CTRL), heal.(false)]
+    text = "talk to the nurse while holding \\c[1]Ctrl\\c[0], you'll"
+    row = SRC[/'RetrodexSolarEclipse' => \[\n(.*?)\n\t\t\],/m, 1] or flunk "no texts"
+    re, to = eval("[#{row}]")[0]
+    assert_equal text.sub("Ctrl", "B"), text.sub(re, to)
+  ensure
+    Input.down = []
+  end
+
+  # No option that listens to a keyboard where there is none.
+  def test_solareclipse_options
+    code = <<-'RUBY'
+  def itemCount
+    return @options.length+2
+  end
+  def drawItem(index)
+    optionname=nil
+    if index==@options.length+1
+      :cancel
+    elsif index==@options.length
+      :controls
+    end
+  end
+  def list
+    [  EnumOption.new(_INTL("Menu Frame"),[]),
+       EnumOption.new(_INTL("Text Entry"),[1,2],
+         proc { $PokemonSystem.textinput },
+         proc { |value| $PokemonSystem.textinput = value }
+       ),
+       EnumOption.new(_INTL("Control Input"),[1,2],
+         proc { $PokemonSystem.controlinput },
+         proc { |value| $PokemonSystem.controlinput = value }
+       ),
+       EnumOption.new(_INTL("Screen Size"),[3],
+         proc { [$PokemonSystem.screensize,4].min },
+         proc { |value|
+           if true
+             pbSetResizeFactor($PokemonSystem.screensize)
+           end
+         }
+       )
+    ]
+  end
+  def chosen(index)
+    loop do
+          break if @sprites["option"].index==@PokemonOptions.length+1
+          return :stays
+    end
+    :out
+  end
+  def help
+      if @optionIndex==@PokemonOptions.length+1
+        :exit
+      end
+  end
+    RUBY
+    option = Struct.new(:name, :values, :get, :set)
+    page = lambda do |text|
+      k = Class.new { const_set(:EnumOption, option); def _INTL(t) t end }
+      k.class_eval(text.gsub("EnumOption", "self.class::EnumOption"))
+      k.new.tap do |p|
+        list = p.list
+        p.instance_variable_set(:@options, list)
+        p.instance_variable_set(:@PokemonOptions, list)
+        p.instance_variable_set(:@optionIndex, list.size)
+        p.instance_variable_set(:@sprites, { "option" => Struct.new(:index).new(list.size) })
+      end
+    end
+    look = ->(p) { [p.list.map(&:name), p.itemCount, p.drawItem(p.list.size), p.chosen(0), p.help] }
+    full = [["Menu Frame", "Text Entry", "Control Input", "Screen Size"], 6, :controls, :stays, nil]
+    now = RetrodexSource.apply(code, RetrodexSolarEclipse::OPTIONS, "options") or flunk RetrodexSource::LOG.last
+    RetrodexControls.stub(:keyboard?, true) { assert_equal [full, full], [look.(page.(code)), look.(page.(now))] }
+    RetrodexControls.stub(:keyboard?, false) do
+      assert_equal full, look.(page.(code))
+      assert_equal [["Menu Frame"], 2, :cancel, :out, :exit], look.(page.(now))
+    end
+    # A save that had chosen the keyboard for the names.
+    line = "  if ($PokemonSystem.textinput==1 rescue false)\n:keys else :letters end"
+    now = RetrodexSource.apply(line, RetrodexSolarEclipse::LETTERS, "names")
+    before, $PokemonSystem = $PokemonSystem, Struct.new(:textinput).new(1)
+    assert_equal :keys, eval(line)
+    assert_equal %i[letters keys], [false, true].map { |k| RetrodexControls.stub(:keyboard?, k) { eval(now) } }
+  ensure
+    $PokemonSystem = before if $PokemonSystem.respond_to?(:textinput)
+  end
+
+  # The phone's buttons over the pictures that name a key, inside their box.
+  def test_solareclipse_pictures
+    mod = RetrodexSolarEclipse
+    read = lambda do |name|
+      said = []
+      note = ->(_, x, y, w, h, from, key, _) { said << key; assert x >= 0 && from >= 0 && from < 512 && x + w <= 512 && y + h <= 376, name }
+      RetrodexFlameIce.stub(:word, note) { RetrodexAnil.stub(:cover, nil) { mod::PICTURES["Pictures/#{name}"].call(nil) } }
+      said
+    end
+    assert_equal %w[B A X], read.("Pokedex/list_overlay")
+    assert_equal %w[B X], read.("Trainer Card/card_overlay")
+    assert_equal %w[L R], read.("GenderSelection/bgOverlay2")
+    assert_equal %w[A], read.("colourBG")
+    ["outfitBG", "DayCareChecker/overlay", "Pokedex/overlay_area_1", "Trainer Card/card_overlay_4"].each { |n| assert_equal %w[B], read.(n) }
+    assert_equal 30, mod::PICTURES.size
+    assert mod::PICTURES.values.all?
+    path = RetrodexAfricanvs.picture("Pictures/Trainer Card/card_overlay")
+    assert_equal [true, false], ["Graphics/Pictures/Trainer Card/card_overlay", "Graphics/Pictures/Trainer Card/card_overlay_1"].map { |f| f.match?(path) }
+  end
+
+  def test_solareclipse_pages_on_l_and_r
+    mod = RetrodexSolarEclipse
+    input = Module.new { class << self; attr_accessor :down; def trigger?(b) down.include?(b) end; alias press? trigger?; alias repeat? trigger?; alias release? trigger?; end }
+    mod.page_buttons(input)
+    # What hooks the same methods by alias afterwards does not call itself.
+    class << input; alias_method :before, :trigger?; def trigger?(b) before(b) end; end
+    l, r, x, y = Input::L, Input::R, Input::X, Input::Y
+    hits = ->(*down) { input.down = down; [x, y, l, r].select { |b| input.trigger?(b) } }
+    RetrodexControls.stub(:keyboard?, true) { assert_equal [[l], [r]], [hits.(l), hits.(r)] }
+    RetrodexControls.stub(:keyboard?, false) do
+      assert_equal [[x, l], [y, r], [x]], [hits.(l), hits.(r), hits.(x)]
+      # Speed: R does nothing to it while a page listens to JUMPDOWN.
+      frame = ->(page) { now = !mod.paging?; input.trigger?(y) if page; now }
+      3.times { frame.(false) }
+      assert_equal [true, false, false, false, true, true], [true, true, false, false, false, false].map(&frame)
+      # On the map L saves: the follower listens to SELECT alone.
+      Input.down = [Input::X]
+      assert mod.follower_key?(Input::X)
+    end
+    speed = RetrodexSource.apply("    if $CanToggle\n      if trigger?(Input::AUX2)\n", mod::SPEED_UP, "speed")
+    assert_includes speed, "if !RetrodexSolarEclipse.paging? && trigger?(Input::AUX2)"
+  ensure
+    Input.down = []
   end
 
   # Pokemon Flame and Pokemon Ice 2.5 (Essentials 19.1, EBDX).

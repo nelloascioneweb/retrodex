@@ -16508,6 +16508,276 @@ module RetrodexFlameIce
 end
 # <<< retrodex-flameice
 
+# >>> retrodex-solareclipse (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Solar Eclipse 1.12.1 (Essentials 19.1 with EBDX, English, by Peti and
+# Gelato). Its phone buttons were already right. Here: names that do not exist
+# in the battle scripts, each of which stopped the turn with an error on the PC
+# too; the characters that say which key to press; the quick heal, which was on
+# Ctrl; the options made for a keyboard, two of which
+# could take a direction away from the cross. Game
+# files untouched.
+module RetrodexSolarEclipse
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', "Indietro. Tienilo premuto per cambiare passo"],
+			['X', 'Menu (anche START). In lotta: Megaevoluzione'],
+			['Y', 'Oggetti registrati. Nomi: cambia lettere'],
+			['L', 'Salvataggio rapido. Elenchi: pagina su'],
+			['R', "Velocit\u00e0 del gioco. Elenchi: pagina gi\u00f9"],
+			['SELECT', "Il Pok\u00e9mon che ti segue rientra o esce"],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to change pace'],
+			['X', 'Menu (START too). In battle: Mega Evolution'],
+			['Y', 'Registered items. Names: change letters'],
+			['L', 'Quick save. Lists: page up'],
+			['R', "The game's speed. Lists: page down"],
+			['SELECT', "Call back or send out the Pok\u00e9mon behind you"],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para cambiar de paso"],
+			['X', "Men\u00fa (tambi\u00e9n START). Combate: Megaevoluci\u00f3n"],
+			['Y', 'Objetos registrados. Nombres: cambiar letras'],
+			['L', "Guardado r\u00e1pido. Listas: p\u00e1gina arriba"],
+			['R', "Velocidad del juego. Listas: p\u00e1gina abajo"],
+			['SELECT', "Guarda o saca al Pok\u00e9mon que te sigue"],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', "Retour. Maintiens-le pour changer d'allure"],
+			['X', "Menu (START aussi). En combat : M\u00e9ga-\u00c9volution"],
+			['Y', "Objets enregistr\u00e9s. Noms : changer les lettres"],
+			['L', "Sauvegarde rapide. Listes : page pr\u00e9c\u00e9dente"],
+			['R', 'Vitesse du jeu. Listes : page suivante'],
+			['SELECT', "Rappelle ou fait sortir le Pok\u00e9mon qui te suit"],
+		],
+	}
+
+	BERRY = ["    amt = user.totalhp / 8\n    if battler.hasActiveAbility?(:RIPEN)\n      battle.pbShowAbilitySplash(battler)\n      amt *= 2\n    end\n    battle.pbCommonAnimation(\"EatBerry\", target)\n    battle.pbHideAbilitySplash(battler) if battler.hasActiveAbility?(:RIPEN)\n",
+	         "    amt = user.totalhp / 8\n    if target.hasActiveAbility?(:RIPEN)\n      battle.pbShowAbilitySplash(target)\n      amt *= 2\n    end\n    battle.pbCommonAnimation(\"EatBerry\", target)\n    battle.pbHideAbilitySplash(target) if target.hasActiveAbility?(:RIPEN)\n"]
+	# Who comes in after Chilly Reception and Shed Tail: as after U-turn.
+	COMES_IN = ['@battle.pbOnBattlerEnteringBattle(user.index)', 'user.pbEffectsOnSwitchIn(true)']
+
+	BUGS = [
+		# Anger Shell, Klawf's: written with the names of another kind of Ability.
+		# The last "false" says that nobody has left the field.
+		['BattleHandlers_Abilities', [
+			["BattleHandlers::AbilityOnHPDroppedBelowHalf.add(:ANGERSHELL,\n  proc { |ability,battler,battle|\n    next if !move.damagingMove?\n    battle.pbShowAbilitySplash(battler,true)\n    battle.pbHideAbilitySplash(battler)\n    showAnim = true\n    battle.pbShowAbilitySplash(target)\n",
+			 "BattleHandlers::AbilityOnHPDroppedBelowHalf.add(:ANGERSHELL,\n  proc { |ability,battler,battle|\n    user = target = battler\n    battle.pbShowAbilitySplash(battler)\n    showAnim = true\n"],
+			["        showAnim = false\n      end\n    end\n    battle.pbHideAbilitySplash(target)\n  }\n)\n\nBattleHandlers::TargetAbilityOnHit.add(:ELECTROMORPHOSIS,",
+			 "        showAnim = false\n      end\n    end\n    battle.pbHideAbilitySplash(target)\n    next false\n  }\n)\n\nBattleHandlers::TargetAbilityOnHit.add(:ELECTROMORPHOSIS,"],
+		]],
+		# Neutralizing Gas with an Ability Shield on the field.
+		['BattleHandlers_Abilities', [["        itemname = GameData::Item.get(target.item).name\n        @battle.pbDisplay(_INTL(\"{1}'s Ability is protected by the effects of its {2}!\",b.pbThis,itemname))\n",
+		                               "        itemname = GameData::Item.get(b.item).name\n        battle.pbDisplay(_INTL(\"{1}'s Ability is protected by the effects of its {2}!\",b.pbThis,itemname))\n"]]],
+		# Jaboca and Rowap Berry: every time one was eaten.
+		['BattleHandlers_Items', [BERRY] * 2],
+		# Red Card against Suction Cups or Guard Dog.
+		['BattleHandlers_Items', [['if Battle::Scene::USE_ABILITY_SPLASH', 'if PokeBattle_SceneConstants::USE_ABILITY_SPLASH']]],
+		# Synchronize against a team behind Safeguard.
+		['Battler_Statuses', [["       !(user && user.hasActiveAbility?(:INFILTRATOR))\n      return false\n    end\n    return true\n  end\n\n  #=============================================================================\n  # Generalised infliction",
+		                       "       !(target && target.hasActiveAbility?(:INFILTRATOR))\n      return false\n    end\n    return true\n  end\n\n  #=============================================================================\n  # Generalised infliction"]]],
+		# A Pokemon that does not obey: the turn stopped there.
+		['Battler_UseMove_SuccessChecks', [["    b = 0\n    if !forced\n      b = ((@level+badgeLevel)*@battle.pbRandom(256)/256).floor\n    end\n",
+		                                     "    b = ((@level+badgeLevel)*@battle.pbRandom(256)/256).floor\n"]]],
+		# Chip Away, Darkest Lariat and Sacred Sword did not ignore the evasion.
+		['Move_Effects_080-0FF', [["  def pbCalcAccuracyMultipliers(user,target,multipliers)\n", "  def pbCalcAccuracyModifiers(user,target,modifiers)\n"]]],
+		['Move_Effects_180-1FF', [COMES_IN] * 2],
+		['Move_Effects_180-1FF', [
+			['@battle.eachSameSideBattler(user).each do |b|', '@battle.eachSameSideBattler(user) do |b|'],
+			["        b.pbOnLosingAbility(oldAbil)\n        b.pbTriggerAbilityOnGainingIt\n", "        b.pbOnAbilityChanged(oldAbil)\n        b.pbEffectsOnSwitchIn\n"],
+		]],
+		# A trainer thinking of Chilly Reception, Surging Strikes or a change.
+		['AI_Move_EffectScores', [['@battle.pbTeamAbleNonActiveCount(user.index)', '@battle.pbAbleNonActiveCount(user.index)']]],
+		['AI_Move_EffectScores_Gen8', [['if targets.stages[stat] > 1', 'if target.stages[stat] > 1']]],
+		['AI_Switch', [['!pkmn.hasActiveAbility?(:LEVITATE)', '!pkmn.hasAbility?(:LEVITATE)']]],
+		['AI_Move_Utilities', [
+			["  def pbCalcTypeModPokemon(battlerThis,_battlerOther)\n", "  def pbCalcTypeModPokemon(battlerThis,target)\n"],
+			['Effectivenesss::', 'Effectiveness::'],
+		]],
+		# Necrozma and Calyrex going back to their first form without other moves.
+		['Minigame_TripleTriad', [["          playerTurn = !playerTurn\n          continue\n", "          playerTurn = !playerTurn\n          next\n"]]],
+		['Minigame_TripleTriad', [["          pbDisplayPaused(_INTL(\"The {1} card? Oh, no.", "          pbMessage(_INTL(\"The {1} card? Oh, no."]]],
+		['FormHandlers', [['pbLearnMove(:CONFUSION) if pkmn.numMoves == 0', 'pbLearnMove(pkmn, :CONFUSION, true) if pkmn.numMoves == 0']] * 2],
+	]
+
+	# "Control Input: Config" listens to the keys of a computer, and "Control
+	# Settings" gives an action another key: on a phone a direction was lost for
+	# good. The window's size is the app's. With a keyboard they stay.
+	OPTIONS = [
+		["  def itemCount\n    return @options.length+2\n", "  def itemCount\n    return @options.length+(RetrodexControls.keyboard? ? 2 : 1)\n"],
+		["    optionname=nil\n    if index==@options.length+1\n", "    optionname=nil\n    if index==@options.length+(RetrodexControls.keyboard? ? 1 : 0)\n"],
+		["       EnumOption.new(_INTL(\"Text Entry\"),", "       *(RetrodexControls.keyboard? ? [EnumOption] : []).map { |k| k.new(_INTL(\"Text Entry\"),"],
+		["         proc { |value| $PokemonSystem.textinput = value }\n       ),\n       EnumOption.new(_INTL(\"Control Input\"),",
+		 "         proc { |value| $PokemonSystem.textinput = value }\n       )},\n       *(RetrodexControls.keyboard? ? [EnumOption] : []).map { |k| k.new(_INTL(\"Control Input\"),"],
+		["         proc { |value| $PokemonSystem.controlinput = value }\n       ),\n       EnumOption.new(_INTL(\"Screen Size\"),",
+		 "         proc { |value| $PokemonSystem.controlinput = value }\n       )},\n       *(RetrodexControls.keyboard? ? [EnumOption] : []).map { |k| k.new(_INTL(\"Screen Size\"),"],
+		["             pbSetResizeFactor($PokemonSystem.screensize)\n           end\n         }\n       )\n", "             pbSetResizeFactor($PokemonSystem.screensize)\n           end\n         }\n       )}\n"],
+		["          break if @sprites[\"option\"].index==@PokemonOptions.length+1\n", "          break if @sprites[\"option\"].index==@PokemonOptions.length+(RetrodexControls.keyboard? ? 1 : 0)\n"],
+		["      if @optionIndex==@PokemonOptions.length+1\n", "      if @optionIndex==@PokemonOptions.length+(RetrodexControls.keyboard? ? 1 : 0)\n"],
+	]
+	# Names are written with the letters on the screen.
+	LETTERS = [['  if ($PokemonSystem.textinput==1 rescue false)', '  if RetrodexControls.keyboard? && ($PokemonSystem.textinput==1 rescue false)']]
+	READY = [["    $scene = pbCallTitle\n", "    RetrodexSolarEclipse.ready\n    $scene = pbCallTitle\n"]]
+	# R turns the page, and there it must not change the game's speed as well.
+	SPEED_UP = [["      if trigger?(Input::AUX2)\n", "      if !RetrodexSolarEclipse.paging? && trigger?(Input::AUX2)\n"]]
+	# A ball thrown at a boss already beaten, with another one on the field.
+	BOSS = [["    battler = battler.pbPartner if battler.fainted?\n", "    battler = self.battlers[battler.index ^ 2] || battler if battler.fainted?\n"]]
+	# L turns the page, but on the map it saves: only SELECT is for the follower.
+	FOLLOWER = [['Input.trigger?(Input.const_get(FollowingPkmn::TOGGLE_FOLLOWER_KEY))', 'RetrodexSolarEclipse.follower_key?(Input.const_get(FollowingPkmn::TOGGLE_FOLLOWER_KEY))']]
+
+	# The pictures with a key's name: drawn over while the game runs.
+	GREY = Color.new(200, 200, 200)
+	GOLD = Color.new(248, 184, 24)
+	TEAL = Color.new(232, 248, 248)
+	WORD = ->(b, *place) { RetrodexFlameIce.word(b, *place) }
+	# The arrow beside it comes up to different columns: the colours are those on its right.
+	BACK = ->(b) { WORD.(b, 459, 355, 31, 19, 490, 'B', GREY) }
+	INFO = ->(b) { RetrodexAnil.cover(b, 52, 299, 60, 20, 51); WORD.(b, 92, 299, 18, 20, 51, 'A', GOLD) }
+	SEARCH = ->(b) { WORD.(b, 314, 355, 60, 19, 313, 'X', GREY) }
+	TURN = ->(b) { WORD.(b, 359, 355, 42, 19, 401, 'X', GREY) }
+	PICTURES = {
+		'MODTS/start' => RetrodexFlameIce::PICTURES['MODTS/start'],
+		'EBDX/Pictures/UI/megaButton' => RetrodexFlameIce::PICTURES['EBDX/Pictures/UI/megaButton'],
+		'Pictures/GenderSelection/bgOverlay2' => ->(b) { [[211, 'L'], [288, 'R']].each { |x, name| WORD.(b, x, 291, 12, 17, x == 211 ? 210 : 300, name, TEAL) } },
+		'Pictures/Pokedex/list_overlay' => ->(b) { [BACK, INFO, SEARCH].each { |d| d.(b) } },
+		'Pictures/Pokedex/listsearch_overlay' => ->(b) { [BACK, INFO, SEARCH].each { |d| d.(b) } },
+		'Pictures/Trainer Card/card_overlay' => ->(b) { BACK.(b); TURN.(b) },
+		'Pictures/Trainer Card/card_overlay_3' => ->(b) { BACK.(b); TURN.(b) },
+		'Pictures/colourBG' => ->(b) { WORD.(b, 444, 357, 50, 16, 494, 'A', GREY) },
+		'Pictures/Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
+	}
+	%w[BerryPots/bg_pot DayCareChecker/overlay EncounterUI/overlay GameGallery/hud QuestUI/bg_2 frontierRecordbg outfitBG phoneoverlay
+	   Pokedex/forms_overlay Pokedex/forms_overlay_1 Pokedex/info_overlay Pokedex/info_overlay_1 Pokedex/overlay_advanced Pokedex/overlay_area Pokedex/overlay_area_1
+	   TrainerClub/friendList TrainerClub/friendProfile TrainerClub/myProfile].each { |n| PICTURES["Pictures/#{n}"] = BACK }
+	%w[1 2 4].each { |n| PICTURES["Pictures/Trainer Card/card_overlay_#{n}"] = BACK }
+
+	# What the game calls its actions -> the phone's buttons.
+	NAMES = { 'Action' => 'A', 'Cancel' => 'B', 'Menu' => 'X', 'Ready Menu' => 'Y', 'Quick Save' => 'L', 'Speed-Up' => 'R', 'Scroll Up' => 'L', 'Scroll Down' => 'R' }
+	# The exam's map: there "Scroll Up" is for the follower.
+	FOLLOWER_MAP = 89
+
+	def self.button(action)
+		return 'SELECT' if action == 'Scroll Up' && $game_map && $game_map.map_id == FOLLOWER_MAP
+		NAMES[action]
+	end
+
+	# The characters ask the page of the controls for the key's name. Saves made
+	# with "Config" chosen, also on a computer, are played with the phone's buttons.
+	module Actions
+		def controlinput
+			RetrodexControls.keyboard? ? super : nil
+		end
+
+		def game_control_code(action)
+			name = RetrodexSolarEclipse.button(action) unless RetrodexControls.keyboard?
+			name ? [name] : super
+		end
+	end
+
+	module KeyNames
+		def key_name(code)
+			code.is_a?(String) ? code : super
+		end
+	end
+
+	# JUMPUP (Input::X) is on SELECT alone, and JUMPDOWN (Input::Y) on no button
+	# of the phone: L and R too. The old method is kept, not a module put in
+	# front: what hooks Input by alias later would call itself for ever.
+	def self.page_buttons(input)
+		%i[trigger? press? repeat? release?].each do |m|
+			was = input.method(m)
+			input.define_singleton_method(m) do |b, *rest|
+				RetrodexSolarEclipse.asked if b == Input::Y
+				hit = was.call(b, *rest)
+				other = { Input::X => Input::L, Input::Y => Input::R }[b]
+				hit || (other && !RetrodexControls.keyboard? ? was.call(other, *rest) : hit)
+			end
+		end
+	end
+
+	@frame = 0
+	@asked = -9
+
+	def self.asked
+		@asked = @frame
+	end
+
+	# Somebody listened to JUMPDOWN in the frame before this one.
+	def self.paging?
+		@frame += 1
+		!RetrodexControls.keyboard? && @frame - @asked <= 2
+	end
+
+	def self.follower_key?(key)
+		Input.trigger?(key) && (RetrodexControls.keyboard? || !Input.trigger?(Input::L))
+	end
+
+	# The nurse without words: Ctrl held while talking to her, and B.
+	def self.quick_heal?
+		Input.press?(Input::CTRL) || (!RetrodexControls.keyboard? && Input.press?(Input::B))
+	end
+
+	def self.fix_nurse(events)
+		done = 0
+		(events || []).compact.each do |event|
+			next unless event.name.to_s =~ /nurse/i
+			event.list.each do |c|
+				next unless c.code == 111 && c.parameters[0] == 12 && c.parameters[1] == 'Input.press?(Input::CTRL)'
+				c.parameters[1] = 'RetrodexSolarEclipse.quick_heal?'
+				done += 1
+			end
+		end
+		RetrodexSource.log("Solar Eclipse: quick heal with B, #{done} places")
+	end
+
+	# Once the scripts and the plugins are loaded, before the title: a plugin
+	# keeps the methods of Input by alias.
+	def self.ready
+		return if @ready
+		@ready = true
+		page_buttons(Input)
+		PokemonSystem.prepend(Actions)
+		Keys.singleton_class.prepend(KeyNames)
+		RetrodexSource.log('Solar Eclipse: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Solar Eclipse: phone buttons not set: #{e.class}: #{e.message}")
+	end
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon Solar Eclipse\b/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		patch = RetrodexSource.method(:patch_script)
+		BUGS.each { |name, changes| patch.call(name, "Solar Eclipse: errors of #{name}", changes) }
+		patch.call('UI_Options', 'Solar Eclipse: no options of a keyboard', OPTIONS)
+		patch.call('UI_TextEntry', 'Solar Eclipse: names with the letters on screen', LETTERS)
+		patch.call('Main', 'Solar Eclipse: buttons after the plugins', READY)
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
+			RetrodexSource.patch_plugins(data, [
+				['Solar Eclipse: R turns the page', SPEED_UP],
+				['Solar Eclipse: SELECT for the follower', FOLLOWER],
+				['Solar Eclipse: ball at a beaten boss', BOSS],
+				['Solar Eclipse: names with the letters on screen', LETTERS],
+			])
+		end
+		PICTURES.each { |name, draw| RetrodexControls.modify_picture(RetrodexAfricanvs.picture(name)) { |b| draw.call(b) unless RetrodexControls.keyboard? } }
+		RetrodexSource.on_load_data(/CommonEvents\.rxdata\z/i) { |events| fix_nurse(events) }
+	rescue Exception => e
+		RetrodexSource.log("Solar Eclipse changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-solareclipse
+
 # >>> retrodex-orre (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Pokemon Orre 2.1.5 (Game.ini title "Pokemon Orre", Essentials 21.1, English
 # only). Its keys, options, pages and pictures are the ones of Pokemon Copper,
@@ -19315,6 +19585,10 @@ module RetrodexKeyTexts
 		'RetrodexFlameIce' => [
 			[/(?<=premi )esc(?= per uscire)/, 'B'], [/(?<=[Pp]ress )(?:ESC|Esc|esc)(?= to )/, 'B'],
 		],
+		# The quick heal of the nurses.
+		'RetrodexSolarEclipse' => [
+			[/(?<=while holding \\c\[1\])Ctrl(?=\\c\[0\])/, 'B'],
+		],
 		'RetrodexInfiniteFusion' => [
 			[/\APress Shift to search/, 'Press X to search'],
 			[/Press 'Z' to run/, 'Hold B to run'],
@@ -20049,7 +20323,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexOrre, RetrodexFlameIce, RetrodexReminiscencia, RetrodexInfiniteFusion, RetrodexOneShot, RetrodexRejuv]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexOrre, RetrodexFlameIce, RetrodexSolarEclipse, RetrodexReminiscencia, RetrodexInfiniteFusion, RetrodexOneShot, RetrodexRejuv]
 	end
 
 	def self.rows
@@ -21576,6 +21850,7 @@ RetrodexSevii.run
 RetrodexPerseida.run
 RetrodexOrre.run
 RetrodexFlameIce.run
+RetrodexSolarEclipse.run
 RetrodexReminiscencia.run
 RetrodexInfiniteFusion.run
 RetrodexOneShot.run
