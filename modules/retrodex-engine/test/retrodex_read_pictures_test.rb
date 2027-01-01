@@ -19,10 +19,10 @@ class ReadBitmap
     @copy = true
     [x, y]
   end
-  def clear_rect(x, y, w, h)
+  def fill_rect(x, y, w, h, color)
     raise "moving picture" if @moving
     raise ArgumentError, "disposed" if @disposed
-    raise "something is cleared" unless [x, y, w, h] == [0, 0, 0, 0]
+    raise "the picture changes" unless [x, y, w, h] == [0, 0, 1, 1] && color == [0, 0]
     @clears += 1
     @copy = nil
   end
@@ -113,8 +113,8 @@ class RetrodexReadPicturesTest < Minitest::Test
     assert_equal 0, ReadBitmap.textures
   end
 
-  def test_a_game_with_its_own_clear_rect
-    ReadBitmap.class_eval { def clear_rect(*); raise NoMethodError, "the game's own"; end }
+  def test_a_game_with_its_own_fill_rect
+    ReadBitmap.class_eval { def fill_rect(*); raise NoMethodError, "the game's own"; end }
     b = ReadBitmap.new
     b.get_pixel(0, 0)
     b.dispose

@@ -1,0 +1,8 @@
+version: 0.1
+android_test_host: amazon_linux_2
+phases:
+  test:
+    commands:
+      - bash $DEVICEFARM_TEST_PACKAGE_PATH/tests/go.sh
+artifacts:
+  - $DEVICEFARM_LOG_DIR

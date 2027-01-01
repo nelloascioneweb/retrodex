@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Runs the packages of package.sh on real iPhones of AWS Device Farm.
+"""Runs the app and test of package.sh on real Android phones of AWS Device Farm.
 
-    run.py <folder with app.ipa and test.ipa> <output folder> <model> [<model>...]
+    run.py <folder with app.apk, test.zip and spec.yml> <output folder> <model> [<model>...]
     run.py --devices
 
 Only our own test game goes there, never somebody else's game (Nello, 26/12).
@@ -11,7 +11,7 @@ length, KEEP of the free minutes would still be left.
 import json, os, subprocess, sys, time, urllib.request
 
 KEEP = 100     # of the 1,000 free minutes
-LONGEST = 12   # minutes for each iPhone, then the farm stops the test
+LONGEST = 12   # minutes for each phone, then the farm stops the test
 
 
 def farm(command, **options):
@@ -58,7 +58,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     chosen = []
     for model in models:
-        same = [d for d in devices() if d["name"].lower() in (model.lower(), "apple " + model.lower())]
+        same = [d for d in devices() if d["name"].lower() in (model.lower(),)]
         if not same:
             sys.exit(f"::error::no {model} on the farm")
         order = ["HIGHLY_AVAILABLE", "AVAILABLE", "BUSY"]
@@ -68,13 +68,14 @@ def main():
     print(f"free minutes left: {left}, needed: {needed}")
     if left < needed:
         sys.exit("::error::not enough free minutes: nothing was started")
-    app = upload(project, os.path.join(folder, "app.ipa"), "IOS_APP")
-    test = upload(project, os.path.join(folder, "test.ipa"), "XCTEST_UI_TEST_PACKAGE")
-    run = farm("schedule-run", project_arn=project, app_arn=app, name="speed",
+    app = upload(project, os.path.join(folder, "app.apk"), "ANDROID_APP")
+    test = upload(project, os.path.join(folder, "test.zip"), "APPIUM_PYTHON_TEST_PACKAGE")
+    spec = upload(project, os.path.join(folder, "spec.yml"), "APPIUM_PYTHON_TEST_SPEC")
+    run = farm("schedule-run", project_arn=project, app_arn=app, name="pages",
                device_selection_configuration={"filters": [{"attribute": "ARN", "operator": "IN",
                                                             "values": [d["arn"] for d in chosen]}],
                                                "maxDevices": len(chosen)},
-               test={"type": "XCTEST_UI", "testPackageArn": test},
+               test={"type": "APPIUM_PYTHON", "testPackageArn": test, "testSpecArn": spec},
                configuration={"billingMethod": "METERED"},
                execution_configuration={"jobTimeoutMinutes": LONGEST, "videoCapture": True})["run"]
     # Even if a phone never gets free: no run is left waiting.
@@ -88,9 +89,9 @@ def main():
     print("result:", run["result"], run.get("message", ""), run.get("deviceMinutes"))
     failed = run["result"] != "PASSED"
     for job in farm("list-jobs", arn=run["arn"])["jobs"]:
-        device = f'{job["device"]["name"]} iOS {job["device"]["os"]}'
+        device = f'{job["device"]["name"]} Android {job["device"]["os"]}'
         print(f'=== {device}: {job["result"]} {job.get("message", "")}')
-        speeds = []
+        lines = []
         for kind in ("FILE", "LOG", "SCREENSHOT"):
             for a in farm("list-artifacts", arn=job["arn"], type=kind)["artifacts"]:
                 file = os.path.join(out, f'{device}-{a["name"]}'.replace("/", "_").replace(" ", "_") + "." + a["extension"])
@@ -100,12 +101,11 @@ def main():
                 if kind != "SCREENSHOT" and a["extension"] not in ("mp4", "zip"):
                     with open(file, errors="replace") as f:
                         for line in f:
-                            # Also how the engine says it copies pictures on this iPhone.
-                            for mark in ("[stress]", "[Retrodex] picture copies"):
+                            for mark in ("[pages]",):
                                 if mark in line:
-                                    speeds.append(line[line.index(mark):].strip())
-        print("\n".join(dict.fromkeys(speeds)) or "no speeds in the log")
-        failed = failed or not speeds
+                                    lines.append(line[line.index(mark):].strip())
+        print("\n".join(dict.fromkeys(lines)) or "no lines in the log")
+        failed = failed or not lines
     print("free minutes left:", free_minutes())
     sys.exit(1 if failed else 0)
 
