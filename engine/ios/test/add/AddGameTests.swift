@@ -577,11 +577,16 @@ final class AddGameTests: XCTestCase {
 
     // On its side, as the games are played unless the player chose otherwise: only the buttons.
     page("Giochi RPG")
+    // An iPad is turned by hand for it and turned back after, as in test0Handheld: left
+    // upright, iPadOS 26 keeps the app small and, at times, never at rest: every touch
+    // then waited two minutes, and the trial ran out of time.
+    if !phone { XCUIDevice.shared.orientation = .landscapeLeft; sleep(2) }
     try picture("setup-rpg")
     print("add test: setup rpg window \(app.frame)")
     if phone { XCTAssertGreaterThan(app.frame.width, app.frame.height, "The page of the RPG games is not on its side") }
     XCTAssertFalse(app.buttons["Schermo"].firstMatch.exists, "A page for the picture with the phone on its side")
     reach(app.buttons["Esci"].firstMatch, "exit").tap()
+    if !phone { XCUIDevice.shared.orientation = .portrait; sleep(2) }
     leave("Giochi RPG")
 
     // Upright: the picture has its page, it moves and is saved.
