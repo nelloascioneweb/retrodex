@@ -16,6 +16,8 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright-core';
 
+import { github } from './github.mjs';
+
 const desktop = fileURLToPath(new URL('..', import.meta.url));
 const packed = process.argv[2];
 const { NEWER, NEWER_VERSION } = process.env;
@@ -66,7 +68,7 @@ try {
   // Nothing of this test may reach the players' counter or the error reports.
   await page.route(/^https:\/\/[^/]+\.supabase\.co\//, (r) => r.abort());
   let releases = [];
-  await page.route(/^https:\/\/api\.github\.com\//, (r) => r.fulfill({ json: releases, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await page.route(/^https:\/\/api\.github\.com\//, (r) => r.fulfill({ ...github(r.request().url(), releases), headers: { 'Access-Control-Allow-Origin': '*' } }));
   // The app may have asked GitHub before the route above was in place: when
   // a newer version is out (a correction for 0.2.18 after 0.2.19), its popup
   // covers the first page. Only that popup, the one with "Download and
@@ -75,7 +77,9 @@ try {
   const laterAtStart = page.getByText(/^(Più tardi|Later)$/);
   // The popups wait for the guide: when the correction is offered, Skip was
   // pressed, also when a slow Mac answered that click too late.
-  const restart = page.getByText(/^(Riavvia ora|Restart now)$/);
+  // A button: for a moment the tutorial writes the same words, unseen, to
+  // measure its texts, and taking them for the popup left the tutorial open.
+  const restart = page.getByRole('button', { name: /^(Riavvia ora|Restart now)$/ });
   const closeNewVersion = async () => {
     if (!(await install.first().isVisible().catch(() => false))) return;
     await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();

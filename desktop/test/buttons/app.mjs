@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright-core';
 
 import { put, scripts, seven, zip } from '../helpers.mjs';
+import { github } from '../github.mjs';
 
 export const desktop = fileURLToPath(new URL('../..', import.meta.url));
 export const root = join(desktop, '..');
@@ -160,7 +161,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
     const json = (x) => route.fulfill({ json: x, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
     sent.push([url, route.request().postData()]);
     const { hostname } = new URL(url);
-    if (hostname === 'api.github.com') return json(answers.releases);
+    if (hostname === 'api.github.com') return route.fulfill({ ...github(url, answers.releases), headers: { 'Access-Control-Allow-Origin': '*' } });
     if (url.includes('rpc/retrodex_resolved_seen')) return json(null);
     if (url.includes('rpc/retrodex_resolved')) return json(answers.notices);
     if (url.includes('retrodex-steamgriddb')) return json({ success: true, data: url.includes('autocomplete') ? answers.art.map((n, i) => ({ id: i + 1, name: n })) : [] });
