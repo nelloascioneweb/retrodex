@@ -14664,6 +14664,31 @@ module RetrodexSevii
 		['Title Screen', [['closeSplashDelete(scene,args)', 'closeTitleDelete']]],
 	]
 
+	# A wild double battle (Latios and Latias at Southern Island) stopped the game
+	# when only one of the player's Pokemon could fight. It starts now with the
+	# second place empty, as when one of the two faints with none left to send.
+	ONE_POKEMON = [
+		["        if sendout1 < 0 || sendout2 < 0\n          raise _INTL(\"Player doesn't",
+		 "        retrodex_one = sendout1 >= 0 && sendout2 < 0 && !@opponent\n        if !retrodex_one && (sendout1 < 0 || sendout2 < 0)\n          raise _INTL(\"Player doesn't"],
+		["        @battlers[2].pbInitialize(@party1[sendout2],sendout2,false)\n        pbDisplayBrief(_INTL(\"Go! {1} and {2}!\",",
+		 "        @battlers[2].pbInitialize(@party1[sendout2],sendout2,false) unless retrodex_one\n        pbDisplayBrief(_INTL(\"Go! {1}!\",getBattlerPokemon(@battlers[0]).name)) if retrodex_one\n        RetrodexSevii.empty_box(@scene.sprites[\"battlebox2\"]) if retrodex_one\n        pbDisplayBrief(_INTL(\"Go! {1} and {2}!\","],
+		["        pbDisplayBrief(_INTL(\"Go! {1} and {2}!\",getBattlerPokemon(@battlers[0]).name,getBattlerPokemon(@battlers[2]).name))\n",
+		 "        pbDisplayBrief(_INTL(\"Go! {1} and {2}!\",getBattlerPokemon(@battlers[0]).name,getBattlerPokemon(@battlers[2]).name)) unless retrodex_one\n"],
+		["      pbSendOutInitial(@doublebattle,0,@party1[sendout1],2,@party1[sendout2])\n",
+		 "      pbSendOutInitial(@doublebattle && !retrodex_one,0,@party1[sendout1],2,@party1[sendout2])\n"],
+	]
+	# Its box, with the Pokemon's name and HP, is made now and stays hidden while
+	# the place is empty: the battle menus move it with the other one.
+	def self.empty_box(box)
+		return unless box.respond_to?(:setUp) && box.respond_to?(:battler)
+		box.setUp
+		box.define_singleton_method(:visible=) { |v| super(v && battler.pokemon ? true : false) }
+		box.visible = false
+	end
+	# Its Pokemon come out two at a time at the start of a double battle.
+	ONE_SENDOUT = [["    max = @firstsendout ? (@battle.doublebattle ? 2 : 1) : 1\n    defaultvector",
+	                "    max = @firstsendout ? (@battle.doublebattle && @battle.battlers[2].pokemon ? 2 : 1) : 1\n    defaultvector"]]
+
 	# The sparkles of a shiny wild Pokemon: with the game's Battle Effects off it
 	# showed none (a player lost a shiny he took for an ordinary one), and at 2x or
 	# 3x they lasted half a second. Now always, and at the normal speed.
@@ -14787,6 +14812,8 @@ module RetrodexSevii
 		patch.call('HGSS Credits Scene', 'Sevii Islands: credits', CREDITS)
 		patch.call('EBS #1 Scene', 'Sevii Islands: shiny sparkles with Battle Effects off', SHINY_INTRO)
 		patch.call('EBS #2 Animations', 'Sevii Islands: shiny sparkles at the normal speed', SHINY_SLOW)
+		patch.call('EBS #0 Battle', 'Sevii Islands: wild double battle with one Pokemon', ONE_POKEMON)
+		patch.call('EBS #1 Scene', 'Sevii Islands: one Pokemon sent out', ONE_SENDOUT)
 		BUGS.each { |name, changes| patch.call(name, "Sevii Islands: errors of #{name}", changes) }
 		RetrodexSource.on_load_data(/Map\d+\.rxdata\z/i) { |map| fix_map(map) }
 		RetrodexControls.replace_picture(RetrodexPokeZ::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
