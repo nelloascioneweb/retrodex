@@ -17666,10 +17666,12 @@ end
 # texture: it stays in the graphics memory until the game closes. Elite Battle
 # reads its background and the buttons of its two menus: 3 MB more at every
 # battle, 300 after a hundred. A change of the picture makes the engine throw the
-# copy away: an empty one, just before the picture is disposed, or when nobody
-# has read it for a second or two (many are never disposed: Ruby collects them).
+# copy away: its first point painted with its own colour, just before the picture
+# is disposed, or when nobody has read it for a second or two (many are never
+# disposed: Ruby collects them).
 module RetrodexReadPictures
-	CLEAR = Bitmap.instance_method(:clear_rect) unless const_defined?(:CLEAR, false)
+	FILL = Bitmap.instance_method(:fill_rect) unless const_defined?(:FILL, false)
+	POINT = Bitmap.instance_method(:get_pixel) unless const_defined?(:POINT, false)
 	EVERY = 60 # frames
 
 	class << self
@@ -17678,7 +17680,7 @@ module RetrodexReadPictures
 		end
 
 		def let_go(bitmap)
-			CLEAR.bind_call(bitmap, 0, 0, 0, 0) unless bitmap.disposed?
+			FILL.bind_call(bitmap, 0, 0, 1, 1, POINT.bind_call(bitmap, 0, 0)) unless bitmap.disposed?
 		rescue StandardError
 			# Moving pictures and those too large for the graphics have no texture to forget.
 		end
