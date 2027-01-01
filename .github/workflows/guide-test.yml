@@ -4,6 +4,9 @@ name: Tutorial test
 
 on:
   workflow_dispatch:
+    inputs:
+      on:
+        default: '["windows-latest"]'
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -24,9 +27,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tutorial:
+  pages:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -35,9 +38,30 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npx expo export -p web --output-dir "$RUNNER_TEMP/web"
-      - run: npm install --no-save --ignore-scripts playwright@1 && npx playwright install --with-deps chromium
-      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" it 360x660 phone
-      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" fr 320x568 phone
-      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" es 820x1180 phone
-      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" en 1100x720 windows
-      - run: node desktop/test/guide.mjs "$RUNNER_TEMP/web" it 900x600 mac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pages
+          path: ${{ runner.temp }}/web
+  loop:
+    needs: pages
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.on) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build && npm install --no-save playwright-core@1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pages
+          path: desktop/resources/web
+      - run: node test/guide-loop.mjs 800
