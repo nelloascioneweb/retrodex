@@ -6012,19 +6012,44 @@ module RetrodexPokeZ
 		[376, 4, 80, 14, [184, 144, 224], 'X'],
 	]
 	LABEL_INK = [240, 240, 224]
+	# The brown key with a "C": the next page of the Pokedex's data, and the
+	# Abilities in the third page of a Pokemon. Where its letter is.
+	KEY_PICTURES = {
+		'advancedPokedex' => [439, 304],
+		'summary3' => [188, 290],
+	}
+	KEY_PAPER = [232, 217, 178]
+	KEY_INK = [70, 54, 12]
+	# Pokedex: the discs with X and F5, and the words of the two page keys.
+	DEX_INK = [195, 130, 105]
+	# The game's pictures have letters of doubled dots: so do these.
+	LETTERS = {
+		'key' => %w[.####. ##..## ##..## ##..## ###### ##..## ##..## ##..##],
+		'B' => %w[####. ##.## ##.## ####. ##.## ##.## ####.],
+		'R' => %w[####. ##.## ##.## ####. ##.## ##.## ##.##],
+		'X' => %w[##.## ##.## .###. ..#.. .###. ##.## ##.##],
+		'L' => %w[##... ##... ##... ##... ##... ##... #####],
+	}
 
 	SCENE_MAP = [
 		# Pause menu on X/START (Input::A) instead of B.
 		["    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true",
 		 "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true"],
-		# Input::A switched running on and off (run style 1): B runs now.
+		# Run Key option on "Toggle" (run style 1): B, not Z, switches running on
+		# and off.
 		["    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1",
-		 "    if false\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1"],
+		 "    if Input.trigger?(Input::B)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1"],
 	]
 	WALK_RUN = [
 		["input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::C)",
-		 "input=Input.press?(Input::B)"],
+		 "input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::B)"],
 	]
+	# Pokedex: the search was on F5, so on R, which also turns the page of the
+	# list. X opens it, and F5 on a keyboard.
+	DEX = [["         elsif Input.trigger?(Input::F5)\n           pbPlayDecisionSE()\n           pbDexSearch\n",
+		"         elsif Input.trigger?(Input::A) || RetrodexPokeZ.search_key?\n           pbPlayDecisionSE()\n           pbDexSearch\n"]]
+	# What the Run Key option says of it: "pressing the Z key", "con il tasto Z".
+	OPTIONS = [[/the Z key(?=\.")|(?<=tecla |tasto )Z(?=\.")/, '#{RetrodexControls.label(\'B\')}']]
 	TURBO = [
 		["if $CanToggle && trigger?(Input::L) || trigger?(Input::ALT)",
 		 "if $CanToggle && RetrodexPokeZ.speed_key? || trigger?(Input::ALT)"],
@@ -6064,6 +6089,10 @@ module RetrodexPokeZ
 
 	def self.speed_key?
 		RAW_TRIGGER.call(Input::Z)
+	end
+
+	def self.search_key?
+		RAW_TRIGGER.call(Input::F5)
 	end
 
 	# What the game asks for -> phone button: its Z jobs on L, its Y jobs on
@@ -6126,6 +6155,50 @@ module RetrodexPokeZ
 		end
 	end
 
+	def self.write(b, x, y, letter, ink)
+		ink = Color.new(*ink)
+		LETTERS[letter].each_with_index do |row, j|
+			row.each_char.with_index { |dot, i| b.fill_rect(x + i * 2, y + j * 2, 2, 2, ink) if dot == '#' }
+		end
+	end
+
+	# Only where the key is: another version's picture may have none.
+	def self.draw_key(b, x, y)
+		return if b.width != 512 || RetrodexControls.keyboard?
+		paper = b.get_pixel(x - 1, y + 6)
+		return unless [paper.red, paper.green, paper.blue].map(&:to_i) == KEY_PAPER
+		b.fill_rect(x, y, 12, 16, paper)
+		write(b, x, y, 'key', KEY_INK)
+	end
+
+	# The disc of "X EXIT": its letter goes under the disc's own colour.
+	def self.draw_dex_disc(b, x, y, button)
+		disc = b.get_pixel(x + 9, y + 1)
+		b.fill_rect(x + 2, y + 2, 14, 14, disc)
+		b.fill_rect(x, y + 5, 18, 8, disc)
+		b.blt(x, y + 13, b, Rect.new(x - 3, y + 13, 2, 4)) # the F of F5 comes out of it
+		write(b, x + 4, y + 2, button, DEX_INK)
+	end
+
+	# On a keyboard the picture is right: X, F5 and the page keys work there.
+	def self.draw_dex(b)
+		return if b.width != 512 || RetrodexControls.keyboard?
+		draw_dex_disc(b, 35, 351, 'B')
+		draw_dex_disc(b, 151, 351, 'X')
+		[[270, 'L'], [386, 'R']].each do |x, button|
+			(x...x + 66).each do |i|
+				b.blt(i, 351, b, Rect.new(x - 2, 351, 1, 18))
+				b.blt(i, 369, b, Rect.new(x - 2, 367, 1, 2))
+			end
+			write(b, x + 28, 353, button, DEX_INK)
+		end
+	end
+
+	def self.draw_mega(b)
+		return if b.width != 96 || RetrodexControls.label('X') == 'Z'
+		RetrodexAfricanvs::PICTURES['Pictures/battleMegaEvo'].call(b)
+	end
+
 	def self.draw_title(b)
 		b.clear
 		b.font.bold = true rescue nil
@@ -6160,6 +6233,8 @@ module RetrodexPokeZ
 		RetrodexSource.patch_script('TurboNuevo', 'Pokemon Z: Y game speed', TURBO)
 		RetrodexSource.patch_script('Menu Mejorado', 'Pokemon Z: menu shortcuts on phone buttons', MENU)
 		RetrodexSource.patch_script('FotoRemington', 'Pokemon Z: Controls item text', CONTROLS_ITEM)
+		RetrodexSource.patch_script('PScreen_Pokedex', 'Pokemon Z: X searches the Pokedex', DEX)
+		RetrodexSource.patch_script('PScreen_Options', 'Pokemon Z: Run Key option on B', OPTIONS)
 		RetrodexSource.patch_script('Vsync', 'Pokemon Z: Vsync option without restart', nil, replace: VSYNC)
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
 			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue)
@@ -6168,6 +6243,13 @@ module RetrodexPokeZ
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
 		RetrodexControls.modify_picture(BALL_PICTURE) { |b| draw_ball_key(b) }
 		RetrodexControls.modify_picture(BAG_PICTURE) { |b| draw_bag_keys(b) }
+		picture = RetrodexAfricanvs.method(:picture)
+		KEY_PICTURES.each { |name, (x, y)| RetrodexControls.modify_picture(picture.call("Pictures/#{name}")) { |b| draw_key(b, x, y) } }
+		RetrodexControls.modify_picture(picture.call('Pictures/pokedexbg')) { |b| draw_dex(b) }
+		RetrodexControls.modify_picture(picture.call('Pictures/pokedexSearchbg')) { |b| draw_dex_disc(b, 398, 7, 'B') if b.width == 512 && !RetrodexControls.keyboard? }
+		RetrodexControls.modify_picture(picture.call('Pictures/bagReg')) { |b| RetrodexGSVitro.draw_mark(b, 'R') unless RetrodexControls.keyboard? }
+		RetrodexControls.modify_picture(picture.call('Pictures/battleMegaEvo')) { |b| draw_mega(b) }
+		RetrodexControls.modify_picture(picture.call('Pictures/Voltorb Flip/boardbg')) { |b| RetrodexUranium::PICTURES['Voltorb Flip/boardbg'].call(b) }
 		RetrodexSource.log('Pokemon Z: phone buttons ready, Y = game speed')
 	rescue Exception => e
 		RetrodexSource.log("Pokemon Z controls not set: #{e.class}: #{e.message}")
@@ -6289,6 +6371,15 @@ module RetrodexDesolation
 		false
 	end
 
+	# Pokedex: the search was on Y, so on R, which also turns the page of the
+	# list. X opens it, and S on a keyboard.
+	DEX = [["         elsif Input.trigger?(Input::Y)\n           pbPlayDecisionSE()\n           pbDexSearch\n",
+		"         elsif Input.trigger?(Input::A) || RetrodexDesolation.search_key?\n           pbPlayDecisionSE()\n           pbDexSearch\n"]]
+
+	def self.search_key?
+		RAW_TRIGGER.call(Input::Y)
+	end
+
 	# What the game asks for -> phone button. Its Z (quick save) on L, its Y
 	# (registered items, rotating tiles, moving Bag items) on R too, its Ctrl
 	# (battle stat changes, Voltorb Flip notes) on L too. Phone Y (Input::Z)
@@ -6336,6 +6427,7 @@ module RetrodexDesolation
 		RetrodexSource.patch_file('Walk_Run.rb', 'Desolation: hold B to run', WALK_RUN)
 		RetrodexSource.patch_file('Scene_Map.rb', 'Desolation: X/START menu', SCENE_MAP)
 		RetrodexSource.patch_file('System.rb', 'Desolation: Y turbo', TURBO)
+		RetrodexSource.patch_file('PokedexScene.rb', 'Desolation: X searches the Pokedex', DEX)
 		RetrodexSource.patch_file('TextEntry.rb', 'Desolation: A and B in typed text', TEXT_ENTRY)
 		RetrodexSource.patch_file('TextEntry.rb', 'Desolation: typing help names A and B', TEXT_HELP) unless $RETRODEX_DESKTOP
 		RetrodexSource.patch_file('Load.rb', 'Desolation: title menu Controls page', LOAD)
@@ -11450,6 +11542,11 @@ module RetrodexGSVitro
 		 "def pbUseKeyItem(itemKeyNumber)\n  return Kernel.pbMessage(RetrodexGSVitro.say(:empty_slot)) if $PokemonBag.registeredItem[itemKeyNumber]==nil\n"],
 	]
 
+	# Unown pad: a letter is deleted with Backspace or Delete, which no phone
+	# button sends; L too.
+	UNOWN = [["      elsif Input.repeatex?(8) || Input.repeatex?(0x2E)\n        backspace\n",
+		"      elsif Input.repeatex?(8) || Input.repeatex?(0x2E) || Input.trigger?(Input::L)\n        backspace\n"]]
+
 	def self.game?
 		RetrodexControls.game_title =~ /\APok[e\u00e9]mon GS Vitro\z/i ? true : false
 	end
@@ -11561,6 +11658,7 @@ module RetrodexGSVitro
 		RetrodexSource.patch_script('PScreen_Controls', 'GS Vitro: A closes the controls page', CONTROLS_CLOSE)
 		RetrodexSource.patch_script('PScreen_Bag', 'GS Vitro: register to a button', BAG)
 		RetrodexSource.patch_script('PField_Field', 'GS Vitro: registered item button text', FIELD)
+		RetrodexSource.patch_script('UnownMode', 'GS Vitro: L deletes a letter of the Unown pad', UNOWN)
 		RetrodexControls.replace_picture(TITLE_PICTURE, 174, 18) { |b| draw_title(b) }
 		RetrodexControls.replace_picture(STRIP_PICTURE, 512, 18) { |b| draw_title(b, true) }
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
@@ -17274,6 +17372,305 @@ module RetrodexSlotKeys
 end
 # <<< retrodex-slot-keys
 
+# >>> retrodex-drawn-keys (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Keys of a PC's keyboard drawn inside the pictures of the games: on the phone
+# (and with a controller) the same place says the phone's button. On a keyboard
+# the pictures are right and stay as they are. Letters are drawn dot by dot,
+# doubled like the games' own, so no font is needed.
+module RetrodexDrawnKeys
+	BIG = {
+		'A' => %w[.###. ##.## ##.## ##### ##.## ##.## ##.##],
+		'B' => %w[####. ##.## ##.## ####. ##.## ##.## ####.],
+		'L' => %w[##... ##... ##... ##... ##... ##... #####],
+		'R' => %w[####. ##.## ##.## ####. ##.## ##.## ##.##],
+		'X' => %w[##.## ##.## .###. ..#.. .###. ##.## ##.##],
+		'Y' => %w[##.## ##.## ##.## .###. ..#.. ..#.. ..#..],
+		'SEL' => %w[###.###.#.. #...#...#.. #...#...#.. ###.##..#.. ..#.#...#.. ..#.#...#.. ###.###.###],
+	}
+	SMALL = {
+		'A' => %w[.##. #..# #### #..# #..#],
+		'B' => %w[###. #..# ###. #..# ###.],
+		'L' => %w[#... #... #... #... ####],
+		'R' => %w[###. #..# ###. #.#. #..#],
+		'X' => %w[#...# .#.#. ..#.. .#.#. #...#],
+		'Y' => %w[#...# .#.#. ..#.. ..#.. ..#..],
+		'SEL' => %w[###.###.#.. #...#...#.. ###.##..#.. ..#.#...#.. ###.###.###],
+		'x' => %w[#.# #.# .#. #.# #.#],
+	}
+	WHITE = [248, 248, 248]
+	BLACK = [0, 0, 0]
+
+	# The box goes under the colours found at its left, row by row, and the
+	# button is written in the middle of it. paper: one colour for all of it,
+	# or the place of a dot that has it.
+	def self.key(b, x, y, w, h, name, ink, edge = nil, letters = BIG, paper: nil)
+		paper = color(b, *paper) if paper && paper.length == 2
+		h.times { |row| b.fill_rect(x, y + row, w, 1, paper ? Color.new(*paper) : b.get_pixel(x - 2, y + row)) }
+		rows = letters[name]
+		left = x + (w - rows[0].length * 2) / 2
+		top = y + (h - rows.length * 2) / 2
+		write(b, left, top, rows, edge, 2) if edge
+		write(b, left, top, rows, ink, 0)
+	end
+
+	def self.write(b, x, y, rows, ink, around)
+		ink = Color.new(*ink)
+		rows.each_with_index do |row, j|
+			row.each_char.with_index do |dot, i|
+				b.fill_rect(x + i * 2 - around, y + j * 2 - around, 2 + around * 2, 2 + around * 2, ink) if dot == '#'
+			end
+		end
+	end
+
+	# A round key 24 dots wide with its letter cut out: filled, then the button
+	# in the colour around it. Only where there is one.
+	def self.disc(b, x, y, name)
+		fill = b.get_pixel(x + 2, y + 12)
+		back = b.get_pixel(x - 4, y + 12)
+		return if fill == back
+		[[2, 6, 20, 12], [4, 4, 16, 16], [6, 2, 12, 20]].each { |dx, dy, w, h| b.fill_rect(x + dx, y + dy, w, h, fill) }
+		write(b, x + 7, y + 5, BIG[name], [back.red, back.green, back.blue], 0)
+	end
+
+	# A small round key with a dark letter of 10 dots: x and y are the letter's.
+	def self.small_disc(b, x, y, name = 'B')
+		paper = b.get_pixel(x - 2, y)
+		return unless paper.red > 190 && paper.green > 190 && paper.blue > 190
+		key(b, x, y, 10, 10, name, [77, 69, 70], nil, SMALL)
+	end
+
+	# The black strip "PRESS ENTER" under the title.
+	def self.strip(b)
+		RetrodexTGOM.draw_strip(b) if b.width == 512 && b.height == 10
+	end
+
+	def self.white_key(x, y, w, h, name, states = [0])
+		->(b) { states.each { |dy| key(b, x, y + dy, w, h, name, WHITE, BLACK) } }
+	end
+
+	# The notes' key (CTRL, or the wider ACTION), and "X:Quit" where it is.
+	def self.flip(b, x = 48, w = 32, quit = 28)
+		key(b, x, 219, w, 9, 'X', WHITE, nil, SMALL, paper: [64, 228])
+		key(b, quit, 342, 14, 22, 'B', WHITE, [57, 57, 57]) if quit
+	end
+
+	TITLE = { 'Titles/start' => ->(b) { strip(b) } }
+	TITLE_WORDS = { 'Titles/pokestart' => ->(b) { RetrodexGSVitro.draw_title(b) } }
+	CLOSE = ->(b) { disc(b, 410, 2, 'B') }
+	EXIT = ->(b) { small_disc(b, 472, 8) }
+	EXIT_WIDE = ->(b) { small_disc(b, 474, 8) }
+	SHUTDOWN = ->(b) { small_disc(b, 490, 364) }
+	FLIP_ACTION = ->(b) { flip(b, 40, 48, nil) }
+	# "ACTION" on the two states of a button of the battle.
+	ACTION = white_key(58, 16, 76, 22, 'X', [0, 46])
+	GREY = [23, 25, 26]
+
+	OPALO = TITLE.merge(TITLE_WORDS).merge(
+		'Pictures/pokedexbg' => lambda do |b|
+			ink = [200, 208, 216]
+			disc(b, 14, 346, 'B')
+			key(b, 126, 350, 30, 16, 'SEL', ink, paper: BLACK)
+			key(b, 282, 350, 56, 16, 'L', ink, paper: BLACK)
+			key(b, 406, 350, 56, 16, 'R', ink, paper: BLACK)
+		end,
+		'Pictures/pokedexSearchbg' => CLOSE,
+		'Pictures/pokedexEntry' => CLOSE,
+		'Pictures/pokedexNest' => CLOSE,
+		'Pictures/pokedexForm' => CLOSE,
+		'Pictures/bagReg' => ->(b) { RetrodexGSVitro.draw_mark(b, 'SEL') },
+		'Pictures/battleMegaEvo' => white_key(58, 16, 14, 22, 'X'),
+		'Pictures/Voltorb Flip/boardbg' => ->(b) { flip(b) }
+	)
+
+	VITRO_INK = [26, 25, 32]
+	UNOWN_PAD = lambda do |b|
+		ink = [140, 123, 66]
+		[[70, 'A'], [194, 'L'], [284, 'X'], [380, 'B']].each { |x, name| key(b, name == 'L' ? 190 : x, 364, name == 'L' ? 18 : 10, 10, name, ink, nil, SMALL) }
+	end
+	GSVITRO = {
+		'Pictures/Battle/battleMegaEvo' => ->(b) { key(b, 46, 14, 18, 18, 'X', [161, 235, 255]) },
+		'Pictures/Battle/battleZMove' => white_key(58, 16, 14, 22, 'X'),
+		'Pictures/Battle/cursor_ultra' => white_key(58, 16, 14, 22, 'X'),
+		'Pictures/Battle/battleDynamax' => ->(b) { key(b, 40, 6, 14, 20, 'X', WHITE, paper: BLACK) },
+		'Pictures/Battle/infoButton' => ->(b) { key(b, 8, 10, 10, 10, 'L', [145, 145, 145], nil, SMALL) },
+		'Pictures/Battle/shortBall' => ->(b) { key(b, 48, 10, 10, 10, 'R', [145, 145, 145], nil, SMALL) },
+		'Pictures/Mining/miningbg' => ->(b) { key(b, 484, 2, 16, 18, 'X', WHITE, BLACK) },
+		'Pictures/Storage/box' => lambda do |b|
+			key(b, 24, 16, 16, 16, 'L', [240, 248, 248], paper: [30, 33])
+			key(b, 280, 16, 16, 16, 'R', [240, 248, 248], paper: [286, 32])
+		end,
+		'Pictures/Pokedex/pokedexbg' => lambda do |b|
+			key(b, 90, 356, 12, 16, 'B', VITRO_INK)
+			key(b, 328, 356, 24, 16, 'SEL', VITRO_INK)
+		end,
+		'Pictures/Pokedex/pokedexbg_fr' => lambda do |b|
+			key(b, 66, 354, 12, 18, 'B', VITRO_INK)
+			key(b, 330, 354, 26, 18, 'SEL', VITRO_INK)
+		end,
+		'Pictures/Pokedex/pokedexSearchbg' => ->(b) { key(b, 344, 10, 12, 16, 'B', VITRO_INK) },
+		'Pictures/Pokedex/pokedexSearchbg_fr' => ->(b) { key(b, 318, 8, 12, 18, 'B', VITRO_INK) },
+		'Pictures/BlocUnown/bg' => UNOWN_PAD,
+		'Pictures/BlocUnown/bg_fr' => UNOWN_PAD,
+		'Pictures/Slot Machine/bg_fr' => ->(b) { disc(b, 242, 2, 'A'); disc(b, 378, 2, 'B') },
+		'Pictures/Voltorb Flip/boardbg' => ->(b) { flip(b) },
+		'Pictures/Voltorb Flip/boardbg_en' => ->(b) { flip(b) },
+		'Pictures/Voltorb Flip/boardbg_fr' => ->(b) { flip(b, 48, 32, 17) },
+	}
+
+	TGOM = {
+		'Pictures/Battle/cursor_mega' => white_key(58, 16, 14, 22, 'X', [0, 46]),
+		'Pictures/Battle/cursor_shift' => white_key(96, 16, 26, 22, 'SEL'),
+		'Pictures/Voltorb Flip/boardbg' => ->(b) { flip(b) },
+	}
+	RANKUP = TGOM.merge('Pictures/Battle/cursor_shift' => white_key(100, 16, 14, 22, 'Y'))
+
+	FIREASH = TITLE.merge(
+		'Pictures/Battle/cursor_mega' => ACTION,
+		'Pictures/Battle/cursor_ultra' => ACTION,
+		'Pictures/Battle/cursor_zmove' => ACTION,
+		'Pictures/Battle/cursor_dynamax' => ACTION,
+		'Pictures/Battle/cursor_shift' => white_key(94, 16, 84, 22, 'R'),
+		'Pictures/Party/box_link' => ->(b) { key(b, 10, 9, 68, 18, 'R', WHITE, [16, 88, 208]) },
+		'Pictures/Voltorb Flip/boardbg' => FLIP_ACTION
+	)
+
+	# The Pokedex of Unbreakable Ties: ESC at the bottom right of every page.
+	ESC = ->(b) { key(b, 462, 358, 26, 14, 'B', [181, 181, 181]) }
+	ENTER = lambda do |b|
+		b.fill_rect(52, 298, 38, 22, Color.new(0, 0, 0, 0))
+		key(b, 86, 298, 22, 22, 'A', [148, 239, 24], [49, 90, 16], paper: [0, 0, 0, 0])
+	end
+	UT = TITLE.merge(
+		'Pictures/Battle/cursor_mega' => ACTION,
+		'Pictures/Party/box_link' => FIREASH['Pictures/Party/box_link'],
+		'Pictures/Voltorb Flip/boardbg' => FLIP_ACTION,
+		'Pictures/Pokedex/list_overlay' => lambda do |b|
+			ESC.call(b)
+			ENTER.call(b)
+			key(b, 322, 356, 46, 18, 'X', [181, 181, 181])
+		end,
+		'Pictures/Pokedex/listsearch_overlay' => ->(b) { ESC.call(b); ENTER.call(b) },
+		'Pictures/Pokedex/info_overlay' => ESC,
+		'Pictures/Pokedex/forms_overlay' => ESC,
+		'Pictures/Pokedex/overlay_area' => ESC
+	)
+	4.times do |i|
+		UT["Pictures/gameover_#{i}"] = lambda do |b|
+			band = Bitmap.new(200, 10)
+			RetrodexTGOM.draw_strip(band)
+			b.blt(156, i == 3 ? 351 : 352, band, Rect.new(0, 0, 200, 10))
+			band.dispose
+		end
+	end
+
+	REUNION = TITLE.merge(
+		'UI/Battle/cursor_mega' => ACTION,
+		'UI/Battle/cursor_shift' => white_key(94, 16, 84, 22, 'Y'),
+		'UI/Voltorb Flip/Voltorb Flip bg' => FLIP_ACTION
+	)
+
+	# Mega Evolution and Z-Moves, ">A<" beside the symbol.
+	ARROWS = ->(b) { key(b, 52, 18, 40, 20, 'SEL', WHITE, GREY, SMALL) }
+	DARK = [77, 69, 70]
+	DESOLATION_DEX = lambda do |b|
+		EXIT.call(b)
+		key(b, 58, 343, 28, 11, 'L', DARK, nil, SMALL, paper: [70, 342])
+		key(b, 107, 343, 29, 11, 'R', DARK, nil, SMALL, paper: [120, 342])
+		key(b, 447, 343, 51, 11, 'X', DARK, nil, SMALL, paper: [470, 342])
+	end
+	DESOLATION = TITLE_WORDS.merge(
+		'Pictures/Battle/battleMegaEvo' => ARROWS,
+		'Pictures/Battle/battleZMove' => ARROWS,
+		'Pictures/Voltorb Flip/boardbg' => ->(b) { flip(b) }
+	)
+	['Pictures/', 'Pictures/Pokedex/'].each do |folder|
+		DESOLATION["#{folder}pokedexbg"] = DESOLATION_DEX
+		DESOLATION["#{folder}pokedexSearchbg"] = CLOSE
+		%w[AdvancedPokedex pokedexEntry pokedexForm pokedexNest].each { |name| DESOLATION[folder + name] = EXIT }
+	end
+	%w[navbg nav2 navbgFieldNotes Pokegear/TimeWeather/navbgtw].each { |name| DESOLATION["Pictures/#{name}"] = SHUTDOWN }
+	%w[fieldapp jinxscentbg jukeboxbg mapbg pokegearbg].each { |name| DESOLATION["Pictures/#{name}"] = CLOSE }
+
+	REBORN = TITLE.merge(
+		'Pictures/Battle/battleMegaEvo' => ARROWS,
+		'Pictures/Battle/battleZMove' => ARROWS,
+		'Pictures/Battle/battleFieldApp' => ->(b) { key(b, 16, 6, 12, 16, 'X', WHITE, GREY, SMALL) },
+		'Pictures/Battle/battlePulseDex' => ->(b) { key(b, 6, 6, 38, 16, 'SEL', WHITE, GREY, SMALL) },
+		'Pictures/Pokedex/pokedexbg' => lambda do |b|
+			EXIT_WIDE.call(b)
+			key(b, 60, 344, 14, 10, 'L', DARK, nil, SMALL)
+			key(b, 90, 344, 18, 10, 'R', DARK, nil, SMALL, paper: [100, 342])
+			key(b, 488, 344, 12, 10, 'X', DARK, nil, SMALL)
+		end,
+		'Pictures/fieldapp' => CLOSE,
+		'Pictures/Pokegear/pokegearbg' => CLOSE,
+		'Pictures/mapbg' => ->(b) { small_disc(b, 490, 8) },
+		'Pictures/Voltorb Flip/boardbg' => ->(b) { flip(b) }
+	)
+	%w[pokedexSearchbg pokedexEntry pokedexForm pokedexNest].each { |name| REBORN["Pictures/Pokedex/#{name}"] = EXIT_WIDE }
+	%w[navbg jukeboxbg Pokegear/TimeWeather/navbgtw].each { |name| REBORN["Pictures/#{name}"] = SHUTDOWN }
+
+	# Every species' page of Reborn's PULSE Dex.
+	PULSE_PAGES = %r{(\A|[/\\])Graphics[/\\]Pictures[/\\]PulseDex[/\\][^/\\]+\z}i
+
+	# "(A) MOVES" of a Pokemon's data: the word goes a little to the right, and
+	# the button is written without its disc, which is too small for SELECT.
+	def self.draw_moves(b)
+		return unless b.width == 88 && b.height == 34
+		ink = b.get_pixel(8, 16)
+		word = copy(b, 24, 6, 56, 20)
+		b.blt(28, 6, word, Rect.new(0, 0, 56, 20))
+		word.dispose
+		key(b, 4, 6, 24, 20, 'SEL', [ink.red, ink.green, ink.blue], nil, SMALL, paper: color(b, 4, 8))
+	end
+
+	# "SORT A:NAME / Z:TYPE" on the Bag's eight pictures.
+	def self.draw_sort(b)
+		return if b.width != 512 || b.get_pixel(60, 160) != Color.new(*WHITE)
+		back = b.get_pixel(54, 164)
+		word = copy(b, 14, 156, 34, 18)
+		b.fill_rect(14, 156, 44, 18, back)
+		b.blt(4, 156, word, Rect.new(0, 0, 34, 18))
+		word.dispose
+		key(b, 42, 158, 26, 14, 'SEL', WHITE, nil, SMALL, paper: BLACK)
+		key(b, 122, 158, 10, 14, 'x', WHITE, nil, SMALL, paper: BLACK)
+	end
+
+	def self.copy(b, x, y, w, h)
+		part = Bitmap.new(w, h)
+		part.blt(0, 0, b, Rect.new(x, y, w, h))
+		part
+	end
+
+	def self.color(b, x, y)
+		c = b.get_pixel(x, y)
+		[c.red, c.green, c.blue]
+	end
+
+	GAMES = {
+		'RetrodexOpalo' => OPALO, 'RetrodexGSVitro' => GSVITRO, 'RetrodexTGOM' => TGOM, 'RetrodexTGOMRankUp' => RANKUP,
+		'RetrodexFireAsh' => FIREASH, 'RetrodexUT' => UT, 'RetrodexReunion' => REUNION,
+		'RetrodexDesolation' => DESOLATION, 'RetrodexReborn' => REBORN,
+	}
+
+	def self.change(re, &draw)
+		RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+	end
+
+	def self.run
+		game = GAMES.keys.find { |name| Object.const_get(name).game? }
+		return unless game
+		GAMES[game].each { |name, draw| change(RetrodexAfricanvs.picture(name), &draw) }
+		return unless game == 'RetrodexReborn'
+		change(PULSE_PAGES, &SHUTDOWN)
+		%w[summary5movebtn summary5zmovebtn].each { |name| change(RetrodexAfricanvs.picture("Pictures/Summary/#{name}")) { |b| draw_moves(b) } }
+		(1..8).each { |i| change(RetrodexAfricanvs.picture("Pictures/Bag/bagbg#{i}")) { |b| draw_sort(b) } }
+	rescue Exception => e
+		RetrodexSource.log("Keys in the pictures not changed: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-drawn-keys
+
 # >>> retrodex-autotile-strips (tested by modules/retrodex-engine/test/retrodex_autotile_strips_test.rb)
 # Essentials 20 and 21 draw the 48 shapes of an animated tile a quarter at a
 # time, for each frame of the animation: 192 copies a frame, up to 3840 for one
@@ -21181,6 +21578,7 @@ RetrodexTGOM.run
 RetrodexTGOMRankUp.run
 RetrodexReunion.run
 RetrodexInsurgence.run
+RetrodexDrawnKeys.run
 RetrodexSlotKeys.run
 RetrodexUranium.run
 RetrodexAnil.run
