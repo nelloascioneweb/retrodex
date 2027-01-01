@@ -17751,7 +17751,7 @@ RetrodexReadPictures.run
 # game's save folder, read at the next start; until then a smooth_scaling that
 # the chip's own copy does not know). The log says what a small trial finds.
 module RetrodexAdreno710
-	CHIP = /\AAdreno \(TM\) 710\b|Android Emulator/
+	CHIP = /\AAdreno \(TM\) 710\b/
 	GL_RENDERER = 0x1F01
 	BICUBIC = 2
 	OPTION = '"enableBlitting"'
