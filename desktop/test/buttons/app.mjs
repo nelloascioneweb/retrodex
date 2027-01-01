@@ -160,7 +160,13 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
     const json = (x) => route.fulfill({ json: x, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
     sent.push([url, route.request().postData()]);
     const { hostname } = new URL(url);
-    if (hostname === 'api.github.com') return json(answers.releases);
+    if (hostname === 'api.github.com') {
+      // As GitHub does: pre-releases are in the list, a page at a time, and never the latest.
+      const { pathname, searchParams } = new URL(url);
+      if (!pathname.endsWith('/latest')) return json(answers.releases.slice(0, Number(searchParams.get('per_page') ?? 30)));
+      const latest = answers.releases.find((r) => !r.draft && !r.prerelease);
+      return latest ? json(latest) : route.fulfill({ status: 404, json: { message: 'Not Found' }, headers: { 'Access-Control-Allow-Origin': '*' } });
+    }
     if (url.includes('rpc/retrodex_resolved_seen')) return json(null);
     if (url.includes('rpc/retrodex_resolved')) return json(answers.notices);
     if (url.includes('retrodex-steamgriddb')) return json({ success: true, data: url.includes('autocomplete') ? answers.art.map((n, i) => ({ id: i + 1, name: n })) : [] });

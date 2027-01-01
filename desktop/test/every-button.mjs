@@ -495,7 +495,9 @@ const SCENES = {
 
     // A new version of the program: put off, asked again, downloaded while playing, then from the browser.
     const asset = (name) => ({ name, size: 90e6, browser_download_url: 'https://github.com/nelloascioneweb/retrodex/releases/' + name });
-    a.answers.releases = [{ tag_name: 'v99.0.0', html_url: 'https://github.com/', body: '- Something new', draft: false, assets: [asset('Retrodex.exe'), asset('Retrodex.dmg')] }];
+    // Behind more engines than a page of GitHub holds.
+    const engines = Array.from({ length: 120 }, (_, i) => ({ tag_name: `engine-${i}`, html_url: 'https://github.com/', body: '', draft: false, prerelease: true, assets: [] }));
+    a.answers.releases = [...engines, { tag_name: 'v99.0.0', html_url: 'https://github.com/', body: '- Something new', draft: false, assets: [asset('Retrodex.exe'), asset('Retrodex.dmg')] }];
     await a.store('retrodex.updates.apkCheck', 'null');
     await a.page.evaluate(() => localStorage.removeItem('retrodex.updates.apkCheck'));
     await a.reload();
