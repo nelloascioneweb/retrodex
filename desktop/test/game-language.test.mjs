@@ -34,6 +34,10 @@ test('an RPG says its language in its maps', async () => {
 test('a translation kept beside the maps, and Italian among the choices', async () => {
   const both = Buffer.concat([said(ENG), said(ITA)]);
   assert.equal((await spokenIn(rpg({ 'Data/Map001.rxdata': said(ENG), 'Data/messages.dat': both }), 'rgss')).language, 'ITA');
+  // Of a game in Spanish too; not for the few words that two languages share.
+  const spanish = Buffer.concat([said(ESP), said(ITA)]);
+  assert.equal((await spokenIn(rpg({ 'Data/Map001.rxdata': said(ESP), 'Data/messages.dat': spanish }), 'rgss')).language, 'ITA');
+  assert.equal((await spokenIn(rpg({ 'Data/Map001.rxdata': said(ESP), 'Data/messages.dat': Buffer.concat([said(ESP, 200), said(ITA, 10)]) }), 'rgss')).language, 'ESP');
   assert.deepEqual(await spokenIn(rpg({ 'Data/Map001.rxdata': said(ENG), 'Data/italian.dat': said(ITA) }), 'rgss'), { language: 'ENG', italian: true });
 });
 

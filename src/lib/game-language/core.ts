@@ -191,8 +191,15 @@ export async function rpgCounts(files: GameFiles): Promise<RpgCounts> {
 
 export function rpgLanguage({ maps, messages, italian }: RpgCounts): Spoken {
   const own = decide(maps);
-  const said = decide(messages);
-  return { language: said && said !== 'ENG' && own ? said : (own ?? said), italian: italian || own === 'ITA' || said === 'ITA' };
+  let language = own ?? decide(messages);
+  if (own) {
+    // A translation is kept beside the sentences it translates: in the messages
+    // there are both, and the new one is the one that is shown.
+    const { [own]: before = 0, ...others } = messages;
+    const said = decide(others);
+    if (said && said !== 'ENG' && others[said] * 4 >= before) language = said;
+  }
+  return { language, italian: italian || own === 'ITA' || language === 'ITA' };
 }
 
 // ---- GBA ----

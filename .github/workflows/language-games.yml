@@ -71,6 +71,8 @@ jobs:
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
           GAMES: ${{ matrix.games }}
           FLIPS: /tmp/flips/flips
+          # The one of npm does not open every .rar.
+          RETRODEX_7Z: /usr/bin/7z
         run: |
           bad=
           for g in $GAMES; do

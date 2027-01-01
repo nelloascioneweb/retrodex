@@ -5,6 +5,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import i18n from '@/i18n';
 import type { InstalledGame } from '../../../modules/retrodex-engine';
 import { LANGUAGE_RULES, spokenIn, type Spoken } from './core';
 import { gameFiles } from './files';
@@ -37,7 +38,9 @@ function named(game: InstalledGame): string | null {
 }
 
 export function languageOf(game: InstalledGame): string | null {
-  return named(game) ?? spoken(game)?.language ?? null;
+  const found = spoken(game);
+  // Who uses Retrodex in Italian plays it in Italian, when the game lets them choose.
+  return named(game) ?? (found?.italian && i18n.language.startsWith('it') ? 'ITA' : (found?.language ?? null));
 }
 
 /** Whether a game can be played in Italian; null when its texts are not read yet or do not tell. */
@@ -69,7 +72,11 @@ export async function findLanguages(games: InstalledGame[], changed: () => void)
           await new Promise((done) => setTimeout(done, 0));
           return files.read(...args);
         };
-        known[game.folder] = { ...(await spokenIn({ ...files, read }, game.system ?? 'rgss')), key: keyOf(game) };
+        const system = game.system ?? 'rgss';
+        const found = await spokenIn({ ...files, read }, system);
+        // Its files may still be in an archive of its own, opened at the first start.
+        if (system === 'rgss' && !found.language) continue;
+        known[game.folder] = { ...found, key: keyOf(game) };
         // Of the games that are still here.
         const here = new Set(waiting.map((g) => g.folder));
         for (const folder of Object.keys(known)) if (!here.has(folder)) delete known[folder];

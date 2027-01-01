@@ -42,6 +42,8 @@ async function say(path) {
 
 const path = await add(game);
 rmSync(join('games', game), { force: true });
+// As at the first start, for the games in an archive of their own.
+await engine.openArchive(path);
 const found = [await say(path)];
 if (patch) {
   const file = resolve('games', patch);
