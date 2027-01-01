@@ -56,10 +56,7 @@ import i18n from '@/i18n';
 import { Alert } from '@/lib/alert';
 import { reportError } from '@/lib/error-report';
 import { openLink } from '@/lib/links';
-
-const RELEASES_URL = 'https://api.github.com/repos/nelloascioneweb/retrodex/releases?per_page=20';
-/** Release tags of the app: "v0.2.9" or "0.2.9" (engine releases are "engine-…"). */
-const APP_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
+import { isNewerVersion, newestRelease } from '@/lib/releases';
 
 const APK_CHECK_KEY = 'retrodex.updates.apkCheck';
 const ELSEWHERE_CHECK_KEY = 'retrodex.updates.elsewhereCheck';
@@ -172,19 +169,6 @@ export function installedVersion(): string {
   return Updates.runtimeVersion || (Constants.expoConfig?.version ?? '0.0.0');
 }
 
-function parseVersion(v: string): number[] | null {
-  const m = APP_TAG.exec(v.trim());
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-export function isNewerVersion(candidate: string, current: string): boolean {
-  const a = parseVersion(candidate);
-  const b = parseVersion(current);
-  if (!a || !b) return false;
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return false;
-}
-
 /** Bullet points of a release description, without Markdown decorations. */
 export function releaseNotes(body: string | null | undefined): string[] {
   return (body ?? '')
@@ -195,30 +179,12 @@ export function releaseNotes(body: string | null | undefined): string[] {
     .slice(0, 8);
 }
 
-type GitHubRelease = {
-  tag_name: string;
-  html_url: string;
-  body: string | null;
-  draft: boolean;
-  assets: { name: string; size: number; browser_download_url: string }[];
-};
-
 /** Newest app release with an .apk (for a computer, the .exe or .dmg), if newer than the installed one. */
 async function fetchNewerApk(): Promise<ApkRelease | null> {
-  const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' } });
-  if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
-  const wanted = isMac() ? '.dmg' : desktopBridge() ? '.exe' : '.apk';
-  const releases = (await res.json()) as GitHubRelease[];
-  let best: ApkRelease | null = null;
-  for (const r of releases) {
-    if (r.draft || !parseVersion(r.tag_name)) continue;
-    const asset = r.assets.find((a) => a.name.toLowerCase().endsWith(wanted));
-    if (!asset) continue;
-    const version = r.tag_name.replace(/^v/, '');
-    if (best && !isNewerVersion(version, best.version)) continue;
-    best = { version, notes: releaseNotes(r.body), url: asset.browser_download_url, size: asset.size, page: r.html_url };
-  }
-  return best && isNewerVersion(best.version, installedVersion()) ? best : null;
+  const found = await newestRelease(isMac() ? '.dmg' : desktopBridge() ? '.exe' : '.apk');
+  if (!found || !isNewerVersion(found.version, installedVersion())) return null;
+  const { version, release, asset } = found;
+  return { version, notes: releaseNotes(release.body), url: asset.browser_download_url, size: asset.size, page: release.html_url };
 }
 
 /** "0.2.15" from versionCode 215 (major*10000 + minor*100 + patch). */

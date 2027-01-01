@@ -12,7 +12,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
-import { installedVersion, isNewerVersion } from './app-updates';
+import { installedVersion } from './app-updates';
+import { isNewerVersion } from './releases';
 import { installId, isReportingEnabled, SUPABASE_KEY, SUPABASE_URL } from './error-report';
 import { clearNotifications, notifyChoices } from './notifications';
 
