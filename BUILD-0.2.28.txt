@@ -1,3 +1,0 @@
-012dfaee68a9db47d3cac9251dcadecfd88badd6
-
-Main commit of Retrodex 0.2.28: build the signed APK and AAB from it.

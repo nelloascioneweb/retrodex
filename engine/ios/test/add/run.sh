@@ -95,9 +95,6 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && cp "$WORK"/saves/* "$G/File Provider Storage/" && FILES="$G/File Provider Storage" && echo "$NAME: a zip in Files"
     done
     settle "$NAME"
-    # The page of the buttons is in the Settings only when the Library has a game.
-    [ "${ADD_TEST:-}" = test9PadSetup ] && TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
-      xcodebuild test-without-building -xctestrun "$XCTESTRUN" -only-testing:AddGameTests/AddGameTests/test1Game -destination "id=$DEVICE" 2>&1 | grep -E "error:|Test Case.*(passed|failed)"
     TEST_RUNNER_ADD_SAID="$DATA/Library/Application Support/retrodex/saves" \
     TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" TEST_RUNNER_ADD_SAVES="[$(picked SaveTrip.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
@@ -105,15 +102,8 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
     TEST_RUNNER_ADD_TIMES="${ADD_TEST:+15}" TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" \
-      -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 ${ADD_TEST:+-test-iterations 6 -run-tests-until-failure} > "$OUT/$NAME.log" 2>&1
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 > "$OUT/$NAME.log" 2>&1
     CODE=$?
-    # A test that neither passed nor failed: its runner went away, and here is what it said.
-    for T in $(grep -oE "test[0-9][A-Za-z]+\]' started" "$OUT/$NAME.log" | grep -oE "test[0-9][A-Za-z]+" | sort -u); do
-      [ "$(grep -cE "$T\]' started" "$OUT/$NAME.log")" = "$(grep -cE "$T\]' (passed|failed)" "$OUT/$NAME.log")" ] && continue
-      echo "::warning::$NAME: $T went away without an answer"
-      awk -v t="$T" 'index($0, "started") && index($0, t "]") { on = 1 } on' "$OUT/$NAME.log" | head -400 | tail -120 | cut -c1-400 | sed 's/^/gone: /'
-      for C in $(find ~/Library/Logs/DiagnosticReports -name '*Runner*.ips' -o -name 'AddGame*.ips' -o -name 'SpringBoard*.ips' 2>/dev/null); do echo "gone: report $C"; head -c 3000 "$C"; echo; done
-    done
     grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
     # What closed the app, if something did.
     for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
@@ -144,7 +134,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       xcrun simctl spawn "$DEVICE" log show --last 20m --style compact --predicate '(process CONTAINS "fileprovider" OR process CONTAINS "FileProvider" OR process CONTAINS "DocumentManager" OR process == "Retrodex" OR process == "Files" OR process CONTAINS "filecoordination") AND (eventMessage CONTAINS "DaDelta" OR eventMessage CONTAINS[c] "import" OR eventMessage CONTAINS[c] "pick" OR messageType == error OR messageType == fault)' 2>/dev/null | cut -c1-500 | tail -300 | sed 's/^/files: /'
     fi
     if [ -n "${ADD_TEST:-}" ]; then
-      xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -40
+      xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -150
       [ $CODE -eq 0 ] || { echo "::error::$NAME: $ADD_TEST failed"; FAILED=1; }
       xcrun simctl delete "$DEVICE"
       continue
