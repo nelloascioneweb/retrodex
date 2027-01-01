@@ -1590,11 +1590,26 @@ RetrodexPC.run if $RETRODEX_DESKTOP
 # Kernel.exit! with nothing else ends the program with status 1, which the app
 # takes for a crash (Anil's VSync option and its forced update close the game
 # this way). A game that closes itself on purpose ends well, and the log says
-# where.
+# where. exit too goes back to the Library without a word (Xenoverse: a common
+# event that calls itself too deep): on Android stderr is kept for the next
+# report, and a game that ends this way while on screen is reported
+# (ErrorReports.gameEnded). The engine's own quit, when the player leaves,
+# does not come through here.
 module RetrodexExit
 	def exit!(status = true)
-		System.puts("[Retrodex] the game closed itself (exit!) at #{caller(1, 1)&.first}") rescue nil
+		RetrodexExit.tell('exit!', caller(1, 1)&.first)
 		super(status)
+	end
+
+	def exit(status = true)
+		RetrodexExit.tell('exit', caller(1, 1)&.first)
+		super(status)
+	end
+
+	def self.tell(how, where)
+		line = "[Retrodex] the game closed itself (#{how}) at #{where}"
+		System.puts(line) rescue nil
+		$stderr.puts(line) rescue nil
 	end
 end
 [Kernel.singleton_class, Process.singleton_class, Object].each { |k| k.prepend(RetrodexExit) }

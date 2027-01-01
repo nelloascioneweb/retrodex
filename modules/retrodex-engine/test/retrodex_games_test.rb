@@ -12,6 +12,7 @@ require "minitest/mock"
 require "tmpdir"
 require "fileutils"
 require "zlib"
+require "stringio"
 
 module System
   LOG = []
@@ -3209,6 +3210,31 @@ class RetrodexGamesTest < Minitest::Test
     game.new.exit!(3)
     assert_equal [true, 3], ended
     assert Process.singleton_class.ancestors.first == RetrodexExit
+  end
+
+  # exit goes back to the Library without a word: stderr says where, for the
+  # report of a game that closes itself on screen (ErrorReports.gameEnded).
+  def test_a_game_that_calls_exit_says_where
+    ended = []
+    base = Class.new do
+      define_method(:exit) { |status = true| ended << status }
+      define_method(:exit!) { |status = true| ended << status }
+    end
+    game = Class.new(base)
+    game.prepend(RetrodexExit)
+    old = $stderr
+    $stderr = StringIO.new
+    begin
+      game.new.exit
+      game.new.exit!(false)
+      told = $stderr.string
+    ensure
+      $stderr = old
+    end
+    assert_equal [true, false], ended
+    assert_match(/\[Retrodex\] the game closed itself \(exit\) at .*retrodex_games_test/, told)
+    assert_includes told, '[Retrodex] the game closed itself (exit!) at'
+    assert Kernel.singleton_class.ancestors.first == RetrodexExit
   end
 
   def test_anil_changes

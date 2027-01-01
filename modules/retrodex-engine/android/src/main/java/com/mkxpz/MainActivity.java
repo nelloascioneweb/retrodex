@@ -680,6 +680,7 @@ public class MainActivity extends SDLActivity
 
     private void backToLibrary()
     {
+        ErrorReports.leaving(this);
         Intent library = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (library != null) {
             library.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
@@ -731,8 +732,30 @@ public class MainActivity extends SDLActivity
     }
 
     @Override
+    protected void onResume()
+    {
+        super.onResume();
+        ErrorReports.shown(this, true);
+    }
+
+    @Override
+    protected void onPause()
+    {
+        ErrorReports.shown(this, false);
+        super.onPause();
+    }
+
+    /** Retrodex: the game's scripts ended without the player leaving it. */
+    @Override
+    protected void onMainEnded()
+    {
+        ErrorReports.gameEnded(this, GAME_PATH);
+    }
+
+    @Override
     protected void onDestroy()
     {
+        ErrorReports.leaving(this);
         OnlinePresence.stop();
         // super.onDestroy() waits for the SDL thread to end, but while the game
         // is still loading its scripts mkxp-z does not read the quit event: the
@@ -1297,6 +1320,7 @@ public class MainActivity extends SDLActivity
      */
     private void restartApp()
     {
+        ErrorReports.leaving(this);
         try {
             Intent intent = new Intent(this, MainActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
