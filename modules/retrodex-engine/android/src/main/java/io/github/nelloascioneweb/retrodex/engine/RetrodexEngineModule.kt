@@ -1108,8 +1108,8 @@ class RetrodexEngineModule : Module() {
   }
 
   /**
-   * Imports one cartridge save (.sav, .srm, .dsv, .sa1) made by another
-   * emulator into a GBA/DS game. The previous save is kept
+   * Imports one cartridge save made by another emulator into a GBA/DS game
+   * (which files are one: Handheld.cartridgeSave). The previous save is kept
    * among the safety copies.
    * Returns (imported names, skipped names).
    */
@@ -1118,15 +1118,15 @@ class RetrodexEngineModule : Module() {
     val skipped = mutableListOf<String>()
     for (uri in uris) {
       val name = SaveTransfer.displayName(context, uri) ?: uri.lastPathSegment ?: "?"
-      val ext = name.substringAfterLast('.', "").lowercase()
       // One game has one cartridge save: take the first valid file only.
-      if (imported.isNotEmpty() || ext !in Handheld.saveExtensions) {
+      if (imported.isNotEmpty()) {
         skipped.add(name)
         continue
       }
       val data = try {
         context.contentResolver.openInputStream(uri)?.use { Handheld.readAtMost(it, Handheld.MAX_SAVE_BYTES + 1) }
-          ?.takeIf { it.size in 1..Handheld.MAX_SAVE_BYTES }
+          ?.takeIf { it.size <= Handheld.MAX_SAVE_BYTES }
+          ?.let { Handheld.cartridgeSave(name, it) }
       } catch (e: Exception) {
         null
       }
@@ -1134,7 +1134,7 @@ class RetrodexEngineModule : Module() {
         skipped.add(name)
         continue
       }
-      cloudSaves(game).replace(mapOf(HandheldActivity.SRAM_FILE to Handheld.stripDesmumeFooter(data)))
+      cloudSaves(game).replace(mapOf(HandheldActivity.SRAM_FILE to data))
       imported.add(name)
     }
     return imported to skipped

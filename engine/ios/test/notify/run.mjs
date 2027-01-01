@@ -32,6 +32,7 @@ const texts = {
   skip: en.guide.skip,
   gotIt: en.guide.ok,
   help: en.consent.yes,
+  privacy: en.cloud.privacy,
   askError: en.notify.reportsAskError,
   yes: en.notify.yes,
   on: en.notify.reportsOn,

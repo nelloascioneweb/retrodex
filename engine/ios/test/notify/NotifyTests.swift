@@ -56,6 +56,10 @@ final class NotifyTests: XCTestCase {
     // The anonymous data waits for a yes.
     _ = button(text["help"]!)
     try picture("consent")
+    find(text["privacy"]!).tap()
+    let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30), "The privacy page does not open")
+    app.activate()
     button(text["help"]!).tap()
 
     // A notice about an error nobody wrote about: closed, the question comes in its place.

@@ -10,6 +10,7 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -19,6 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { copyFile, cp, open, rename } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -53,12 +55,12 @@ import {
   patchError,
   patchFormat,
   plainSave,
+  readSave,
   romCrc,
   romEntry,
   romHeader,
   romSystem,
   SAVE_FILE,
-  SAVE_TYPES,
   romLanguage,
   romTitle,
   titleFromName,
@@ -880,15 +882,47 @@ export class Engine {
     return { exported: [...saves.keys()] };
   }
 
+  /** The cartridge save in a picked file, or in an archive: named like one, or the only one that can be. */
+  private async cartridgeSaveIn(path: string): Promise<Buffer | null> {
+    const { size } = statSync(path);
+    if (!size || size > MAX_SAVE) return null;
+    if (!archiveType(path)) return readSave(path);
+    const out = mkdtempSync(join(tmpdir(), 'retrodex-save-'));
+    try {
+      const inside = (await this.zip().list(path)).filter((e) => !isJunk(e.name) && e.size > 0 && e.size <= MAX_SAVE);
+      if (!inside.length) return null;
+      await this.zip().extract(path, out, () => {}, inside.map((e) => e.name));
+      const found = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile())
+        .map((f) => join(f.parentPath, f.name))
+        .flatMap((file) => {
+          const save = archiveType(file) ? null : readSave(file);
+          return save ? [{ file, save }] : [];
+        });
+      return (found.find((f) => isCartridgeSave(f.file)) ?? (found.length === 1 ? found[0] : null))?.save ?? null;
+    } catch {
+      return null; // a damaged archive
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }
+
   async importSaves(path: string) {
     const game = this.game(path);
     const handheld = !!this.system(game);
-    const files = await this.host.pickFiles({ many: true, extensions: handheld ? SAVE_TYPES : ['rxdata', 'rvdata', 'rvdata2'] });
+    // A cartridge save may have no extension or be in a zip: any file can be picked.
+    const files = await this.host.pickFiles({ many: true, extensions: handheld ? undefined : ['rxdata', 'rvdata', 'rvdata2'] });
     if (!files.length) return null;
     if (handheld) {
       // One game has one save: the first good file. The old one is kept among the copies.
-      const file = files.find((f) => isCartridgeSave(f) && statSync(f).size > 0 && statSync(f).size <= MAX_SAVE);
-      if (file) this.saves(game).replace(new Map([[SAVE_FILE, plainSave(readFileSync(file))]]));
+      let file: string | undefined;
+      for (const f of files) {
+        const save = await this.cartridgeSaveIn(f);
+        if (!save) continue;
+        this.saves(game).replace(new Map([[SAVE_FILE, save]]));
+        file = f;
+        break;
+      }
       return { imported: file ? [basename(file)] : [], skipped: files.filter((f) => f !== file).map((f) => basename(f)) };
     }
     const good = files.filter((f) => isSaveName(f) && statSync(f).size > 0);

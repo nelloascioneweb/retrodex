@@ -644,7 +644,13 @@ export default function LibraryScreen() {
       Alert.alert(
         result.imported.length
           ? t('library.importDone', { count: result.imported.length })
-          : t(isHandheld(game) ? 'library.importNoneRom' : 'library.importNone'),
+          : t(
+              !isHandheld(game)
+                ? 'library.importNone'
+                : result.skipped.some(isSaveState)
+                  ? 'library.importNoneState'
+                  : 'library.importNoneRom'
+            ),
         [
           lines.join('\n'),
           result.imported.length ? t(isHandheld(game) ? 'library.importHintRom' : 'library.importHint') : '',
@@ -1004,6 +1010,9 @@ function languageOf(game: InstalledGame): string | null {
 }
 
 /** True for GBA/GB/DS games, run by an emulator instead of RPG Maker. */
+/** The quick saves of other emulators (Delta, melonDS, DeSmuME, mGBA, RetroArch, VBA). */
+const isSaveState = (name: string) => /\.(svs|state\d*|state\.auto|ss\d|ds\d|ml[\dn]|st\d|dst|sgm)$/i.test(name);
+
 function isHandheld(game: InstalledGame): boolean {
   return !!game.system && game.system !== 'rgss';
 }

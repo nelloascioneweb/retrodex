@@ -14,7 +14,7 @@ ID=io.github.nelloascioneweb.retrodex
 WORK=$(mktemp -d); touch "$WORK/started"; FAILED=
 TESTS=(-only-testing:AddGameTests/AddGameTests/test0Handheld -only-testing:AddGameTests/AddGameTests/test1Game -only-testing:AddGameTests/AddGameTests/test2GameAndPatch -only-testing:AddGameTests/AddGameTests/test7Keyboard
   -only-testing:AddGameTests/AddGameTests/test8UprightPad -only-testing:AddGameTests/AddGameTests/test9Fast -only-testing:AddGameTests/AddGameTests/test9PadSetup
-  -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard -only-testing:AddGameTests/AddGameTests/test10Saves)
+  -only-testing:AddGameTests/AddGameTests/test9UprightKeyboard -only-testing:AddGameTests/AddGameTests/test10Saves -only-testing:AddGameTests/AddGameTests/test13Cover -only-testing:AddGameTests/AddGameTests/test3FilePicker)
 [ "${ADD_ALL:-}" = 1 ] && TESTS=(-only-testing:AddGameTests)
 # ADD_TEST=test0Handheld runs just that one: minutes, to look into something.
 [ -n "${ADD_TEST:-}" ] && TESTS=("-only-testing:AddGameTests/AddGameTests/$ADD_TEST")
@@ -30,9 +30,13 @@ ruby "$HERE/touch_game.rb" "$WORK/UprightType" type "Upright Type" && (cd "$WORK
 ruby "$HERE/touch_game.rb" "$WORK/FastTest" fast && (cd "$WORK" && zip -qr FastTest.zip FastTest)
 # jsmolka's test ROM (MIT) and, when the workflow built it, our own DS program.
 curl -sSfL -o "$WORK/StartGba.gba" https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba || exit 1
-# test10Saves: a game, and the save of another emulator.
+# test10Saves: a game, and saves with the names and contents other emulators give them.
 cp "$WORK/StartGba.gba" "$WORK/SaveTrip.gba"
-mkdir "$WORK/saves" && head -c 131072 /dev/urandom > "$WORK/saves/DaDelta.sav"
+mkdir "$WORK/saves"
+head -c 1048576 /dev/urandom > "$WORK/saves/SenzaEstensione"
+head -c 524288 /dev/urandom > "$WORK/Other.sav" && (cd "$WORK" && zip -q saves/InUnoZip.zip Other.sav)
+{ cat "$WORK/Other.sav"; printf '|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:'; head -c 40 /dev/zero; } > "$WORK/saves/DaDesmume.dsv"
+head -c 1900000 /dev/urandom > "$WORK/saves/StatoRapido.svs"
 [ -n "${ADD_DS_ROM:-}" ] && cp "$ADD_DS_ROM" "$WORK/StartDs.nds"
 mkdir "$WORK/project" && ruby "$HERE/project.rb" "$WORK/project"
 xcodebuild build-for-testing -project "$WORK/project/AddGameTests.xcodeproj" -scheme AddGameTests \
@@ -96,7 +100,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
     TEST_RUNNER_ADD_TOUCH="[$(picked TouchTest.zip)]" TEST_RUNNER_ADD_TYPE="[$(picked TypeTest.zip)]" \
     TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
-    TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
+    TEST_RUNNER_ADD_TIMES="${ADD_TEST:+15}" TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" \
       -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 > "$OUT/$NAME.log" 2>&1
     CODE=$?
@@ -122,7 +126,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     done
     if grep -q "test10Saves.*passed" "$OUT/$NAME.log"; then
       SAV=$(find "$DATA/Library/Application Support/retrodex/saves" -path "*SaveTrip*" -name game.sav | head -1)
-      if cmp "$WORK/saves/DaDelta.sav" "$FILES/SaveTrip.sav" && cmp "$WORK/saves/DaDelta.sav" "$SAV"; then echo "$NAME: the save came back from its file, byte for byte"
+      if cmp "$WORK/saves/SenzaEstensione" "$FILES/SaveTrip.sav" && cmp "$WORK/saves/SenzaEstensione" "$SAV"; then echo "$NAME: the save came back from its file, byte for byte"
       else echo "::error::$NAME: the save that came back is another one"; FAILED=1; fi
     fi
     # A file that the system's picker does not hand over: what the system says of it.

@@ -128,7 +128,10 @@ export default function AddGameScreen() {
     // ("Only owner is able to interact with pending/trashed item"; up to
     // Android 10 it says "pending media" and there is no trash).
     const pending = /Only owner is able to interact with (pending|trashed)/.test(raw);
-    const full = /ENOSPC|No space left on device/.test(raw);
+    // On a full phone not even a folder is made, and the file that goes in it is "not found".
+    const full =
+      /ENOSPC|No space left on device/.test(raw) ||
+      (/ENOENT/.test(raw) && (shortOfSpace(0)?.free ?? Infinity) < 1024 ** 2);
     const code = full
       ? 'ERR_NO_SPACE'
       : pending
