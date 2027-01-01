@@ -7,6 +7,7 @@ import {
   applyPatch,
   canApplyPatches,
   canReadInstallers,
+  desktopBridge,
   emulatorsAvailable,
   hackOfCode,
   importZip,
@@ -153,7 +154,12 @@ export default function AddGameScreen() {
       ERR_CLOUD_READ: /\bmega\.privacy\./.test(raw) ? t('add.errorCloudMega') : t('add.errorCloud'),
       ERR_NOT_A_GAME: t('add.errorNotGame'),
       ERR_PATCH_INSTALLER: t('add.errorInstaller'),
-      ERR_INSTALLER: t('add.errorGameInstaller'),
+      // Game.exe, taken out of a game already extracted, is no installer either.
+      ERR_INSTALLER: t(
+        /not made with Inno Setup/.test(raw) && !desktopBridge()
+          ? 'add.errorGameExe'
+          : 'add.errorGameInstaller'
+      ),
       ERR_PATCH_ALREADY: t('add.errorPatchAlready'),
       ERR_PATCH_WRONG_GAME: t('add.errorPatchWrongGame'),
       ERR_PATCH_VERSION: t('add.errorPatchVersion'),
