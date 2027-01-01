@@ -83,7 +83,12 @@ final class NotifyTests: XCTestCase {
     app.terminate()
     try ask("push/The-dialogue-goes-on")
     let banner = find("Problem fixed!", in: phone, seconds: 30)
-    try picture("notification")
+    // iOS puts a banner away after a few seconds, and a picture asked of run.mjs
+    // may take longer on a slow Mac: this one is taken here, in result.xcresult.
+    let shown = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    shown.name = "notification"
+    shown.lifetime = .keepAlways
+    add(shown)
     banner.tap()
     _ = find("The-dialogue-goes-on", seconds: 90)
     try picture("notice")

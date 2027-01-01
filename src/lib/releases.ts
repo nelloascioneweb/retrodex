@@ -55,6 +55,14 @@ export async function newestRelease(wanted: string, get: typeof fetch = fetch): 
     if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
     return (await res.json()) as T;
   };
+  // Something between the player and GitHub can answer for it with a 200 and
+  // no version in it (report 306): that is not "up to date" either.
+  const isRelease = (r: GitHubRelease | null) => typeof r?.tag_name === 'string';
   const latest = await ask<GitHubRelease>('/latest');
-  return (latest && pick([latest], wanted)) ?? pick((await ask<GitHubRelease[]>('?per_page=100')) ?? [], wanted);
+  const found = latest && isRelease(latest) ? pick([latest], wanted) : null;
+  if (found) return found;
+  const list = (await ask<GitHubRelease[]>('?per_page=100')) ?? [];
+  const strange = !Array.isArray(list) ? list : !list.every(isRelease) ? list[0] : latest && !isRelease(latest) && !list.length ? latest : null;
+  if (strange) throw new Error(`GitHub releases: not an answer of GitHub: ${JSON.stringify(strange).slice(0, 200)}`);
+  return pick(list, wanted);
 }
