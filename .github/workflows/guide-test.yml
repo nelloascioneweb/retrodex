@@ -5,7 +5,7 @@ name: Tutorial test
 on:
   workflow_dispatch:
     inputs:
-      on:
+      machines:
         default: '["windows-latest"]'
   push:
     # Those only publish a correction (desktop-update.yml).
@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.on) }}
+        os: ${{ fromJSON(inputs.machines) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
