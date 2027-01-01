@@ -72,7 +72,8 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
+eval(SRC[/^module RetrodexOpalo\n.*?^end\n/m] || raise("RetrodexOpalo not found"), TOPLEVEL_BINDING, PRELOAD)
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-oneshot retrodex-slot-keys retrodex-drawn-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1175,6 +1176,78 @@ class RetrodexGamesTest < Minitest::Test
     RetrodexPad.stub(:connected?, true) { refute_empty drawn.(key) }
   ensure
     $RETRODEX_DESKTOP = nil
+  end
+
+  def test_desolation_dex_search
+    list = "         elsif Input.trigger?(Input::Y)\r\n           pbPlayDecisionSE()\r\n           pbDexSearch\r\n         end\r\n"
+    out = RetrodexSource.apply(list, RetrodexDesolation::DEX, "test")
+    assert_includes out, "elsif Input.trigger?(Input::A) || RetrodexDesolation.search_key?\r\n"
+  end
+
+  def test_gs_vitro_unown_pad_delete
+    pad = "      elsif Input.repeatex?(8) || Input.repeatex?(0x2E)\r\n        backspace\r\n"
+    assert_includes RetrodexSource.apply(pad, RetrodexGSVitro::UNOWN, "test"), "|| Input.trigger?(Input::L)\r\n        backspace"
+  end
+
+  # A picture of one colour that refuses to be drawn outside its edges.
+  class EdgePicture
+    Font = Struct.new(:name, :size, :bold, :color)
+    attr_reader :width, :height, :filled, :font
+    def initialize(width, height) @width, @height, @filled, @font = width, height, [], Font.new("", 22, true, nil) end
+    def get_pixel(x, y)
+      raise "#{x},#{y} is outside" unless x.between?(0, width - 1) && y.between?(0, height - 1)
+      Color.new(248, 248, 248)
+    end
+    def fill_rect(x, y, w, h, _) inside(x, y, w, h); @filled << [x, y, w, h] end
+    def draw_text(x, y, w, h, *) @filled << [x, y, w, h] end
+    def blt(*) end
+    def clear() end
+    def inside(x, y, w, h)
+      raise "#{[x, y, w, h]} is outside" unless x >= 0 && y >= 0 && x + w <= width && y + h <= height
+    end
+  end
+  KEY_SIZES = {
+    "Titles/start" => [512, 10], "Titles/pokestart" => [178, 14], "Pictures/bagReg" => [44, 24], "Pictures/Storage/box" => [320, 296],
+    "Pictures/Battle/infoButton" => [64, 32], "Pictures/Battle/shortBall" => [64, 32], "Pictures/Party/box_link" => [108, 36],
+    "Pictures/Battle/battleFieldApp" => [80, 30], "Pictures/Battle/battlePulseDex" => [80, 30], "Pictures/Battle/cursor_shift" => [138, 46],
+  }
+
+  # Every key drawn in the games' pictures becomes the phone's, inside the
+  # picture; on a keyboard the picture stays as it is.
+  def test_drawn_keys
+    saved = RetrodexControls.pictures.dup
+    RetrodexControls.stub(:ink_offset, 0) do
+      RetrodexDrawnKeys::GAMES.each do |game, pictures|
+        pictures.each do |name, draw|
+          next if name.include?("gameover")
+          size = KEY_SIZES[name] || (name =~ /Battle|battleMegaEvo/ ? [96, 92] : [512, 384])
+          size = [150, 92] if draw.equal?(RetrodexDrawnKeys::ACTION)
+          size = [196, 46] if name.end_with?("cursor_shift") && %w[RetrodexFireAsh RetrodexReunion].include?(game)
+          b = EdgePicture.new(*size)
+          draw.call(b)
+          next if name =~ /Pokedex\/?|pokedex|fieldapp|scentbg|jukeboxbg|mapbg|gearbg|bg_fr\z/ && b.filled.empty? # a disc is only drawn where one is
+          refute_empty b.filled, "#{game}: #{name}"
+        end
+      end
+    end
+    RetrodexControls.pictures.clear
+    RetrodexControls.stub(:game_title, "") { RetrodexReborn.stub(:game?, true) { RetrodexDrawnKeys.run } }
+    change = RetrodexControls.pictures.find { |re, _| "Graphics/Pictures/Battle/battleFieldApp" =~ re }[1][2]
+    drawn = -> { b = EdgePicture.new(80, 30); change.call(b); b.filled }
+    refute_empty drawn.call
+    $RETRODEX_DESKTOP = true
+    RetrodexPad.stub(:connected?, false) { assert_empty drawn.call }
+    RetrodexPad.stub(:connected?, true) { refute_empty drawn.call }
+    assert(RetrodexControls.pictures.any? { |re, _| "Graphics/Pictures/PulseDex/Pulse_Muk" =~ re })
+  ensure
+    $RETRODEX_DESKTOP = nil
+    RetrodexControls.pictures.replace(saved) if saved
+  end
+
+  def test_drawn_key_letters
+    [RetrodexDrawnKeys::BIG, RetrodexDrawnKeys::SMALL].each do |letters|
+      letters.each { |name, rows| assert_equal 1, rows.map(&:length).uniq.size, name }
+    end
   end
 
   # Pokemon Z battle: the quick Poke Ball box names its key (S on PC, R here).
