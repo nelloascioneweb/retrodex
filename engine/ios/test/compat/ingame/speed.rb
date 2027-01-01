@@ -135,6 +135,13 @@ module QA
 			map_ids.max_by { |i| m = load_data(format('Data/Map%03d.rxdata', i)); m.width * m.height }
 		end
 
+		# The maps next to this one: one that comes into view while walking has its
+		# ground drawn for the first time, all of it, which is not this map's
+		# ground drawn again. Those frames are told apart.
+		def walk_near
+			$MapFactory && $MapFactory.respond_to?(:maps) ? $MapFactory.maps.compact.map(&:map_id) : []
+		end
+
 		def walk_copies
 			unless @counts_copies
 				@counts_copies = true
@@ -143,7 +150,7 @@ module QA
 					def stretch_blt(*a); $qa_copy&.call; super; end
 				end)
 			end
-			copies, frames, from, ground = 0, [], Hash.new(0), []
+			copies, frames, from, ground, near, joined = 0, [], Hash.new(0), [], [], []
 			[4, 6, 2, 8].each do |dir|
 				walk_to($game_map.map_id)
 				walk_frames(30, dir)
@@ -152,7 +159,8 @@ module QA
 					from[caller_locations(2, 8).reject { |l| l.path =~ /win32_wrap|preload/ }.map { |l| "#{File.basename(l.path)} #{l.label}" }[0, 2].join(' < ')] += 1
 				end
 				walk_frames(200, dir) do |start|
-					next (copies = 0; from.clear) if start
+					next (copies = 0; from.clear; near = walk_near) if start
+					next joined << copies if (walk_near - near).any?
 					frames << [copies, dir, copies > COPIES ? from.max_by(&:last) : nil]
 				end
 				$qa_copy = nil
@@ -164,6 +172,7 @@ module QA
 				many > 0 ? 'FAIL ' : '', $game_map.map_id, $game_map.width, $game_map.height,
 				frames.sum { |f| f[0] } / frames.size, most, dir, COPIES, many, frames.size))
 			log('walk', "copies from #{whose[0]}: #{whose[1]}") if whose
+			log('walk', "copies on map #{$game_map.map_id}, a map next to it drawn for the first time: #{joined.size} times, the most #{joined.max}") if joined.any?
 			ground.compact!
 			return if ground.empty?
 			tiles, wrong, holes = ground.transpose.map(&:sum)
