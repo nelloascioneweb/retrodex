@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { startInstaller } from './installer';
+import { macUpdateReason } from './mac-update-log';
 
 const MAC = process.platform === 'darwin';
 
@@ -58,7 +59,7 @@ export class AppUpdates {
       // An antivirus can stop the installer after the app has closed. The page
       // now offers the browser; the time after, this is tried again.
       rmSync(this.tried, { force: true });
-      throw new Error(`Version ${version} did not install last time`);
+      throw new Error(`Version ${version} did not install last time${MAC ? '\n' + macUpdateReason(process.execPath) : ''}`);
     }
     autoUpdater.setFeedURL({ provider: 'generic', url: this.url(version), useMultipleRangeRequest: false });
     const found = await autoUpdater.checkForUpdates();
