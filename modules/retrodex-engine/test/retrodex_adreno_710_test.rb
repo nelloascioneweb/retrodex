@@ -87,6 +87,8 @@ class RetrodexAdreno710Test < Minitest::Test
     ChipSystem.android = true
     assert_equal "Adreno (TM) 710", RetrodexAdreno710.chip
     assert_match RetrodexAdreno710::CHIP, RetrodexAdreno710.chip
+    Win32API.chip = nil
+    assert_equal "", RetrodexAdreno710.chip
   ensure
     ChipSystem.android = false
   end
