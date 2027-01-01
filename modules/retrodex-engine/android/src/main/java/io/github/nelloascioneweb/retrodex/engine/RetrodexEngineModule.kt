@@ -471,7 +471,11 @@ class RetrodexEngineModule : Module() {
 
   private fun isLocal(uri: Uri) = uri.scheme == "file" || uri.authority in localAuthorities
 
-  private fun importCacheDir(): File = File(context.cacheDir, "import").apply { mkdirs() }
+  /**
+   * Not in the cache: short of space, Android empties it even while the app
+   * writes there, and a big .rar was gone by the time it was read (report 317).
+   */
+  private fun importCacheDir(): File = File(context.noBackupFilesDir, "import").apply { mkdirs() }
 
   private fun newCacheFile(): File =
     File(importCacheDir(), "${System.currentTimeMillis()}-${(1000..9999).random()}.zip")
@@ -814,7 +818,7 @@ class RetrodexEngineModule : Module() {
    * the cache, runs the same steps as the installer, then removes the copy.
    */
   private fun applyAdaptivePatch(uri: Uri, uriString: String, name: String, size: Double, game: File, names: List<String>, prefix: String): Int {
-    val work = File(context.cacheDir, "adaptive-patch").canonicalFile
+    val work = File(importCacheDir(), "adaptive-patch").canonicalFile
     work.deleteRecursively()
     work.mkdirs()
     try {
@@ -1385,7 +1389,11 @@ class RetrodexEngineModule : Module() {
       Notifications.onArrived = { what -> sendEvent("onNotification", mapOf("what" to what)) }
       // Copies left by an import that did not finish (the app was closed).
       try {
-        appContext.reactContext?.cacheDir?.let { File(it, "import").deleteRecursively() }
+        appContext.reactContext?.let {
+          File(it.noBackupFilesDir, "import").deleteRecursively()
+          // Where they were up to 0.2.28.
+          File(it.cacheDir, "import").deleteRecursively()
+        }
       } catch (e: Exception) {
         // Only a cache.
       }
@@ -1660,7 +1668,12 @@ class RetrodexEngineModule : Module() {
         // found inside a wrapper zip, at the next level).
         fun unpackOther() {
           val out = newCacheFile()
-          if (!unpackArchive(uri, out, uriString)) return
+          try {
+            if (!unpackArchive(uri, out, uriString)) return
+          } catch (e: Exception) {
+            out.delete()
+            throw e
+          }
           files.add(out)
           uri = Uri.fromFile(out)
           length = out.length()

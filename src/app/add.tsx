@@ -132,7 +132,9 @@ export default function AddGameScreen() {
     // On a full phone not even a folder is made, and the file that goes in it is "not found".
     const full =
       /ENOSPC|No space left on device/.test(raw) ||
-      (/ENOENT/.test(raw) && (shortOfSpace(0)?.free ?? Infinity) < 1024 ** 2);
+      (/ENOENT/.test(raw) && (shortOfSpace(0)?.free ?? Infinity) < 1024 ** 2) ||
+      // Short of space, Android empties the cache, with the copy being read (up to 0.2.28).
+      /\/cache\/import\/.*ENOENT/.test(raw);
     const code = full
       ? 'ERR_NO_SPACE'
       : pending
