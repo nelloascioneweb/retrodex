@@ -7,6 +7,8 @@ on:
     inputs:
       machines:
         default: '["windows-latest"]'
+      app:
+        default: ''
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -21,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: guide-test-${{ github.ref }}-${{ inputs.machines }}
@@ -64,4 +67,14 @@ jobs:
         with:
           name: pages
           path: desktop/resources/web
-      - run: node test/guide-loop.mjs 1200
+      - if: ${{ !inputs.app }}
+        run: node test/guide-loop.mjs 1200
+      # The very app of a run of "Mac app".
+      - if: ${{ inputs.app }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.app }}
+        run: |
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n retrodex-mac -D "$RUNNER_TEMP/mac"
+          ditto -x -k "$RUNNER_TEMP"/mac/*.zip "$RUNNER_TEMP/app"
+          node test/guide-loop.mjs 1080 "$RUNNER_TEMP/app/Retrodex.app"
