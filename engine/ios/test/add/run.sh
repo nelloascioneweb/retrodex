@@ -58,6 +58,25 @@ settle() { # name
   [ $quiet -ge 3 ] || top -l 2 -n 8 -s 4 -o cpu -stats command,cpu | tail -8 | sed 's/^/busy: /'
 }
 
+# A test that stands still is ended after 15 minutes, and the log then says
+# nothing of why. So whatever writes no line for 4 minutes is looked at while it
+# stands: the last lines, and where the app and the test are.
+stuck() { # name, device, log
+  local size=-1 still=0 now pid
+  while sleep 20; do
+    now=$(stat -f%z "$3" 2>/dev/null || echo 0)
+    [ "$now" = "$size" ] && still=$((still + 1)) || still=0
+    size=$now
+    [ $still -eq 12 ] || continue
+    echo "stuck: $1 writes nothing since 4 minutes, after:"
+    tail -12 "$3" | cut -c1-220 | sed 's/^/stuck:   /'
+    for pid in $(pgrep -f "$2.*(Retrodex.app/Retrodex|AddGameTests-Runner)"); do
+      echo "stuck: $(ps -o pid=,%cpu=,state=,comm= -p "$pid" | sed 's/.*\/Bundle\///')"
+      sample "$pid" 2 -mayDie 2>/dev/null | sed -n '/^Call graph/,/^Total number/p' | head -90 | cut -c1-200 | sed 's/^/stuck:   /'
+    done
+  done
+}
+
 picked() { # file -> how the app describes a chosen file
   echo "{\"uri\":\"file://$DATA/tmp/$1\",\"name\":\"$1\",\"size\":$(stat -f%z "$WORK/$1")}"
 }
@@ -95,6 +114,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && cp "$WORK"/saves/* "$G/File Provider Storage/" && FILES="$G/File Provider Storage" && echo "$NAME: a zip in Files"
     done
     settle "$NAME"
+    stuck "$NAME" "$DEVICE" "$OUT/$NAME.log" & STUCK=$!
     TEST_RUNNER_ADD_SAID="$DATA/Library/Application Support/retrodex/saves" \
     TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" TEST_RUNNER_ADD_SAVES="[$(picked SaveTrip.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
@@ -104,7 +124,8 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" \
       -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 > "$OUT/$NAME.log" 2>&1
     CODE=$?
-    grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
+    kill $STUCK; wait $STUCK 2>/dev/null
+    grep -E "add test:|error:|Test Case.*(passed|failed)|exceeded|Restarting after" "$OUT/$NAME.log"
     # What closed the app, if something did.
     for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
       echo "::warning::$NAME: the app crashed"
