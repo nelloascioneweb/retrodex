@@ -102,8 +102,15 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
     TEST_RUNNER_ADD_UPRIGHT_TOUCH="[$(picked UprightTouch.zip)]" TEST_RUNNER_ADD_UPRIGHT_TYPE="[$(picked UprightType.zip)]" TEST_RUNNER_ADD_FAST="[$(picked FastTest.zip)]" \
     TEST_RUNNER_ADD_TIMES="${ADD_TEST:+15}" TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" \
-      -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 > "$OUT/$NAME.log" 2>&1
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 ${ADD_TEST:+-test-iterations 6 -run-tests-until-failure} > "$OUT/$NAME.log" 2>&1
     CODE=$?
+    # A test that neither passed nor failed: its runner went away, and here is what it said.
+    for T in $(grep -oE "test[0-9][A-Za-z]+\]' started" "$OUT/$NAME.log" | grep -oE "test[0-9][A-Za-z]+" | sort -u); do
+      [ "$(grep -cE "$T\]' started" "$OUT/$NAME.log")" = "$(grep -cE "$T\]' (passed|failed)" "$OUT/$NAME.log")" ] && continue
+      echo "::warning::$NAME: $T went away without an answer"
+      awk -v t="$T" 'index($0, "started") && index($0, t "]") { on = 1 } on' "$OUT/$NAME.log" | head -400 | tail -120 | cut -c1-400 | sed 's/^/gone: /'
+      for C in $(find ~/Library/Logs/DiagnosticReports -name '*Runner*.ips' -o -name 'AddGame*.ips' -o -name 'SpringBoard*.ips' 2>/dev/null); do echo "gone: report $C"; head -c 3000 "$C"; echo; done
+    done
     grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
     # What closed the app, if something did.
     for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
