@@ -16,6 +16,12 @@ const spy = () => {
   L.push('document ' + Math.round(performance.timeOrigin) + ' ' + innerWidth + 'x' + innerHeight + ' ' + performance.getEntriesByType('navigation')[0]?.type);
   for (const e of ['mousedown', 'mouseup', 'click', 'keydown', 'resize', 'blur', 'focus', 'visibilitychange', 'error', 'unhandledrejection'])
     addEventListener(e, (x) => (e === 'blur' || e === 'focus') && x.target !== window ? 0 : L.push(t() + ' ' + e + ' ' + (x.key ?? '') + (x.message ?? '') + String(x.target?.textContent ?? '').slice(0, 25) + ' @' + x.clientX + ',' + x.clientY + ' ' + innerWidth + 'x' + innerHeight), true);
+  // What is drawn: which page of the tutorial comes and goes, and when.
+  new MutationObserver((ms) => { for (const m of ms) for (const [how, ns] of [['+', m.addedNodes], ['-', m.removedNodes]]) for (const n of ns) {
+    const x = n.textContent ?? '';
+    const what = ['Salta', 'Skip', 'Ho capito', 'Got it', 'Riavvia ora', 'Restart now'].filter((w) => x.includes(w));
+    if (what.length && n.nodeName !== 'SCRIPT') L.push(t() + ' ' + how + what.join('+') + ' in ' + (m.target.id || m.target.nodeName) + ' ' + x.length);
+  } }).observe(document, { childList: true, subtree: true });
   for (const m of ['setItem', 'getItem', 'removeItem', 'clear']) {
     const was = Storage.prototype[m];
     Storage.prototype[m] = function (k, v) { const r = m === 'setItem' ? was.call(this, k, v) : was.call(this, k); if (!k || k.includes('guide')) L.push(t() + ' ' + m + ' ' + k + ' ' + (v ?? r)); return r; };
