@@ -37,15 +37,23 @@ export async function install(apk) {
   await wait(2500);
 }
 
+/**
+ * Android's list of what is on the screen. On a slow emulator uiautomator can
+ * answer "null root node" without an error and write nothing: the file of the
+ * time before is taken away first, or a tap would land where a button was.
+ */
+export function nodes() {
+  for (let i = 0; i < 3; i++) {
+    try {
+      sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml');
+      return sh('cat /sdcard/ui.xml');
+    } catch {}
+  }
+  return '';
+}
 /** What is on the screen: [text, x, y] of every node, top to bottom. */
 export function screen() {
-  let xml = '';
-  try {
-    sh('uiautomator dump /sdcard/ui.xml');
-    xml = sh('cat /sdcard/ui.xml');
-  } catch {
-    return [];
-  }
+  const xml = nodes();
   const plain = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   return [...xml.matchAll(/<node [^>]*>/g)].flatMap(([n]) => {
     const at = (k) => plain(new RegExp(` ${k}="([^"]*)"`).exec(n)?.[1] ?? '');
