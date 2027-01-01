@@ -1,0 +1,55 @@
+# Tries the published app on real Android phones (AWS Device Farm, Nello's
+# account) with a small game of our own. Somebody else's game never goes there.
+# Started by changing engine/android/test/farm/PHONES on the branch that is
+# preparing it: run.py starts nothing once the free minutes are nearly over, and
+# the account's role "retrodex-iphone" can use the farm and nothing else.
+# Secret: AWS_ACCOUNT, the account's 12 digits.
+name: Real Android phones
+
+on:
+  push:
+    branches: ["claude/project-thread-ss77oq"]
+    paths: ["engine/android/test/farm/PHONES"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-iphone
+  cancel-in-progress: false
+
+jobs:
+  phones:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write # to become the account's role, without any stored key
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCOUNT: ${{ secrets.AWS_ACCOUNT }}
+          AWS_WEB_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/token
+          AWS_ROLE_SESSION_NAME: retrodex
+          AWS_REGION: us-west-2
+        run: |
+          cd engine/android/test/farm
+          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          export AWS_ROLE_ARN="arn:aws:iam::$AWS_ACCOUNT:role/retrodex-iphone"
+          mapfile -t MODELS < <(grep -v '^#' PHONES | grep .)
+          if [ ${#MODELS[@]} = 0 ]; then
+            python3 run.py --devices
+          else
+            bash package.sh farm
+            python3 run.py farm results "${MODELS[@]}"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results
+          path: engine/android/test/farm/results
+          if-no-files-found: ignore
+          retention-days: 7
