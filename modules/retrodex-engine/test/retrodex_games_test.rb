@@ -12,6 +12,7 @@ require "minitest/mock"
 require "tmpdir"
 require "fileutils"
 require "zlib"
+require "stringio"
 
 module System
   LOG = []
@@ -71,7 +72,8 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-solareclipse retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
+eval(SRC[/^module RetrodexOpalo\n.*?^end\n/m] || raise("RetrodexOpalo not found"), TOPLEVEL_BINDING, PRELOAD)
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-solareclipse retrodex-oneshot retrodex-slot-keys retrodex-drawn-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1009,9 +1011,9 @@ class RetrodexGamesTest < Minitest::Test
           "    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1\n        $PokemonGlobal.runtoggle=!$PokemonGlobal.runtoggle\n      end\n    end\n"
     out = RetrodexSource.apply(map, RetrodexPokeZ::SCENE_MAP, "test")
     assert_includes out, "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning?"
-    assert_includes out, "    if false\n      if !pbMapInterpreterRunning?"
+    assert_includes out, "    if Input.trigger?(Input::B)\n      if !pbMapInterpreterRunning?"
     run = "    input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::C)\n"
-    assert_equal "    input=Input.press?(Input::B)\n", RetrodexSource.apply(run, RetrodexPokeZ::WALK_RUN, "test")
+    assert_equal run.sub("Input::C", "Input::B"), RetrodexSource.apply(run, RetrodexPokeZ::WALK_RUN, "test")
     turbo = "    if $CanToggle && trigger?(Input::L) || trigger?(Input::ALT)\n"
     assert_includes RetrodexSource.apply(turbo, RetrodexPokeZ::TURBO, "test"), "RetrodexPokeZ.speed_key?"
   end
@@ -1135,6 +1137,117 @@ class RetrodexGamesTest < Minitest::Test
   def test_pokemon_z_bag_picture
     ["bag1", "bag8f", "bag3.png"].each { |f| assert_match RetrodexPokeZ::BAG_PICTURE, "Graphics/Pictures/#{f}" }
     %w[bag bagSel bagbg1 bag9 bag12].each { |f| refute_match RetrodexPokeZ::BAG_PICTURE, "Graphics/Pictures/#{f}" }
+  end
+
+  # The text of the Run Key option names Z: 2.13 in English, 2.19 in Spanish and
+  # with the Italian patch.
+  def test_pokemon_z_run_option
+    { "by pressing the Z key." => "by pressing B.", "con la tecla Z." => "con la tecla B.", "con il tasto Z." => "con il tasto B." }.each do |old, new|
+      out = RetrodexSource.apply("  text = \"Corre #{old}\"   \n", RetrodexPokeZ::OPTIONS, "test")
+      assert_equal "  text = \"Corre #{new}\"   \n", out.sub("\#{RetrodexControls.label('B')}", "B")
+    end
+  end
+
+  # R turned the page of the list and opened the search together.
+  def test_pokemon_z_dex_search
+    list = "         elsif Input.trigger?(Input::F5)\r\n           pbPlayDecisionSE()\r\n           pbDexSearch\r\n         end\r\n"
+    out = RetrodexSource.apply(list, RetrodexPokeZ::DEX, "test")
+    assert_includes out, "elsif Input.trigger?(Input::A) || RetrodexPokeZ.search_key?\r\n"
+  end
+
+  # The key with a "C" in two of its pictures becomes an A: on a phone or with a
+  # controller, and only where the key is.
+  def test_pokemon_z_key_pictures
+    picture = Struct.new(:width, :paper, :filled) do
+      def get_pixel(*) Color.new(*paper) end
+      def fill_rect(x, y, w, h, _) filled << [x, y, w, h] end
+    end
+    drawn = lambda do |paper|
+      b = picture.new(512, paper, [])
+      RetrodexPokeZ.draw_key(b, 439, 304)
+      b.filled
+    end
+    key = RetrodexPokeZ::KEY_PAPER
+    assert_equal [439, 304, 12, 16], drawn.(key).first
+    assert drawn.(key).all? { |x, y, w, h| x >= 439 && y >= 304 && x + w <= 451 && y + h <= 320 }
+    assert_empty drawn.([90, 60, 40])
+    $RETRODEX_DESKTOP = true
+    RetrodexPad.stub(:connected?, false) { assert_empty drawn.(key) }
+    RetrodexPad.stub(:connected?, true) { refute_empty drawn.(key) }
+  ensure
+    $RETRODEX_DESKTOP = nil
+  end
+
+  def test_desolation_dex_search
+    list = "         elsif Input.trigger?(Input::Y)\r\n           pbPlayDecisionSE()\r\n           pbDexSearch\r\n         end\r\n"
+    out = RetrodexSource.apply(list, RetrodexDesolation::DEX, "test")
+    assert_includes out, "elsif Input.trigger?(Input::A) || RetrodexDesolation.search_key?\r\n"
+  end
+
+  def test_gs_vitro_unown_pad_delete
+    pad = "      elsif Input.repeatex?(8) || Input.repeatex?(0x2E)\r\n        backspace\r\n"
+    assert_includes RetrodexSource.apply(pad, RetrodexGSVitro::UNOWN, "test"), "|| Input.trigger?(Input::L)\r\n        backspace"
+  end
+
+  # A picture of one colour that refuses to be drawn outside its edges.
+  class EdgePicture
+    Font = Struct.new(:name, :size, :bold, :color)
+    attr_reader :width, :height, :filled, :font
+    def initialize(width, height) @width, @height, @filled, @font = width, height, [], Font.new("", 22, true, nil) end
+    def get_pixel(x, y)
+      raise "#{x},#{y} is outside" unless x.between?(0, width - 1) && y.between?(0, height - 1)
+      Color.new(248, 248, 248)
+    end
+    def fill_rect(x, y, w, h, _) inside(x, y, w, h); @filled << [x, y, w, h] end
+    def draw_text(x, y, w, h, *) @filled << [x, y, w, h] end
+    def blt(*) end
+    def clear() end
+    def inside(x, y, w, h)
+      raise "#{[x, y, w, h]} is outside" unless x >= 0 && y >= 0 && x + w <= width && y + h <= height
+    end
+  end
+  KEY_SIZES = {
+    "Titles/start" => [512, 10], "Titles/pokestart" => [178, 14], "Pictures/bagReg" => [44, 24], "Pictures/Storage/box" => [320, 296],
+    "Pictures/Battle/infoButton" => [64, 32], "Pictures/Battle/shortBall" => [64, 32], "Pictures/Party/box_link" => [108, 36],
+    "Pictures/Battle/battleFieldApp" => [80, 30], "Pictures/Battle/battlePulseDex" => [80, 30], "Pictures/Battle/cursor_shift" => [138, 46],
+  }
+
+  # Every key drawn in the games' pictures becomes the phone's, inside the
+  # picture; on a keyboard the picture stays as it is.
+  def test_drawn_keys
+    saved = RetrodexControls.pictures.dup
+    RetrodexControls.stub(:ink_offset, 0) do
+      RetrodexDrawnKeys::GAMES.each do |game, pictures|
+        pictures.each do |name, draw|
+          next if name.include?("gameover")
+          size = KEY_SIZES[name] || (name =~ /Battle|battleMegaEvo/ ? [96, 92] : [512, 384])
+          size = [150, 92] if draw.equal?(RetrodexDrawnKeys::ACTION)
+          size = [196, 46] if name.end_with?("cursor_shift") && %w[RetrodexFireAsh RetrodexReunion].include?(game)
+          b = EdgePicture.new(*size)
+          draw.call(b)
+          next if name =~ /Pokedex\/?|pokedex|fieldapp|scentbg|jukeboxbg|mapbg|gearbg|bg_fr\z/ && b.filled.empty? # a disc is only drawn where one is
+          refute_empty b.filled, "#{game}: #{name}"
+        end
+      end
+    end
+    RetrodexControls.pictures.clear
+    RetrodexControls.stub(:game_title, "") { RetrodexReborn.stub(:game?, true) { RetrodexDrawnKeys.run } }
+    change = RetrodexControls.pictures.find { |re, _| "Graphics/Pictures/Battle/battleFieldApp" =~ re }[1][2]
+    drawn = -> { b = EdgePicture.new(80, 30); change.call(b); b.filled }
+    refute_empty drawn.call
+    $RETRODEX_DESKTOP = true
+    RetrodexPad.stub(:connected?, false) { assert_empty drawn.call }
+    RetrodexPad.stub(:connected?, true) { refute_empty drawn.call }
+    assert(RetrodexControls.pictures.any? { |re, _| "Graphics/Pictures/PulseDex/Pulse_Muk" =~ re })
+  ensure
+    $RETRODEX_DESKTOP = nil
+    RetrodexControls.pictures.replace(saved) if saved
+  end
+
+  def test_drawn_key_letters
+    [RetrodexDrawnKeys::BIG, RetrodexDrawnKeys::SMALL].each do |letters|
+      letters.each { |name, rows| assert_equal 1, rows.map(&:length).uniq.size, name }
+    end
   end
 
   # Pokemon Z battle: the quick Poke Ball box names its key (S on PC, R here).
@@ -3607,6 +3720,31 @@ class RetrodexGamesTest < Minitest::Test
     game.new.exit!(3)
     assert_equal [true, 3], ended
     assert Process.singleton_class.ancestors.first == RetrodexExit
+  end
+
+  # exit goes back to the Library without a word: stderr says where, for the
+  # report of a game that closes itself on screen (ErrorReports.gameEnded).
+  def test_a_game_that_calls_exit_says_where
+    ended = []
+    base = Class.new do
+      define_method(:exit) { |status = true| ended << status }
+      define_method(:exit!) { |status = true| ended << status }
+    end
+    game = Class.new(base)
+    game.prepend(RetrodexExit)
+    old = $stderr
+    $stderr = StringIO.new
+    begin
+      game.new.exit
+      game.new.exit!(false)
+      told = $stderr.string
+    ensure
+      $stderr = old
+    end
+    assert_equal [true, false], ended
+    assert_match(/\[Retrodex\] the game closed itself \(exit\) at .*retrodex_games_test/, told)
+    assert_includes told, '[Retrodex] the game closed itself (exit!) at'
+    assert Kernel.singleton_class.ancestors.first == RetrodexExit
   end
 
   def test_anil_changes

@@ -45,6 +45,13 @@ test('GitHub not answering is an error, never "up to date"', async () => {
   await assert.rejects(newestRelease('.apk', async () => Response.json({}, { status: 403 })), /HTTP 403/);
 });
 
+test('something else answering for GitHub is an error too, unless the list is right', async () => {
+  const both = (latest, list) => async (url) => Response.json(String(url).endsWith('/latest') ? latest : list);
+  for (const odd of [{}, [], { message: 'blocked' }])
+    for (const list of [[], {}, [{}]]) await assert.rejects(newestRelease('.dmg', both(odd, list)), /not an answer of GitHub/);
+  assert.equal((await newestRelease('.dmg', both({}, [release('v0.2.28', ALL)]))).version, '0.2.28');
+});
+
 test('versions compare as numbers', () => {
   assert.ok(isNewerVersion('0.2.10', '0.2.9'));
   assert.ok(!isNewerVersion('0.2.27', '0.2.27'));

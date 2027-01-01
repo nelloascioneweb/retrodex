@@ -1,6 +1,7 @@
 package com.mkxpz;
 
 import android.app.ActivityManager;
+import android.app.Application;
 import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -41,6 +42,17 @@ public final class ErrorReports {
     private static final String STDERR_FILE = ".engine-stderr";
     private static final long STDERR_MAX_BYTES = 1 << 20;
     private static final int STDERR_TAIL_CHARS = 8000;
+    /**
+     * The engine process writes here whether its game is on screen and
+     * whether the player asked to leave it: "pid shown leaving". The next
+     * start reads it to tell a game the system closed under the player's
+     * eyes from one that was in the background or that the player left.
+     */
+    private static final String STATE_FILE = ".engine-state";
+    /** What the preload writes to stderr when the game itself calls exit or exit!. */
+    static final String CLOSED_ITSELF = "[Retrodex] the game closed itself";
+    private static boolean sShown;
+    private static boolean sLeaving;
     private static FileOutputStream stderrOut;
 
     private ErrorReports() {}
@@ -140,6 +152,90 @@ public final class ErrorReports {
             t.start();
         } catch (Exception e) {
             Log.w(TAG, "stderr not captured", e);
+        }
+    }
+
+    /** Engine process: the game came on screen (true) or went away (false). */
+    public static void shown(Context ctx, boolean shown) {
+        sShown = shown;
+        writeState(ctx);
+    }
+
+    /**
+     * Engine process: the player left the game (back to the Library, a
+     * restart) or the activity is ending. What ends the process from now
+     * on is not a problem of the game.
+     */
+    public static void leaving(Context ctx) {
+        sLeaving = true;
+        writeState(ctx);
+    }
+
+    private static void writeState(Context ctx) {
+        try (FileOutputStream os = new FileOutputStream(new File(dir(ctx), STATE_FILE))) {
+            os.write((Process.myPid() + " " + (sShown ? 1 : 0) + " " + (sLeaving ? 1 : 0))
+                    .getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(TAG, "cannot write engine state", e);
+        }
+    }
+
+    /** {shown, leaving} of the engine process with this pid, or null if it wrote nothing. */
+    private static boolean[] stateOf(Context ctx, int pid) {
+        try {
+            File f = new File(dir(ctx), STATE_FILE);
+            if (!f.isFile())
+                return null;
+            String[] p = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim().split(" ");
+            if (p.length != 3 || Integer.parseInt(p[0]) != pid)
+                return null;
+            return new boolean[] { p[1].equals("1"), p[2].equals("1") };
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Engine process: the game's scripts ended without the player leaving.
+     * Most of the time the player chose to quit in the game's own menu, and
+     * the game ends with status 0 as on a computer: no report. A game that
+     * calls exit itself while it is on screen (the preload writes it to
+     * stderr) ends the same way, without a word: that one is reported.
+     */
+    public static void gameEnded(Context ctx, String gamePath) {
+        try {
+            if (!sShown || sLeaving)
+                return;
+            String tail = stderrTail(ctx);
+            if (tail == null || !tail.contains(CLOSED_ITSELF))
+                return;
+            JSONObject r = new JSONObject();
+            r.put("kind", "native");
+            r.put("message", "The game closed itself while on screen (status 0)");
+            r.put("game_path", gamePath);
+            r.put("log_tail", tail + "\n" + logTail());
+            JSONObject extra = new JSONObject();
+            extra.put("process", Build.VERSION.SDK_INT >= 28 ? Application.getProcessName() : ctx.getPackageName() + ":engine");
+            extra.put("reason", "GAME_CLOSED_ITSELF");
+            extra.put("status", 0);
+            android.os.Debug.MemoryInfo mem = new android.os.Debug.MemoryInfo();
+            android.os.Debug.getMemoryInfo(mem);
+            extra.put("pss_kb", mem.getTotalPss());
+            extra.put("rss_kb", rssKb());
+            r.put("extra", extra);
+            save(ctx, r);
+        } catch (Exception e) {
+            Log.w(TAG, "cannot save game end", e);
+        }
+    }
+
+    private static long rssKb() {
+        try {
+            String[] statm = new String(Files.readAllBytes(new File("/proc/self/statm").toPath()),
+                    StandardCharsets.UTF_8).trim().split(" ");
+            return Long.parseLong(statm[1]) * android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) / 1024;
+        } catch (Exception e) {
+            return -1;
         }
     }
 
@@ -334,12 +430,14 @@ public final class ErrorReports {
                 // First run: only remember where we are, report nothing old.
                 if (last < 0 || e.getTimestamp() <= last)
                     continue;
-                if (!isAbnormal(e))
+                boolean byTheSystem = closedOnScreen(ctx, e);
+                if (!byTheSystem && !isAbnormal(e))
                     continue;
                 JSONObject r = new JSONObject();
                 r.put("kind", "native");
                 r.put("occurred_at", iso(e.getTimestamp()));
-                r.put("message", reasonName(e.getReason()) + " in " + e.getProcessName()
+                r.put("message", (byTheSystem ? "Android closed the game while on screen: " : "")
+                        + reasonName(e.getReason()) + " in " + e.getProcessName()
                         + " (status " + e.getStatus() + ")"
                         + (e.getDescription() != null ? ": " + e.getDescription() : ""));
                 if (e.getProcessName() != null && e.getProcessName().endsWith(":engine")) {
@@ -362,6 +460,30 @@ public final class ErrorReports {
         } catch (Exception e) {
             Log.w(TAG, "cannot read exit reasons", e);
         }
+    }
+
+    /**
+     * The system ended the engine while its game was on screen and the
+     * player had not left it: low memory, or a SIGKILL from Android. Not
+     * the player closing the app (USER_REQUESTED, or the swipe in the recent
+     * apps, after which the game is no longer on screen), not a game in the
+     * background, not our own kill when the engine is slow to stop.
+     */
+    static boolean closedOnScreen(Context ctx, ApplicationExitInfo e) {
+        if (e.getProcessName() == null || !e.getProcessName().endsWith(":engine"))
+            return false;
+        int reason = e.getReason();
+        boolean system = reason == ApplicationExitInfo.REASON_LOW_MEMORY
+                || reason == ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE
+                || (reason == ApplicationExitInfo.REASON_SIGNALED && e.getStatus() == 9)
+                || (reason == ApplicationExitInfo.REASON_OTHER && e.getDescription() != null
+                        && !e.getDescription().contains("remove task"));
+        if (!system)
+            return false;
+        if (e.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE)
+            return false;
+        boolean[] state = stateOf(ctx, e.getPid());
+        return state != null && state[0] && !state[1];
     }
 
     private static boolean isAbnormal(ApplicationExitInfo e) {
@@ -406,6 +528,9 @@ public final class ErrorReports {
             case ApplicationExitInfo.REASON_SIGNALED: return "SIGNALED";
             case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return "INITIALIZATION_FAILURE";
             case ApplicationExitInfo.REASON_EXIT_SELF: return "EXIT_SELF";
+            case ApplicationExitInfo.REASON_LOW_MEMORY: return "LOW_MEMORY";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "EXCESSIVE_RESOURCE_USAGE";
+            case ApplicationExitInfo.REASON_OTHER: return "OTHER";
             default: return "REASON_" + reason;
         }
     }
