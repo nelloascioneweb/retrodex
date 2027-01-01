@@ -36,6 +36,9 @@ const NUMBER = /(^|[^\dx.])(\d{1,3}(?:\.\d{1,3}){1,3}(?:[a-z](?![a-z0-9]))?)(?!\
 const STAGE = /\b(beta|alpha)\b/i;
 const LANGUAGE = /(^|[^a-z])(ita|italian[oa]?|eng?|english|esp?|espa[nñ]ol|spanish|fra?|fran[cç]ais|french|deu|ger|german|por|traduzione|translation|patch)(?![a-z])/i;
 
+/** A patch that puts the game in another language, not the hack itself (those are in English). */
+const TRANSLATED = /(^|[^a-z])(ita|italian[oa]?|esp?|espa[nñ]ol|spanish|fra?|fran[cç]ais|french|deu|ger|german|por|traduzione|translation)(?![a-z])/i;
+
 /** The version in a text, with "beta" or "alpha" when that is said just before it. */
 function inText(text: string): string | null {
   const hit = NUMBER.exec(text);
@@ -143,6 +146,8 @@ function romVersions(facts: VersionFacts): GameVersions {
   const inside = [...new Set(facts.rom)];
   // Several numbers in a ROM are of anything: only one the name confirms counts.
   const rom = inside.length === 1 ? inside[0] : inside.find((v) => name && compareVersions(v, name) === 0) ?? null;
+  // "Some Hack ITA 0.9.bps" on a game that says 1.3.1: the number of the translation.
+  if (rom && name && TRANSLATED.test(`${facts.patchName ?? ''} ${facts.patchSource ?? ''}`) && (!sameMajor(rom, name) || compareVersions(name, rom) < 0)) return { game: rom, patch: name };
   if (rom && name && sameMajor(rom, name)) return { game: compareVersions(name, rom) > 0 ? name : rom };
   return { game: name ?? rom ?? undefined };
 }
