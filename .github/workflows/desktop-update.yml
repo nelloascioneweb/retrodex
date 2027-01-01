@@ -54,7 +54,7 @@ jobs:
       - name: The released app opens with them
         run: |
           git worktree add "$RUNNER_TEMP/released" "$PROGRAM"
-          cp desktop/test/updates.mjs "$RUNNER_TEMP/released/desktop/test/"
+          cp desktop/test/updates.mjs desktop/test/github.mjs "$RUNNER_TEMP/released/desktop/test/"
           cp scripts/pack-pages.mjs "$RUNNER_TEMP/released/scripts/"
           cd "$RUNNER_TEMP/released/desktop"
           npm ci
