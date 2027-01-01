@@ -318,6 +318,7 @@ async function run(part, folder, minutes) {
     if (tables.length) console.log(`last tables read: ${tables.join(', ')}`);
     if (stack) console.log(`the scripts were at: ${stack.split(' < ').filter((l, i) => !i || !l.includes('win32_wrap')).slice(0, 16).map((l) => `${place(l)}:${/:(\d+)(?::in |$)/.exec(l)?.[1]}`).join(' < ')}`);
   }
+  console.log(`${part}: chip:\n` + sh(`grep -ah 'Adreno' ${FILES}/.engine-stderr 2>/dev/null || true`) + adb('logcat', '-d').split('\n').filter((l) => l.includes('Adreno')).join('\n') + '\n' + sh(`cat ${FILES}/saves/*/mkxp.json 2>/dev/null || true`));
   sh(`am force-stop ${APP}`);
 }
 

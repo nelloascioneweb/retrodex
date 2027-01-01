@@ -17914,7 +17914,8 @@ module RetrodexAdreno710
 	end
 
 	def self.run(name = chip)
-		return unless name =~ CHIP
+		System.puts("[Retrodex] Adreno 710 forced for a test on #{name}")
+		name = 'Adreno (TM) 710'
 		started = keep_option(ENV['RETRODEX_SAVE_DIR'])
 		before = Graphics.smooth_scaling
 		Graphics.smooth_scaling = BICUBIC unless started
