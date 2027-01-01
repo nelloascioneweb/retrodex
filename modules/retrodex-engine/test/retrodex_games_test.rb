@@ -1623,6 +1623,26 @@ class RetrodexGamesTest < Minitest::Test
     $PokemonSystem = before if $PokemonSystem.respond_to?(:textinput)
   end
 
+  # The phone's buttons over the pictures that name a key, inside their box.
+  def test_solareclipse_pictures
+    mod = RetrodexSolarEclipse
+    read = lambda do |name|
+      said = []
+      note = ->(_, x, y, w, h, from, key, _) { said << key; assert x >= 0 && from >= 0 && from < 512 && x + w <= 512 && y + h <= 376, name }
+      RetrodexFlameIce.stub(:word, note) { RetrodexAnil.stub(:cover, nil) { mod::PICTURES["Pictures/#{name}"].call(nil) } }
+      said
+    end
+    assert_equal %w[B A X], read.("Pokedex/list_overlay")
+    assert_equal %w[B X], read.("Trainer Card/card_overlay")
+    assert_equal %w[L R], read.("GenderSelection/bgOverlay2")
+    assert_equal %w[A], read.("colourBG")
+    ["outfitBG", "DayCareChecker/overlay", "Pokedex/overlay_area_1", "Trainer Card/card_overlay_4"].each { |n| assert_equal %w[B], read.(n) }
+    assert_equal 30, mod::PICTURES.size
+    assert mod::PICTURES.values.all?
+    path = RetrodexAfricanvs.picture("Pictures/Trainer Card/card_overlay")
+    assert_equal [true, false], ["Graphics/Pictures/Trainer Card/card_overlay", "Graphics/Pictures/Trainer Card/card_overlay_1"].map { |f| f.match?(path) }
+  end
+
   def test_solareclipse_pages_on_l_and_r
     mod = RetrodexSolarEclipse
     input = Module.new { class << self; attr_accessor :down; def trigger?(b) down.include?(b) end; alias press? trigger?; alias repeat? trigger?; alias release? trigger?; end }

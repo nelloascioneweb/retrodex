@@ -16535,6 +16535,32 @@ module RetrodexSolarEclipse
 	# L turns the page, but on the map it saves: only SELECT is for the follower.
 	FOLLOWER = [['Input.trigger?(Input.const_get(FollowingPkmn::TOGGLE_FOLLOWER_KEY))', 'RetrodexSolarEclipse.follower_key?(Input.const_get(FollowingPkmn::TOGGLE_FOLLOWER_KEY))']]
 
+	# The pictures with a key's name: drawn over while the game runs.
+	GREY = Color.new(200, 200, 200)
+	GOLD = Color.new(248, 184, 24)
+	TEAL = Color.new(232, 248, 248)
+	WORD = ->(b, *place) { RetrodexFlameIce.word(b, *place) }
+	# The arrow beside it comes up to different columns: the colours are those on its right.
+	BACK = ->(b) { WORD.(b, 459, 355, 31, 19, 490, 'B', GREY) }
+	INFO = ->(b) { RetrodexAnil.cover(b, 52, 299, 60, 20, 51); WORD.(b, 92, 299, 18, 20, 51, 'A', GOLD) }
+	SEARCH = ->(b) { WORD.(b, 314, 355, 60, 19, 313, 'X', GREY) }
+	TURN = ->(b) { WORD.(b, 359, 355, 42, 19, 401, 'X', GREY) }
+	PICTURES = {
+		'MODTS/start' => RetrodexFlameIce::PICTURES['MODTS/start'],
+		'EBDX/Pictures/UI/megaButton' => RetrodexFlameIce::PICTURES['EBDX/Pictures/UI/megaButton'],
+		'Pictures/GenderSelection/bgOverlay2' => ->(b) { [[211, 'L'], [288, 'R']].each { |x, name| WORD.(b, x, 291, 12, 17, x == 211 ? 210 : 300, name, TEAL) } },
+		'Pictures/Pokedex/list_overlay' => ->(b) { [BACK, INFO, SEARCH].each { |d| d.(b) } },
+		'Pictures/Pokedex/listsearch_overlay' => ->(b) { [BACK, INFO, SEARCH].each { |d| d.(b) } },
+		'Pictures/Trainer Card/card_overlay' => ->(b) { BACK.(b); TURN.(b) },
+		'Pictures/Trainer Card/card_overlay_3' => ->(b) { BACK.(b); TURN.(b) },
+		'Pictures/colourBG' => ->(b) { WORD.(b, 444, 357, 50, 16, 494, 'A', GREY) },
+		'Pictures/Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
+	}
+	%w[BerryPots/bg_pot DayCareChecker/overlay EncounterUI/overlay GameGallery/hud QuestUI/bg_2 frontierRecordbg outfitBG phoneoverlay
+	   Pokedex/forms_overlay Pokedex/forms_overlay_1 Pokedex/info_overlay Pokedex/info_overlay_1 Pokedex/overlay_advanced Pokedex/overlay_area Pokedex/overlay_area_1
+	   TrainerClub/friendList TrainerClub/friendProfile TrainerClub/myProfile].each { |n| PICTURES["Pictures/#{n}"] = BACK }
+	%w[1 2 4].each { |n| PICTURES["Pictures/Trainer Card/card_overlay_#{n}"] = BACK }
+
 	# What the game calls its actions -> the phone's buttons.
 	NAMES = { 'Action' => 'A', 'Cancel' => 'B', 'Menu' => 'X', 'Ready Menu' => 'Y', 'Quick Save' => 'L', 'Speed-Up' => 'R', 'Scroll Up' => 'L', 'Scroll Down' => 'R' }
 	# The exam's map: there "Scroll Up" is for the follower.
@@ -16646,6 +16672,7 @@ module RetrodexSolarEclipse
 				['Solar Eclipse: names with the letters on screen', LETTERS],
 			])
 		end
+		PICTURES.each { |name, draw| RetrodexControls.modify_picture(RetrodexAfricanvs.picture(name)) { |b| draw.call(b) unless RetrodexControls.keyboard? } }
 		RetrodexSource.on_load_data(/CommonEvents\.rxdata\z/i) { |events| fix_nurse(events) }
 	rescue Exception => e
 		RetrodexSource.log("Solar Eclipse changes not set: #{e.class}: #{e.message}")
