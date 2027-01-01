@@ -6012,6 +6012,7 @@ module RetrodexPokeZ
 		'key' => %w[.####. ##..## ##..## ##..## ###### ##..## ##..## ##..##],
 		'B' => %w[####. ##.## ##.## ####. ##.## ##.## ####.],
 		'R' => %w[####. ##.## ##.## ####. ##.## ##.## ##.##],
+		'X' => %w[##.## ##.## ##.## .###. ##.## ##.## ##.##],
 		'L' => %w[##... ##... ##... ##... ##... ##... #####],
 	}
 
@@ -6028,6 +6029,10 @@ module RetrodexPokeZ
 		["input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::C)",
 		 "input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::B)"],
 	]
+	# Pokedex: the search was on F5, so on R, which also turns the page of the
+	# list. X opens it, and F5 on a keyboard.
+	DEX = [["         elsif Input.trigger?(Input::F5)\n           pbPlayDecisionSE()\n           pbDexSearch\n",
+		"         elsif Input.trigger?(Input::A) || RetrodexPokeZ.search_key?\n           pbPlayDecisionSE()\n           pbDexSearch\n"]]
 	# What the Run Key option says of it: "pressing the Z key", "con il tasto Z".
 	OPTIONS = [[/the Z key(?=\.")|(?<=tecla |tasto )Z(?=\.")/, '#{RetrodexControls.label(\'B\')}']]
 	TURBO = [
@@ -6069,6 +6074,10 @@ module RetrodexPokeZ
 
 	def self.speed_key?
 		RAW_TRIGGER.call(Input::Z)
+	end
+
+	def self.search_key?
+		RAW_TRIGGER.call(Input::F5)
 	end
 
 	# What the game asks for -> phone button: its Z jobs on L, its Y jobs on
@@ -6160,7 +6169,7 @@ module RetrodexPokeZ
 	def self.draw_dex(b)
 		return if b.width != 512 || RetrodexControls.keyboard?
 		draw_dex_disc(b, 35, 351, 'B')
-		draw_dex_disc(b, 151, 351, 'R')
+		draw_dex_disc(b, 151, 351, 'X')
 		[[270, 'L'], [386, 'R']].each do |x, button|
 			(x...x + 66).each do |i|
 				b.blt(i, 351, b, Rect.new(x - 2, 351, 1, 18))
@@ -6209,6 +6218,7 @@ module RetrodexPokeZ
 		RetrodexSource.patch_script('TurboNuevo', 'Pokemon Z: Y game speed', TURBO)
 		RetrodexSource.patch_script('Menu Mejorado', 'Pokemon Z: menu shortcuts on phone buttons', MENU)
 		RetrodexSource.patch_script('FotoRemington', 'Pokemon Z: Controls item text', CONTROLS_ITEM)
+		RetrodexSource.patch_script('PScreen_Pokedex', 'Pokemon Z: X searches the Pokedex', DEX)
 		RetrodexSource.patch_script('PScreen_Options', 'Pokemon Z: Run Key option on B', OPTIONS)
 		RetrodexSource.patch_script('Vsync', 'Pokemon Z: Vsync option without restart', nil, replace: VSYNC)
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|

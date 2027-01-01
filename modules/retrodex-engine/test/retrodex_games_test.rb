@@ -1146,6 +1146,13 @@ class RetrodexGamesTest < Minitest::Test
     end
   end
 
+  # R turned the page of the list and opened the search together.
+  def test_pokemon_z_dex_search
+    list = "         elsif Input.trigger?(Input::F5)\r\n           pbPlayDecisionSE()\r\n           pbDexSearch\r\n         end\r\n"
+    out = RetrodexSource.apply(list, RetrodexPokeZ::DEX, "test")
+    assert_includes out, "elsif Input.trigger?(Input::A) || RetrodexPokeZ.search_key?\r\n"
+  end
+
   # The key with a "C" in two of its pictures becomes an A: on a phone or with a
   # controller, and only where the key is.
   def test_pokemon_z_key_pictures
