@@ -36,17 +36,17 @@ jobs:
         run: |
           ALL=$(gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[].name' | sed -nE 's/^(.+)\.(zip|rar|7z|exe|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
           [ -n "$ALL" ] || { echo "::error::no games"; exit 1; }
-          echo "games=$(echo "$ALL" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          # Six machines, each with some of the games one after the other.
+          echo "games=$(echo "$ALL" | jq -R . | jq -sc '[to_entries | group_by(.key % 6)[] | map(.value) | join(" ")]')" >> "$GITHUB_OUTPUT"
 
-  game:
+  games:
     needs: list
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 10
       matrix:
-        game: ${{ fromJSON(needs.list.outputs.games) }}
+        games: ${{ fromJSON(needs.list.outputs.games) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -58,13 +58,27 @@ jobs:
         working-directory: desktop
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      - name: Open the game
+      - name: The programs that put a patch on a ROM
+        run: |
+          sudo apt-get install -yq xdelta3 > /dev/null
+          git clone -q --depth 1 https://github.com/Alcaro/Flips.git /tmp/flips
+          make -s -C /tmp/flips CFLAGS=-O1 TARGET=cli > /dev/null 2>&1
+          test -x /tmp/flips/flips
+      - name: The games
         env:
           GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
-        run: bash engine/android/test/games/open.sh "${{ matrix.game }}"
-      - run: node --experimental-strip-types desktop/test/languages/run.mjs "${{ matrix.game }}"
+          GAMES: ${{ matrix.games }}
+          FLIPS: /tmp/flips/flips
+        run: |
+          bad=
+          for g in $GAMES; do
+            echo "== $g"
+            { bash engine/android/test/games/open.sh "$g" && node --no-warnings --experimental-strip-types desktop/test/languages/run.mjs "$g"; } || bad="$bad $g"
+            rm -rf games enc key*.txt
+          done
+          [ -z "$bad" ] || { echo "::error::$bad"; exit 1; }
       - name: Clean up
         if: always()
         run: rm -rf games enc key*.txt

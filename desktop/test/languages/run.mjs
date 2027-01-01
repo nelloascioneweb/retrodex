@@ -5,9 +5,10 @@
  */
 import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { dsCount, gbaCount, rpgCounts, spokenIn } from '../../../src/lib/game-language/core.ts';
-import { make } from '../helpers.mjs';
+import { make, root } from '../helpers.mjs';
 import { filesOf } from './files.mjs';
 
 const slug = process.argv[2];
@@ -15,10 +16,12 @@ const plain = slug.replace(/-test$/, '');
 const expected = Object.fromEntries(
   readFileSync(new URL('expected.txt', import.meta.url), 'utf8').split('\n').filter((l) => l && l[0] !== '#').map((l) => [l.split(' ')[0], l.split(/ +/).slice(1)])
 )[plain];
-const { engine } = make();
+const { engine } = make({ player: [process.execPath, fileURLToPath(new URL('patcher.mjs', import.meta.url))] });
 const all = readdirSync('games');
 const patch = all.find((f) => f.startsWith(`${slug}-patch.`));
 const game = all.find((f) => f !== patch);
+
+process.on('exit', () => rmSync(root, { recursive: true, force: true }));
 
 async function add(name) {
   const path = resolve('games', name);
