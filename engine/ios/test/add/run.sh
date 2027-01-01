@@ -95,6 +95,9 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && cp "$WORK"/saves/* "$G/File Provider Storage/" && FILES="$G/File Provider Storage" && echo "$NAME: a zip in Files"
     done
     settle "$NAME"
+    # The page of the buttons is in the Settings only when the Library has a game.
+    [ "${ADD_TEST:-}" = test9PadSetup ] && TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_PICTURES="$OUT" TEST_RUNNER_ADD_NAME="$NAME" \
+      xcodebuild test-without-building -xctestrun "$XCTESTRUN" -only-testing:AddGameTests/AddGameTests/test1Game -destination "id=$DEVICE" 2>&1 | grep -E "error:|Test Case.*(passed|failed)"
     TEST_RUNNER_ADD_SAID="$DATA/Library/Application Support/retrodex/saves" \
     TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" TEST_RUNNER_ADD_SAVES="[$(picked SaveTrip.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
@@ -141,7 +144,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       xcrun simctl spawn "$DEVICE" log show --last 20m --style compact --predicate '(process CONTAINS "fileprovider" OR process CONTAINS "FileProvider" OR process CONTAINS "DocumentManager" OR process == "Retrodex" OR process == "Files" OR process CONTAINS "filecoordination") AND (eventMessage CONTAINS "DaDelta" OR eventMessage CONTAINS[c] "import" OR eventMessage CONTAINS[c] "pick" OR messageType == error OR messageType == fault)' 2>/dev/null | cut -c1-500 | tail -300 | sed 's/^/files: /'
     fi
     if [ -n "${ADD_TEST:-}" ]; then
-      xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -150
+      xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "Retrodex" AND (eventMessage CONTAINS[c] "retrodex" OR eventMessage CONTAINS "xception" OR eventMessage CONTAINS "main thread")' 2>/dev/null | cut -c1-600 | tail -40
       [ $CODE -eq 0 ] || { echo "::error::$NAME: $ADD_TEST failed"; FAILED=1; }
       xcrun simctl delete "$DEVICE"
       continue
