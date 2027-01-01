@@ -153,11 +153,14 @@ module QA
 		party; ($PokemonSystem.battlestyle = 1) rescue nil
 		only = CFG[:play]
 		run = lambda { |n| !only || only.include?(n) }
-		(CFG[:wild] || %i[RATTATA GYARADOS PIKACHU]).each { |w| drive("wild_#{w}", 'CC..CC.B', 6000, loop: true, every: 60, step: 8) { wild(w, 12) }; party } if run[:wild]
+		# With the wrong pace the B always falls just after the moves are shown, and
+		# the battle never goes on: CFG[:pace] = frames for each key.
+		pace = CFG[:pace] || 8
+		(CFG[:wild] || %i[RATTATA GYARADOS PIKACHU]).each { |w| drive("wild_#{w}", 'CC..CC.B', 6000, loop: true, every: 60, step: pace) { wild(w, 12) }; party } if run[:wild]
 		if run[:trainer]
 			ts = trainers; log('play', "allenatori #{ts.length}")
 			n = CFG[:nt] || 4
-			(0...n).map { |i| ts[i * (ts.length - 1) / [n - 1, 1].max] }.each_with_index { |x, i| drive("trainer_#{i}", 'CC..CC.BR.', 5000, loop: true, every: 60, step: 8) { log('play', x.inspect); fight_trainer(x) }; party }
+			(0...n).map { |i| ts[i * (ts.length - 1) / [n - 1, 1].max] }.each_with_index { |x, i| drive("trainer_#{i}", 'CC..CC.BR.', 5000, loop: true, every: 60, step: pace) { log('play', x.inspect); fight_trainer(x) }; party }
 		end
 		if run[:menu]
 			d = CFG[:mdir] || 'D'

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Retrodex",
     "slug": "retrodex",
-    "version": "0.2.27",
+    "version": "0.2.28",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "retrodex",
@@ -57,7 +57,7 @@
       },
       "blockedPermissions": ["android.permission.RECEIVE_BOOT_COMPLETED"],
       "predictiveBackGestureEnabled": false,
-      "versionCode": 227
+      "versionCode": 228
     },
     "web": {
       "output": "single",

@@ -4061,8 +4061,14 @@ module RetrodexSource
 
 	# Scripts inside Data/Scripts.rxdata ($RGSS_SCRIPTS): by script name.
 	def self.patch_script(name, what, changes = nil, replace: nil)
-		$RGSS_SCRIPTS.each do |s|
-			next unless s.is_a?(Array) && s[1].to_s == name && s[3].is_a?(String)
+		named = $RGSS_SCRIPTS.select { |s| s.is_a?(Array) && s[1].to_s == name && s[3].is_a?(String) }
+		# Two scripts can have one name (Essentials 19 has two "Trainer"): the one
+		# with the text to change goes first.
+		if changes && named.length > 1
+			old = changes[0][0]
+			named = named.partition { |s| text = s[3].gsub("\r\n", "\n"); old.is_a?(Regexp) ? text.match?(old) : text.include?(old) }.flatten(1)
+		end
+		named.each do |s|
 			if replace
 				s[3] = replace
 				log("#{what}: replaced")
@@ -15733,6 +15739,644 @@ module RetrodexReminiscencia
 end
 # <<< retrodex-reminiscencia
 
+# >>> retrodex-flameice (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
+# Pokemon Flame and Pokemon Ice 2.5 (Essentials 19.1 with EBDX, Italian and
+# English, by LadyPlaan). Phone buttons like the other games: X/START menu (was
+# B), B runs when held (was X), L and R change Box and page, one page of
+# controls. Then the games' own errors, each of which stopped an event or a
+# battle on the PC too. Game files untouched.
+module RetrodexFlameIce
+	ROWS = {
+		'it' => [
+			[:dpad, 'Muoviti e scorri gli elenchi'],
+			['A', 'Interagisci e conferma'],
+			['B', 'Indietro. Tienilo premuto per correre'],
+			['X', 'Menu (anche START). In lotta: Megaevoluzione'],
+			['Y', 'Oggetti registrati. Nomi: cambia lettere'],
+			['L', 'Pagina su negli elenchi, Box precedente'],
+			['R', "Pagina gi\u00f9 negli elenchi, Box successivo"],
+			['SELECT', 'Come L'],
+		],
+		'en' => [
+			[:dpad, 'Move and scroll through lists'],
+			['A', 'Interact and confirm'],
+			['B', 'Back. Hold it to run'],
+			['X', 'Menu (START too). In battle: Mega Evolution'],
+			['Y', 'Registered items. Names: change letters'],
+			['L', 'Page up in lists, previous Box'],
+			['R', 'Page down in lists, next Box'],
+			['SELECT', 'Same as L'],
+		],
+		'es' => [
+			[:dpad, "Mu\u00e9vete y recorre las listas"],
+			['A', "Interact\u00faa y confirma"],
+			['B', "Atr\u00e1s. Mantenlo pulsado para correr"],
+			['X', "Men\u00fa (tambi\u00e9n START). Combate: Megaevoluci\u00f3n"],
+			['Y', 'Objetos registrados. Nombres: cambiar letras'],
+			['L', "P\u00e1gina arriba en las listas, Caja anterior"],
+			['R', "P\u00e1gina abajo en las listas, Caja siguiente"],
+			['SELECT', 'Como L'],
+		],
+		'fr' => [
+			[:dpad, "D\u00e9place-toi et parcours les listes"],
+			['A', 'Interagis et confirme'],
+			['B', 'Retour. Maintiens-le pour courir'],
+			['X', "Menu (START aussi). En combat : M\u00e9ga-\u00c9volution"],
+			['Y', "Objets enregistr\u00e9s. Noms : changer les lettres"],
+			['L', "Page pr\u00e9c\u00e9dente des listes, Bo\u00eete pr\u00e9c\u00e9dente"],
+			['R', "Page suivante des listes, Bo\u00eete suivante"],
+			['SELECT', 'Comme L'],
+		],
+	}
+
+	# X/START close the menu they opened, like B.
+	MENU = [["      break if @scene.close || Input.trigger?(Input::B)\n", "      break if @scene.close || Input.trigger?(Input::B) || Input.trigger?(Input::A)\n"]]
+	OPTIONS = [
+		["       EnumOption.new(_INTL(\"Text Entry\"),", "       *(RetrodexControls.keyboard? ? [EnumOption] : []).map { |k| k.new(_INTL(\"Text Entry\"),"],
+		# The window's size is the app's.
+		["         proc { |value| $PokemonSystem.textinput = value }\n       ),\n       EnumOption.new(_INTL(\"Screen Size\"),",
+		 "         proc { |value| $PokemonSystem.textinput = value }\n       )},\n       *[].map { |k| k.new(_INTL(\"Screen Size\"),"],
+		["             pbSetResizeFactor($PokemonSystem.screensize)\n           end\n         }\n       )\n", "             pbSetResizeFactor($PokemonSystem.screensize)\n           end\n         }\n       )}\n"],
+	]
+	NAMES = [['  if ($PokemonSystem.textinput==1 rescue false)', '  if RetrodexControls.keyboard? && ($PokemonSystem.textinput==1 rescue false)']]
+	# The first page asks the language: the cursor starts on the app's.
+	LANGUAGE = [["  return pbShowCommands(nil,commands)\nend\n\ndef pbScreenCapture", "  return pbShowCommands(nil,commands,0,RetrodexFlameIce.first_language)\nend\n\ndef pbScreenCapture"]]
+
+	BUGS = [
+		# Leaf Guard, Flower Veil and Magnet Pull ask for several types together
+		# (the game has types of its own like Grass/Poison), and the function took
+		# one: the battle's turn stopped with an error.
+		['PokeBattle_Battler', [["  def pbHasType?(type)\n    return false if !type\n    activeTypes = pbTypes(true)\n    return activeTypes.include?(GameData::Type.get(type).id)\n",
+		                         "  def pbHasType?(type, *others)\n    return false if !type\n    activeTypes = pbTypes(true)\n    return [type, *others].any? { |t| (t = GameData::Type.try_get(t)) && activeTypes.include?(t.id) }\n"]]],
+		# Chip Away, Darkest Lariat and Sacred Sword did not ignore the evasion.
+		['Move_Effects_080-0FF', [["  def pbCalcAccuracyMultipliers(user,target,multipliers)\n", "  def pbCalcAccuracyModifiers(user,target,modifiers)\n"]]],
+		['Move_Effects_000-07F', [['(user.Form+1)%2', '(user.form+1)%2']]],
+		# A trainer choosing whom to send in after a move that does little.
+		['AI_Switch', [['!pkmn.hasActiveAbility?(:LEVITATE)', '!pkmn.hasAbility?(:LEVITATE)']]],
+		['AI_Move_Utilities', [
+			["  def pbCalcTypeModPokemon(battlerThis,_battlerOther)\n", "  def pbCalcTypeModPokemon(battlerThis,target)\n"],
+			['Effectivenesss::', 'Effectiveness::'],
+		]],
+		['Trainer', [['p.hasType(type)', 'p.hasType?(type)']]],
+	]
+	# The battles showed moves, abilities and items with the names of the English
+	# game, that the Italian one translates.
+	OWN_NAMES = [
+		['GameData::Item.get(ball).real_name', 'GameData::Item.get(ball).name'],
+		['GameData::Ability.get(battler.ability).real_name', 'GameData::Ability.get(battler.ability).name'],
+		['GameData::Stat.get(stat).real_name', 'GameData::Stat.get(stat).name'],
+		['GameData::Item.get(@pocket[i][0]).real_name', 'GameData::Item.get(@pocket[i][0]).name'],
+		['GameData::Item.get(@lastUsed).real_name', 'GameData::Item.get(@lastUsed).name'],
+		['"#{movedata.real_name}"', 'movedata.name'],
+		['[[movedata.real_name, ', '[[movedata.name, '],
+	]
+	# A name that does not exist stopped the animation of Muddy Water halfway.
+	WAVE = [[')*0.1 + BubbleSplash', ')*0.1'], [')*0.1 - BubbleSplash', ')*0.1']]
+	# The menu read its words once, before the language was chosen, and wrote the
+	# first player's name over its own entry for good.
+	WORDS = [["    return @@menuEntry[ref][0]\n", "    name = @@menuEntry[ref][0]\n    return name.start_with?(\"\\\\\") ? name.dup : _INTL(name)\n"]]
+	# Every tree and roof on the screen asked where its picture is on every frame
+	# of a walk, with two new objects each: a quarter of the time of the scripts.
+	# The place of a tile does not change: worked out once.
+	TREES = [[
+		"      rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n         @tileSrcWidth,@tileSrcHeight)\n      rect = TileWrap::getWrappedRect(rect) if @shouldWrap\n      sprite.src_rect = rect\n",
+		"      sprite.src_rect = ((@retrodex_places ||= {})[@shouldWrap] ||= {})[id] ||= begin\n        rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n           @tileSrcWidth,@tileSrcHeight)\n        @shouldWrap ? TileWrap::getWrappedRect(rect) : rect\n      end\n",
+	]]
+	# The outdoor tileset is 45186 pixels high: 48 MB, read and cut in columns
+	# again for each map around the player, up to three times at once.
+	TILESET = [
+		["    @tilemap.tileset = pbGetTileset(@map.tileset_name)\n", "    RetrodexFlameIce.tileset(@tilemap, @map.tileset_name)\n"],
+		["    @tilemap.tileset.dispose\n", "    RetrodexFlameIce.free_tileset(@tilemap.tileset)\n"],
+	]
+	# Luka's Scripting Utilities looked for a key by listing all of them, in every
+	# table of the game: the map asks it for each terrain on each frame.
+	KEYS = [["    for key in args\n      return false if !self.keys.include?(key)\n", "    for key in args\n      return false if !self.key?(key)\n"]]
+	# The question for the first Pokemon was made before looking for its
+	# translation: always in English, or always in Italian with two types.
+	STARTER = [
+		*[["_INTL(\"<ac>Would you like to choose \#{@pkmnname}, <br>the \#{type1} type Pok\u00e8mon?</ac>\")", 'RetrodexFlameIce.starter(@pokemon)']] * 2,
+		["_INTL(\"<ac>Vuoi scegliere \#{@pkmnname}, <br>il Pok\u00e8mon \#{type1}/\#{type2} ?</ac>\")", 'RetrodexFlameIce.starter(@pokemon)'],
+		*[['["YES",', '[_INTL("YES"),']] * 2,
+	]
+	TITLE = [["class Scene_Intro\n", "RetrodexFlameIce.ready\nclass Scene_Intro\n"]]
+
+	# The Italian game's words that were left in English, or that a translating
+	# program had taken for something else ("Party" as a feast, "Release" as a
+	# publication, a stat that "rose" as a flower).
+	ITALIAN = {
+		"{1}'s substitute faded!" => "Il sostituto di {1} \u00e8 svanito!",
+		"It was stored in box \"{1}.\"" => "\u00c8 stato messo in {1}.",
+		"It was stored in box \"{1}\"." => "\u00c8 stato messo in {1}.",
+		'YES' => "S\u00cc",
+		"<ac>Would you like to choose {1}, <br>the {2} type Pok\u00e9mon?</ac>" => "<ac>Vuoi scegliere {1}, <br>il Pok\u00e9mon di tipo {2}?</ac>",
+		"{1} survived the poisoning.\\nThe poison faded away!\1" => "{1} \u00e8 sopravvissuto all'avvelenamento.\\nIl veleno \u00e8 svanito!\1",
+		"You put the {1} away\\nin the <icon=bagPocket{2}>\\c[1]{3} Pocket\\c[0]." => "{1} messo via nella tasca\\n<icon=bagPocket{2}>\\c[1]{3}\\c[0].",
+		"{1} forgot how to use {2}.\\nAnd...\1" => "{1} ha dimenticato {2}.\\nE...\1",
+		"<c3=404040,B0B0B0>A mysterious Pok\u00e9mon Egg received from <c3=F83820,E09890>{1}<c3=404040,B0B0B0>.\n" => "<c3=404040,B0B0B0>Un misterioso Uovo di Pok\u00e9mon ricevuto da <c3=F83820,E09890>{1}<c3=404040,B0B0B0>.\n",
+		"<c3=404040,B0B0B0>A mysterious Pok\u00e9mon Egg.\n" => "<c3=404040,B0B0B0>Un misterioso Uovo di Pok\u00e9mon.\n",
+		"Use the Arrow keys to move the main character.\r\n\r\nYou can also use the Arrow keys to select entries and navigate menus." => "Usa le frecce per muovere il personaggio.\r\n\r\nCon le frecce scegli anche le voci dei men\u00f9.",
+		"STOCK POK\u00e9MON:\n {1} Lv.{2} MaxHP: {3}\nTHIS POK\u00e9MON:\n {4} Lv.{5} MaxHP: {6}" => "POK\u00c9MON CHE HAI:\n {1} Lv.{2} PS max: {3}\nQUESTO POK\u00c9MON:\n {4} Lv.{5} PS max: {6}",
+		"You already have a Pok\u00e9dex." => "Hai gi\u00e0 un Pok\u00e9dex.",
+		'Which one do you want back?' => 'Quale rivuoi indietro?',
+		'RUN' => 'FUGA',
+		'Run' => 'Fuga',
+		'PARTY' => 'SQUADRA',
+		'FIGHT' => 'LOTTA',
+		'Fight' => 'Lotta',
+		'BALL' => 'BALL',
+		'BAIT' => 'ESCA',
+		'CANCEL' => 'ANNULLA',
+		'Cancel' => 'Annulla',
+		'CONFIRM' => 'CONFERMA',
+		'Switch' => 'Scambia',
+		'Switch In' => 'Manda in campo',
+		'Item' => 'Strumento',
+		'Items' => 'Strumenti',
+		'Medicine' => 'Cure',
+		'Berries' => 'Bacche',
+		'Battle Items' => 'Per lotta',
+		'Key Items' => 'Strum. base',
+		'Read' => 'Leggi',
+		'Take' => 'Prendi',
+		'Give' => 'Dai',
+		'Move' => 'Sposta',
+		'Toss' => 'Butta',
+		'Register' => 'Registra',
+		"Use on which Pok\u00e9mon?" => "Su quale Pok\u00e9mon vuoi usarlo?",
+		"Give to which Pok\u00e9mon?" => "A quale Pok\u00e9mon vuoi darlo?",
+		'Move to where?' => 'Dove vuoi spostarlo?',
+		'Move {1} to where?' => 'Dove vuoi spostare {1}?',
+		'Do what with {1}?' => 'Cosa vuoi fare con {1}?',
+		'Do what with an item?' => 'Cosa vuoi fare con lo strumento?',
+		'Do what with the mail?' => 'Cosa vuoi fare con il messaggio?',
+		'ABLE' => "S\u00cc PU\u00d2",
+		'NOT ABLE' => "NON PU\u00d2",
+		'INELIGIBLE' => 'NON AMMESSO',
+		'ELEVENTH' => 'UNDICESIMO',
+		'Entry' => 'Partecipa',
+		'No Entry' => 'Non partecipa',
+		'HP' => 'PS',
+		'Sp. Atk' => 'Att. Sp.',
+		'Sp. Def' => 'Dif. Sp.',
+		'Ability' => "Abilit\u00e0",
+		'No ability' => "Nessuna abilit\u00e0",
+		'No item' => 'Nessuno strumento',
+		'SKILLS' => 'STATISTICHE',
+		'MOVES' => 'MOSSE',
+		'RIBBONS' => 'FIOCCHI',
+		'RENTAL' => 'IN PRESTITO',
+		'POWER' => 'POTENZA',
+		'No. of Ribbons:' => 'Numero di fiocchi:',
+		'OT' => 'AO',
+		'Mark' => 'Segna',
+		'Give item' => 'Dai strumento',
+		'Take item' => 'Prendi strumento',
+		"There is no Pok\u00e9mon." => "Non c'\u00e8 nessun Pok\u00e9mon.",
+		"The {1} can't be held." => "Non si pu\u00f2 dare {1} a un Pok\u00e9mon.",
+		'Strong willed.' => "Ha molta forza di volont\u00e0.",
+		'Quick to flee.' => 'Pronto a scappare.',
+		'Often lost in thought.' => 'Spesso perso nei suoi pensieri.',
+		'Alert to sounds.' => 'Attento ai suoni.',
+		'Nods off a lot.' => 'Si appisola spesso.',
+		'Badges:' => 'Medaglie:',
+		'Badges<r><c3={1}>{2}</c3><br>' => 'Medaglie<r><c3={1}>{2}</c3><br>',
+		'Quit' => 'Esci',
+		'Type {1}/{2}' => 'Tipo {1}/{2}',
+		'Speech frame {1}.' => 'Riquadro dei dialoghi {1}.',
+		'Speech Frame' => 'Riquadro dialoghi',
+		'Battle Effects' => 'Effetti in lotta',
+		'Battle Style' => 'Stile di lotta',
+		'On' => "S\u00ec",
+		'Off' => 'No',
+		'Set' => 'Fisso',
+		'Default Movement' => 'Movimento',
+		'Running' => 'Di corsa',
+		'SE Volume' => 'Volume dei suoni',
+		'An item in the Bag can be registered to this key for instant use.' => "Uno strumento della Borsa pu\u00f2 essere registrato su questo pulsante per usarlo subito.",
+		'Party: {1}' => 'Squadra: {1}',
+		'Exit' => 'Esci',
+		'Continue Box operations?' => 'Vuoi continuare con i Box?',
+		'Exit from the Box?' => 'Vuoi uscire dai Box?',
+		'Shift' => 'Scambia',
+		'Place' => 'Posa',
+		'Store' => 'Deposita',
+		'Withdraw' => 'Ritira',
+		'Release' => 'Libera',
+		"Can't withdraw from party..." => "\u00c8 gi\u00e0 nella tua squadra...",
+		"Your party's full!" => "La tua squadra \u00e8 al completo!",
+		'Your party is full!' => "La tua squadra \u00e8 al completo!",
+		"Can't deposit from box..." => "\u00c8 gi\u00e0 in un Box...",
+		'Deposit in which Box?' => 'In quale Box vuoi depositarlo?',
+		'The Box is full.' => "Il Box \u00e8 pieno.",
+		"You can't release an Egg." => 'Non puoi liberare un Uovo.',
+		'{1} was released.' => "{1} \u00e8 stato liberato.",
+		'Take this {1}?' => 'Vuoi prendere {1}?',
+		"Can't store the {1}." => 'Non puoi mettere via {1}.',
+		'{1} is now being held.' => 'Ora {1} ha lo strumento.',
+		'Jump' => 'Vai a',
+		'Wallpaper' => 'Sfondo',
+		'Jump to which Box?' => 'A quale Box vuoi andare?',
+		'Box name?' => 'Nome del Box?',
+		'Select' => 'Scegli',
+		'Organize Boxes' => 'Organizza i Box',
+		"Deposit Pok\u00e9mon" => "Deposita Pok\u00e9mon",
+		"Organize the Pok\u00e9mon in Boxes and in your party." => "Organizza i Pok\u00e9mon nei Box e nella tua squadra.",
+		"Move Pok\u00e9mon stored in Boxes to your party." => "Sposta nella tua squadra i Pok\u00e9mon dei Box.",
+		"Store Pok\u00e9mon in your party in Boxes." => "Metti nei Box i Pok\u00e9mon della tua squadra.",
+		'Withdraw Item' => 'Ritira strumento',
+		'Deposit Item' => 'Deposita strumento',
+		'Toss Item' => 'Butta strumento',
+		'Take out items from the PC.' => 'Ritira strumenti dal PC.',
+		'Store items in the PC.' => 'Deposita strumenti nel PC.',
+		'Throw away items stored in the PC.' => 'Butta via strumenti depositati nel PC.',
+		'Mailbox' => 'Messaggi',
+		'Turn Off' => 'Spegni',
+		'Bill' => 'Bill',
+		'Which PC should be accessed?' => 'A quale PC vuoi accedere?',
+		'UPPER' => 'MAIUSC.',
+		'lower' => 'minusc.',
+		'Would you like to nickname the newly hatched {1}?' => 'Vuoi dare un soprannome a {1}?',
+		'Your name?' => 'Come ti chiami?',
+		'Forget a move to learn {1}?' => 'Vuoi dimenticare una mossa per imparare {1}?',
+		'Which move should be forgotten?' => 'Quale mossa vuoi dimenticare?',
+		'Give up on learning {1}?' => 'Vuoi rinunciare a imparare {1}?',
+		"Use next Pok\u00e9mon?" => "Vuoi usare un altro Pok\u00e9mon?",
+		'Gotcha! {1} was caught!' => "Preso! {1} \u00e8 stato catturato!",
+		'{1} sent out {2}!' => '{1} manda in campo {2}!',
+		'{1} sent out {2} and {3}!' => '{1} manda in campo {2} e {3}!',
+		'{1} sent out {2}, {3} and {4}!' => '{1} manda in campo {2}, {3} e {4}!',
+		'Oh! A wild {1} appeared!' => "Oh! \u00c8 apparso {1} selvatico!",
+		'You are challenged by {1}!' => '{1} ti sfida!',
+		'Good job, {1}! Come back!' => 'Ottimo lavoro, {1}! Rientra!',
+		'OK, {1}! Come back!' => 'OK, {1}! Rientra!',
+		'{1}, come back!' => '{1}, rientra!',
+		'You blacked out!' => "Non hai pi\u00f9 Pok\u00e9mon che possano lottare!",
+		"You couldn't get away!" => 'Non riesci a scappare!',
+		'You got away safely!' => 'Scampato pericolo!',
+		'the opposing {1}' => '{1} avversario',
+		'The opposing {1}' => '{1} avversario',
+		'the wild {1}' => '{1} selvatico',
+		'The wild {1}' => '{1} selvatico',
+		'the ally {1}' => '{1} alleato',
+		'The ally {1}' => '{1} alleato',
+		'{1} fainted!' => "{1} \u00e8 esausto!",
+		'{1} grew to Lv. {2}!' => '{1} sale al livello {2}!',
+		"{1}'s attack missed!" => "L'attacco di {1} va a vuoto!",
+		'A critical hit!' => 'Brutto colpo!',
+		'A critical hit on {1}!' => 'Brutto colpo su {1}!',
+		'Hit 1 time!' => 'Colpito 1 volta!',
+		'Hit {1} times!' => 'Colpito {1} volte!',
+		"{1}'s {2} rose!" => '{2} di {1} aumenta!',
+		"{1}'s {2} rose sharply!" => '{2} di {1} aumenta di molto!',
+		"{1}'s {2} rose drastically!" => '{2} di {1} aumenta moltissimo!',
+		"{1}'s {2} fell!" => '{2} di {1} diminuisce!',
+		"{1}'s {2} harshly fell!" => '{2} di {1} diminuisce di molto!',
+		"{1}'s {2} severely fell!" => '{2} di {1} diminuisce moltissimo!',
+		"{1}'s {2} won't go any higher!" => "{2} di {1} non pu\u00f2 aumentare di pi\u00f9!",
+		"{1}'s {2} won't go any lower!" => "{2} di {1} non pu\u00f2 diminuire di pi\u00f9!",
+		"{1}'s {2} raised its {3}!" => '{2} di {1}: {3} aumenta!',
+		"{1}'s {2} sharply raised its {3}!" => '{2} di {1}: {3} aumenta di molto!',
+		"{1}'s {2} drastically raised its {3}!" => '{2} di {1}: {3} aumenta moltissimo!',
+		"{1}'s {2} lowered its {3}!" => '{2} di {1}: {3} diminuisce!',
+		"{1}'s {2} harshly lowered its {3}!" => '{2} di {1}: {3} diminuisce di molto!',
+		"{1}'s {2} severely lowered its {3}!" => '{2} di {1}: {3} diminuisce moltissimo!',
+		"{1}'s {2} raised {3}'s {4}!" => '{2} di {1}: {4} di {3} aumenta!',
+		"{1}'s {2} sharply raised {3}'s {4}!" => '{2} di {1}: {4} di {3} aumenta di molto!',
+		"{1}'s {2} drastically raised {3}'s {4}!" => '{2} di {1}: {4} di {3} aumenta moltissimo!',
+		"{1}'s {2} lowered {3}'s {4}!" => '{2} di {1}: {4} di {3} diminuisce!',
+		"{1}'s {2} harshly lowered {3}'s {4}!" => '{2} di {1}: {4} di {3} diminuisce di molto!',
+		"{1}'s {2} severely lowered {3}'s {4}!" => '{2} di {1}: {4} di {3} diminuisce moltissimo!',
+		"{1}'s {2} activated!" => '{2} di {1} si attiva!',
+		"{1}'s {2} blocks {3}!" => '{2} di {1} blocca {3}!',
+		"{1}'s {2} made {3} ineffective!" => '{2} di {1} rende inefficace {3}!',
+		"{1}'s {2} woke it up!" => "{2} di {1} l'ha svegliato!",
+		"{1}'s {2} popped!" => "{2} di {1} \u00e8 scoppiato!",
+		"{1}'s {2} prevents switching!" => '{2} di {1} impedisce il cambio!',
+		'{1} is already in battle!' => "{1} \u00e8 gi\u00e0 in campo!",
+		'{1} fell for the taunt!' => '{1} cade nella provocazione!',
+		'{1} shed Leech Seed!' => '{1} si libera di Parassiseme!',
+		'{1} put in a substitute!' => '{1} crea un sostituto!',
+		"{1} cannot be burned because of {2}'s {3}!" => '{3} di {2} impedisce le scottature di {1}!',
+		'It started to hail!' => 'Inizia a grandinare!',
+		'Hail' => 'Grandine',
+		'Rain' => 'Pioggia',
+		'Harsh Sun' => 'Sole accecante',
+		'Rash' => 'Ardente',
+		'Bold' => 'Sicura',
+		"Items can't be used here." => 'Qui non si possono usare strumenti.',
+		'Continue' => 'Continua',
+		'Options' => 'Opzioni',
+		'Quit Game' => 'Esci dal gioco',
+		'Would you like to save the game?' => 'Vuoi salvare la partita?',
+		'WARNING!' => 'ATTENZIONE!',
+		'There is a different game file that is already saved.' => "C'\u00e8 gi\u00e0 il salvataggio di un'altra partita.",
+		'Are you sure you want to save now and overwrite the other save file?' => "Vuoi salvare lo stesso, sostituendo l'altro salvataggio?",
+		'The save file is corrupt. A backup will be loaded.' => "Il salvataggio \u00e8 danneggiato. Verr\u00e0 usata la copia di riserva.",
+		'The save file is corrupt, or is incompatible with this game.' => "Il salvataggio \u00e8 danneggiato o non \u00e8 di questo gioco.",
+		'Do you want to delete the save file and start anew?' => 'Vuoi cancellare il salvataggio e ricominciare?',
+		'The saved data was deleted.' => 'I dati salvati sono stati cancellati.',
+		'All saved data could not be deleted.' => "Non \u00e8 stato possibile cancellare tutti i dati salvati.",
+		'Hardy' => 'Ardita',
+		'Lonely' => 'Schiva',
+		'Brave' => 'Audace',
+		'Adamant' => 'Decisa',
+		'Naughty' => 'Birbona',
+		'Relaxed' => 'Placida',
+		'Impish' => 'Scaltra',
+		'Lax' => 'Fiacca',
+		'Timid' => 'Timida',
+		'Hasty' => 'Lesta',
+		'Serious' => 'Seria',
+		'Jolly' => 'Allegra',
+		'Naive' => 'Ingenua',
+		'Modest' => 'Modesta',
+		'Mild' => 'Mite',
+		'Quiet' => 'Quieta',
+		'Bashful' => 'Ritrosa',
+		'Calm' => 'Calma',
+		'Sassy' => 'Vivace',
+		'Careful' => 'Cauta',
+		'Quirky' => 'Furba',
+		"{1}'s" => '{1}:',
+		'New Game' => 'Nuova partita',
+		'Language' => 'Lingua',
+		'Choose' => 'Scegli',
+		'The party is full; do you want to send someone to the PC?' => "La squadra \u00e8 al completo: vuoi mandare qualcuno nel PC?",
+		'{1} was sent to {2}.' => "{1} \u00e8 stato mandato in {2}.",
+		"\r\nOh! A bite!" => "\r\nOh! Abbocca!",
+		"Max. HP<r>+{1}\r\nAttack<r>+{2}\r\nDefense<r>+{3}\r\nSp. Atk<r>+{4}\r\nSp. Def<r>+{5}\r\nSpeed<r>+{6}" => "PS max<r>+{1}\r\nAttacco<r>+{2}\r\nDifesa<r>+{3}\r\nAtt. Sp.<r>+{4}\r\nDif. Sp.<r>+{5}\r\nVelocit\u00e0<r>+{6}",
+		"Max. HP<r>{1}\r\nAttack<r>{2}\r\nDefense<r>{3}\r\nSp. Atk<r>{4}\r\nSp. Def<r>{5}\r\nSpeed<r>{6}" => "PS max<r>{1}\r\nAttacco<r>{2}\r\nDifesa<r>{3}\r\nAtt. Sp.<r>{4}\r\nDif. Sp.<r>{5}\r\nVelocit\u00e0<r>{6}",
+		"\\se[]What?\r\n{1} is evolving!\\^" => "\\se[]Cosa?\r\n{1} si sta evolvendo!\\^",
+		"Huh?\r\n{1} stopped evolving!" => "Eh?\r\n{1} ha smesso di evolversi!",
+		"Money:\r\n<r>{1}" => "Denaro:\r\n<r>{1}",
+		"Money:\r\n{1}" => "Denaro:\r\n{1}",
+		'In Bag:<r>{1}  ' => 'Nella Borsa:<r>{1}  ',
+		"<c3=404040,B0B0B0>\"The Egg Watch\"\n" => "<c3=404040,B0B0B0>\"Stato dell'Uovo\"\n",
+		"<c3=F83820,E09890>{1}<c3=404040,B0B0B0> nature.\n" => "Natura <c3=F83820,E09890>{1}<c3=404040,B0B0B0>.\n",
+		"<c3=404040,B0B0B0>Egg hatched.\n" => "<c3=404040,B0B0B0>Nato da un Uovo.\n",
+		"For {1}'s {2},\r\n{3} sends {4}.\1" => "In cambio di {2} di {1},\r\n{3} manda {4}.\1",
+		"PA:  Ding-dong!\1" => "PA: Ding-dong!\1",
+		'PA:  Your safari game is over!' => "PA: La tua partita al Safari \u00e8 finita!",
+		'ANNOUNCER:  BEEEEEP!' => 'ANNUNCIATORE: BEEEEEP!',
+		'ANNOUNCER:  The Bug-Catching Contest is over!' => "ANNUNCIATORE: La Gara Pigliamosche \u00e8 finita!",
+	}
+
+	# Four maps of Ice ask for tiles that their tileset does not have (Flame has
+	# the same maps without them): walking next to one was an error.
+	def self.fix_tiles(map, tilesets)
+		limit = tilesets && tilesets[map.tileset_id]&.passages&.xsize.to_i
+		return 0 unless limit && limit > 384
+		data = map.data
+		wrong = 0
+		data.zsize.times do |z|
+			data.ysize.times do |y|
+				data.xsize.times { |x| (data[x, y, z] = 0; wrong += 1) if data[x, y, z] >= limit }
+			end
+		end
+		wrong
+	end
+
+	# "New game" of Ice 2.5 starts in an empty house of the third town, where its
+	# author was trying something: without a name, a Pokemon, the player's picture
+	# and the whole beginning, which is in the game, the same as Flame's.
+	def self.fix_start(system)
+		return unless RetrodexControls.game_title =~ /Ice\b/i && system.start_map_id == 536
+		system.start_map_id = 351
+		system.start_x = 9
+		system.start_y = 7
+		RetrodexSource.log('Flame/Ice: a new game starts from the beginning')
+	end
+
+	# The crossing between Seritte and Vangeo calls a scene that the game does
+	# not have, only its pictures and its sound: the event stopped there, in the dark.
+	module Ferry
+		FOLDER = 'Graphics/Pictures/Seagallop/'
+		SECONDS = 3.0
+
+		def self.run(back)
+			view = Viewport.new(0, 0, Graphics.width, Graphics.height)
+			view.z = 99999
+			names = %w[waterBg waterTrail waterBoat_2 waterWind0]
+			pictures = names.map { |n| Bitmap.new(FOLDER + n) }
+			made = pictures.dup
+			wide = Bitmap.new(Graphics.width + 64, Graphics.height)
+			made << wide
+			0.step(wide.width - 1, 32) { |x| wide.stretch_blt(Rect.new(x, 0, 32, wide.height), pictures[0], pictures[0].rect) }
+			sea, trail, boat, wind = [wide, *pictures[1, 3]].each_with_index.map do |b, i|
+				s = Sprite.new(view)
+				s.bitmap = b
+				s.z = i
+				s.mirror = back if i > 0
+				s
+			end
+			trail.zoom_x = trail.zoom_y = wind.zoom_x = wind.zoom_y = 2.0
+			boat.y = Graphics.height / 2 - 64
+			trail.y = boat.y + 60
+			pbSEPlay('SoundBoat') rescue nil
+			frames = (Graphics.frame_rate * SECONDS).round
+			way = Graphics.width + 223 + 354
+			frames.times do |i|
+				step = i * 8
+				at = -223 + way * i / frames
+				sea.x = back ? step % 32 - 32 : -(step % 32)
+				boat.x = back ? Graphics.width - at - 223 : at
+				trail.x = back ? boat.x + 200 : boat.x - 331
+				wind.x = back ? (step * 2) % (Graphics.width + 172) - 172 : Graphics.width - (step * 2) % (Graphics.width + 172)
+				view.color = Color.new(0, 0, 0, i < 10 ? 255 - i * 25 : (i > frames - 10 ? 255 - (frames - i) * 25 : 0))
+				Graphics.update
+				Input.update
+			end
+		ensure
+			[sea, trail, boat, wind].each { |s| s&.dispose }
+			made&.each(&:dispose)
+			view&.dispose
+		end
+	end
+
+	module Compat
+		private
+
+		def seaGallop
+			Ferry.run($game_map && $game_map.map_id == 412)
+		rescue StandardError => e
+			RetrodexSource.log("Flame/Ice: crossing not shown: #{e.class}: #{e.message}")
+		end
+	end
+
+	module Texts
+		%i[getFromHash getFromMapHash].each do |name|
+			define_method(name) { |type, key| RetrodexFlameIce.italian(key, super(type, key)) }
+		end
+	end
+
+	SOUND = /\\(?:se|me|bgm)\[[^\]]*\]/i
+
+	# The names of the sounds were translated with the texts around them, and
+	# those sounds (saving, buying, a move learnt...) were never heard.
+	def self.italian(key, text)
+		return text unless key.is_a?(String) && italian?
+		text = ITALIAN[key] || text
+		return text unless key.include?('e[') && text.is_a?(String)
+		sounds = key.scan(SOUND)
+		text.gsub(SOUND) { |s| sounds.shift || s }
+	end
+
+	# The maps with the same tall tileset show the same picture. Two are kept,
+	# also when nobody shows them: a house and the town outside.
+	def self.tileset(loader, name)
+		@tilesets = (@tilesets || []).reject { |t| t[:bitmap].disposed? }
+		map = loader.instance_variable_get(:@tilemap)
+		if (kept = @tilesets.find { |t| t[:name] == name })
+			map.tileset = kept[:bitmap]
+			map.instance_variable_set(:@shouldWrap, true)
+			kept[:shown] += 1
+			return
+		end
+		fewer_tilesets(2)
+		loader.tileset = pbGetTileset(name)
+		return unless map.instance_variable_get(:@shouldWrap)
+		@tilesets << { name: name, bitmap: loader.tileset, shown: 1 }
+	end
+
+	def self.free_tileset(bitmap)
+		kept = (@tilesets || []).find { |t| t[:bitmap].equal?(bitmap) }
+		return bitmap.dispose unless kept
+		kept[:shown] -= 1
+		fewer_tilesets(3)
+	end
+
+	# The oldest go, among those that nobody shows.
+	def self.fewer_tilesets(than)
+		while @tilesets.length >= than && (old = @tilesets.find { |t| t[:shown] <= 0 })
+			@tilesets.delete(old)
+			old[:bitmap].dispose
+		end
+	end
+
+	def self.starter(pkmn)
+		types = pkmn.types.compact.uniq.map { |t| GameData::Type.get(t).name }
+		_INTL("<ac>Would you like to choose {1}, <br>the {2} type Pok\u00e9mon?</ac>", pkmn.name, types.join('/'))
+	end
+
+	def self.italian?
+		($PokemonSystem ? $PokemonSystem.language : 0) == 1
+	end
+
+	def self.first_language
+		RetrodexControls.lang == 'it' ? 1 : 0
+	end
+
+	# Once every script is loaded, before the title.
+	def self.ready
+		return if @ready
+		@ready = true
+		Object.include(Compat)
+		MessageTypes.singleton_class.prepend(Texts)
+	rescue Exception => e
+		RetrodexSource.log("Flame/Ice: scripts not completed: #{e.class}: #{e.message}")
+	end
+
+	WHITE = Color.new(248, 248, 248)
+	DARK = Color.new(56, 56, 56)
+
+	# A key's name on the picture's own colours.
+	def self.word(b, x, y, w, h, from, name, ink)
+		RetrodexAnil.cover(b, x, y, w, h, from)
+		b.font.name = 'Power Clear' rescue nil
+		b.font.bold = false rescue nil
+		b.font.size = 20
+		b.font.color = ink
+		b.draw_text(x, y + RetrodexControls.ink_offset(b, h), w, h, RetrodexControls.label(name), 1)
+	end
+
+	ESC = ->(b) { word(b, 456, 355, 34, 19, 455, 'B', Color.new(200, 200, 200)) }
+	INFO = ->(b) { word(b, 52, 299, 60, 20, 51, 'A', Color.new(120, 216, 24)) }
+	PICTURES = {
+		'MODTS/start' => ->(b) { RetrodexTGOM.draw_strip(b) },
+		'EBDX/Pictures/UI/megaButton' => lambda do |b|
+			[25, 69].each { |x| RetrodexGadir.letter(b, x, 17, 14, 20, 'X', 24, WHITE, DARK) }
+		end,
+		'Pictures/Pokedex/list_overlay' => ->(b) { ESC.(b); INFO.(b); word(b, 314, 355, 60, 19, 313, 'X', Color.new(200, 200, 200)) },
+		'Pictures/Pokedex/listsearch_overlay' => ->(b) { ESC.(b); INFO.(b) },
+		'Pictures/Pokedex/info_overlay' => ESC,
+		'Pictures/Pokedex/overlay_area' => ESC,
+		'Pictures/Pokedex/map_overlay' => ESC,
+		'Pictures/Pokedex/forms_overlay' => ESC,
+		'Pictures/Voltorb Flip/boardbg' => RetrodexUranium::PICTURES['Voltorb Flip/boardbg'],
+	}
+
+	# Pictures with words that the game has in Italian too, and always showed in
+	# English: the blackboard of the beginning, the types, the four seasons.
+	ITALIAN_PICTURES = %r{(?:\A|[/\\])Graphics[/\\]((?:Pictures[/\\](?:types|inizio-lavagna[1-4]scritta|Pokedex[/\\]icon_types|Location[/\\](?:Autumn|Spring|Summer|Winter))|EBDX[/\\]Pictures[/\\](?:UI[/\\]types|Pokedex[/\\]dexOverlay|Bag[/\\](?:back|itemCancel|itemConfirm|last|pocketIcons))))(?:\.png)?\z}i
+
+	def self.draw_italian(b, name)
+		return unless italian?
+		ours = Bitmap.new("Graphics/#{name}_ita")
+		if ours.width == b.width && ours.height <= b.height
+			b.fill_rect(ours.rect, Color.new(0, 0, 0, 0))
+			b.blt(0, 0, ours, ours.rect)
+		end
+	ensure
+		ours&.dispose
+	end
+
+	# The games have no phone button for JUMPDOWN and none on L.
+	module Buttons
+		%i[trigger? press? repeat? release?].each do |m|
+			define_method(m) do |b, *rest|
+				hit = super(b, *rest)
+				other = { Input::X => Input::L, Input::Y => Input::R }[b]
+				hit || (other ? super(other, *rest) : hit)
+			end
+		end
+	end
+
+	def self.game?
+		RetrodexControls.game_title =~ /\APok[e\u00e9]mon (?:Flame|Ice)\b/i ? true : false
+	end
+
+	def self.run
+		return unless game?
+		Input.singleton_class.prepend(Buttons)
+		patch = RetrodexSource.method(:patch_script)
+		BUGS.each { |name, changes| patch.call(name, "Flame/Ice: errors of #{name}", changes) }
+		patch.call('CustomTilemap', 'Flame/Ice: trees and roofs', TREES)
+		patch.call('Spriteset_Map', 'Flame/Ice: one picture of the tall tilesets', TILESET)
+		patch.call('Scene_Map', 'Flame/Ice: X/START menu', RetrodexInfiniteFusion::SCENE_MAP)
+		patch.call('Game_Player_Visuals', 'Flame/Ice: hold B to run', RetrodexInfiniteFusion::RUN[0, 1])
+		patch.call('UI_Options', 'Flame/Ice: no PC options', OPTIONS)
+		patch.call('Utilities', "Flame/Ice: the app's language first", LANGUAGE)
+		patch.call('UI_Controls', 'Flame/Ice: phone controls page', replace: RetrodexUT::CONTROLS)
+		RetrodexSource.on_load_data(/PluginScripts\.rxdata\z/i) do |data|
+			RetrodexSource.patch_plugins(data, [
+				['Flame/Ice: X/START close the menu', MENU],
+				['Flame/Ice: words of the menu', WORDS],
+				['Flame/Ice: keys of the tables', KEYS],
+				['Flame/Ice: Muddy Water', WAVE],
+				*OWN_NAMES.map { |c| ["Flame/Ice: names in the game's language", [c]] },
+				['Flame/Ice: names with the letters on screen', NAMES],
+				['Flame/Ice: question for the first one', STARTER],
+				['Flame/Ice: missing scenes and texts', TITLE],
+			])
+		end
+		RetrodexSource.on_load_data(/System\.rxdata\z/i) { |system| fix_start(system) }
+		RetrodexSource.on_load_data(/Map(?:481|499|500|532)\.rxdata\z/i) do |map|
+			wrong = fix_tiles(map, $data_tilesets)
+			RetrodexSource.log("Flame/Ice: #{wrong} tiles that do not exist taken away") if wrong > 0
+		end
+		RetrodexControls.replace_picture(RetrodexUT::HELP_PICTURE, 512, 384) { |b| RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue) }
+		RetrodexControls.modify_picture(ITALIAN_PICTURES) { |b, name| draw_italian(b, name) }
+		PICTURES.each do |name, draw|
+			re = %r{(\A|[/\\])#{name.split('/').map { |n| Regexp.escape(n) }.join('[/\\\\]')}(\.png)?\z}i
+			RetrodexControls.modify_picture(re) { |b| draw.call(b) unless RetrodexControls.keyboard? }
+		end
+		RetrodexSource.log('Flame/Ice: phone buttons ready')
+	rescue Exception => e
+		RetrodexSource.log("Flame/Ice changes not set: #{e.class}: #{e.message}")
+	end
+end
+# <<< retrodex-flameice
+
 # >>> retrodex-orre (tested by modules/retrodex-engine/test/retrodex_games_test.rb)
 # Pokemon Orre 2.1.5 (Game.ini title "Pokemon Orre", Essentials 21.1, English
 # only). Its keys, options, pages and pictures are the ones of Pokemon Copper,
@@ -16983,6 +17627,84 @@ module RetrodexSavedLanguage
 end
 # <<< retrodex-saved-language
 
+# >>> retrodex-read-pictures (tested by modules/retrodex-engine/test/retrodex_read_pictures_test.rb)
+# A picture whose points were read (get_pixel) keeps a copy of itself in the
+# engine, and when it goes the engine frees the copy and forgets the picture's
+# texture: it stays in the graphics memory until the game closes. Elite Battle
+# reads its background and the buttons of its two menus: 3 MB more at every
+# battle, 300 after a hundred. A change of the picture makes the engine throw the
+# copy away: an empty one, just before the picture is disposed, or when nobody
+# has read it for a second or two (many are never disposed: Ruby collects them).
+module RetrodexReadPictures
+	CLEAR = Bitmap.instance_method(:clear_rect) unless const_defined?(:CLEAR, false)
+	EVERY = 60 # frames
+
+	class << self
+		def read
+			@read ||= []
+		end
+
+		def let_go(bitmap)
+			CLEAR.bind_call(bitmap, 0, 0, 0, 0) unless bitmap.disposed?
+		rescue StandardError
+			# Moving pictures and those too large for the graphics have no texture to forget.
+		end
+
+		def frame
+			@frames = @frames.to_i + 1
+			return if @frames < EVERY
+			@frames = 0
+			read.select! { |bitmap| still_read?(bitmap) } unless read.empty?
+		end
+
+		def done_with(bitmap)
+			bitmap.retrodex_read = nil
+			let_go(bitmap)
+		end
+
+		# Read since the last look? If not, its copy goes.
+		def still_read?(bitmap)
+			return false unless bitmap.retrodex_read
+			return done_with(bitmap) && false unless bitmap.retrodex_read == :now
+			bitmap.retrodex_read = :before
+			true
+		end
+	end
+
+	# Aliases, not prepended modules: games wrap these methods the same way, and
+	# would come back here for ever. Once only, also when the game restarts.
+	def self.run
+		Bitmap.class_eval do
+			attr_accessor :retrodex_read
+			unless method_defined?(:retrodex_read_pixel)
+				alias_method :retrodex_read_pixel, :get_pixel
+				def get_pixel(x, y)
+					RetrodexReadPictures.read << self unless @retrodex_read
+					@retrodex_read = :now
+					retrodex_read_pixel(x, y)
+				end
+
+				alias_method :retrodex_read_dispose, :dispose
+				def dispose
+					RetrodexReadPictures.done_with(self) if @retrodex_read
+					retrodex_read_dispose
+				end
+			end
+		end
+		class << Graphics
+			unless method_defined?(:retrodex_read_update)
+				alias_method :retrodex_read_update, :update
+				def update(*args)
+					RetrodexReadPictures.frame
+					retrodex_read_update(*args)
+				end
+			end
+		end
+	end
+end
+RetrodexReadPictures.run
+# <<< retrodex-read-pictures
+
 # >>> retrodex-circle (tested by modules/retrodex-engine/test/retrodex_circle_test.rb)
 # Luka S.J.'s utilities and Elite Battle draw a filled circle one point at a
 # time: each point is a texture upload of its own on the phone. Sevii's Mega
@@ -17955,6 +18677,9 @@ module RetrodexKeyTexts
 			[/\b(?:il |la )?[Tt]asto Q\b/, 'L'], [/\b(?:il )?tasto W\b/, 'R'], [/\bC o Spazio\b/, 'A'], [/premi il tasto C\b/, 'premi A'],
 			[/\b(?:il )?tasto Z\.(?=(?:<\/ac>)?\s*\z)/, 'X.'],
 		],
+		'RetrodexFlameIce' => [
+			[/(?<=premi )esc(?= per uscire)/, 'B'], [/(?<=[Pp]ress )(?:ESC|Esc|esc)(?= to )/, 'B'],
+		],
 		'RetrodexInfiniteFusion' => [
 			[/\APress Shift to search/, 'Press X to search'],
 			[/Press 'Z' to run/, 'Hold B to run'],
@@ -18689,7 +19414,7 @@ module RetrodexKeysPage
 
 	def self.games
 		[RetrodexOpalo, RetrodexReborn, RetrodexFireAsh, RetrodexUT, RetrodexXeno, RetrodexPokeZ,
-		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexOrre, RetrodexReminiscencia, RetrodexInfiniteFusion, RetrodexOneShot, RetrodexRejuv]
+		 RetrodexDesolation, RetrodexGSVitro, RetrodexTGOM, RetrodexTGOMRankUp, RetrodexReunion, RetrodexUranium, RetrodexAnil, RetrodexInsurgence, RetrodexSolar, RetrodexAfricanvs, RetrodexGadir, RetrodexCopper, RetrodexVoid, RetrodexSevii, RetrodexPerseida, RetrodexOrre, RetrodexFlameIce, RetrodexReminiscencia, RetrodexInfiniteFusion, RetrodexOneShot, RetrodexRejuv]
 	end
 
 	def self.rows
@@ -19657,13 +20382,34 @@ module RetrodexFarSprites
 	MARGIN = 128
 
 	module Picture
-		def update
-			# Once more after it has left, so that it waits where nobody sees it.
-			far = RetrodexFarSprites.far?(self)
-			return if far && @retrodex_far
-			@retrodex_far = far
-			super
+		def self.on
+			module_eval do
+				def update
+					# Once more after it has left, so that it waits where nobody sees it.
+					far = RetrodexFarSprites.far?(self)
+					return if far && @retrodex_far
+					@retrodex_far = far
+					super
+				end
+			end
 		end
+	end
+
+	# After F12 the scripts write the class again in the same Ruby, and a plugin
+	# that keeps "update" under another name would find this module's (Marin's
+	# Footprints: Pokemon Flame and Ice closed as the map came back). When the
+	# game's own is written again the module steps aside until the next map.
+	module Again
+		def method_added(name)
+			super
+			RetrodexFarSprites.step_aside if name == :update
+		end
+	end
+
+	def self.step_aside
+		return unless Picture.method_defined?(:update)
+		Picture.send(:remove_method, :update)
+		@installed = false
 	end
 
 	def self.far?(sprite)
@@ -19698,7 +20444,9 @@ module RetrodexFarSprites
 		@installed = true
 		klass = Object.const_get(:Sprite_Character)
 		return unless defined?(Game_Event) && klass.method_defined?(:update) && klass.method_defined?(:character) && klass.method_defined?(:effect?)
+		Picture.on
 		klass.prepend(Picture)
+		klass.extend(Again)
 	end
 
 	def self.frame
@@ -19735,13 +20483,31 @@ module RetrodexQuietEvents
 	MARGIN = 128
 
 	module Follow
-		def update(*args)
-			# Once more after it has left, so that it waits where nobody sees it.
-			far = RetrodexQuietEvents.far?(@rsprite, @event)
-			return if far && @retrodex_far
-			@retrodex_far = far
-			super
+		def self.on
+			module_eval do
+				def update(*args)
+					# Once more after it has left, so that it waits where nobody sees it.
+					far = RetrodexQuietEvents.far?(@rsprite, @event)
+					return if far && @retrodex_far
+					@retrodex_far = far
+					super
+				end
+			end
 		end
+	end
+
+	# Aside while the scripts run again after F12 (see retrodex-far-sprites).
+	module Again
+		def method_added(name)
+			super
+			RetrodexQuietEvents.step_aside if name == :update
+		end
+	end
+
+	def self.step_aside
+		return unless Follow.method_defined?(:update)
+		Follow.send(:remove_method, :update)
+		@installed = false
 	end
 
 	def self.far?(sprite, char)
@@ -19775,8 +20541,10 @@ module RetrodexQuietEvents
 		%i[ShadowSprite ReflectedSprite].each do |name|
 			next unless Object.const_defined?(name)
 			klass = Object.const_get(name)
-			next unless klass.is_a?(Class) && follower?(klass) && !klass.ancestors.include?(Follow)
+			next unless klass.is_a?(Class) && follower?(klass)
+			Follow.on
 			klass.prepend(Follow)
+			klass.extend(Again)
 		end
 	end
 
@@ -20041,6 +20809,25 @@ module RetrodexStuck
 end
 # <<< retrodex-stuck
 
+# >>> retrodex-mouse-window (tested by modules/retrodex-engine/test/retrodex_mouse_window_test.rb)
+# Essentials 19.1 asks System.mouse_in_window, the name this had in the engine
+# of its time: here it is Input.mouse_in_window. A game that looks at the mouse
+# from the start (the Easy Mouse System plugin: Pokemon Flame and Pokemon Ice)
+# closed on its first page, the choice of the language.
+module RetrodexMouseWindow
+	NAMES = %i[mouse_in_window mouse_in_window?]
+
+	def self.install(system, input)
+		NAMES.each do |name|
+			next if system.respond_to?(name)
+			own = NAMES.find { |n| input.respond_to?(n) }
+			system.define_singleton_method(name) { own ? input.send(own) : false }
+		end
+	end
+end
+RetrodexMouseWindow.install(System, Input) if defined?(System) && defined?(Input)
+# <<< retrodex-mouse-window
+
 # >>> retrodex-old-names (tested by modules/retrodex-engine/test/retrodex_old_names_test.rb)
 # After F12 the scripts run again in the same Ruby. One that keeps the engine's
 # method under another name and writes its own in its place ("alias
@@ -20052,6 +20839,11 @@ end
 module RetrodexOldNames
 	ENGINE = /\A(?:Bitmap|Sprite|Viewport|Plane|Window|Tilemap|Font|Graphics|Input|Audio)\z/
 	LINE = /\A([ \t]*)(alias[ \t]+:?([\w?!=]+)[ \t]+:?([\w?!=]+)|alias_method[ \t]*\(?[ \t]*:([\w?!=]+)[ \t]*,[ \t]*:([\w?!=]+)[ \t]*\)?)([ \t]*(?:#.*)?\r?\n?)\z/
+
+	# A script that looks, but in the wrong place: "initialize" is private, its
+	# second name too, and method_defined? only knows the others. Luka's
+	# Scripting Utilities do it with Color: Pokemon Flame and Ice closed after F12.
+	GUARD = /\A([ \t]*alias[ \t]+:?(\w+)[ \t]+:?initialize[ \t]+unless[ \t]+)(?:self\.)?method_defined\?[ \t]*\(?[ \t]*:\2[ \t]*\)?([ \t]*(?:#.*)?\r?\n?)\z/
 
 	# True from the second time the same line runs.
 	def self.done?(key)
@@ -20088,6 +20880,11 @@ module RetrodexOldNames
 		found = false
 		id = nil
 		lines.each_index do |i|
+			if (g = GUARD.match(lines[i]))
+				lines[i] = "#{g[1]}(method_defined?(:#{g[2]}) || private_method_defined?(:#{g[2]}))#{g[3]}"
+				found = true
+				next
+			end
 			m = LINE.match(lines[i]) or next
 			old = m[4] || m[6]
 			next unless engine_class(lines, i)
@@ -20142,6 +20939,7 @@ RetrodexVoid.run
 RetrodexSevii.run
 RetrodexPerseida.run
 RetrodexOrre.run
+RetrodexFlameIce.run
 RetrodexReminiscencia.run
 RetrodexInfiniteFusion.run
 RetrodexOneShot.run

@@ -1,6 +1,6 @@
-0.2.27
+0.2.28
 
-- Una piccola lotta a sorpresa nella Libreria, dopo un po' di partite: alla fine, se ti va, puoi lasciare una recensione.
-- Quando aggiungi un gioco, Retrodex ti avvisa se non c'è abbastanza spazio o se l'importazione si era interrotta.
-- Su Android un gioco RPG fermo per qualche secondo non si chiude più.
-- Pokémon Perseida è pronto da giocare, e in Sevii Islands le stelline dei cromatici si vedono sempre.
+- Un tutorial tutto nuovo, passo per passo: lo ritrovi in Impostazioni → Guida.
+- Nella Libreria vedi la versione del gioco e della patch.
+- "Importa salvataggi" nei giochi GBA e DS riconosce il file anche con un altro nome o dentro uno zip.
+- Pokémon Flame, Pokémon Ice e Pokémon Wishes of Tomorrow sono pronti da giocare.

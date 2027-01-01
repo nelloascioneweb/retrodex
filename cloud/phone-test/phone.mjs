@@ -74,6 +74,24 @@ export async function tap(what, seconds) {
   sh(`input tap ${Math.round(x)} ${Math.round(y)}`);
   await wait(900);
 }
+/**
+ * Past the tutorial of the first start, if it is there. A slow computer shows
+ * the app late, and the tutorial after the tabs: waits for one of the two, and
+ * looks once more before saying that there is no tutorial. With neither (a
+ * message over them) the test goes on, and says itself what it does not find.
+ */
+export async function passGuide(en, seconds = 90) {
+  const there = (what) => screen().some(([t]) => has(t, what));
+  for (const end = Date.now() + seconds * 1000; !there(en.guide.skip); await wait(1000)) {
+    if (Date.now() > end) return;
+    if (!there(en.tabs.add)) continue;
+    await wait(4000);
+    if (!there(en.guide.skip)) return;
+    break;
+  }
+  await tap(en.guide.skip);
+  await tap(en.guide.ok);
+}
 /** Taps until the next screen comes: right after a rotation a tap can get lost. */
 export async function go(what, next) {
   for (let i = 0; ; i++) {

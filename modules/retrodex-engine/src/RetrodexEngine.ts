@@ -238,6 +238,8 @@ export type NativeEngine = {
   patchTexts?(uri: string): Promise<string[]>;
   keepPatchTexts?(path: string, lines: string[]): Promise<void>;
   emulatorsInstalled?(): boolean;
+  /** Builds that open the installers (.exe) of some games like an archive. */
+  readsInstallers?(): boolean;
   pickZip?(): Promise<PickedZip | null>;
   importZip?(uri: string, name: string, size: number): Promise<string>;
   inspectZip?(uri: string, name: string): Promise<ZipInfo>;
@@ -440,6 +442,11 @@ export async function importZip(
   } finally {
     sub?.remove();
   }
+}
+
+/** True when a game's installer (.exe) can be picked like an archive. */
+export function canReadInstallers(): boolean {
+  return !!native?.readsInstallers?.();
 }
 
 /** True when this build can import a translation patch separately. */

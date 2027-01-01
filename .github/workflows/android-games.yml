@@ -20,6 +20,10 @@ on:
         description: "With the picture filters on, changing as the game goes"
         type: boolean
         default: false
+      fights:
+        description: "Many battles in a row too, for the memory (yes, or the slugs of some games; only = the start and them)"
+        required: false
+        default: ""
   push:
     # Those only publish a correction (desktop-update.yml).
     branches-ignore: ["ota/**"]
@@ -57,7 +61,7 @@ jobs:
           cd engine/android/test/games
           [ "$GITHUB_EVENT_NAME" = push ] && WANTED=$(grep -v '^#' GAMES | tr '\n' ' ' || true)
           gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[] | "\(.name) \(.size)"' > /tmp/names.txt
-          ALL=$(cut -d' ' -f1 /tmp/names.txt | sed -nE 's/^(.+)\.(zip|rar|7z|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
+          ALL=$(cut -d' ' -f1 /tmp/names.txt | sed -nE 's/^(.+)\.(zip|rar|7z|exe|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
           echo "in the store:"; awk '{ sub(/\..*/, "", $1); size[$1] += $2 } END { for (g in size) printf "  %s %d MB\n", g, size[g] / 1e6 }' /tmp/names.txt | sort
           if [ -n "${WANTED// /}" ]; then
             for g in $WANTED; do echo "$ALL" | grep -qx "$g" || { echo "::error::no game called $g"; exit 1; }; done
@@ -167,11 +171,21 @@ jobs:
           KEY: ${{ secrets.IOS_GAMES_KEY }}
           KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
         run: bash engine/android/test/games/open.sh "${{ matrix.game }}"
+      # Its download breaks off now and then ("Premature EOF", twice on 31/12) and
+      # the step below gives up at once: here it is asked for again.
+      - name: The emulator
+        run: |
+          for i in 1 2 3 4; do
+            yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator --channel=0 > /dev/null && [ -x "$ANDROID_HOME/emulator/emulator" ] && exit 0
+            sleep 15
+          done
+          exit 1
       # No name server: the emulator only reaches this machine, so the round
       # never counts as a player nor sends error reports.
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
           FILTERS: ${{ inputs.filters && '1' || '' }}
+          FIGHTS: ${{ inputs.fights }}
         with:
           api-level: 34
           target: google_apis

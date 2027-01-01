@@ -23,6 +23,8 @@ for first in enc/*.enc enc/*.enc.part00; do
     # A wrong key can still give bytes: the archive must look like one.
     case $item in
       *.zip|*.rar|*.7z) 7z l "games/$item" >/dev/null 2>&1 || continue;;
+      # A Windows installer: only looked at, never run.
+      *.exe) [ "$(head -c 2 "games/$item")" = MZ ] || continue;;
     esac
     [ -s "games/$item" ] && { opened=yes; break; }
   done

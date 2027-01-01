@@ -105,6 +105,11 @@ const check = async (what, run) => {
 try {
   for (let i = 0; i < 60 && !existsSync(join(saves, 'now')); i++) await wait(0.5);
   await check('music at the start', () => plays('start'));
+  await check('a new song after a jingle cut short', async () => {
+    writeFileSync(join(saves, 'cut'), '');
+    for (let i = 0; i < 20 && existsSync(join(saves, 'cut')); i++) await wait(0.5);
+    await plays('after the jingle');
+  });
   await check('the headphones come back and so does the music, from where it was', async () => {
     const was = now();
     headphones(false);

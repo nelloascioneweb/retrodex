@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -1268,6 +1268,271 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal [8], RetrodexInfiniteFusion::ROWS.values.map(&:length).uniq
     refute RetrodexInfiniteFusion.game?
     RetrodexControls.stub(:game_title, "infinitefusion") { assert RetrodexInfiniteFusion.game? }
+  end
+
+  # Pokemon Flame and Pokemon Ice 2.5 (Essentials 19.1, EBDX).
+  def flame_ice(name, list) = ->(code) { RetrodexSource.apply(code, list.is_a?(Symbol) ? RetrodexFlameIce.const_get(list) : list, name) }
+
+  def test_flameice_types
+    code = "  def pbHasType?(type)\n    return false if !type\n    activeTypes = pbTypes(true)\n    return activeTypes.include?(GameData::Type.get(type).id)\n  end\n"
+    host = Class.new { def pbTypes(_) = %i[GRASS POISON] }
+    types = Module.new { def self.try_get(t) = t == :NONE ? nil : Struct.new(:id).new(t) }
+    host.const_set(:GameData, Module.new.tap { |m| m.const_set(:Type, types) })
+    host.class_eval(flame_ice("battler", RetrodexFlameIce::BUGS.assoc("PokeBattle_Battler")[1]).(code))
+    b = host.new
+    assert b.pbHasType?(:GRASS)
+    refute b.pbHasType?(:FIRE)
+    assert b.pbHasType?(:FIRE, :POISON)
+    refute b.pbHasType?(:FIRE, :NONE)
+    refute b.pbHasType?(nil)
+  end
+
+  def test_flameice_battle_errors
+    fix = ->(script, code) { flame_ice(script, RetrodexFlameIce::BUGS.assoc(script)[1]).(code) }
+    assert_equal "  def pbCalcAccuracyModifiers(user,target,modifiers)\n    super\n    modifiers[:evasion_stage] = 0\n",
+                 fix.("Move_Effects_080-0FF", "  def pbCalcAccuracyMultipliers(user,target,multipliers)\n    super\n    modifiers[:evasion_stage] = 0\n")
+    assert_equal "newForm = (user.form+1)%2", fix.("Move_Effects_000-07F", "newForm = (user.Form+1)%2")
+    assert_equal "next if !pkmn.hasType?(:FLYING) && !pkmn.hasAbility?(:LEVITATE)",
+                 fix.("AI_Switch", "next if !pkmn.hasType?(:FLYING) && !pkmn.hasActiveAbility?(:LEVITATE)")
+    assert_equal "  def pbCalcTypeModPokemon(battlerThis,target)\nmod2.to_f / Effectiveness::NORMAL_EFFECTIVE",
+                 fix.("AI_Move_Utilities", "  def pbCalcTypeModPokemon(battlerThis,_battlerOther)\nmod2.to_f / Effectivenesss::NORMAL_EFFECTIVE")
+    assert_equal "p && p.hasType?(type)", fix.("Trainer", "p && p.hasType(type)")
+    assert_equal "a.x += (1)*0.1\na.y += (2)*0.1", flame_ice("wave", :WAVE).("a.x += (1)*0.1 + BubbleSplash\na.y += (2)*0.1 - BubbleSplash")
+  end
+
+  # Essentials 19 has two scripts called "Trainer": the one with the text is changed.
+  def test_two_scripts_with_one_name
+    before = $RGSS_SCRIPTS
+    $RGSS_SCRIPTS = [[0, "Trainer", "", "class Data\r\nend"], [0, "Trainer", "", "p &&\r\np.hasType(type)"], [0, "Trainer", "", "x"]]
+    changes = [["p &&\np.hasType(type)", "p.hasType?(type)"]]
+    assert RetrodexSource.patch_script("Trainer", "test", changes)
+    assert_equal ["class Data\r\nend", "p.hasType?(type)", "x"], $RGSS_SCRIPTS.map { |s| s[3] }
+    refute RetrodexSource.patch_script("Trainer", "test", changes)
+  ensure
+    $RGSS_SCRIPTS = before
+  end
+
+  # The same piece of the tileset as before, worked out once a tile.
+  def test_flameice_trees
+    body = "  def getRegularTile(sprite,id)\n      rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n         @tileSrcWidth,@tileSrcHeight)\n      rect = TileWrap::getWrappedRect(rect) if @shouldWrap\n      sprite.src_rect = rect\n  end\n"
+    make = lambda do |code|
+      host = Class.new do
+        attr_writer :shouldWrap
+        def initialize = @tileSrcWidth = @tileSrcHeight = 32
+      end
+      host.const_set(:Rect, Struct.new(:x, :y, :width, :height))
+      wrap = Module.new { class << self; attr_accessor :asked; end }
+      wrap.define_singleton_method(:getWrappedRect) { |r| self.asked = asked.to_i + 1; host::Rect.new(r.x + 256, r.y % 64, 32, 32) }
+      host.const_set(:TileWrap, wrap)
+      host.class_eval(code)
+      host
+    end
+    old, new = make.(body), make.(flame_ice("trees", :TREES).(body))
+    a, b = old.new, new.new
+    [false, true, false, true].each do |wrap|
+      a.shouldWrap = b.shouldWrap = wrap
+      [384, 391, 392, 1500, 384].each do |id|
+        x, y = Struct.new(:src_rect).new, Struct.new(:src_rect).new
+        a.getRegularTile(x, id)
+        b.getRegularTile(y, id)
+        assert_equal x.src_rect.to_a, y.src_rect.to_a, "#{id} #{wrap}"
+      end
+    end
+    assert_equal [10, 4], [old::TileWrap.asked, new::TileWrap.asked]
+  end
+
+  # One picture for the maps with the same tall tileset, never freed while shown.
+  def test_flameice_tilesets
+    picture = Struct.new(:name, :tall) do
+      def dispose = @gone = true
+      def disposed? = !!@gone
+    end
+    map = Class.new do
+      attr_reader :tileset
+      def tileset=(v)
+        @shouldWrap = v.tall
+        @tileset = v.tall ? v.dup.tap { |b| b.tall = false } : v
+        v.dispose if v.tall
+      end
+      def shouldWrap = @shouldWrap
+    end
+    loader = Class.new do
+      attr_reader :map
+      def initialize(m) = @tilemap = @map = m
+      def tileset = @tilemap.tileset
+      def tileset=(v)
+        @tilemap.tileset = v
+      end
+    end
+    read = []
+    get = ->(name) { read << name; picture.new(name, name != "Small") }
+    mod = RetrodexFlameIce
+    mod.instance_variable_set(:@tilesets, nil)
+    show = ->(name) { loader.new(map.new).tap { |l| mod.tileset(l, name) } }
+    mod.define_singleton_method(:pbGetTileset, &get)
+    begin
+      a, b = show.("Outdoor"), show.("Outdoor")
+      assert_same a.tileset, b.tileset
+      assert_equal [true, true, ["Outdoor"]], [a.map.shouldWrap, b.map.shouldWrap, read]
+      mod.free_tileset(a.tileset)
+      refute b.tileset.disposed?
+      mod.free_tileset(b.tileset)
+      refute b.tileset.disposed? # for the way back
+      house = show.("Small")
+      assert_equal [false, false], [house.map.shouldWrap, b.tileset.disposed?]
+      mod.free_tileset(house.tileset)
+      assert house.tileset.disposed?
+      c = show.("Outdoor")
+      assert_same b.tileset, c.tileset
+      cave = show.("Cave")
+      mod.free_tileset(c.tileset)
+      refute c.tileset.disposed? # two are kept
+      mod.free_tileset(cave.tileset)
+      snow = show.("Snow")
+      assert_equal [true, false, false], [c, cave, snow].map { |l| l.tileset.disposed? }
+      d, e = show.("Cave"), show.("Outdoor") # three on the screen at once
+      assert_equal [false] * 3, [d, e, snow].map { |l| l.tileset.disposed? }
+      mod.free_tileset(snow.tileset)
+      assert_equal [true, false, false], [snow, d, e].map { |l| l.tileset.disposed? }
+      d.tileset.dispose # as F12 does
+      again = show.("Cave")
+      refute again.tileset.disposed?
+      assert_equal %w[Outdoor Small Cave Snow Outdoor Cave], read
+    end
+  ensure
+    mod.instance_variable_set(:@tilesets, nil)
+    mod.singleton_class.send(:remove_method, :pbGetTileset)
+  end
+
+  def test_flameice_keys
+    table = Class.new(Hash)
+    table.class_eval(flame_ice("keys", :KEYS).("  def has_key?(*args)\n    for key in args\n      return false if !self.keys.include?(key)\n    end\n    return true\n  end\n"))
+    t = table.new.merge!(:a => nil, "b" => 1)
+    def t.keys = raise("all listed")
+    assert_equal [true, true, true, false, false], [t.has_key?(:a), t.has_key?("b"), t.has_key?(:a, "b"), t.has_key?(:c), t.has_key?(:a, :c)]
+  end
+
+  # The question asks for its translation with the name and the types apart.
+  def test_flameice_starter
+    code = <<~'RUBY'
+      a = _INTL("<ac>Vuoi scegliere #{@pkmnname}, <br>il Pokèmon #{type1}/#{type2} ?</ac>")
+      b = _INTL("<ac>Would you like to choose #{@pkmnname}, <br>the #{type1} type Pokèmon?</ac>")
+      c = _INTL("<ac>Would you like to choose #{@pkmnname}, <br>the #{type1} type Pokèmon?</ac>")
+      ["YES",388]
+      ["YES",442]
+    RUBY
+    ask = "RetrodexFlameIce.starter(@pokemon)"
+    assert_equal "a = #{ask}\nb = #{ask}\nc = #{ask}\n[_INTL(\"YES\"),388]\n[_INTL(\"YES\"),442]\n", flame_ice("starter", :STARTER).(code)
+  end
+
+  def test_flameice_menu_words
+    code = "  def self.name(ref)\n    return @@menuEntry[ref][0]\n  end\n"
+    menu = Module.new { def self._INTL(s) = "it:#{s}" }
+    menu.module_eval("@@menuEntry = { bag: ['Bag'], player: ['\\\\PN'] }\n" + flame_ice("menu", :WORDS).(code))
+    assert_equal "it:Bag", menu.name(:bag)
+    # The player's name is written on a copy: another save has its own.
+    menu.name(:player).gsub!("\\PN", "Red")
+    assert_equal "\\PN", menu.name(:player)
+  end
+
+  def test_flameice_italian
+    mod = RetrodexFlameIce
+    messages = Module.new { def self.getFromHash(_type, key) = key == "Party" ? "Festa" : key }
+    messages.singleton_class.prepend(mod::Texts)
+    mod.stub(:italian?, false) { assert_equal "Continue", messages.getFromHash(24, "Continue") }
+    mod.stub(:italian?, true) do
+      assert_equal ["Continua", "Festa", "Not known"], ["Continue", "Party", "Not known"].map { |k| messages.getFromHash(24, k) }
+      # The sound's own name again, in the translated text.
+      assert_equal "\\se[]{1} ha imparato {2}!\\se[Pkmn move learnt]",
+                   mod.italian("\\se[]{1} learned {2}!\\se[Pkmn move learnt]", "\\se[]{1} ha imparato {2}!\\se[Pkmn mossa appresa]")
+      assert_nil mod.italian(nil, nil)
+    end
+    marks = ->(s) { s.scan(/\{\d\}|<[^>]*>|\\\w+\[/).sort }
+    mod::ITALIAN.each { |key, text| assert_equal marks.(key), marks.(text), key }
+  end
+
+  def test_flameice_tiles
+    table = Class.new do
+      attr_reader :cells
+      def initialize(w, h, d) = (@w, @h, @d, @cells = w, h, d, Hash.new(0))
+      def xsize = @w
+      def ysize = @h
+      def zsize = @d
+      def [](*at) = @cells[at]
+      def []=(x, y, z, v) @cells[[x, y, z]] = v end
+    end
+    data = table.new(2, 2, 3)
+    data[0, 0, 0] = 48
+    data[1, 0, 1] = 663
+    data[1, 1, 2] = 1158
+    map = Struct.new(:tileset_id, :data).new(1, data)
+    tilesets = [nil, Struct.new(:passages).new(table.new(664, 1, 1))]
+    assert_equal 1, RetrodexFlameIce.fix_tiles(map, tilesets)
+    assert_equal [48, 663, 0], [data[0, 0, 0], data[1, 0, 1], data[1, 1, 2]]
+    assert_equal 0, RetrodexFlameIce.fix_tiles(map, nil)
+  end
+
+  # Only Ice, and only from the author's test house.
+  def test_flameice_start
+    system = Struct.new(:start_map_id, :start_x, :start_y)
+    start = lambda do |title, map|
+      s = system.new(map, 1, 2)
+      RetrodexControls.stub(:game_title, title) { RetrodexFlameIce.fix_start(s) }
+      s.to_a
+    end
+    assert_equal [351, 9, 7], start.("Pokemon Ice v2.5", 536)
+    assert_equal [351, 1, 2], start.("Pokemon Ice v2.6", 351)
+    assert_equal [536, 1, 2], start.("Pokemon Flame v2.5", 536)
+  end
+
+  # A crossing that cannot be drawn does not stop the event.
+  def test_flameice_ferry
+    events = Class.new { include RetrodexFlameIce::Compat }.new
+    seen = []
+    old, $game_map = $game_map, Struct.new(:map_id).new(412)
+    RetrodexFlameIce::Ferry.stub(:run, ->(back) { seen << back }) { events.send(:seaGallop) }
+    $game_map = Struct.new(:map_id).new(411)
+    RetrodexFlameIce::Ferry.stub(:run, ->(back) { seen << back }) { events.send(:seaGallop) }
+    assert_equal [true, false], seen
+    RetrodexFlameIce::Ferry.stub(:run, ->(_) { raise "no picture" }) { events.send(:seaGallop) }
+  ensure
+    $game_map = old
+  end
+
+  def test_flameice_buttons_and_texts
+    pad = Class.new { attr_accessor :down; %i[trigger? press? repeat? release?].each { |m| define_method(m) { |b| b == down } } }
+    pad.prepend(RetrodexFlameIce::Buttons)
+    pad = pad.new
+    at = ->(key, ask) { pad.down = key; [pad.trigger?(ask), pad.press?(ask)] }
+    assert_equal [true, true], at.(Input::L, Input::X)
+    assert_equal [true, true], at.(Input::R, Input::Y)
+    assert_equal [true, true], at.(Input::X, Input::X)
+    assert_equal [false, false], at.(Input::C, Input::X)
+    row = ->(s) { RetrodexKeyTexts::GAMES["RetrodexFlameIce"].inject(s) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "(premi B per uscire)", row.("(premi esc per uscire)")
+    assert_equal "Press B to exit", row.("Press ESC to exit")
+    assert_equal "Prescription", row.("Prescription")
+    # The engine puts every game's rule in one pattern: each must be allowed there.
+    Regexp.union(*RetrodexKeyTexts::GAMES["RetrodexFlameIce"].map(&:first))
+    assert_equal %w[en es fr it], RetrodexFlameIce::ROWS.keys.sort
+    assert_equal [8], RetrodexFlameIce::ROWS.values.map(&:length).uniq
+    refute RetrodexFlameIce.game?
+    ["Pokemon Flame v2.5", "Pokemon Ice v2.5"].each { |t| RetrodexControls.stub(:game_title, t) { assert RetrodexFlameIce.game? } }
+    RetrodexControls.stub(:game_title, "Pokemon Icefield") { refute RetrodexFlameIce.game? }
+  end
+
+  def test_flameice_options
+    lines = "[\n       EnumOption.new(_INTL(\"Text Entry\"),[_INTL(\"Cursor\"),_INTL(\"Keyboard\")],\n         proc { $PokemonSystem.textinput },\n" \
+            "         proc { |value| $PokemonSystem.textinput = value }\n       ),\n       EnumOption.new(_INTL(\"Screen Size\"),[_INTL(\"S\")],\n" \
+            "         proc { 1 },\n         proc { |value|\n           if $PokemonSystem.screensize != value\n             $PokemonSystem.screensize = value\n" \
+            "             pbSetResizeFactor($PokemonSystem.screensize)\n           end\n         }\n       )\n]\n"
+    host = Module.new { def self._INTL(s) = s }
+    host.const_set(:EnumOption, Struct.new(:name, :values, :get, :set))
+    [[true, ["Text Entry"]], [false, []]].each do |keyboard, names|
+      RetrodexControls.stub(:keyboard?, keyboard) do
+        assert_equal names, host.module_eval(flame_ice("options", :OPTIONS).(lines)).map(&:name)
+      end
+    end
   end
 
   # The gym leader renamed only in the dialogues has the battle of the old name.

@@ -8,6 +8,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.zip.CRC32
+import java.util.zip.ZipInputStream
 
 /**
  * GBA, GB/GBC and DS games (ROM files run by the handheld emulators).
@@ -50,6 +51,49 @@ object Handheld {
       if (match) return data.copyOf(i)
     }
     return data
+  }
+
+  /** Sizes of the memory of a cartridge; some emulators add the clock after it. */
+  private val SAVE_SIZES = setOf(512, 8 shl 10, 32 shl 10, 64 shl 10, 128 shl 10, 256 shl 10, 512 shl 10, 1 shl 20, 2 shl 20, 4 shl 20, 8 shl 20)
+  private val CLOCK_SIZES = setOf(0, 16, 44, 48)
+
+  /**
+   * The cartridge save in a picked file, or null. Not only by its name: some
+   * emulators export it without an extension, or it comes inside a zip.
+   */
+  fun cartridgeSave(name: String, data: ByteArray): ByteArray? {
+    if (!isZipData(data)) return plainSave(name, data)
+    var guess: ByteArray? = null
+    var guesses = 0
+    try {
+      // Only names without the UTF-8 mark are read as Latin-1: any byte is a letter there.
+      ZipInputStream(data.inputStream(), Charsets.ISO_8859_1).use { zip ->
+        while (true) {
+          val entry = zip.nextEntry ?: break
+          if (entry.isDirectory || isJunk(entry.name)) continue
+          val save = plainSave(entry.name, readAtMost(zip, MAX_SAVE_BYTES + 1)) ?: continue
+          if (extOf(entry.name) in saveExtensions) return save
+          guess = save
+          guesses++
+        }
+      }
+    } catch (e: IOException) {
+      return null
+    }
+    return guess.takeIf { guesses == 1 }
+  }
+
+  private fun extOf(name: String) = name.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+
+  private fun isZipData(data: ByteArray) =
+    looksLikeZip(data) && data.size >= 4 && data[2] == 3.toByte() && data[3] == 4.toByte()
+
+  private fun plainSave(name: String, data: ByteArray): ByteArray? {
+    if (data.isEmpty() || data.size > MAX_SAVE_BYTES || isZipData(data)) return null
+    val save = stripDesmumeFooter(data)
+    if (extOf(name) in saveExtensions) return save.takeIf { it.isNotEmpty() }
+    if (systemOf(name) != null || isPatchName(name)) return null
+    return save.takeIf { s -> CLOCK_SIZES.any { s.size - it in SAVE_SIZES } }
   }
 
   fun systemOf(name: String): String? = romSystems[name.substringAfterLast('.', "").lowercase()]

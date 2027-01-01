@@ -672,12 +672,13 @@ class RetrodexEngineModule : Module() {
   }
 
   /**
-   * Turns a .rar or .7z at [uri] into a zip at [dest] ("unpack" progress for
+   * Turns a .rar, a .7z or an installer at [uri] into a zip at [dest] ("unpack" progress for
    * [key]); false when [uri] is not one of those. A password-protected
-   * archive is ERR_ZIP_PASSWORD, a damaged one ERR_ZIP_INCOMPLETE.
+   * archive is ERR_ZIP_PASSWORD, a damaged one ERR_ZIP_INCOMPLETE, a program
+   * that is not an installer Retrodex can open ERR_INSTALLER.
    */
   private fun unpackArchive(uri: Uri, dest: File, key: String): Boolean {
-    val kind = NativeArchive.kindOf(Handheld.readHead(context.contentResolver, uri, 8)) ?: return false
+    val kind = NativeArchive.kindOf(Handheld.readHead(context.contentResolver, uri, NativeArchive.HEAD)) ?: return false
     val pfd = (if (uri.scheme == "file") {
       android.os.ParcelFileDescriptor.open(File(uri.path!!), android.os.ParcelFileDescriptor.MODE_READ_ONLY)
     } else {
@@ -693,6 +694,7 @@ class RetrodexEngineModule : Module() {
         throw CodedException("ERR_ZIP_PASSWORD", "$kind: ${e.message}", e)
       } catch (e: IOException) {
         if (e.message == "librdxarchive is missing") throw e
+        if (e.message?.startsWith("installer:") == true) throw CodedException("ERR_INSTALLER", "$kind: ${e.message}", e)
         throw CodedException("ERR_ZIP_INCOMPLETE", "$kind: ${e.message ?: "Damaged archive"}", e)
       }
     }
@@ -1106,8 +1108,8 @@ class RetrodexEngineModule : Module() {
   }
 
   /**
-   * Imports one cartridge save (.sav, .srm, .dsv, .sa1) made by another
-   * emulator into a GBA/DS game. The previous save is kept
+   * Imports one cartridge save made by another emulator into a GBA/DS game
+   * (which files are one: Handheld.cartridgeSave). The previous save is kept
    * among the safety copies.
    * Returns (imported names, skipped names).
    */
@@ -1116,15 +1118,15 @@ class RetrodexEngineModule : Module() {
     val skipped = mutableListOf<String>()
     for (uri in uris) {
       val name = SaveTransfer.displayName(context, uri) ?: uri.lastPathSegment ?: "?"
-      val ext = name.substringAfterLast('.', "").lowercase()
       // One game has one cartridge save: take the first valid file only.
-      if (imported.isNotEmpty() || ext !in Handheld.saveExtensions) {
+      if (imported.isNotEmpty()) {
         skipped.add(name)
         continue
       }
       val data = try {
         context.contentResolver.openInputStream(uri)?.use { Handheld.readAtMost(it, Handheld.MAX_SAVE_BYTES + 1) }
-          ?.takeIf { it.size in 1..Handheld.MAX_SAVE_BYTES }
+          ?.takeIf { it.size <= Handheld.MAX_SAVE_BYTES }
+          ?.let { Handheld.cartridgeSave(name, it) }
       } catch (e: Exception) {
         null
       }
@@ -1132,7 +1134,7 @@ class RetrodexEngineModule : Module() {
         skipped.add(name)
         continue
       }
-      cloudSaves(game).replace(mapOf(HandheldActivity.SRAM_FILE to Handheld.stripDesmumeFooter(data)))
+      cloudSaves(game).replace(mapOf(HandheldActivity.SRAM_FILE to data))
       imported.add(name)
     }
     return imported to skipped
@@ -1818,6 +1820,9 @@ class RetrodexEngineModule : Module() {
       if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $gamePath")
       writeMeta(game) { it.put("versionTexts", JSONObject().put("of", versionBase(it)).put("lines", org.json.JSONArray(lines))) }
     }
+
+    // Installers made with Inno Setup are opened like an archive.
+    Function("readsInstallers") { true }
 
     Function("emulatorsInstalled") {
       val dir = File(context.applicationInfo.nativeLibraryDir)
