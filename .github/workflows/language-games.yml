@@ -1,0 +1,70 @@
+# The language that the Library shows, on every real game: added with the
+# computer app's engine, then read by src/lib/game-language. The games stay
+# encrypted in GAMES_REPO and are opened only here; the log is public and has
+# labels and numbers only. Never add "pull_request".
+name: Languages of the games
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: ["ota/**"]
+    paths:
+      - "src/lib/game-language/core.ts"
+      - "desktop/test/languages/**"
+      - ".github/workflows/language-games.yml"
+
+permissions:
+  contents: read
+
+env:
+  GAMES_REPO: nelloascioneweb/retrodex-test-files
+
+concurrency:
+  group: language-games-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      games: ${{ steps.list.outputs.games }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
+        run: |
+          ALL=$(gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[].name' | sed -nE 's/^(.+)\.(zip|rar|7z|exe|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
+          [ -n "$ALL" ] || { echo "::error::no games"; exit 1; }
+          echo "games=$(echo "$ALL" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  game:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        game: ${{ fromJSON(needs.list.outputs.games) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci && npm run test:build
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Open the game
+        env:
+          GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
+          KEY: ${{ secrets.IOS_GAMES_KEY }}
+          KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
+        run: bash engine/android/test/games/open.sh "${{ matrix.game }}"
+      - run: node --experimental-strip-types desktop/test/languages/run.mjs "${{ matrix.game }}"
+      - name: Clean up
+        if: always()
+        run: rm -rf games enc key*.txt

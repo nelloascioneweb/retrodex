@@ -1,0 +1,1 @@
+# <game> <language found in its files> <the same with its patch>; "+ITA": Italian can be chosen in the game.
