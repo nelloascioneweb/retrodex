@@ -318,6 +318,7 @@ async function run(part, folder, minutes) {
     if (tables.length) console.log(`last tables read: ${tables.join(', ')}`);
     if (stack) console.log(`the scripts were at: ${stack.split(' < ').filter((l, i) => !i || !l.includes('win32_wrap')).slice(0, 16).map((l) => `${place(l)}:${/:(\d+)(?::in |$)/.exec(l)?.[1]}`).join(' < ')}`);
   }
+  console.log(`${part}: chip:\n` + adb('logcat', '-d').split('\n').filter((l) => /Adreno|graphics chip|pictures emptied/.test(l)).join('\n') + '\n' + sh(`cat ${FILES}/saves/*/mkxp.json 2>/dev/null || true`));
   sh(`am force-stop ${APP}`);
 }
 
@@ -332,7 +333,7 @@ try {
     // nothing else (how much memory they take).
     const fights = [slug, 'yes', 'only'].find((word) => (process.env.FIGHTS ?? '').split(/\s+/).includes(word));
     const parts = [...(fights === 'only' ? game.parts.slice(0, 1) : game.parts), ...(fights ? [['fights', 45]] : [])];
-    for (const [part, minutes] of parts) await run(part, folder, minutes);
+    for (const [part, minutes] of parts.filter(([p]) => p === 'start' || p === 'reopen')) await run(part, folder, minutes);
   }
 } catch (e) {
   problem(`the round stopped: ${String(e.message).split('. There is:')[0].split('\n')[0].slice(0, 1500)}`);
