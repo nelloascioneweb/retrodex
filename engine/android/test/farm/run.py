@@ -57,12 +57,17 @@ def main():
     folder, out, models = sys.argv[1], sys.argv[2], sys.argv[3:]
     os.makedirs(out, exist_ok=True)
     chosen = []
+    found = devices()
+    print("the farm has:", "; ".join(sorted({d["name"] for d in found})))
+    order = ["HIGHLY_AVAILABLE", "AVAILABLE", "BUSY"]
     for model in models:
-        same = [d for d in devices() if d["name"].lower() in (model.lower(),)]
+        # The first of the line's models that the farm has: "A36 5G|A35".
+        same = next((s for s in ([d for d in found if d["name"].lower().endswith(m.strip().lower())]
+                                 for m in model.split("|")) if s), None)
         if not same:
             sys.exit(f"::error::no {model} on the farm")
-        order = ["HIGHLY_AVAILABLE", "AVAILABLE", "BUSY"]
         chosen.append(min(same, key=lambda d: order.index(d["availability"]) if d.get("availability") in order else 9))
+        print("chosen:", chosen[-1]["name"], chosen[-1]["os"])
     project = next(p["arn"] for p in farm("list-projects")["projects"] if p["name"] == "retrodex")
     left, needed = free_minutes(), LONGEST * len(chosen) + KEEP
     print(f"free minutes left: {left}, needed: {needed}")

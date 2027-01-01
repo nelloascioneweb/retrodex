@@ -1,1 +1,4 @@
-# Phones of the farm to try, one a line (real-android.yml); none = only list them.
+# Phones of the farm to try, one a line, with others to take if it is not there
+# (real-android.yml); none = only list them.
+# Adreno 710, as in the Oppo Reno15 F; then others of the same family.
+Galaxy A36 5G|Galaxy A36|Moto G Stylus 5G (2024)|Galaxy Z Flip5|Galaxy S23|Galaxy S24|Galaxy S23 Ultra|Galaxy S24 Ultra|Galaxy S22 5G
