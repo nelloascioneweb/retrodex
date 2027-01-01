@@ -12,6 +12,9 @@ module QA
 			@auto = nil
 			raise Stop, "limite #{@limit} fotogrammi"
 		end
+		# A long battle on a slow Mac is no hang: qa_ios.sh calls it one when no log
+		# grows for five minutes, and 5000 frames at 18 a second take as long.
+		log('cur', @tag) if @fcount % 600 == 0
 		step = @step || 10
 		if @fcount % step == 0
 			i = @fcount / step
