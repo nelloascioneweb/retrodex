@@ -63,6 +63,11 @@ const good = (build) => () => existsSync(join(data, 'pages', 'state.json')) && s
 const press = (text) => page.getByText(text).first().click();
 const picture = (name) => page.screenshot({ path: join(pictures, name + '.png') });
 const call = (name, ...args) => page.evaluate(([n, a]) => window.__retrodexHost.call(n, a), [name, args]);
+/** The page goes away while it still waits for the answer: that is what was asked for. */
+const restartPage = () =>
+  call('restartPage').catch((e) => {
+    if (!/Execution context was destroyed/.test(String(e))) throw e;
+  });
 let failed = null;
 try {
   // Nothing of this test may reach the players' counter or the error reports.
@@ -130,7 +135,7 @@ try {
   writeFileSync(join(broken, 'index.html'), '<!doctype html><html><head></head><body>broken</body></html>');
   publish(broken, 2);
   await call('checkPage');
-  await call('restartPage');
+  await restartPage();
   await page.getByText('broken').waitFor();
   await until('the good pages back', () => state().bad.includes(2) && state().next === null, 90);
   await page.getByText(/^(Impostazioni|Settings)$/).first().waitFor();
