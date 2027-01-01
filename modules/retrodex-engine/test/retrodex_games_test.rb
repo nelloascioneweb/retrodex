@@ -1404,6 +1404,59 @@ class RetrodexGamesTest < Minitest::Test
     mod.singleton_class.send(:remove_method, :pbGetTileset)
   end
 
+  def test_flameice_fogs
+    mod = RetrodexFlameIce
+    scene = "  def createSpritesets\n    @spritesetGlobal = Spriteset_Global.new\n    @spritesets = {}\n  end\n"
+    now = flame_ice("Scene_Map", :FOGS).(scene)
+    assert_includes now, "RetrodexFlameIce.fogs($game_map.map_id)"
+    assert_equal scene.lines.size, now.lines.size
+    # 1-2-3 in a row (the third is the woods), 4-5 with one fog, 6 a house.
+    fogs = { 1 => "Cloud", 2 => "Cloud", 3 => "trees", 4 => "Cloud", 5 => "Cloud", 6 => "" }
+    links = []
+    [[1, 2], [2, 3], [4, 5]].each { |a, b| [a, b].each { |m| (links[m] ||= []) << [a, 0, 0, b, 0, 9] } }
+    read, gone, loads = [], [], []
+    picture = Class.new { define_method(:initialize) { |file| read << @file = file }; define_method(:dispose) { gone << @file }; def bitmap; @file; end; attr_accessor :lost; alias_method :disposed?, :lost }
+    cache = {}
+    rpg = Module.new { const_set(:Cache, Module.new { define_singleton_method(:setKey) { |key, value| cache[key] = value } }) }
+    set, tilesets = ->(name, value) { Object.const_set(name, value) }, $data_tilesets
+    set.(:AnimatedBitmap, picture)
+    had = Object.const_defined?(:RPG, false) ? Object.send(:remove_const, :RPG) : nil
+    set.(:RPG, rpg)
+    set.(:MapFactoryHelper, Module.new { define_singleton_method(:getMapConnections) { links } })
+    $data_tilesets = fogs.transform_values { |fog| Struct.new(:fog_name).new(fog) }
+    mod.define_singleton_method(:load_data) { |file| loads << file; Struct.new(:tileset_id).new(file[/\d+/].to_i) }
+    trees, cloud = "Graphics/Fogs/trees", "Graphics/Fogs/Cloud"
+    mod.fogs(1)
+    assert_equal [cloud, trees], read
+    mod.fogs(3)
+    assert_equal [2, 3], [read.size, loads.size]
+    cache.clear # as the game does on changing map
+    mod.fogs(3)
+    assert_equal({ cloud => cloud, trees => trees }, cache)
+    assert_equal 2, read.size
+    mod.fogs(6) # a house: let go
+    assert_equal [cloud, trees], gone.sort_by(&:downcase)
+    mod.fogs(4) # one fog alone is not kept
+    assert_equal 2, read.size
+    mod.fogs(2)
+    assert_equal 4, read.size
+    mod.instance_variable_get(:@fogs).each_value { |p| p.lost = true }
+    mod.fogs(2)
+    assert_equal 6, read.size
+    links.clear
+    mod.instance_variable_set(:@fogs_around, nil)
+    mod.define_singleton_method(:load_data) { |_| raise "no file" }
+    links[1] = [[1, 0, 0, 2, 0, 9]]
+    mod.fogs(1) # goes on as the game did
+  ensure
+    $data_tilesets = tilesets
+    Object.send(:remove_const, :RPG) if Object.const_defined?(:RPG, false)
+    Object.const_set(:RPG, had) if had
+    %i[AnimatedBitmap MapFactoryHelper].each { |c| Object.send(:remove_const, c) if Object.const_defined?(c, false) }
+    mod.singleton_class.send(:remove_method, :load_data) if mod.singleton_methods(false).include?(:load_data)
+    %i[@fogs @fogs_around].each { |v| mod.instance_variable_set(v, nil) }
+  end
+
   def test_flameice_keys
     table = Class.new(Hash)
     table.class_eval(flame_ice("keys", :KEYS).("  def has_key?(*args)\n    for key in args\n      return false if !self.keys.include?(key)\n    end\n    return true\n  end\n"))
