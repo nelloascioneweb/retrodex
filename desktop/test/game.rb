@@ -1,5 +1,14 @@
 # Small RPG Maker XP "game" for test/window.mjs: draws, moves, writes a save.
 log = []
+# Left open, or frozen, for the test that closes it from the app.
+waits = File.join(ENV['RETRODEX_SAVE_DIR'], 'waits')
+if File.exist?(waits)
+  how = File.read(waits)
+  $RETRODEX_FIRST_TIME = false # its page would wait for a key
+  Graphics.update
+  File.write(waits + '-now', '')
+  loop { Graphics.update unless how == 'frozen' }
+end
 begin
   log << "ruby #{RUBY_VERSION} #{RUBY_PLATFORM}"
   log << "preload #{defined?(Win32API) ? 'ok' : 'ERROR missing'}, desktop #{$RETRODEX_DESKTOP.inspect}, screen #{$RETRODEX_SCREEN.inspect}"

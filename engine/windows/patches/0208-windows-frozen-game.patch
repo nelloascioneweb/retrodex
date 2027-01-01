@@ -1,0 +1,221 @@
+diff --git a/src/eventthread.cpp b/src/eventthread.cpp
+index 0c6f40e..2d322b6 100644
+--- a/src/eventthread.cpp
++++ b/src/eventthread.cpp
+@@ -36,6 +36,7 @@
+ #include <al.h>
+ #include <alc.h>
+ #include <alext.h>
++#include <atomic>
+ #include <cmath>
+ 
+ #include "sharedstate.h"
+@@ -931,8 +932,13 @@ SDL_GameController *EventThread::controller() const
+     return ctrl;
+ }
+ 
++/* Retrodex: read by util/win-frozen.h. */
++std::atomic<unsigned> retrodexPictures(0);
++
+ void EventThread::notifyFrame()
+ {
++    ++retrodexPictures;
++
+ #ifdef MKXPZ_BUILD_XCODE
+     uint32_t frames = round(shState->graphics().averageFrameRate());
+     updateTouchBarFPSDisplay(frames);
+diff --git a/src/main.cpp b/src/main.cpp
+index dc4d59e..e101d9d 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -53,6 +53,7 @@
+ #include "resource.h"
+ #include <Winsock2.h>
+ #include "util/win-consoleutils.h"
++#include "util/win-frozen.h"
+ 
+ // Try to work around buggy GL drivers that tend to be in Optimus laptops
+ // by forcing MKXP to use the dedicated card instead of the integrated one
+@@ -123,6 +124,9 @@ static SDL_GLContext initGL(SDL_Window *win, Config &conf,
+                             RGSSThreadData *threadData);
+ 
+ int rgssThreadFun(void *userdata) {
++#ifdef __WIN32__
++  winFrozen::thisIsTheGame();
++#endif
+   RGSSThreadData *threadData = static_cast<RGSSThreadData *>(userdata);
+ 
+ #ifdef MKXPZ_INIT_GL_LATER
+@@ -542,6 +546,11 @@ int main(int argc, char *argv[]) {
+     /* Start RGSS thread */
+     SDL_Thread *rgssThread = SDL_CreateThread(rgssThreadFun, "rgss", &rtData);
+ 
++#ifdef __WIN32__
++    if (rgssThread)
++      winFrozen::start();
++#endif
++
+     /* Start event processing */
+     eventThread.process(rtData);
+ 
+diff --git a/src/util/win-frozen.h b/src/util/win-frozen.h
+new file mode 100644
+index 0000000..768405a
+--- /dev/null
++++ b/src/util/win-frozen.h
+@@ -0,0 +1,155 @@
++#ifndef WIN_FROZEN_H
++#define WIN_FROZEN_H
++
++/* Retrodex: a game that stops for good is closed by the player or by Windows,
++ * and its log ends without a word (reports 266 and 289). The thread of Ruby's
++ * that tells where a script is (retrodex-stuck in the preload) cannot speak
++ * when the engine itself is held: in a driver, in the sound, by a lock.
++ * This one shares nothing with them. After 10 seconds without a new picture it
++ * writes, once more after 30, where every thread stands: "file+offset", the
++ * file being the engine or the library of a driver.
++ *
++ * A thread is held only while its stack is copied, and nothing that could wait
++ * for it (memory, locks, the loader) is used meanwhile: a game that was only
++ * slow goes on. So the stack is not walked: what is written are the addresses
++ * of code found on it, some of them old. */
++
++#include <atomic>
++#include <cstdio>
++#include <cstring>
++#include <windows.h>
++#include <tlhelp32.h>
++
++/* Counted by EventThread::notifyFrame(). */
++extern std::atomic<unsigned> retrodexPictures;
++
++namespace winFrozen {
++
++typedef HRESULT(WINAPI *NameOf)(HANDLE, PWSTR *);
++
++static DWORD mainThread;
++/* Said by the thread itself: SDL knows it only after it has started. */
++static std::atomic<DWORD> gameThread(0);
++static DWORD64 stack[8192]; /* 64 KB */
++
++static void say(const char *text) {
++  DWORD done;
++  WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, strlen(text), &done, 0);
++}
++
++static bool place(DWORD64 at, char *out, size_t size) {
++  MEMORY_BASIC_INFORMATION m;
++  const DWORD code = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
++                     PAGE_EXECUTE_WRITECOPY;
++  if (at < 0x10000 || !VirtualQuery((void *)at, &m, sizeof(m)) ||
++      m.State != MEM_COMMIT || !(m.Protect & code) || m.Type != MEM_IMAGE)
++    return false;
++  char path[MAX_PATH];
++  DWORD n = GetModuleFileNameA((HMODULE)m.AllocationBase, path, sizeof(path));
++  if (!n || n >= sizeof(path))
++    return false;
++  const char *name = strrchr(path, '\\');
++  snprintf(out, size, " %s+%llx", name ? name + 1 : path,
++           (unsigned long long)(at - (DWORD64)m.AllocationBase));
++  return true;
++}
++
++static void tell(DWORD id, int most, NameOf nameOf) {
++  HANDLE t = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT |
++                            THREAD_QUERY_INFORMATION, FALSE, id);
++  if (!t)
++    return;
++
++  alignas(16) CONTEXT c;
++  memset(&c, 0, sizeof(c));
++  c.ContextFlags = CONTEXT_CONTROL;
++  SIZE_T size = 0;
++  bool ok = false;
++  if (SuspendThread(t) != (DWORD)-1) {
++    ok = GetThreadContext(t, &c);
++    /* A shorter piece near the bottom of the stack. */
++    for (SIZE_T want = sizeof(stack); ok && want >= 64 && !size; want /= 2)
++      if (!ReadProcessMemory(GetCurrentProcess(), (void *)c.Rsp, stack, want, &size))
++        size = 0;
++    ResumeThread(t);
++  }
++
++  char line[4096], one[MAX_PATH + 32];
++  char name[64] = "";
++  PWSTR wide = 0;
++  if (nameOf && SUCCEEDED(nameOf(t, &wide)) && wide) {
++    WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, sizeof(name) - 1, 0, 0);
++    LocalFree(wide);
++  }
++  CloseHandle(t);
++  int used = snprintf(line, sizeof(line), "[Retrodex] frozen, thread %s:",
++                      id == mainThread ? "of the window" : id == gameThread ? "of the game" : name[0] ? name : "?");
++  if (ok && place(c.Rip, one, sizeof(one)))
++    used += snprintf(line + used, sizeof(line) - used, "%s |", one);
++  for (SIZE_T i = 0, found = 0; ok && i < size / 8 && found < (SIZE_T)most; ++i) {
++    if (!place(stack[i], one, sizeof(one)))
++      continue;
++    if (used + strlen(one) + 2 >= sizeof(line))
++      break;
++    used += snprintf(line + used, sizeof(line) - used, "%s", one);
++    ++found;
++  }
++  snprintf(line + used, sizeof(line) - used, "\n");
++  say(line);
++}
++
++static void tellAll(DWORD game, NameOf nameOf) {
++  DWORD own = GetCurrentThreadId(), process = GetCurrentProcessId();
++  HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
++  if (all != INVALID_HANDLE_VALUE) {
++    THREADENTRY32 e;
++    e.dwSize = sizeof(e);
++    int others = 0;
++    for (BOOL more = Thread32First(all, &e); more && others < 24; more = Thread32Next(all, &e))
++      if (e.th32OwnerProcessID == process && e.th32ThreadID != own &&
++          e.th32ThreadID != game && e.th32ThreadID != mainThread) {
++        tell(e.th32ThreadID, 4, nameOf);
++        ++others;
++      }
++    CloseHandle(all);
++  }
++  /* Last, because a report keeps the end of the log. */
++  tell(mainThread, 24, nameOf);
++  tell(game, 40, nameOf);
++}
++
++static DWORD WINAPI watch(void *) {
++  /* Found now: later the loader may be held. */
++  NameOf nameOf = (NameOf)(void *)GetProcAddress(
++      GetModuleHandleA("kernel32.dll"), "GetThreadDescription");
++  unsigned seen = 0;
++  /* Its own seconds: a computer that slept is not a game that stopped. */
++  for (int still = 0;;) {
++    Sleep(1000);
++    unsigned now = retrodexPictures;
++    still = now && now == seen ? still + 1 : 0;
++    seen = now;
++    if (still != 10 && still != 30)
++      continue;
++    char line[80];
++    snprintf(line, sizeof(line), "[Retrodex] frozen: no new picture for %d s\n", still);
++    say(line);
++    tellAll(gameThread, nameOf);
++  }
++  return 0;
++}
++
++/* From the thread of the game, as its first thing. */
++static void thisIsTheGame() { gameThread = GetCurrentThreadId(); }
++
++/* From the thread of the window. */
++static void start() {
++  mainThread = GetCurrentThreadId();
++  HANDLE t = CreateThread(0, 0, watch, 0, 0, 0);
++  if (t)
++    CloseHandle(t);
++}
++
++} // namespace winFrozen
++
++#endif // WIN_FROZEN_H
