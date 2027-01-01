@@ -9,7 +9,8 @@ import java.util.zip.ZipOutputStream
 /**
  * .rar (RAR4, RAR5) and .7z archives, read by librdxarchive (libarchive,
  * BSD-2-Clause, built by .github/workflows/emulators.yml). The import turns
- * them into a plain zip in the cache, so everything after reads a zip.
+ * them into a plain zip in the cache, so everything after reads a zip. The same
+ * library reads the installers (.exe) made with Inno Setup, without running them.
  */
 internal object NativeArchive {
   private val loaded: Boolean = try {
@@ -28,15 +29,26 @@ internal object NativeArchive {
   private val RAR = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07)
   private val SEVEN_ZIP = byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C)
 
-  /** "rar", "7z" or null, from the first bytes of a file. */
+  /** How many bytes [kindOf] needs. */
+  const val HEAD = 4096
+
+  /** "rar", "7z", "exe" (a Windows program) or null, from the first bytes of a file. */
   fun kindOf(head: ByteArray): String? = when {
     startsWith(head, RAR) -> "rar"
     startsWith(head, SEVEN_ZIP) -> "7z"
+    isProgram(head) -> "exe"
     else -> null
   }
 
   private fun startsWith(head: ByteArray, magic: ByteArray) =
     head.size >= magic.size && magic.indices.all { head[it] == magic[it] }
+
+  /** "MZ", and "PE" where the header says. */
+  private fun isProgram(head: ByteArray): Boolean {
+    if (head.size < 64 || head[0] != 0x4D.toByte() || head[1] != 0x5A.toByte()) return false
+    val at = (0..3).sumOf { (head[60 + it].toLong() and 0xFF) shl (8 * it) }
+    return at + 4 <= head.size && startsWith(head.copyOfRange(at.toInt(), at.toInt() + 4), byteArrayOf(0x50, 0x45, 0, 0))
+  }
 
   /** The archive has a password: Retrodex can't open it. */
   class Encrypted(message: String) : IOException(message)

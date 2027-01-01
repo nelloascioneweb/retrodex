@@ -1,0 +1,29 @@
+diff --git a/src/eventthread.cpp b/src/eventthread.cpp
+index 2d322b6..05a8d64 100644
+--- a/src/eventthread.cpp
++++ b/src/eventthread.cpp
+@@ -592,7 +592,10 @@ void EventThread::process(RGSSThreadData &rtData)
+                         break;
+                         
+                     case REQUEST_WINRENAME :
++                        if (!event.user.data1)
++                            break;
+                         rtData.config.windowTitle = (const char*)event.user.data1;
++                        SDL_free(event.user.data1);
+                         SDL_SetWindowTitle(win, rtData.config.windowTitle.c_str());
+                         break;
+                         
+@@ -862,8 +865,11 @@ void EventThread::requestWindowRename(const char *title)
+ {
+     SDL_Event event;
+     event.type = usrIdStart + REQUEST_WINRENAME;
+-    event.user.data1 = (void*)title;
+-    SDL_PushEvent(&event);
++    /* Retrodex: a copy. The game's own text may be gone when the window reads
++     * it, and a Mac ends a program that gives it a title of random bytes. */
++    event.user.data1 = SDL_strdup(title);
++    if (SDL_PushEvent(&event) != 1)
++        SDL_free(event.user.data1);
+ }
+ 
+ void EventThread::requestShowCursor(bool mode)

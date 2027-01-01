@@ -395,6 +395,23 @@ test('only the cartridge save is shared, imported and exported', async () => {
   assert.equal(readFileSync(join(dir, 'quick.state'), 'utf8'), 'state');
   // It belongs to the save that was replaced.
   assert.ok(!existsSync(join(dir, 'resume.state')));
+  // Without an extension, or in a zip: told by its size. A zip of other things is not a save.
+  const plain = join(app.dir, 'in/GameSave-1');
+  put(plain, Buffer.alloc(1024 * 1024, 7));
+  app.host.picks = [[plain]];
+  assert.deepEqual(await app.engine.importSaves(game), { imported: ['GameSave-1'], skipped: [] });
+  assert.equal(readFileSync(join(dir, 'game.sav')).length, 1024 * 1024);
+  const zipped = zip(join(app.dir, 'in/save.zip'), [['readme.txt', 'hello'], ['__MACOSX/._a.sav', 'no'], ['a/game.sav', 'zipped']]);
+  const others = zip(join(app.dir, 'in/other.zip'), [['readme.txt', 'hello'], ['x.gba', Buffer.alloc(32768)]]);
+  const quick = put(join(app.dir, 'in/quick.svs'), Buffer.alloc(1_900_000));
+  app.host.picks = [[others, quick, zipped]];
+  assert.deepEqual(await app.engine.importSaves(game), { imported: ['save.zip'], skipped: ['other.zip', 'quick.svs'] });
+  assert.equal(now(), 'zipped');
+  await app.engine.replaceSaves(game, [item('game.sav', 'one')]);
+  app.host.picks = [[files[2]]];
+  await app.engine.importSaves(game);
+  assert.equal(now(), 'two');
+
   const copies = join(app.dir, 'data/save-backups/Uno due');
   assert.equal(readFileSync(join(copies, readdirSync(copies)[0], 'game.sav'), 'utf8'), 'one');
 

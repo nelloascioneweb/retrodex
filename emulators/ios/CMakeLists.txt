@@ -38,6 +38,7 @@ add_subdirectory(${LIBARCHIVE_DIR} libarchive EXCLUDE_FROM_ALL)
 
 add_library(rdxtools STATIC
   ${CMAKE_CURRENT_SOURCE_DIR}/../archive/rdx_archive.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../archive/rdx_inno.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../xdelta/rdx_xdelta.c
   ${XDELTA_DIR}/xdelta3.c)
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../xdelta/rdx_xdelta.c ${XDELTA_DIR}/xdelta3.c

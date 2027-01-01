@@ -61,6 +61,18 @@ jobs:
           # The window and the file carry Retrodex's icon.
           cp engine/windows/icon.png mkxp-z/assets/icon.png
           cp engine/windows/icon.ico mkxp-z/windows/icon.ico
+      - name: A frozen game is told, a slow one goes on
+        run: |
+          g++ -O2 -Wall -static -I mkxp-z/src engine/windows/test/frozen.cpp -o "$RUNNER_TEMP/frozen.exe"
+          "$RUNNER_TEMP/frozen.exe" 2>&1 | tee frozen.txt
+          grep -q 'no new picture for 10 s' frozen.txt
+          grep -q 'thread of the window:.*frozen.exe+' frozen.txt
+          # The game's thread comes last, where a report keeps it.
+          tail -1 frozen.txt | grep -Eq 'thread of the game:.* \| .*frozen.exe\+'
+          "$RUNNER_TEMP/frozen.exe" slow 2>&1 | tee frozen.txt
+          grep -q 'no new picture for 10 s' frozen.txt
+          grep -q 'the slow game went on' frozen.txt
+          rm frozen.txt
       - name: Restore dependency cache
         id: deps
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

@@ -10,6 +10,7 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -19,6 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { copyFile, cp, open, rename } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -53,12 +55,12 @@ import {
   patchError,
   patchFormat,
   plainSave,
+  readSave,
   romCrc,
   romEntry,
   romHeader,
   romSystem,
   SAVE_FILE,
-  SAVE_TYPES,
   romLanguage,
   romTitle,
   titleFromName,
@@ -94,6 +96,8 @@ export type Paths = {
   };
   /** Another spare sound bank or another address (tests). */
   sound?: Partial<typeof SPARE_SOUND>;
+  /** Milliseconds for a game to close when asked (tests). */
+  patience?: number;
 };
 
 export type Host = {
@@ -157,8 +161,8 @@ export class Engine {
   private preload = '';
   /** What outsideSaves() last found, by game. */
   private outside = new Map<string, string[]>();
-  private running: { path: string } | null = null;
-  private lastLog: { game: string; text: string } | null = null;
+  private running: { path: string; stop: Stop; stuck?: boolean; over: Promise<void> } | null = null;
+  private lastLog: { game: string; text: string; card: string } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
   private readonly sound: typeof SPARE_SOUND;
@@ -878,15 +882,47 @@ export class Engine {
     return { exported: [...saves.keys()] };
   }
 
+  /** The cartridge save in a picked file, or in an archive: named like one, or the only one that can be. */
+  private async cartridgeSaveIn(path: string): Promise<Buffer | null> {
+    const { size } = statSync(path);
+    if (!size || size > MAX_SAVE) return null;
+    if (!archiveType(path)) return readSave(path);
+    const out = mkdtempSync(join(tmpdir(), 'retrodex-save-'));
+    try {
+      const inside = (await this.zip().list(path)).filter((e) => !isJunk(e.name) && e.size > 0 && e.size <= MAX_SAVE);
+      if (!inside.length) return null;
+      await this.zip().extract(path, out, () => {}, inside.map((e) => e.name));
+      const found = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile())
+        .map((f) => join(f.parentPath, f.name))
+        .flatMap((file) => {
+          const save = archiveType(file) ? null : readSave(file);
+          return save ? [{ file, save }] : [];
+        });
+      return (found.find((f) => isCartridgeSave(f.file)) ?? (found.length === 1 ? found[0] : null))?.save ?? null;
+    } catch {
+      return null; // a damaged archive
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }
+
   async importSaves(path: string) {
     const game = this.game(path);
     const handheld = !!this.system(game);
-    const files = await this.host.pickFiles({ many: true, extensions: handheld ? SAVE_TYPES : ['rxdata', 'rvdata', 'rvdata2'] });
+    // A cartridge save may have no extension or be in a zip: any file can be picked.
+    const files = await this.host.pickFiles({ many: true, extensions: handheld ? undefined : ['rxdata', 'rvdata', 'rvdata2'] });
     if (!files.length) return null;
     if (handheld) {
       // One game has one save: the first good file. The old one is kept among the copies.
-      const file = files.find((f) => isCartridgeSave(f) && statSync(f).size > 0 && statSync(f).size <= MAX_SAVE);
-      if (file) this.saves(game).replace(new Map([[SAVE_FILE, plainSave(readFileSync(file))]]));
+      let file: string | undefined;
+      for (const f of files) {
+        const save = await this.cartridgeSaveIn(f);
+        if (!save) continue;
+        this.saves(game).replace(new Map([[SAVE_FILE, save]]));
+        file = f;
+        break;
+      }
       return { imported: file ? [basename(file)] : [], skipped: files.filter((f) => f !== file).map((f) => basename(f)) };
     }
     const good = files.filter((f) => isSaveName(f) && statSync(f).size > 0);
@@ -1114,9 +1150,26 @@ export class Engine {
 
   isRunning = () => !!this.running;
 
+  /**
+   * Closes the open game for the player, who may not find its window or finds
+   * it frozen (report 290). First as its X does; a game that does not answer
+   * (the engine itself gives its scripts 10 seconds) is ended.
+   */
+  async closeGame(): Promise<void> {
+    const game = this.running;
+    if (!game) return;
+    game.stop('ask');
+    const late = setTimeout(() => {
+      game.stuck = true;
+      game.stop('end');
+    }, this.paths.patience ?? 12_000);
+    await game.over;
+    clearTimeout(late);
+  }
+
   launchGame(path: string): void {
     const game = this.game(path);
-    if (this.running) throw new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en);
+    if (this.running) throw Object.assign(new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en), { code: 'ERR_GAME_RUNNING' });
     const saves = this.saveDir(game);
     mkdirSync(saves, { recursive: true });
     try {
@@ -1187,6 +1240,9 @@ export class Engine {
     words: { open: string; failed: (log: string, code: number | null) => string | undefined }
   ): void {
     let log = '';
+    // The graphics card, written at the start: the log's end alone would not say it.
+    let first = '';
+    let card = '';
     let open = false;
     // "Report a problem" in the GBA/DS menu: saved with this game's log when it closes.
     let line = '';
@@ -1194,8 +1250,9 @@ export class Engine {
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
     const keep = (d: string) => {
+      if (!card && first.length < 8000) card = /^GL Renderer\s*:.*(?=\r?\n)/m.exec((first += d))?.[0] ?? '';
       log = (log + d).slice(-60_000);
-      this.lastLog = { game, text: log };
+      this.lastLog = { game, text: log, card };
       const lines = (line + d).split(/\r?\n/);
       line = lines.pop() ?? '';
       for (const l of lines) {
@@ -1218,20 +1275,24 @@ export class Engine {
     };
     const end = (code: number | null, error?: Error) => {
       if (!this.running) return;
+      const { stuck } = this.running;
       this.running = null;
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
-      if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
+      if (stuck) this.reportCrash(game, code, new Error('the game did not answer, ended by the player'), log, card);
+      else if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log, card);
       for (const extra of asked) {
         this.saveErrorReport(
-          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log), extra })
+          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log, card), extra })
         );
       }
       this.host.gameEnded();
       this.host.emit('onGameEnded', reason ? { path: game, reason } : { path: game });
+      over();
     };
-    this.running = { path: game };
-    start(program, keep, end);
+    let over = () => {};
+    const ended = new Promise<void>((done) => (over = done));
+    this.running = { path: game, stop: start(program, keep, end), over: ended };
   }
 
   // ---------- the picture filter ----------
@@ -1268,13 +1329,13 @@ export class Engine {
 
   // ---------- error reports ----------
 
-  private reportCrash(game: string, code: number | null, error: Error | undefined, log: string): void {
+  private reportCrash(game: string, code: number | null, error: Error | undefined, log: string, card: string): void {
     this.saveErrorReport(
       JSON.stringify({
         kind: 'native',
         message: `${MAC ? 'Mac' : 'Windows'}: ${error ? error.message : `engine closed with code ${code}`}`,
         game_path: game.replaceAll('\\', '/'),
-        log_tail: logTail(log),
+        log_tail: logTail(log, card),
       })
     );
   }
@@ -1284,7 +1345,7 @@ export class Engine {
     mkdirSync(dir, { recursive: true });
     const said = JSON.parse(json) as Record<string, unknown>;
     // Written by the player: what the game did the last time helps to understand.
-    if (said.kind === 'user_report' && this.lastLog && this.lastLog.game === said.game_path) said.log_tail = logTail(this.lastLog.text);
+    if (said.kind === 'user_report' && this.lastLog && this.lastLog.game === said.game_path) said.log_tail = logTail(this.lastLog.text, this.lastLog.card);
     const report = { occurred_at: new Date().toISOString(), ...said };
     writeFileSync(join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.json`), JSON.stringify(report));
     const all = readdirSync(dir).sort();
@@ -1311,6 +1372,8 @@ const disk: Disk = {
   write: (file, text) => writeFileSync(file, text),
 };
 
+/** Asks a program to close, as the X of its window does, or ends it. */
+type Stop = (how: 'ask' | 'end') => void;
 type Program = { exe: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
 
 /**
@@ -1318,7 +1381,7 @@ type Program = { exe: string; args: string[]; cwd: string; env: NodeJS.ProcessEn
  * thread of its own: an antivirus that checks a new program holds whoever
  * starts it, even for half a minute, and the app would freeze.
  */
-function start(program: Program, onText: (text: string) => void, onEnd: (code: number | null, error?: Error) => void): void {
+function start(program: Program, onText: (text: string) => void, onEnd: (code: number | null, error?: Error) => void): Stop {
   let ended = false;
   const end = (code: number | null, error?: Error) => {
     if (!ended) onEnd(code, error);
@@ -1330,12 +1393,21 @@ function start(program: Program, onText: (text: string) => void, onEnd: (code: n
     else end(m.code ?? null, m.error ? new Error(m.error) : undefined);
   });
   p.on('error', (e) => end(null, e as Error));
+  return (how) => p.postMessage(how);
 }
 
 const STARTER = `
 const { parentPort, workerData: d } = require('node:worker_threads');
 const send = (m) => parentPort.postMessage(m);
-const p = require('node:child_process').spawn(d.exe, d.args, { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+const { spawn } = require('node:child_process');
+const p = spawn(d.exe, d.args, { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+parentPort.on('message', (how) => {
+  if (how === 'end') p.kill('SIGKILL');
+  else if (process.platform !== 'win32') p.kill('SIGTERM');
+  // On Windows kill() always ends a program at once: taskkill without /F closes its window.
+  else spawn('taskkill', ['/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+});
+parentPort.unref(); // Lasts as long as the game.
 for (const s of [p.stdout, p.stderr]) s?.setEncoding('utf8').on('data', (text) => send({ text }));
 p.on('error', (e) => send({ error: e.message })).on('close', (code) => send({ code }));
 `;
@@ -1347,7 +1419,8 @@ const ALREADY_OPEN: Record<string, string> = {
   fr: 'Un jeu est déjà ouvert. Ferme-le pour en ouvrir un autre.',
 };
 
-const logTail = (log: string) =>
+const logTail = (log: string, card: string) =>
+  (card && card + '\n') +
   log
     .split('\n')
     .filter((l) => !l.includes('warning:') && !l.includes('bLocation'))

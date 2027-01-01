@@ -19,8 +19,11 @@ const GAMES = {
   reminiscencia: { bmap: 2, more: 'pl: 1,', own: ['reminiscencia.rb'] },
   infinitefusion: { bmap: 42, own: ['infinitefusion.rb'] },
   copper: { own: ['copper.rb'] },
+  orre: { bmap: 77, own: ['orre.rb'] },
   sevii: { own: ['sevii.rb'] },
   rejuvenation: { own: ['rejuvenation.rb'] },
+  flame: { bmap: 376, more: 'pace: 9' },
+  ice: { bmap: 376, more: 'pace: 9' },
   oneshot: { parts: [['maps', 15], ['play', 25], ['gsave', 10], ['gsave2', 10]] },
   // The sixth entry of Void's menu closes the game.
   'pokemon-void': { name: 'void', bmap: 2, more: 'wild: %i[TERRADUA CORELET], mn: 5,', own: ['void.rb'] },

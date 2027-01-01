@@ -74,18 +74,26 @@ final class AddGameTests: XCTestCase {
   /// each, with a second tap while the first one opens. Until 0.2.25 the other
   /// trials started them by a command, on another thread than the button does.
   func test0Handheld() throws {
+    let pad = env["ADD_NAME"]?.contains("iPad") == true
     for (files, name) in [("ADD_GBA", "StartGba"), ("ADD_DS", "StartDs")] where env[files] != nil {
       try add(files, files == "ADD_GBA" ? "gba" : "ds")
       tab("Libreria").tap()
       let game = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
-      for time in 1...3 {
+      var place1 = CGRect.zero
+      for time in 1...(Int(env["ADD_TIMES"] ?? "") ?? 3) {
         reach(game, "\(name), time \(time)", scroll: true)
+        // An iPad whose app did not follow it shows the Library small.
+        if time == 1 { place1 = game.frame }
+        XCTAssertEqual(game.frame.width, place1.width, accuracy: 1, "The Library is of another size after the game")
         // From the corner of the app: the second tap must not look for a card that is already gone.
         let place = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: game.frame.midX, dy: game.frame.midY))
         place.tap()
         if time == 2 { place.tap() }
         let menu = app.buttons["Menu"].firstMatch
         let there = menu.waitForExistence(timeout: 30)
+        // An iPad is turned by hand to play and turned back after: iPadOS 26 keeps
+        // an upright app small for as long as the iPad itself is on its side.
+        if pad { XCUIDevice.shared.orientation = .landscapeLeft }
         sleep(3)
         try picture("\(files)-\(time)")
         let said = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
@@ -104,6 +112,7 @@ final class AddGameTests: XCTestCase {
         reach(library, "back to the Library").tap()
         for _ in 0..<30 where !tab("Libreria").exists { sleep(1) }
         XCTAssertTrue(tab("Libreria").exists, "Not back in the Library")
+        if pad { XCUIDevice.shared.orientation = .portrait }
         sleep(3)
         let left = app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
         XCTAssertTrue(left.isEmpty, "A message waited behind the game: \(left)")
@@ -268,22 +277,63 @@ final class AddGameTests: XCTestCase {
   }
 
   /// A save of another emulator comes in, goes out to Files, the game is deleted
-  /// and added again, and the file brings the save back (Nello, 30/12). All from
-  /// the game's menu: until then the pickers opened from it went away with it,
-  /// and no test touched those lines. run.sh compares what is left at the end.
+  /// and added again, and the file brings the save back (Nello, 30/12). The files
+  /// are as other emulators write them; run.sh compares what is left at the end.
+  /// All from the game's menu: until 0.2.27 the pickers opened from it went away
+  /// with it, and no test touched those lines.
   func test10Saves() throws {
     let game = "SaveTrip"
     try add("ADD_SAVES", "saves")
-    func take(_ file: String) throws {
+    func take(_ file: String) throws -> String {
       act("Importa salvataggi", on: game)
       try pick(file, exact: true)
-      let said = try message("import \(file)")
+      return try message("import \(file)")
+    }
+    // The picker hides the extensions it knows: each file has a name of its own.
+    XCTAssertTrue(try take("StatoRapido").contains("stato rapido"), "A save state is not explained")
+    for file in ["InUnoZip", "DaDesmume", "SenzaEstensione"] {
+      let said = try take(file)
       XCTAssertTrue(said.contains("✓"), "\(file) is not taken: \(said)")
     }
-    try take("DaDelta")
     try exportAndDelete(game)
+
     try add("ADD_SAVES", "saves-again")
-    try take(game)
+    XCTAssertTrue(try take(game).contains("✓"), "The exported save is not taken back")
+  }
+
+  /// A picture of the phone becomes the cover of a game, and is taken off again.
+  /// A GBA game: until 0.2.27 none of them took one on iPhone.
+  func test13Cover() throws {
+    let game = "SaveTrip"
+    try add("ADD_SAVES", "cover")
+    act("Scegli copertina dal telefono", on: game)
+    let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Foto' OR label BEGINSWITH 'Photo' OR identifier == 'PXGGridLayout-Info'")).firstMatch
+    XCTAssertTrue(photo.waitForExistence(timeout: 30), "No picture to choose\n\(app.debugDescription)")
+    try picture("cover-picker")
+    // The picker is another program: on iOS 26 its pictures never count as in reach.
+    photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    sleep(3)
+    XCTAssertFalse(app.alerts.firstMatch.exists, "The picture is refused")
+    try picture("cover-chosen")
+    act("Togli copertina scelta", on: game)
+    sleep(2)
+    XCTAssertFalse(app.alerts.firstMatch.exists, "The cover is not taken off")
+  }
+
+  /// A player's own save into a real game (save_import.sh).
+  func test11RealSave() throws {
+    guard let game = env["ADD_REAL_GAME"], let file = env["ADD_REAL_FILE"] else { return }
+    open()
+    act("Importa salvataggi", on: game)
+    try pick(file)
+    XCTAssertTrue(try message("real").contains("✓"), "The save is not taken")
+  }
+
+  /// The first half of the same trip with a real game (save_import.sh trip).
+  func test12TripOut() throws {
+    guard let game = env["ADD_REAL_GAME"], env["ADD_REAL_FILE"] == nil else { return }
+    open()
+    try exportAndDelete(game)
   }
 
   /// Settings down to its last line, and the page of the account.

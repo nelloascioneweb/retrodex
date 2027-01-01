@@ -66,7 +66,8 @@ enum RetrodexArt {
 
   static func checkGame(_ gamePath: String) throws -> URL {
     let game = URL(fileURLWithPath: gamePath)
-    guard FileManager.default.fileExists(atPath: game.appendingPathComponent("Game.ini").path) else {
+    // GBA and DS games too: without this none of them ever took a cover on iPhone.
+    guard RetrodexHandheld.isGameDir(game) else {
       throw Exception(name: "ERR_NO_GAME", description: "Game.ini not found in \(gamePath)", code: "ERR_NO_GAME")
     }
     return game
@@ -131,7 +132,11 @@ final class RetrodexCoverPicker: NSObject, PHPickerViewControllerDelegate {
     let delegate = RetrodexCoverPicker(promise: promise, game: game)
     current = delegate
     picker.delegate = delegate
-    vc.present(picker, animated: true)
+    RetrodexPickers.show(picker, over: vc) {
+      guard current === delegate else { return }
+      current = nil
+      promise.reject("ERR_NO_SCREEN", "The picker did not open")
+    }
   }
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {

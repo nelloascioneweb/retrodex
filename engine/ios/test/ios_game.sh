@@ -31,7 +31,7 @@ step() { echo; echo "::group::$GAME: $1"; }
 endstep() { echo "::endgroup::"; }
 
 step "decrypt"
-GH_TOKEN=$GAMES_TOKEN gh release download ios-test-games -R "$GAMES_REPO" -D enc -p "$GAME.zip.enc*" -p "$GAME.rar.enc*" -p "$GAME-patch.zip.enc*" -p "$GAME-test.tar.enc" || exit 1
+GH_TOKEN=$GAMES_TOKEN gh release download ios-test-games -R "$GAMES_REPO" -D enc -p "$GAME.zip.enc*" -p "$GAME.rar.enc*" -p "$GAME.exe.enc*" -p "$GAME-patch.zip.enc*" -p "$GAME-test.tar.enc" || exit 1
 ls -l enc
 OPENSSL=$(brew --prefix openssl@3)/bin/openssl
 # Games added later may use the second key (IOS_GAMES_KEY2): try both.
@@ -41,15 +41,17 @@ printf '%s' "$KEY2" > key2.txt
 # newline: also try each key without them.
 for k in key key2; do perl -0777 -pe 's/^\xEF\xBB\xBF//; s/[\r\n \t]//g' "$k.txt" > "$k-clean.txt"; done
 # A game is a zip, or a rar as players have it (imported as it is).
+# Or a Windows installer: only looked at, never run.
+opens() { case $1 in *.exe) [ "$(head -c 2 games/"$1")" = MZ ];; *) bsdtar -tf games/"$1" >/dev/null 2>&1;; esac; }
 # <slug>-test.tar: save states and scripts for a longer test of a GBA game.
-for item in "$GAME.zip" "$GAME.rar" "$GAME-patch.zip" "$GAME-test.tar"; do
+for item in "$GAME.zip" "$GAME.rar" "$GAME.exe" "$GAME-patch.zip" "$GAME-test.tar"; do
   if ls enc/"$item".enc.part* >/dev/null 2>&1; then cat enc/"$item".enc.part* > enc/"$item".enc; fi
   [ -f enc/"$item".enc ] || continue
   ok=no
   for k in key.txt key2.txt key-clean.txt key2-clean.txt; do
     [ -s "$k" ] || continue
     if "$OPENSSL" enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:$k -in enc/"$item".enc -out games/"$item" 2>/dev/null \
-       && bsdtar -tf games/"$item" >/dev/null 2>&1; then ok=yes; break; fi
+       && opens "$item"; then ok=yes; break; fi
   done
   [ "$ok" = yes ] || { echo "cannot decrypt $item"; exit 1; }
 done
@@ -69,6 +71,7 @@ mkdir -p "$DATA/tmp"
 mv games/* "$DATA/tmp/"
 ITEM="$DATA/tmp/$GAME.zip"
 [ -f "$ITEM" ] || ITEM="$DATA/tmp/$GAME.rar"
+[ -f "$ITEM" ] || ITEM="$DATA/tmp/$GAME.exe"
 [ -f "$DATA/tmp/$GAME-patch.zip" ] && ITEM="$ITEM+$DATA/tmp/$GAME-patch.zip"
 SHOTS=$OUT/shots
 xcrun simctl spawn "$DEVICE" log stream --level debug --predicate 'process == "Retrodex"' > "$OUT/app.log" 2>&1 &
@@ -108,7 +111,7 @@ echo "--- imported"; ls "$GAMES"; find "$GAMES" -maxdepth 3 -name retrodex.json 
 echo "--- stdout"; tail -150 "$SHOTS/stdout.txt" || true
 echo "--- stderr"; tail -100 "$SHOTS/stderr.txt" || true
 echo "--- app log (Retrodex lines)"; grep -i "retrodex\|ruby\|error" "$OUT/app.log" | tail -150 || true
-rm -rf "$DATA/tmp"/*.zip "$DATA/tmp"/*.rar
+rm -rf "$DATA/tmp"/*.zip "$DATA/tmp"/*.rar "$DATA/tmp"/*.exe
 GAME_PATH=$(sed -n 's/^\[retrodex\] import ok: //p' "$SHOTS/stdout.txt" | tail -1)
 echo "$GAME_PATH" > "$OUT/path.txt"
 endstep

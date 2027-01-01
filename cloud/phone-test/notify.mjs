@@ -192,6 +192,23 @@ try {
     const d = last('retrodex_push_set')?.device;
     return d && Object.keys(d).length === 0;
   });
+
+  console.log('--- "No, thanks", on a phone as new');
+  sh(`pm clear ${APP}`);
+  waiting = 'error';
+  resolved = [report(9, 'An error nobody wrote about', 'ruby')];
+  const before = calls.length;
+  start();
+  await tap(en.guide.skip, 90);
+  await tap(en.guide.ok);
+  await tap(en.resolved.backToPlaying, 60);
+  await tap(en.notify.no, 30);
+  await find(en.notify.reportsOff);
+  shot('no');
+  await tap(en.notify.ok);
+  await wait(3000);
+  if (screen().some(([t]) => t === en.notify.reportsAskError)) throw new Error('Asked again after a no');
+  if (calls.slice(before).some(([name]) => name === 'retrodex_push_set')) throw new Error('This phone was sent after a no');
 } catch (e) {
   failed = e;
   shot('failed');

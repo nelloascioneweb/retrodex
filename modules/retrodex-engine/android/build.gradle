@@ -28,8 +28,8 @@ def download = { String url, File dest, String sha256 ->
   }
 }
 
-def engineTag = 'engine-0.1.21'
-def engineSha256 = 'e262bab5d0144f83038e3d74bd9900ba7b8ada18b57d0e7101ef5bc26f3a7205'
+def engineTag = 'engine-0.1.22'
+def engineSha256 = 'f8fcbe2c1ae55ba3af2fc72b828ef3c6f97c5863e323f7df63f52fe88b2ff6a3'
 def engineAsset = 'engine-jnilibs-arm64-v8a.tar.gz'
 def engineUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${engineTag}/${engineAsset}"
 def localJniLibs = file('src/main/jniLibs')
@@ -57,7 +57,7 @@ if (!localJniLibs.exists() && !new File(engineLibsDir, 'arm64-v8a/libmkxp-z.so')
 // (e.g. Pokemon Reborn) need it to load rubygems, and only ship a Windows
 // copy. Packed as an asset, installed by MainActivity (RETRODEX_RUBYLIB).
 def rubyAsset = 'engine-ruby-stdlib.tar.gz'
-def rubySha256 = 'd0c6cc08785c410ec25073dd21c10d1a0ee99c7e196f223019fa890be705277f'
+def rubySha256 = 'b639b118257497fefe314a119bfba56b9f2faad61c6130db4f6b75cb169bda9f'
 def rubyUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${engineTag}/${rubyAsset}"
 def engineAssetsDir = new File(buildDir, "mkxp-z/${engineTag}-assets")
 def rbconfigFile = new File(engineAssetsDir, 'retrodex/ruby/rbconfig.rb')
@@ -86,8 +86,8 @@ if (!rbconfigFile.exists()) {
 // (emulators/RELEASE). They ship inside the app: Google Play does not allow
 // downloading executable code later.
 // ---------------------------------------------------------------------------
-def emuTag = 'emu-0.1.10'
-def emuSha256 = '88565a49ff7cb016f2f07b82549d03b0887e0dfa8965f9800a4062adce803afb'
+def emuTag = 'emu-0.1.11'
+def emuSha256 = '09f96d6c262a7d99b92f673ab437ed4bcd6608268b29c609bbb8eb5c1a80aabd'
 def emuAsset = 'emu-jnilibs-arm64-v8a.tar.gz'
 def emuUrl = "https://github.com/nelloascioneweb/retrodex/releases/download/${emuTag}/${emuAsset}"
 def emuLibsDir = new File(buildDir, "emu/${emuTag}")

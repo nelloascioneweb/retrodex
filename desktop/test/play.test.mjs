@@ -234,6 +234,37 @@ test("Rejuvenation's saves are found in the folder its scripts use, and only cop
   assert.equal(await text(app, game, 'Game.rxdata'), 'one');
 });
 
+test('the open game can be closed from the app, also when it does not answer', { skip: process.platform === 'win32' }, async () => {
+  const engine = join(root, 'engine-open');
+  const play = (does) => {
+    put(join(engine, ENGINE_EXE), `#!/usr/bin/env node\nprocess.on('SIGTERM', () => { ${does} });\nconsole.log('GL Renderer  : Test card\\n[Retrodex] preload active: x' + '.'.repeat(9000));\nsetInterval(() => {}, 1000);\n`);
+    chmodSync(join(engine, ENGINE_EXE), 0o755);
+  };
+  play('process.exit(0)');
+  const app = make({ engine, patience: 700 });
+  const game = await install(app, GAME());
+  const close = async () => {
+    app.host.events.length = 0;
+    app.engine.launchGame(game);
+    while (!app.host.events.some(([e]) => e === 'onGameOpened')) await new Promise((r) => setTimeout(r, 20));
+    assert.throws(() => app.engine.launchGame(game), (e) => e.code === 'ERR_GAME_RUNNING');
+    const from = Date.now();
+    await app.engine.closeGame();
+    assert.equal(app.engine.isRunning(), false);
+    // It ends as any other time: the Library comes back, with nothing wrong to tell.
+    assert.deepEqual(app.host.events.slice(-2), [['ended'], ['onGameEnded', { path: game }]]);
+    return Date.now() - from;
+  };
+  await close();
+  assert.deepEqual(app.engine.listErrorReports(), []);
+  play('');
+  assert.ok((await close()) >= 700);
+  const [r] = app.engine.listErrorReports();
+  assert.match(JSON.parse(r.json).message, /did not answer/);
+  assert.match(JSON.parse(r.json).log_tail, /^GL Renderer  : Test card\n/);
+  await app.engine.closeGame(); // Nothing open: nothing to do.
+});
+
 test('a game starts with its own folders and says when it ends', { skip: process.platform === 'win32' }, async () => {
   const engine = join(root, 'engine');
   put(
