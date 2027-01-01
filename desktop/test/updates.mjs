@@ -77,7 +77,9 @@ try {
   const laterAtStart = page.getByText(/^(Più tardi|Later)$/);
   // The popups wait for the guide: when the correction is offered, Skip was
   // pressed, also when a slow Mac answered that click too late.
-  const restart = page.getByText(/^(Riavvia ora|Restart now)$/);
+  // A button: for a moment the tutorial writes the same words, unseen, to
+  // measure its texts, and taking them for the popup left the tutorial open.
+  const restart = page.getByRole('button', { name: /^(Riavvia ora|Restart now)$/ });
   const closeNewVersion = async () => {
     if (!(await install.first().isVisible().catch(() => false))) return;
     await page.locator('div').filter({ has: install }).filter({ has: laterAtStart }).last().getByText(/^(Più tardi|Later)$/).first().click();
