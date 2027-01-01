@@ -106,7 +106,7 @@ export async function archived(files: GameFiles, archive: string): Promise<Entry
     return out;
   }
   let key = 0xdeadcafe;
-  let window = new Uint8Array();
+  let window: Uint8Array = new Uint8Array();
   let from = 0;
   for (let at = 8; at + 8 < size; ) {
     // Names of one folder follow each other, each with its file in between.

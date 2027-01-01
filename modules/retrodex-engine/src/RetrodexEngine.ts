@@ -186,6 +186,8 @@ export type DesktopBridge = {
   installApp?(): Promise<void>;
   /** Closes the open game, also one that no longer answers (since 0.2.28). */
   closeGame?(): Promise<void>;
+  /** Reads the files of a game, for its language (since 0.2.29): src/lib/game-language/files.web.ts. */
+  gameFiles?(what: 'list' | 'size' | 'read', gamePath: string, name: string, at?: number, length?: number): Promise<string[] | number | Uint8Array>;
   /** Files dragged over the window, then dropped (at most two). */
   onFiles?(listener: (over: boolean, files?: PickedZip[]) => void): () => void;
 };

@@ -1,7 +1,8 @@
 /**
  * The version of a game and of its patch in the Library: of games that were
  * there before Retrodex looked for it, two copies of one game among them, and
- * after a patch is put on.
+ * after a patch is put on. And the language of a game whose name does not say
+ * it, from its texts (src/lib/game-language).
  *   node cloud/phone-test/versions.mjs app.apk
  */
 import { mkdtempSync } from 'node:fs';
@@ -19,18 +20,20 @@ function put(folder, files) {
   adb('push', zip(join(tmp, 'game.zip'), files), '/sdcard/Download/game.zip');
   sh(`mkdir -p '${FILES}/games/${folder}'; unzip -q -o /sdcard/Download/game.zip -d '${FILES}/games/${folder}'; rm /sdcard/Download/game.zip`);
 }
-const rpg = (folder, title, version) =>
+const words = (text) => Buffer.from(`\x05${text}\0`.repeat(20));
+const rpg = (folder, title, version, text) =>
   put(folder, [
     ['Game.ini', `[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\nTitle=${title}\r\n`],
     ['Data/Scripts.rxdata', scripts(version ? `GAME_VERSION = "${version}"` : 'p 1')],
+    ...(text ? [['Data/Map001.rxdata', words(text)]] : []),
   ]);
 const kept = (folder) => JSON.parse(sh(`cat '${FILES}/games/${folder}/retrodex.json' 2>/dev/null || echo '{}'`));
 
 await install(process.argv[2]);
 try {
   const owner = sh(`stat -c %U ${FILES}`).trim();
-  rpg('Sapphire old', 'Sapphire', '2.0.3');
-  rpg('Sapphire new', 'Sapphire', '2.1.0');
+  rpg('Sapphire old', 'Sapphire', '2.0.3', 'Ma che cosa sono questi? Anche questo mi piace.');
+  rpg('Sapphire new', 'Sapphire', '2.1.0', 'What are you doing with this?');
   rpg('Silent', 'Silent', null);
   const rom = Buffer.alloc(2 << 20, 0x11);
   Buffer.from(letters('continue v4.1.1')).copy(rom, (1 << 20) - 9);
@@ -46,6 +49,7 @@ try {
     await tap(en.guide.ok);
   }
   for (const v of ['v2.0.3', 'v2.1.0', 'v4.1.1']) await find(new RegExp(`(^|, )${v.replaceAll('.', '\\.')}$`), 60);
+  for (const label of ['ITA', 'ENG']) await find(new RegExp(`(^|, )${label}(,|$)`), 60);
   shot('library');
   console.log('ok: games that were already there');
   const silent = JSON.parse(kept('Silent').versions ?? '{}');

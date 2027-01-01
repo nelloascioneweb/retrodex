@@ -21,7 +21,7 @@ import {
 } from 'node:fs';
 import { copyFile, cp, open, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebStream } from 'node:stream/web';
@@ -309,6 +309,23 @@ export class Engine {
       patchSource: text('patchSource'),
       patchLanguage: text('patchLanguage'),
     };
+  }
+
+  /** Names in a folder of a game, the size of a file and its bytes, for src/lib/game-language. */
+  async gameFiles(what: 'list' | 'size' | 'read', path: string, name: string, at = 0, length = 0): Promise<string[] | number | Uint8Array> {
+    const game = this.game(path);
+    const full = resolve(game, name);
+    if (full !== game && !full.startsWith(game + sep)) throw new Error('Not in the game: ' + name);
+    if (what === 'list') return existsSync(full) ? readdirSync(full) : [];
+    if (what === 'size') return statSync(full).size;
+    const file = await open(full, 'r');
+    try {
+      const buffer = new Uint8Array(Math.max(0, Math.min(length, (await file.stat()).size - at)));
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, at);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await file.close();
+    }
   }
 
   /** Keeps what versions.ts found, unless the game changed meanwhile. */

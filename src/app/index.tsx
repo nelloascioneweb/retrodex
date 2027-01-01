@@ -95,7 +95,7 @@ import { useWideWindow } from '@/hooks/use-wide-window';
 import { Alert } from '@/lib/alert';
 import { cutGames, takeCutImport } from '@/lib/cut-import';
 import { saysUnreadable, unreadableArchive } from '@/lib/game-archive';
-import { guessLanguage } from '@/lib/game-language';
+import { findLanguages, languageOf } from '@/lib/game-language';
 import {
   addPlayTime,
   closeOpenSessions,
@@ -199,6 +199,7 @@ export default function LibraryScreen() {
     setGames(list);
     setArchives(engine ? listArchives() : []);
     void fetchSpareSound(list);
+    void findLanguages(list, () => setGames(listGames()));
     // Download covers for new games in the background, then show them.
     fetchMissingArt(list)
       .then((changed) => changed && setGames(listGames()))
@@ -1000,13 +1001,6 @@ export default function LibraryScreen() {
       />
     </Screen>
   );
-}
-
-/** Language from the imported patch, or guessed from the file name. */
-function languageOf(game: InstalledGame): string | null {
-  // Of a patched ROM, the ROM's own file does not tell the language.
-  const files = game.patchName ? [game.patchName, game.patchSource] : [game.source];
-  return game.patchLanguage ?? guessLanguage(game.path, [game.title, ...files].filter(Boolean).join(' '));
 }
 
 /** True for GBA/GB/DS games, run by an emulator instead of RPG Maker. */
