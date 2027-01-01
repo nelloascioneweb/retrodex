@@ -5997,19 +5997,39 @@ module RetrodexPokeZ
 		[376, 4, 80, 14, [184, 144, 224], 'X'],
 	]
 	LABEL_INK = [240, 240, 224]
+	# The brown key with a "C": the next page of the Pokedex's data, and the
+	# Abilities in the third page of a Pokemon. Where its letter is.
+	KEY_PICTURES = {
+		'advancedPokedex' => [439, 304],
+		'summary3' => [188, 290],
+	}
+	KEY_PAPER = [232, 217, 178]
+	KEY_INK = [70, 54, 12]
+	# Pokedex: the discs with X and F5, and the words of the two page keys.
+	DEX_INK = [195, 130, 105]
+	# The game's pictures have letters of doubled dots: so do these.
+	LETTERS = {
+		'key' => %w[.####. ##..## ##..## ##..## ###### ##..## ##..## ##..##],
+		'B' => %w[####. ##.## ##.## ####. ##.## ##.## ####.],
+		'R' => %w[####. ##.## ##.## ####. ##.## ##.## ##.##],
+		'L' => %w[##... ##... ##... ##... ##... ##... #####],
+	}
 
 	SCENE_MAP = [
 		# Pause menu on X/START (Input::A) instead of B.
 		["    if Input.trigger?(Input::B)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true",
 		 "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning? or $game_system.menu_disabled or $game_player.moving?\n        $game_temp.menu_calling = true"],
-		# Input::A switched running on and off (run style 1): B runs now.
+		# Run Key option on "Toggle" (run style 1): B, not Z, switches running on
+		# and off.
 		["    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1",
-		 "    if false\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1"],
+		 "    if Input.trigger?(Input::B)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1"],
 	]
 	WALK_RUN = [
 		["input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::C)",
-		 "input=Input.press?(Input::B)"],
+		 "input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::B)"],
 	]
+	# What the Run Key option says of it: "pressing the Z key", "con il tasto Z".
+	OPTIONS = [[/the Z key(?=\.")|(?<=tecla |tasto )Z(?=\.")/, '#{RetrodexControls.label(\'B\')}']]
 	TURBO = [
 		["if $CanToggle && trigger?(Input::L) || trigger?(Input::ALT)",
 		 "if $CanToggle && RetrodexPokeZ.speed_key? || trigger?(Input::ALT)"],
@@ -6111,6 +6131,50 @@ module RetrodexPokeZ
 		end
 	end
 
+	def self.write(b, x, y, letter, ink)
+		ink = Color.new(*ink)
+		LETTERS[letter].each_with_index do |row, j|
+			row.each_char.with_index { |dot, i| b.fill_rect(x + i * 2, y + j * 2, 2, 2, ink) if dot == '#' }
+		end
+	end
+
+	# Only where the key is: another version's picture may have none.
+	def self.draw_key(b, x, y)
+		return if b.width != 512 || RetrodexControls.keyboard?
+		paper = b.get_pixel(x - 1, y + 6)
+		return unless [paper.red, paper.green, paper.blue].map(&:to_i) == KEY_PAPER
+		b.fill_rect(x, y, 12, 16, paper)
+		write(b, x, y, 'key', KEY_INK)
+	end
+
+	# The disc of "X EXIT": its letter goes under the disc's own colour.
+	def self.draw_dex_disc(b, x, y, button)
+		disc = b.get_pixel(x + 9, y + 1)
+		b.fill_rect(x + 2, y + 2, 14, 14, disc)
+		b.fill_rect(x, y + 5, 18, 8, disc)
+		b.blt(x, y + 13, b, Rect.new(x - 3, y + 13, 2, 4)) # the F of F5 comes out of it
+		write(b, x + 4, y + 2, button, DEX_INK)
+	end
+
+	# On a keyboard the picture is right: X, F5 and the page keys work there.
+	def self.draw_dex(b)
+		return if b.width != 512 || RetrodexControls.keyboard?
+		draw_dex_disc(b, 35, 351, 'B')
+		draw_dex_disc(b, 151, 351, 'R')
+		[[270, 'L'], [386, 'R']].each do |x, button|
+			(x...x + 66).each do |i|
+				b.blt(i, 351, b, Rect.new(x - 2, 351, 1, 18))
+				b.blt(i, 369, b, Rect.new(x - 2, 367, 1, 2))
+			end
+			write(b, x + 28, 353, button, DEX_INK)
+		end
+	end
+
+	def self.draw_mega(b)
+		return if b.width != 96 || RetrodexControls.label('X') == 'Z'
+		RetrodexAfricanvs::PICTURES['Pictures/battleMegaEvo'].call(b)
+	end
+
 	def self.draw_title(b)
 		b.clear
 		b.font.bold = true rescue nil
@@ -6145,6 +6209,7 @@ module RetrodexPokeZ
 		RetrodexSource.patch_script('TurboNuevo', 'Pokemon Z: Y game speed', TURBO)
 		RetrodexSource.patch_script('Menu Mejorado', 'Pokemon Z: menu shortcuts on phone buttons', MENU)
 		RetrodexSource.patch_script('FotoRemington', 'Pokemon Z: Controls item text', CONTROLS_ITEM)
+		RetrodexSource.patch_script('PScreen_Options', 'Pokemon Z: Run Key option on B', OPTIONS)
 		RetrodexSource.patch_script('Vsync', 'Pokemon Z: Vsync option without restart', nil, replace: VSYNC)
 		RetrodexControls.replace_picture(HELP_PICTURE, 512, 384) do |b|
 			RetrodexControls.draw_page(b, RetrodexControls.pick(ROWS), :continue)
@@ -6153,6 +6218,13 @@ module RetrodexPokeZ
 		RetrodexControls.modify_picture(NAMING_PICTURE) { |b| draw_naming(b) }
 		RetrodexControls.modify_picture(BALL_PICTURE) { |b| draw_ball_key(b) }
 		RetrodexControls.modify_picture(BAG_PICTURE) { |b| draw_bag_keys(b) }
+		picture = RetrodexAfricanvs.method(:picture)
+		KEY_PICTURES.each { |name, (x, y)| RetrodexControls.modify_picture(picture.call("Pictures/#{name}")) { |b| draw_key(b, x, y) } }
+		RetrodexControls.modify_picture(picture.call('Pictures/pokedexbg')) { |b| draw_dex(b) }
+		RetrodexControls.modify_picture(picture.call('Pictures/pokedexSearchbg')) { |b| draw_dex_disc(b, 398, 7, 'B') if b.width == 512 && !RetrodexControls.keyboard? }
+		RetrodexControls.modify_picture(picture.call('Pictures/bagReg')) { |b| RetrodexGSVitro.draw_mark(b, 'R') unless RetrodexControls.keyboard? }
+		RetrodexControls.modify_picture(picture.call('Pictures/battleMegaEvo')) { |b| draw_mega(b) }
+		RetrodexControls.modify_picture(picture.call('Pictures/Voltorb Flip/boardbg')) { |b| RetrodexUranium::PICTURES['Voltorb Flip/boardbg'].call(b) }
 		RetrodexSource.log('Pokemon Z: phone buttons ready, Y = game speed')
 	rescue Exception => e
 		RetrodexSource.log("Pokemon Z controls not set: #{e.class}: #{e.message}")

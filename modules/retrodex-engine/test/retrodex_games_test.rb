@@ -1009,9 +1009,9 @@ class RetrodexGamesTest < Minitest::Test
           "    if Input.trigger?(Input::A)\n      if !pbMapInterpreterRunning? && $PokemonGlobal && $PokemonSystem && $PokemonSystem.runstyle==1\n        $PokemonGlobal.runtoggle=!$PokemonGlobal.runtoggle\n      end\n    end\n"
     out = RetrodexSource.apply(map, RetrodexPokeZ::SCENE_MAP, "test")
     assert_includes out, "    if Input.trigger?(Input::A)\n      unless pbMapInterpreterRunning?"
-    assert_includes out, "    if false\n      if !pbMapInterpreterRunning?"
+    assert_includes out, "    if Input.trigger?(Input::B)\n      if !pbMapInterpreterRunning?"
     run = "    input=($PokemonSystem.runstyle==1) ? ($PokemonGlobal && $PokemonGlobal.runtoggle) : Input.press?(Input::C)\n"
-    assert_equal "    input=Input.press?(Input::B)\n", RetrodexSource.apply(run, RetrodexPokeZ::WALK_RUN, "test")
+    assert_equal run.sub("Input::C", "Input::B"), RetrodexSource.apply(run, RetrodexPokeZ::WALK_RUN, "test")
     turbo = "    if $CanToggle && trigger?(Input::L) || trigger?(Input::ALT)\n"
     assert_includes RetrodexSource.apply(turbo, RetrodexPokeZ::TURBO, "test"), "RetrodexPokeZ.speed_key?"
   end
@@ -1135,6 +1135,38 @@ class RetrodexGamesTest < Minitest::Test
   def test_pokemon_z_bag_picture
     ["bag1", "bag8f", "bag3.png"].each { |f| assert_match RetrodexPokeZ::BAG_PICTURE, "Graphics/Pictures/#{f}" }
     %w[bag bagSel bagbg1 bag9 bag12].each { |f| refute_match RetrodexPokeZ::BAG_PICTURE, "Graphics/Pictures/#{f}" }
+  end
+
+  # The text of the Run Key option names Z: 2.13 in English, 2.19 in Spanish and
+  # with the Italian patch.
+  def test_pokemon_z_run_option
+    { "by pressing the Z key." => "by pressing B.", "con la tecla Z." => "con la tecla B.", "con il tasto Z." => "con il tasto B." }.each do |old, new|
+      out = RetrodexSource.apply("  text = \"Corre #{old}\"   \n", RetrodexPokeZ::OPTIONS, "test")
+      assert_equal "  text = \"Corre #{new}\"   \n", out.sub("\#{RetrodexControls.label('B')}", "B")
+    end
+  end
+
+  # The key with a "C" in two of its pictures becomes an A: on a phone or with a
+  # controller, and only where the key is.
+  def test_pokemon_z_key_pictures
+    picture = Struct.new(:width, :paper, :filled) do
+      def get_pixel(*) Color.new(*paper) end
+      def fill_rect(x, y, w, h, _) filled << [x, y, w, h] end
+    end
+    drawn = lambda do |paper|
+      b = picture.new(512, paper, [])
+      RetrodexPokeZ.draw_key(b, 439, 304)
+      b.filled
+    end
+    key = RetrodexPokeZ::KEY_PAPER
+    assert_equal [439, 304, 12, 16], drawn.(key).first
+    assert drawn.(key).all? { |x, y, w, h| x >= 439 && y >= 304 && x + w <= 451 && y + h <= 320 }
+    assert_empty drawn.([90, 60, 40])
+    $RETRODEX_DESKTOP = true
+    RetrodexPad.stub(:connected?, false) { assert_empty drawn.(key) }
+    RetrodexPad.stub(:connected?, true) { refute_empty drawn.(key) }
+  ensure
+    $RETRODEX_DESKTOP = nil
   end
 
   # Pokemon Z battle: the quick Poke Ball box names its key (S on PC, R here).

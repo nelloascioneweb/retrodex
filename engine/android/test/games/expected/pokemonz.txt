@@ -29,6 +29,7 @@
 = fix: Pokemon Z: Y game speed: changed
 = fix: Pokemon Z: menu shortcuts on phone buttons: changed
 = fix: Pokemon Z: Controls item text: changed
+= fix: Pokemon Z: Run Key option on B: changed
 = fix: Pokemon Z: Vsync option without restart: replaced
 = fix: Pokemon Z: phone buttons ready, Y = game speed
 = fix: Sprite_Character: characters in tall grass drawn once
