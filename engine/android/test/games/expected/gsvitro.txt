@@ -42,6 +42,7 @@
 = fix: GS Vitro: A closes the controls page: changed
 = fix: GS Vitro: register to a button: changed
 = fix: GS Vitro: registered item button text: changed
+= fix: GS Vitro: L deletes a letter of the Unown pad: changed
 = fix: GS Vitro: phone buttons ready, Y = turbo
 = fix: Sprite_Character: characters in tall grass drawn once
 = fix: Tilemap_XP: map ground ready to be drawn a row at a time

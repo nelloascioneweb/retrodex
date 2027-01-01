@@ -14,6 +14,7 @@
 = fix: Desolation: no Portable mode: changed
 = fix: MinigameVoltorbFlip.rb: Voltorb Flip notes on X/START
 = fix: Desolation: Y turbo: changed
+= fix: Desolation: X searches the Pokedex: changed
 = fix: Desolation: no socket: changed
 = fix: Desolation: no update check: changed
 = step: start: the page of the controls opens and closes
