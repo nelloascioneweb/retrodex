@@ -12,7 +12,7 @@ const program = join(app, 'Contents', 'MacOS', 'Retrodex');
 mkdirSync(app, { recursive: true });
 
 test('without a log it still says where the app is', () => {
-  assert.equal(macUpdateReason(program, home), 'app: ~/Applications/Retrodex.app (can be replaced: yes, its folder: yes)\nno log');
+  assert.equal(macUpdateReason(program, home), `app: ${join('~', 'Applications', 'Retrodex.app')} (can be replaced: yes, its folder: yes)\nno log`);
   assert.match(macUpdateReason('/Volumes/Retrodex 9/Retrodex.app/Contents/MacOS/Retrodex', home), /^app: \/Volumes\/Retrodex 9\/Retrodex\.app \(can be replaced: no, its folder: no\)/);
 });
 
