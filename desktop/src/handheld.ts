@@ -4,7 +4,7 @@
  * and RetrodexHandheld.swift on iPhone, so that a save is shared with them.
  * The ROM always comes from the player.
  */
-import { closeSync, createReadStream, openSync, readSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 
 import type { Entry } from './archives';
@@ -151,6 +151,30 @@ export function titleFromName(fileName: string): string {
 }
 
 const FOOTER = '|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:';
+
+const SAVE_SIZES = [512, ...[8, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192].map((k) => k * 1024)];
+/** Some emulators add the clock after the cartridge's memory. */
+const CLOCK_SIZES = [0, 16, 44, 48];
+
+/**
+ * The cartridge save in a file, or null. Not only by its name: some emulators
+ * export it without an extension. The same rules as Handheld.kt on Android.
+ */
+export function readSave(path: string): Buffer | null {
+  // Measured and read through the same open file: it cannot change in between.
+  const file = openSync(path, 'r');
+  let save: Buffer;
+  try {
+    const { size } = fstatSync(file);
+    if (!size || size > MAX_SAVE) return null;
+    save = plainSave(readFileSync(file));
+  } finally {
+    closeSync(file);
+  }
+  if (isCartridgeSave(path)) return save.length ? save : null;
+  if (romSystem(path) || isRomPatch(path)) return null;
+  return CLOCK_SIZES.some((c) => SAVE_SIZES.includes(save.length - c)) ? save : null;
+}
 
 /** Drops what DeSmuME adds at the end of its .dsv saves. */
 export function plainSave(data: Buffer): Buffer {

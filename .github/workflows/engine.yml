@@ -22,7 +22,7 @@ permissions:
 
 env:
   ENGINE_REPO: https://codeberg.org/warmwinter/mkxp-z.git
-  # A fixed commit: to take newer engine code, read its changes and update both workflows.
+  # A fixed commit: to take newer engine code, read its changes and follow .github/scripts/engine-source.sh.
   ENGINE_REF: ${{ github.event.inputs.ref || '17a5ec6cb3e8d2de05a82451bc4910f36517d322' }}
   # Only main writes engine-build: another branch builds into engine-build--<branch>,
   # so a test build never reaches what the others use (engine/IOS_RELEASE…).
@@ -40,10 +40,9 @@ jobs:
     name: Publish engine sources (android/)
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Clone engine
-        run: |
-          git clone --filter=blob:none "$ENGINE_REPO" mkxp-z
-          cd mkxp-z && git checkout "$ENGINE_REF" && git log -1 --format='%H %ci %s' | tee ../engine-commit.txt
+        run: .github/scripts/engine-source.sh
       - name: Pack sources
         run: tar --exclude=.git -czf engine-src.tar.gz mkxp-z
       - name: Upload to release
@@ -83,9 +82,7 @@ jobs:
           # OpenSSL reads ANDROID_NDK_ROOT (preset on runners to another NDK).
           echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
       - name: Clone engine
-        run: |
-          git clone --filter=blob:none "$ENGINE_REPO" mkxp-z
-          cd mkxp-z && git checkout "$ENGINE_REF"
+        run: .github/scripts/engine-source.sh
       - name: Apply Retrodex patches
         run: |
           shopt -s nullglob

@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 // Android SaveTransfer.java, with the iOS file picker.
 enum RetrodexSaves {
   /// The picked files become the game's saves, next to those with other names.
-  /// Nothing changes if a copy of the saves of now cannot be made.
-  static func importFiles(_ urls: [URL], game: URL) -> [String: [String]] {
+  /// Nothing changes if a copy of the saves of now cannot be made: that is an error.
+  static func importFiles(_ urls: [URL], game: URL) throws -> [String: [String]] {
     var files: [(name: String, data: Data)] = []
     var skipped: [String] = []
     for url in urls {
@@ -21,11 +21,35 @@ enum RetrodexSaves {
       }
     }
     if files.isEmpty { return ["imported": [], "skipped": skipped] }
-    do {
-      try RetrodexEngineModule.cloudSaves(game.path).add(files)
-      return ["imported": files.map(\.name), "skipped": skipped]
-    } catch {
-      return ["imported": [], "skipped": skipped + files.map(\.name)]
+    try RetrodexEngineModule.cloudSaves(game.path).add(files)
+    return ["imported": files.map(\.name), "skipped": skipped]
+  }
+}
+
+/// Opens a system picker, and says so when it does not open. iOS drops a picker
+/// asked for while a menu under it is closing, without an error: the promise of
+/// the app never ended and the player saw nothing (30/12).
+enum RetrodexPickers {
+  static func show(_ picker: UIViewController, over vc: UIViewController, tries: Int = 20, failed: @escaping () -> Void) {
+    // Something is still opening or closing here: a moment later, on what is left.
+    if tries > 0, vc.isBeingDismissed || vc.isBeingPresented || vc.presentedViewController != nil {
+      let under = vc.isBeingDismissed ? vc.presentingViewController ?? vc : vc
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { show(picker, over: under, tries: tries - 1, failed: failed) }
+      return
+    }
+    // The system's pickers are another process, and open once that is ready: on
+    // a slow device well after a second. One that comes after the app was told
+    // it did not open would have nobody to answer to, so it goes away again.
+    var opened = false, late = false
+    vc.present(picker, animated: true) {
+      opened = true
+      if late { picker.dismiss(animated: false) }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+      guard !opened, picker.viewIfLoaded?.window == nil else { return }
+      late = true
+      NSLog("[Retrodex] a picker did not open")
+      failed()
     }
   }
 }
@@ -104,7 +128,11 @@ final class RetrodexSavesPicker: NSObject, UIDocumentPickerDelegate {
     }
     current = delegate
     picker.delegate = delegate
-    vc.present(picker, animated: true)
+    RetrodexPickers.show(picker, over: vc) {
+      guard current === delegate else { return }
+      delegate.finish()
+      promise.reject("ERR_NO_SCREEN", "The file picker did not open")
+    }
   }
 
   private func finish() {
@@ -118,11 +146,15 @@ final class RetrodexSavesPicker: NSObject, UIDocumentPickerDelegate {
       let names = Set(urls.map(\.lastPathComponent))
       promise.resolve(["exported": exporting.filter { names.isEmpty || names.contains($0) }])
     } else {
-      let result = RetrodexHandheld.isHandheldGame(game)
-        ? RetrodexHandheld.importCartridgeSave(urls, game: game)
-        : RetrodexSaves.importFiles(urls, game: game)
-      for u in urls { try? FileManager.default.removeItem(at: u) }
-      promise.resolve(result)
+      defer { for u in urls { try? FileManager.default.removeItem(at: u) } }
+      do {
+        let result = try RetrodexHandheld.isHandheldGame(game)
+          ? RetrodexHandheld.importCartridgeSave(urls, game: game)
+          : RetrodexSaves.importFiles(urls, game: game)
+        promise.resolve(result)
+      } catch {
+        promise.reject("ERR_SAVES", error.localizedDescription)
+      }
     }
   }
 

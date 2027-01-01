@@ -672,12 +672,13 @@ class RetrodexEngineModule : Module() {
   }
 
   /**
-   * Turns a .rar or .7z at [uri] into a zip at [dest] ("unpack" progress for
+   * Turns a .rar, a .7z or an installer at [uri] into a zip at [dest] ("unpack" progress for
    * [key]); false when [uri] is not one of those. A password-protected
-   * archive is ERR_ZIP_PASSWORD, a damaged one ERR_ZIP_INCOMPLETE.
+   * archive is ERR_ZIP_PASSWORD, a damaged one ERR_ZIP_INCOMPLETE, a program
+   * that is not an installer Retrodex can open ERR_INSTALLER.
    */
   private fun unpackArchive(uri: Uri, dest: File, key: String): Boolean {
-    val kind = NativeArchive.kindOf(Handheld.readHead(context.contentResolver, uri, 8)) ?: return false
+    val kind = NativeArchive.kindOf(Handheld.readHead(context.contentResolver, uri, NativeArchive.HEAD)) ?: return false
     val pfd = (if (uri.scheme == "file") {
       android.os.ParcelFileDescriptor.open(File(uri.path!!), android.os.ParcelFileDescriptor.MODE_READ_ONLY)
     } else {
@@ -693,6 +694,7 @@ class RetrodexEngineModule : Module() {
         throw CodedException("ERR_ZIP_PASSWORD", "$kind: ${e.message}", e)
       } catch (e: IOException) {
         if (e.message == "librdxarchive is missing") throw e
+        if (e.message?.startsWith("installer:") == true) throw CodedException("ERR_INSTALLER", "$kind: ${e.message}", e)
         throw CodedException("ERR_ZIP_INCOMPLETE", "$kind: ${e.message ?: "Damaged archive"}", e)
       }
     }
@@ -760,7 +762,10 @@ class RetrodexEngineModule : Module() {
 
   /** Language of a translation patch from the archive and readme names (e.g. "ITA"). */
   private fun guessLanguage(archiveName: String, names: List<String>): String? {
-    val words = (listOf(archiveName) + names.map { it.substringAfterLast('/') })
+    val inside = names.map { it.substringAfterLast('/').lowercase() }
+    // Several of these: the game itself lets the player choose the language.
+    val choice = inside.filter { Regex("(english|italian|spanish|french|german|portuguese|chinese|japanese|korean)\\.dat").matches(it) }.toSet()
+    val words = (listOf(archiveName) + if (choice.size > 1) inside - choice else inside)
       .joinToString(" ").lowercase()
     val rules = listOf(
       "ITA" to listOf("ita", "italian", "italiano", "leggimi", "traduzione"),
@@ -1031,6 +1036,41 @@ class RetrodexEngineModule : Module() {
       (Cheats.of(game).on().takeIf { it > 0 }?.let { mapOf("cheatsOn" to "$it") } ?: emptyMap())
   }
 
+  /** Changes with the game and its patch: what was found for another key is looked for again. */
+  private fun versionBase(meta: JSONObject) =
+    listOf(meta.optLong("importedAt"), meta.optLong("patchedAt"), meta.optString("patchName")).joinToString("|")
+
+  /** Lines of the patch's own papers, unless they are of an older patch. */
+  private fun patchTexts(meta: JSONObject): List<String>? {
+    val kept = meta.optJSONObject("versionTexts") ?: return null
+    if (kept.optString("of") != versionBase(meta)) return null
+    val lines = kept.optJSONArray("lines") ?: return null
+    return (0 until lines.length()).map { lines.optString(it) }
+  }
+
+  private fun versionKey(meta: JSONObject) = versionBase(meta) + "|" + (patchTexts(meta)?.size ?: "-")
+
+  /** What versions.ts needs to say which version of the game and of the patch this is. */
+  private fun versionFacts(game: File): Map<String, Any?> {
+    if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
+    val meta = readMeta(game)
+    fun text(key: String) = meta.optString(key).ifEmpty { null }
+    val rom = isHandheldGame(game)
+    return mapOf(
+      "system" to (if (rom) meta.optString("system") else "rgss"),
+      "code" to (if (rom) emptyList() else VersionFacts.code(game)),
+      "texts" to (if (rom) emptyList() else VersionFacts.texts(game)),
+      "patchTexts" to (patchTexts(meta) ?: emptyList<String>()),
+      "rom" to (if (rom && meta.optString("system") == "gba") VersionFacts.rom(File(game, meta.optString("rom"))) else emptyList()),
+      "iniTitle" to (if (rom) null else readTitle(File(game, "Game.ini"))),
+      "source" to text("source"),
+      "folder" to game.name,
+      "patchName" to text("patchName"),
+      "patchSource" to text("patchSource"),
+      "patchLanguage" to text("patchLanguage")
+    )
+  }
+
   private fun gameInfo(game: File): Map<String, String?> {
     if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $game")
     val meta = readMeta(game)
@@ -1068,8 +1108,8 @@ class RetrodexEngineModule : Module() {
   }
 
   /**
-   * Imports one cartridge save (.sav, .srm, .dsv, .sa1) made by another
-   * emulator into a GBA/DS game. The previous save is kept
+   * Imports one cartridge save made by another emulator into a GBA/DS game
+   * (which files are one: Handheld.cartridgeSave). The previous save is kept
    * among the safety copies.
    * Returns (imported names, skipped names).
    */
@@ -1078,15 +1118,15 @@ class RetrodexEngineModule : Module() {
     val skipped = mutableListOf<String>()
     for (uri in uris) {
       val name = SaveTransfer.displayName(context, uri) ?: uri.lastPathSegment ?: "?"
-      val ext = name.substringAfterLast('.', "").lowercase()
       // One game has one cartridge save: take the first valid file only.
-      if (imported.isNotEmpty() || ext !in Handheld.saveExtensions) {
+      if (imported.isNotEmpty()) {
         skipped.add(name)
         continue
       }
       val data = try {
         context.contentResolver.openInputStream(uri)?.use { Handheld.readAtMost(it, Handheld.MAX_SAVE_BYTES + 1) }
-          ?.takeIf { it.size in 1..Handheld.MAX_SAVE_BYTES }
+          ?.takeIf { it.size <= Handheld.MAX_SAVE_BYTES }
+          ?.let { Handheld.cartridgeSave(name, it) }
       } catch (e: Exception) {
         null
       }
@@ -1094,7 +1134,7 @@ class RetrodexEngineModule : Module() {
         skipped.add(name)
         continue
       }
-      cloudSaves(game).replace(mapOf(HandheldActivity.SRAM_FILE to Handheld.stripDesmumeFooter(data)))
+      cloudSaves(game).replace(mapOf(HandheldActivity.SRAM_FILE to data))
       imported.add(name)
     }
     return imported to skipped
@@ -1751,6 +1791,39 @@ class RetrodexEngineModule : Module() {
       }
     }
 
+    // The lines of the game's files that may say its version (versions.ts).
+    AsyncFunction("versionFacts") { gamePath: String -> versionFacts(File(gamePath)) }
+
+    // Keeps what versions.ts found, unless the game changed meanwhile.
+    AsyncFunction("keepVersions") { gamePath: String, key: String, versions: String ->
+      val game = File(gamePath)
+      if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $gamePath")
+      if (versionKey(readMeta(game)) == key) writeMeta(game) { it.put("versions", versions) }
+    }
+
+    // The same lines from the readme and changelog of a picked patch.
+    AsyncFunction("patchTexts") { uriString: String ->
+      val uri = sourceFor(uriString)
+      if (!isZip(uri)) return@AsyncFunction emptyList<String>()
+      zipErrors { zipEntries(uri) }
+        .filter { e -> !Handheld.isJunk(e.name) && e.name.count { it == '/' } <= 2 && e.size <= VersionFacts.MAX_PAPER && VersionFacts.isPaper(e.name.substringAfterLast('/')) }
+        .sortedBy { it.name }.take(VersionFacts.MAX_PAPERS)
+        .flatMap { e ->
+          val data = zipErrors { Handheld.openSource(context.contentResolver, uri, e.name) { Handheld.readAtMost(it, VersionFacts.MAX_PAPER) } }
+          VersionFacts.paperLines(e.name.substringAfterLast('/'), data)
+        }
+    }
+
+    // Called once the patch is in the game.
+    AsyncFunction("keepPatchTexts") { gamePath: String, lines: List<String> ->
+      val game = File(gamePath)
+      if (!isGameDir(game)) throw IllegalArgumentException("Not a game: $gamePath")
+      writeMeta(game) { it.put("versionTexts", JSONObject().put("of", versionBase(it)).put("lines", org.json.JSONArray(lines))) }
+    }
+
+    // Installers made with Inno Setup are opened like an archive.
+    Function("readsInstallers") { true }
+
     Function("emulatorsInstalled") {
       val dir = File(context.applicationInfo.nativeLibraryDir)
       listOf("liblibretrodroid.so", "libmgba_libretro.so", "libmelondsds_libretro.so").all { File(dir, it).exists() }
@@ -1809,7 +1882,8 @@ class RetrodexEngineModule : Module() {
               listOf("heroCredit", "gridCredit").filter { info.optString(it).isNotEmpty() }
                 .associateWith { info.optString(it) }
             } +
-            listOf("patchLanguage", "patchAuthor")
+            mapOf("versionKey" to versionKey(meta)) +
+            listOf("patchLanguage", "patchAuthor", "versions")
               .filter { meta.optString(it).isNotEmpty() }
               .associateWith { meta.optString(it) } +
             (if (system != null) romFacts(dir, system, meta) else emptyMap())

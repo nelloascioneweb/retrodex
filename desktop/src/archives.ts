@@ -1,9 +1,11 @@
-/** Reads and extracts .zip, .rar and .7z with 7-Zip, and tells what they hold. */
+/** Reads and extracts .zip, .rar and .7z with 7-Zip, and installers (inno.ts), and tells what they hold. */
 import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';
 
 import { dataPrefix } from './adaptive-patch';
+import { unlock } from './clear';
 import { isJunk, isRomPatch, romSystem } from './handheld';
+import { Inno, InnoError } from './inno';
 import { otherNames } from './names';
 
 export class CodedError extends Error {
@@ -70,18 +72,32 @@ export function zipNamesCodepage(path: string): 65001 | 437 | null {
   }
 }
 
-export function archiveType(path: string): 'zip' | 'rar' | '7z' | null {
+/** 'exe': a Windows program, that may be an installer Retrodex can open. */
+export function archiveType(path: string): 'zip' | 'rar' | '7z' | 'exe' | null {
   const fd = openSync(path, 'r');
   try {
-    const b = Buffer.alloc(6);
-    readSync(fd, b, 0, 6, 0);
-    const s = b.toString('latin1');
+    const b = Buffer.alloc(4096);
+    const n = readSync(fd, b, 0, b.length, 0);
+    const s = b.toString('latin1', 0, Math.min(n, 6));
     if (/^PK(\x03\x04|\x05\x06|\x07\x08)/.test(s)) return 'zip';
     if (s === 'Rar!\x1a\x07') return 'rar';
     if (s === "7z\xbc\xaf'\x1c") return '7z';
+    if (s.startsWith('MZ')) {
+      const at = b.readUInt32LE(60);
+      if (at <= b.length - 4 && b.toString('latin1', at, at + 4) === 'PE\0\0') return 'exe';
+    }
     return null;
   } finally {
     closeSync(fd);
+  }
+}
+
+const INSTALLER_CODES = { installer: 'ERR_INSTALLER', password: 'ERR_ZIP_PASSWORD', damaged: 'ERR_ZIP_INCOMPLETE' };
+async function installerErrors<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    throw e instanceof InnoError ? new CodedError(INSTALLER_CODES[e.why], 'exe: ' + e.message) : e;
   }
 }
 
@@ -118,7 +134,14 @@ export class SevenZip {
     return page ? [`-mcp=${page}`] : [];
   }
 
+  /** The installer at [path]; null when it is an archive. */
+  private async installer(path: string): Promise<Inno | null> {
+    return archiveType(path) === 'exe' ? installerErrors(() => Inno.open(this.exe, path)) : null;
+  }
+
   async list(path: string): Promise<Entry[]> {
+    const installer = await this.installer(path);
+    if (installer) return installer.files();
     let text = '';
     await this.run(['l', '-slt', '-ba', '-spd', ...this.names(path), path], (t) => (text += t));
     const out: Entry[] = [];
@@ -137,10 +160,16 @@ export class SevenZip {
   /** Extracts everything (or only `only`) into `dest`; progress from 0 to 1. */
   async extract(path: string, dest: string, onProgress: (part: number) => void, only: string[] = []): Promise<void> {
     mkdirSync(dest, { recursive: true });
+    const installer = await this.installer(path);
+    if (installer) {
+      await installerErrors(() => installer.extract(dest, onProgress, only));
+      return onProgress(1);
+    }
     await this.run(['x', '-y', '-bso0', '-bsp1', '-spd', ...this.names(path), `-o${dest}`, '--', path, ...only], (t) => {
       const all = t.match(/(\d+)%/g);
       if (all) onProgress(Number.parseInt(all[all.length - 1], 10) / 100);
     });
+    await unlock(dest);
     onProgress(1);
   }
 }
@@ -204,7 +233,10 @@ const LANGUAGES: [string, string[]][] = [
 ];
 
 export function guessLanguage(archive: string, names: string[]): string | null {
-  const words = [archive, ...names.map(base)].join(' ').toLowerCase();
+  const inside = names.map((n) => base(n).toLowerCase());
+  // Several of these: the game itself lets the player choose the language.
+  const choice = new Set(inside.filter((n) => /^(english|italian|spanish|french|german|portuguese|chinese|japanese|korean)\.dat$/.test(n)));
+  const words = [archive, ...(choice.size > 1 ? inside.filter((n) => !choice.has(n)) : inside)].join(' ').toLowerCase();
   for (const [code, keys] of LANGUAGES)
     if (keys.some((k) => new RegExp(`(^|[^a-zà-ü])${k}($|[^a-zà-ü])`).test(words))) return code;
   return null;

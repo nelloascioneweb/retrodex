@@ -19,7 +19,8 @@ permissions:
 
 env:
   ENGINE_REPO: https://codeberg.org/warmwinter/mkxp-z.git
-  ENGINE_REF: main
+  # A fixed commit: see .github/scripts/engine-source.sh.
+  ENGINE_REF: 17a5ec6cb3e8d2de05a82451bc4910f36517d322
 
 concurrency:
   group: engine-macos-${{ github.sha }}
@@ -35,13 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Clone engine
-        run: |
-          for i in 1 2 3 4; do
-            git clone --filter=blob:none "$ENGINE_REPO" mkxp-z && break
-            rm -rf mkxp-z; sleep 20
-          done
-          cd mkxp-z && git checkout "$ENGINE_REF"
-          git log -1 --format='%H %ci %s' | tee ../engine-commit.txt
+        run: .github/scripts/engine-source.sh
       - name: Apply Retrodex patches
         run: |
           for p in engine/patches/*.patch engine/windows/patches/*.patch engine/macos/patches/*.patch; do

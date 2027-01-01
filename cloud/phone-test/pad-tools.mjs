@@ -66,8 +66,10 @@ export async function menu(entry, rpg = false) {
   for (let i = 0; i < 3; i++) {
     await back();
     for (let j = 0; j < 4; j++) {
-      if (screen().some(([t]) => t.toLowerCase() === entry.toLowerCase())) return tap(entry);
+      const seen = screen().find(([t]) => t.toLowerCase() === entry.toLowerCase());
       const [w, h] = size();
+      // Only a strip of it at the lower edge: a touch there is lost, so the menu goes on (31/12).
+      if (seen && (seen[2] < h * 0.92 || j === 3)) return tap(entry);
       // The menus scroll: the left one of RPG Maker games, or the window of the others.
       const x = rpg ? w * 0.12 : w / 2;
       sh(`input swipe ${Math.round(x)} ${Math.round(h * 0.7)} ${Math.round(x)} ${Math.round(h * 0.35)} 400`);

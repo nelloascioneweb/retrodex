@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import {
   applyPatch,
   canApplyPatches,
+  canReadInstallers,
   emulatorsAvailable,
   hackOfCode,
   importZip,
@@ -34,7 +35,10 @@ import { shortOfSpace } from '@/lib/free-space';
 
 type Picked = { zip: PickedZip; info: ZipInfo | null };
 
-/** Files of a patch's Windows installer, picked alone instead of its archive. */
+/**
+ * Files of a patch's Windows installer, picked alone instead of its archive.
+ * The .exe of a game may be an installer that Retrodex opens (canReadInstallers).
+ */
 const INSTALL_FILE = /\.(bat|cmd|ps1|exe|vbs)$/i;
 
 /**
@@ -124,7 +128,10 @@ export default function AddGameScreen() {
     // ("Only owner is able to interact with pending/trashed item"; up to
     // Android 10 it says "pending media" and there is no trash).
     const pending = /Only owner is able to interact with (pending|trashed)/.test(raw);
-    const full = /ENOSPC|No space left on device/.test(raw);
+    // On a full phone not even a folder is made, and the file that goes in it is "not found".
+    const full =
+      /ENOSPC|No space left on device/.test(raw) ||
+      (/ENOENT/.test(raw) && (shortOfSpace(0)?.free ?? Infinity) < 1024 ** 2);
     const code = full
       ? 'ERR_NO_SPACE'
       : pending
@@ -146,6 +153,7 @@ export default function AddGameScreen() {
       ERR_CLOUD_READ: /\bmega\.privacy\./.test(raw) ? t('add.errorCloudMega') : t('add.errorCloud'),
       ERR_NOT_A_GAME: t('add.errorNotGame'),
       ERR_PATCH_INSTALLER: t('add.errorInstaller'),
+      ERR_INSTALLER: t('add.errorGameInstaller'),
       ERR_PATCH_ALREADY: t('add.errorPatchAlready'),
       ERR_PATCH_WRONG_GAME: t('add.errorPatchWrongGame'),
       ERR_PATCH_VERSION: t('add.errorPatchVersion'),
@@ -174,8 +182,8 @@ export default function AddGameScreen() {
   const read = async (which: 'game' | 'patch', zip: PickedZip) => {
     // A file taken out of a patch (its "INSTALLA ITALIANO.bat", an .exe)
     // instead of the patch's archive: say so before reading it.
-    if (INSTALL_FILE.test(zip.name ?? '')) {
-      const setup = which === 'game' && /\.exe$/i.test(zip.name ?? '');
+    const setup = which === 'game' && /\.exe$/i.test(zip.name ?? '');
+    if (INSTALL_FILE.test(zip.name ?? '') && !(setup && canReadInstallers())) {
       Alert.alert(
         t('add.pickedScriptTitle'),
         setup ? t('add.errorGameInstaller') : t('add.pickedScript', { name: zip.name })

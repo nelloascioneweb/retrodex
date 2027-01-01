@@ -123,7 +123,8 @@ public class RetrodexEngineModule: Module {
             game["cover"] = cover
           }
           for (k, v) in RetrodexArt.listFields(dir) { game[k] = v }
-          for key in ["patchLanguage", "patchAuthor"] {
+          game["versionKey"] = RetrodexEngineModule.versionKey(meta)
+          for key in ["patchLanguage", "patchAuthor", "versions"] {
             if let v = meta[key] as? String, !v.isEmpty { game[key] = v }
           }
           if let system {
@@ -304,7 +305,36 @@ public class RetrodexEngineModule: Module {
       }
     }
 
+    // The lines of the game's files that may say its version (versions.ts).
+    AsyncFunction("versionFacts") { (gamePath: String) -> [String: Any] in
+      try RetrodexEngineModule.versionFacts(URL(fileURLWithPath: gamePath))
+    }
+
+    // Keeps what versions.ts found, unless the game changed meanwhile.
+    AsyncFunction("keepVersions") { (gamePath: String, key: String, versions: String) in
+      let game = URL(fileURLWithPath: gamePath)
+      guard RetrodexHandheld.isGameDir(game) else { throw cloudError("Not a game: \(gamePath)") }
+      guard RetrodexEngineModule.versionKey(RetrodexImport.readMeta(game)) == key else { return }
+      RetrodexImport.writeMeta(game) { $0["versions"] = versions }
+    }
+
+    // The same lines from the readme and changelog of a picked patch.
+    AsyncFunction("patchTexts") { (uri: String) -> [String] in
+      try RetrodexImport.patchTexts(uri: uri)
+    }
+
+    // Called once the patch is in the game.
+    AsyncFunction("keepPatchTexts") { (gamePath: String, lines: [String]) in
+      let game = URL(fileURLWithPath: gamePath)
+      guard RetrodexHandheld.isGameDir(game) else { throw cloudError("Not a game: \(gamePath)") }
+      RetrodexImport.writeMeta(game) { meta in
+        meta["versionTexts"] = ["of": RetrodexEngineModule.versionBase(meta), "lines": lines] as [String: Any]
+      }
+    }
+
     // GBA / GB / DS games (RetrodexEmulator.mm).
+    // Installers made with Inno Setup are opened like an archive.
+    Function("readsInstallers") { true }
     Function("emulatorsInstalled") { RetrodexEmulator.coresInstalled() }
 
     // "Players online": on iOS the app stays in the foreground during a game
@@ -433,6 +463,43 @@ public class RetrodexEngineModule: Module {
     try cloudSaves(game.path).installed(beside)
     try RetrodexCloudSaves.giveBack(beside)
     return try result.get()
+  }
+
+  /// Changes with the game and its patch: what was found for another key is looked for again.
+  static func versionBase(_ meta: [String: Any]) -> String {
+    let time = { (key: String) in String(Int64((meta[key] as? Double) ?? 0)) }
+    return [time("importedAt"), time("patchedAt"), meta["patchName"] as? String ?? ""].joined(separator: "|")
+  }
+
+  /// Lines of the patch's own papers, unless they are of an older patch.
+  private static func patchTexts(_ meta: [String: Any]) -> [String]? {
+    guard let kept = meta["versionTexts"] as? [String: Any], kept["of"] as? String == versionBase(meta) else { return nil }
+    return kept["lines"] as? [String]
+  }
+
+  static func versionKey(_ meta: [String: Any]) -> String {
+    versionBase(meta) + "|" + (patchTexts(meta).map { String($0.count) } ?? "-")
+  }
+
+  /// What versions.ts needs to say which version of the game and of the patch this is.
+  static func versionFacts(_ game: URL) throws -> [String: Any] {
+    guard RetrodexHandheld.isGameDir(game) else { throw cloudError("Not a game: \(game.path)") }
+    let meta = RetrodexImport.readMeta(game)
+    let rom = RetrodexHandheld.isHandheldGame(game)
+    let system = rom ? (meta["system"] as? String ?? "") : "rgss"
+    var facts: [String: Any] = [
+      "system": system,
+      "code": rom ? [] : try RetrodexVersionFacts.code(game),
+      "texts": rom ? [] : try RetrodexVersionFacts.texts(game),
+      "patchTexts": patchTexts(meta) ?? [],
+      "rom": system == "gba" ? try RetrodexVersionFacts.rom(game.appendingPathComponent(meta["rom"] as? String ?? "")) : [],
+      "folder": game.lastPathComponent,
+    ]
+    for key in ["source", "patchName", "patchSource", "patchLanguage"] {
+      if let v = meta[key] as? String, !v.isEmpty { facts[key] = v }
+    }
+    if !rom, let title = RetrodexPaths.readTitle(game.appendingPathComponent("Game.ini")) { facts["iniTitle"] = title }
+    return facts
   }
 
   static func gameInfo(_ game: URL) throws -> [String: String] {

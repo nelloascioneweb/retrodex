@@ -24,12 +24,12 @@ mkdir -p "$SUP/qa_pre" "$QDIR" "$OUT"
 
 # Names the Android tools use for game-specific code.
 case $SLUG in
-  unbreakableties) NAME=ut;; solarlight) NAME=solar;; xenoverse) NAME=xeno;; pokemon-void) NAME=void;; *) NAME=$SLUG;;
+  unbreakableties) NAME=ut;; solarlight) NAME=solar;; xenoverse) NAME=xeno;; pokemon-void) NAME=void;; orre-test) NAME=orre;; infinitefusion-test) NAME=infinitefusion;; *) NAME=$SLUG;;
 esac
 # Outdoor map for the play part (as on Android; the others start from the
 # game's start map).
 case $NAME in
-  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; insurgence) BMAP=152;; africanvs) BMAP=33;; perseida) BMAP=48;; reminiscencia) BMAP=2;; void) BMAP=2;; *) BMAP=nil;;
+  reunion) BMAP=32;; opalo) BMAP=2;; fireash) BMAP=33;; reborn) BMAP=36;; ut) BMAP=32;; xeno) BMAP=68;; solar) BMAP=7;; insurgence) BMAP=152;; africanvs) BMAP=33;; perseida) BMAP=48;; reminiscencia) BMAP=2;; orre) BMAP=77;; infinitefusion) BMAP=42;; void) BMAP=2;; flame|ice) BMAP=376;; *) BMAP=nil;;
 esac
 # Extra settings of the play part: wild species where the usual ones are
 # missing, the menu (direction and number of entries).
@@ -39,6 +39,8 @@ case $NAME in
   void) WILD="wild: %i[TERRADUA CORELET PETITOUR], mn: 5,";;
   # The Pokemon of its first hero never obey: the second one fights.
   reminiscencia) WILD="pl: 1,";;
+  # Another pace for the keys: y_play.rb says why.
+  flame|ice) WILD="pace: 9,";;
   solar) WILD="mdir: 'D', mn: 7,";; *) WILD=;;
 esac
 
@@ -63,6 +65,7 @@ build_preload() { # $1 = parts
     [ $NAME = sevii ] && cat "$QA/sevii.rb"
     [ $NAME = rejuvenation ] && cat "$QA/rejuvenation.rb"
     [ $NAME = reminiscencia ] && cat "$QA/reminiscencia.rb"
+    [ $NAME = infinitefusion ] && cat "$QA/infinitefusion.rb"
     [ $NAME = oneshot ] && cat "$QA/oneshot.rb"
     true
   } > "$PRE"

@@ -71,7 +71,7 @@ PRELOAD = File.expand_path("../android/src/main/assets/retrodex/win32_wrap.rb", 
 SRC = File.read(PRELOAD)
 eval(SRC[/^module RetrodexPad\n.*?^end\n/m] || raise("RetrodexPad not found"), TOPLEVEL_BINDING, PRELOAD)
 eval(SRC[/^module RetrodexRuby18\n.*?^end\n/m] || raise("RetrodexRuby18 not found"), TOPLEVEL_BINDING, PRELOAD)
-%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-reminiscencia retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-essentials-fixes].each do |name|
+%w[retrodex-exit retrodex-hidden-scripts retrodex-script-names retrodex-controls retrodex-source retrodex-snapshot retrodex-reborn retrodex-fireash retrodex-ut retrodex-xeno retrodex-silent-midi retrodex-pokez retrodex-desolation retrodex-rejuv retrodex-gsvitro retrodex-tgom retrodex-reunion retrodex-uranium retrodex-anil retrodex-insurgence retrodex-solar retrodex-africanvs retrodex-gadir retrodex-copper retrodex-void retrodex-sevii retrodex-perseida retrodex-orre retrodex-reminiscencia retrodex-infinitefusion retrodex-flameice retrodex-oneshot retrodex-slot-keys retrodex-delta retrodex-map-layer retrodex-darkness retrodex-bush retrodex-empty-tiles retrodex-autotile-strips retrodex-battle-pictures retrodex-outline retrodex-circle retrodex-saved-language retrodex-quiet-events retrodex-win32-kept retrodex-file-char retrodex-badge retrodex-old-names retrodex-essentials-fixes].each do |name|
   section = SRC[/^# >>> #{name}.*?^# <<< #{name}$/m] or raise "#{name} section not found"
   eval(section, TOPLEVEL_BINDING, PRELOAD)
 end
@@ -652,6 +652,21 @@ class RetrodexGamesTest < Minitest::Test
     refute_match RetrodexXeno::CMD_PAGES[0], "Graphics/Pictures/NewCmd/page2"
   end
 
+  def test_xenoverse_final_credits_with_a_windows_1252_letter
+    line = %(    @credits = File.open("PBS/credits.txt").read.split("\\n")\n)
+    out = RetrodexSource.apply(line + line, RetrodexXeno::CREDITS, "test")
+    assert_equal 2, out.scan("RetrodexXeno.credits_text").length
+    text = "Staff\n\"Pok\xE9mon Essentials\" was created by:\nPoccil"
+    assert_raises(ArgumentError) { text.split("\n") }
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p("#{dir}/PBS")
+      File.binwrite("#{dir}/PBS/credits.txt", text)
+      Dir.chdir(dir) { eval(out) }
+    end
+    assert_equal ["Staff", "\"Pok\u00e9mon Essentials\" was created by:", "Poccil"], @credits
+    assert_equal "già", RetrodexXeno.credits_text("già")
+  end
+
   # A picture that only remembers what is drawn on it.
   class KeyPicture
     Font = Struct.new(:name, :size, :bold, :color)
@@ -709,6 +724,24 @@ class RetrodexGamesTest < Minitest::Test
         $RETRODEX_DESKTOP = nil
       end
     end
+  end
+
+  # Report 271: the only one of the player is down, and has no partner.
+  def test_xenoverse_foe_with_no_one_in_front
+    line = "    opponent=opponent.pbPartner if opponent && opponent.isFainted?\r\n"
+    score = "        basedamage=(basedamage*100.0/opponent.hp)\r\n"
+    out, score = RetrodexSource.apply(line + score, RetrodexXeno::NO_PARTNER, "test").lines
+    battler = Struct.new(:pokemon, :hp, :pbPartner) { def isFainted?; hp <= 0; end }
+    pick = ->(opponent) { eval(out); opponent }
+    down = battler.new(:down, 0, battler.new(nil, 0))
+    assert_same down, pick.(down)
+    other = battler.new(:other, 5)
+    assert_same other, pick.(battler.new(:down, 0, other))
+    assert_same other, pick.(other)
+    assert_nil pick.(nil)
+    share = ->(opponent, basedamage) { eval(score); basedamage }
+    assert_equal 0, share.(down, 0)
+    assert_equal 200, share.(other, 10)
   end
 
   def test_xenoverse_text_entry
@@ -1152,6 +1185,354 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "DulceR = rand(6)\nif battler.battle.pbIsOpposing?(battler.index)",
                  RetrodexSource.apply("DulceR = rand(5)\nif scene.pbIsOpposing?(attacker.index)", RetrodexPerseida::BUGS.assoc("PItem_ItemEffects")[1], "test")
     assert_equal "  if false\n    pbCueBGM(bikebgm,0.5)\n", RetrodexSource.apply("  if bikebgm\n    pbCueBGM(bikebgm,0.5)\n", RetrodexPerseida::BUGS.assoc("PField_Field")[1], "test")
+  end
+
+  # Pokemon Infinite Fusion 6.9.5 (Essentials 19.1).
+  def test_infinite_fusion_buttons
+    pad = Class.new { attr_accessor :down; %i[trigger? press? repeat? release?].each { |m| define_method(m) { |b| b == down } } }
+    pad.prepend(RetrodexInfiniteFusion::Buttons)
+    pad = pad.new
+    at = ->(key, ask) { pad.down = key; [pad.trigger?(ask), pad.press?(ask)] }
+    assert_equal [true, true], at.(Input::Z, Input::X)
+    assert_equal [true, true], at.(Input::X, Input::Z)
+    assert_equal [false, false], at.(Input::Z, Input::Z)
+    assert_equal [true, true], at.(Input::B, Input::B)
+    # The Magic Boots: R is Ctrl, only with them on.
+    assert_equal [false, false], at.(Input::R, Input::CTRL)
+    $DEBUG = true
+    assert_equal [false, true], at.(Input::R, Input::CTRL)
+  ensure
+    $DEBUG = false
+  end
+
+  def test_infinite_fusion_data_cover
+    key = [1, 200, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255]
+    [0, 1, 15, 16, 65_535, 65_536, 65_537, 140_003].each do |size|
+      data = Random.new(size).bytes(size)
+      slow = data.bytes.each_with_index.map { |b, i| b ^ key[i % 16] }.pack("C*")
+      assert_equal slow, RetrodexInfiniteFusion.xor(data, key)
+    end
+  end
+
+  def test_infinite_fusion_drawings
+    Dir.mktmpdir do |dir|
+      credits = File.join(dir, "credits.csv")
+      File.binwrite(credits, "1,Ann,main\n1.2,Bob,main,\n1.2a,Cid,alt,\r\n1.25,Dan,main\n11.2,Eva,main\n")
+      assert_equal({ "" => "main", "a" => "alt" }, RetrodexInfiniteFusion.variants(credits, "1.2"))
+      assert_equal "Cid", RetrodexInfiniteFusion.credit(credits, "1.2a")[1]
+      assert_equal false, RetrodexInfiniteFusion.credit(credits, "1.3")
+      assert_nil RetrodexInfiniteFusion.credit(File.join(dir, "none"), "1.3")
+      list = File.join(dir, "drawn")
+      File.binwrite(list, "12.34.png\n12.34a.png\r\n2.1.png\nreadme\n")
+      assert_equal({ B34H12: ["", "a"], B1H2: [""] }, RetrodexInfiniteFusion.drawn(list))
+      assert_equal [34 * 576 + 12, 34 * 576 + 12, 576 + 2], RetrodexInfiniteFusion.fusions(list, 576)
+      assert RetrodexInfiniteFusion.recent?(list)
+      File.utime(Time.now, Time.now - 8 * 24 * 3600, list)
+      refute RetrodexInfiniteFusion.recent?(list)
+    end
+  end
+
+  # A variant that is not in its sheet yet: the main drawing, never nothing.
+  def test_infinite_fusion_no_invisible_pokemon
+    picture = ->(alpha) { Class.new { define_method(:get_pixel) { |*| Color.new(0, 0, 0, alpha) }; def width = 8; def height = 8 }.new }
+    full, blank = picture.(255), picture.(0)
+    sprite = Struct.new(:type, :alt_letter)
+    sheets = Struct.new(:by) { def load_bitmap_from_spritesheet(s) by[s.alt_letter] end }
+    draw = ->(type, letter, by) { RetrodexInfiniteFusion.drawing(sheets.new(by), sprite.new(type, letter)) }
+    assert_same full, draw.(:BASE, "a", { "a" => full })
+    assert_same full, draw.(:BASE, "a", { "a" => blank, "" => full })
+    assert_same blank, draw.(:BASE, "a", { "a" => blank, "" => blank })
+    assert_nil draw.(:CUSTOM, "", { "" => blank })
+  end
+
+  def test_infinite_fusion_dead_network
+    mod = RetrodexInfiniteFusion
+    now = 0
+    mod.stub(:clock, -> { now }) do
+      assert mod.answers?("not an address")
+      mod.silent!
+      refute mod.answers?("https://example.com/a")
+      now = mod::SILENCE + 1
+      assert mod.answers?("not an address")
+    end
+  ensure
+    mod.instance_variable_set(:@silent, nil)
+  end
+
+  def test_infinite_fusion_texts
+    row = ->(s) { RetrodexKeyTexts::GAMES['RetrodexInfiniteFusion'].inject(s) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "Hold B to run or set autorun in the options menu.", row.("Press 'Z' to run or set autorun in the options menu.")
+    assert_equal "Trainer Tips: Hold B to run, press X or START\nfor the menu.", row.("Trainer Tips: You can change the game's control by\npressing F1.")
+    assert_equal "as long as you hold R.", row.("as long as you press the CTRL key.")
+    assert_equal %w[en es fr it], RetrodexInfiniteFusion::ROWS.keys.sort
+    assert_equal [8], RetrodexInfiniteFusion::ROWS.values.map(&:length).uniq
+    refute RetrodexInfiniteFusion.game?
+    RetrodexControls.stub(:game_title, "infinitefusion") { assert RetrodexInfiniteFusion.game? }
+  end
+
+  # Pokemon Flame and Pokemon Ice 2.5 (Essentials 19.1, EBDX).
+  def flame_ice(name, list) = ->(code) { RetrodexSource.apply(code, list.is_a?(Symbol) ? RetrodexFlameIce.const_get(list) : list, name) }
+
+  def test_flameice_types
+    code = "  def pbHasType?(type)\n    return false if !type\n    activeTypes = pbTypes(true)\n    return activeTypes.include?(GameData::Type.get(type).id)\n  end\n"
+    host = Class.new { def pbTypes(_) = %i[GRASS POISON] }
+    types = Module.new { def self.try_get(t) = t == :NONE ? nil : Struct.new(:id).new(t) }
+    host.const_set(:GameData, Module.new.tap { |m| m.const_set(:Type, types) })
+    host.class_eval(flame_ice("battler", RetrodexFlameIce::BUGS.assoc("PokeBattle_Battler")[1]).(code))
+    b = host.new
+    assert b.pbHasType?(:GRASS)
+    refute b.pbHasType?(:FIRE)
+    assert b.pbHasType?(:FIRE, :POISON)
+    refute b.pbHasType?(:FIRE, :NONE)
+    refute b.pbHasType?(nil)
+  end
+
+  def test_flameice_battle_errors
+    fix = ->(script, code) { flame_ice(script, RetrodexFlameIce::BUGS.assoc(script)[1]).(code) }
+    assert_equal "  def pbCalcAccuracyModifiers(user,target,modifiers)\n    super\n    modifiers[:evasion_stage] = 0\n",
+                 fix.("Move_Effects_080-0FF", "  def pbCalcAccuracyMultipliers(user,target,multipliers)\n    super\n    modifiers[:evasion_stage] = 0\n")
+    assert_equal "newForm = (user.form+1)%2", fix.("Move_Effects_000-07F", "newForm = (user.Form+1)%2")
+    assert_equal "next if !pkmn.hasType?(:FLYING) && !pkmn.hasAbility?(:LEVITATE)",
+                 fix.("AI_Switch", "next if !pkmn.hasType?(:FLYING) && !pkmn.hasActiveAbility?(:LEVITATE)")
+    assert_equal "  def pbCalcTypeModPokemon(battlerThis,target)\nmod2.to_f / Effectiveness::NORMAL_EFFECTIVE",
+                 fix.("AI_Move_Utilities", "  def pbCalcTypeModPokemon(battlerThis,_battlerOther)\nmod2.to_f / Effectivenesss::NORMAL_EFFECTIVE")
+    assert_equal "p && p.hasType?(type)", fix.("Trainer", "p && p.hasType(type)")
+    assert_equal "a.x += (1)*0.1\na.y += (2)*0.1", flame_ice("wave", :WAVE).("a.x += (1)*0.1 + BubbleSplash\na.y += (2)*0.1 - BubbleSplash")
+  end
+
+  # Essentials 19 has two scripts called "Trainer": the one with the text is changed.
+  def test_two_scripts_with_one_name
+    before = $RGSS_SCRIPTS
+    $RGSS_SCRIPTS = [[0, "Trainer", "", "class Data\r\nend"], [0, "Trainer", "", "p &&\r\np.hasType(type)"], [0, "Trainer", "", "x"]]
+    changes = [["p &&\np.hasType(type)", "p.hasType?(type)"]]
+    assert RetrodexSource.patch_script("Trainer", "test", changes)
+    assert_equal ["class Data\r\nend", "p.hasType?(type)", "x"], $RGSS_SCRIPTS.map { |s| s[3] }
+    refute RetrodexSource.patch_script("Trainer", "test", changes)
+  ensure
+    $RGSS_SCRIPTS = before
+  end
+
+  # The same piece of the tileset as before, worked out once a tile.
+  def test_flameice_trees
+    body = "  def getRegularTile(sprite,id)\n      rect = Rect.new(((id - 384)&7)*@tileSrcWidth,((id - 384)>>3)*@tileSrcHeight,\n         @tileSrcWidth,@tileSrcHeight)\n      rect = TileWrap::getWrappedRect(rect) if @shouldWrap\n      sprite.src_rect = rect\n  end\n"
+    make = lambda do |code|
+      host = Class.new do
+        attr_writer :shouldWrap
+        def initialize = @tileSrcWidth = @tileSrcHeight = 32
+      end
+      host.const_set(:Rect, Struct.new(:x, :y, :width, :height))
+      wrap = Module.new { class << self; attr_accessor :asked; end }
+      wrap.define_singleton_method(:getWrappedRect) { |r| self.asked = asked.to_i + 1; host::Rect.new(r.x + 256, r.y % 64, 32, 32) }
+      host.const_set(:TileWrap, wrap)
+      host.class_eval(code)
+      host
+    end
+    old, new = make.(body), make.(flame_ice("trees", :TREES).(body))
+    a, b = old.new, new.new
+    [false, true, false, true].each do |wrap|
+      a.shouldWrap = b.shouldWrap = wrap
+      [384, 391, 392, 1500, 384].each do |id|
+        x, y = Struct.new(:src_rect).new, Struct.new(:src_rect).new
+        a.getRegularTile(x, id)
+        b.getRegularTile(y, id)
+        assert_equal x.src_rect.to_a, y.src_rect.to_a, "#{id} #{wrap}"
+      end
+    end
+    assert_equal [10, 4], [old::TileWrap.asked, new::TileWrap.asked]
+  end
+
+  # One picture for the maps with the same tall tileset, never freed while shown.
+  def test_flameice_tilesets
+    picture = Struct.new(:name, :tall) do
+      def dispose = @gone = true
+      def disposed? = !!@gone
+    end
+    map = Class.new do
+      attr_reader :tileset
+      def tileset=(v)
+        @shouldWrap = v.tall
+        @tileset = v.tall ? v.dup.tap { |b| b.tall = false } : v
+        v.dispose if v.tall
+      end
+      def shouldWrap = @shouldWrap
+    end
+    loader = Class.new do
+      attr_reader :map
+      def initialize(m) = @tilemap = @map = m
+      def tileset = @tilemap.tileset
+      def tileset=(v)
+        @tilemap.tileset = v
+      end
+    end
+    read = []
+    get = ->(name) { read << name; picture.new(name, name != "Small") }
+    mod = RetrodexFlameIce
+    mod.instance_variable_set(:@tilesets, nil)
+    show = ->(name) { loader.new(map.new).tap { |l| mod.tileset(l, name) } }
+    mod.define_singleton_method(:pbGetTileset, &get)
+    begin
+      a, b = show.("Outdoor"), show.("Outdoor")
+      assert_same a.tileset, b.tileset
+      assert_equal [true, true, ["Outdoor"]], [a.map.shouldWrap, b.map.shouldWrap, read]
+      mod.free_tileset(a.tileset)
+      refute b.tileset.disposed?
+      mod.free_tileset(b.tileset)
+      refute b.tileset.disposed? # for the way back
+      house = show.("Small")
+      assert_equal [false, false], [house.map.shouldWrap, b.tileset.disposed?]
+      mod.free_tileset(house.tileset)
+      assert house.tileset.disposed?
+      c = show.("Outdoor")
+      assert_same b.tileset, c.tileset
+      cave = show.("Cave")
+      mod.free_tileset(c.tileset)
+      refute c.tileset.disposed? # two are kept
+      mod.free_tileset(cave.tileset)
+      snow = show.("Snow")
+      assert_equal [true, false, false], [c, cave, snow].map { |l| l.tileset.disposed? }
+      d, e = show.("Cave"), show.("Outdoor") # three on the screen at once
+      assert_equal [false] * 3, [d, e, snow].map { |l| l.tileset.disposed? }
+      mod.free_tileset(snow.tileset)
+      assert_equal [true, false, false], [snow, d, e].map { |l| l.tileset.disposed? }
+      d.tileset.dispose # as F12 does
+      again = show.("Cave")
+      refute again.tileset.disposed?
+      assert_equal %w[Outdoor Small Cave Snow Outdoor Cave], read
+    end
+  ensure
+    mod.instance_variable_set(:@tilesets, nil)
+    mod.singleton_class.send(:remove_method, :pbGetTileset)
+  end
+
+  def test_flameice_keys
+    table = Class.new(Hash)
+    table.class_eval(flame_ice("keys", :KEYS).("  def has_key?(*args)\n    for key in args\n      return false if !self.keys.include?(key)\n    end\n    return true\n  end\n"))
+    t = table.new.merge!(:a => nil, "b" => 1)
+    def t.keys = raise("all listed")
+    assert_equal [true, true, true, false, false], [t.has_key?(:a), t.has_key?("b"), t.has_key?(:a, "b"), t.has_key?(:c), t.has_key?(:a, :c)]
+  end
+
+  # The question asks for its translation with the name and the types apart.
+  def test_flameice_starter
+    code = <<~'RUBY'
+      a = _INTL("<ac>Vuoi scegliere #{@pkmnname}, <br>il Pokèmon #{type1}/#{type2} ?</ac>")
+      b = _INTL("<ac>Would you like to choose #{@pkmnname}, <br>the #{type1} type Pokèmon?</ac>")
+      c = _INTL("<ac>Would you like to choose #{@pkmnname}, <br>the #{type1} type Pokèmon?</ac>")
+      ["YES",388]
+      ["YES",442]
+    RUBY
+    ask = "RetrodexFlameIce.starter(@pokemon)"
+    assert_equal "a = #{ask}\nb = #{ask}\nc = #{ask}\n[_INTL(\"YES\"),388]\n[_INTL(\"YES\"),442]\n", flame_ice("starter", :STARTER).(code)
+  end
+
+  def test_flameice_menu_words
+    code = "  def self.name(ref)\n    return @@menuEntry[ref][0]\n  end\n"
+    menu = Module.new { def self._INTL(s) = "it:#{s}" }
+    menu.module_eval("@@menuEntry = { bag: ['Bag'], player: ['\\\\PN'] }\n" + flame_ice("menu", :WORDS).(code))
+    assert_equal "it:Bag", menu.name(:bag)
+    # The player's name is written on a copy: another save has its own.
+    menu.name(:player).gsub!("\\PN", "Red")
+    assert_equal "\\PN", menu.name(:player)
+  end
+
+  def test_flameice_italian
+    mod = RetrodexFlameIce
+    messages = Module.new { def self.getFromHash(_type, key) = key == "Party" ? "Festa" : key }
+    messages.singleton_class.prepend(mod::Texts)
+    mod.stub(:italian?, false) { assert_equal "Continue", messages.getFromHash(24, "Continue") }
+    mod.stub(:italian?, true) do
+      assert_equal ["Continua", "Festa", "Not known"], ["Continue", "Party", "Not known"].map { |k| messages.getFromHash(24, k) }
+      # The sound's own name again, in the translated text.
+      assert_equal "\\se[]{1} ha imparato {2}!\\se[Pkmn move learnt]",
+                   mod.italian("\\se[]{1} learned {2}!\\se[Pkmn move learnt]", "\\se[]{1} ha imparato {2}!\\se[Pkmn mossa appresa]")
+      assert_nil mod.italian(nil, nil)
+    end
+    marks = ->(s) { s.scan(/\{\d\}|<[^>]*>|\\\w+\[/).sort }
+    mod::ITALIAN.each { |key, text| assert_equal marks.(key), marks.(text), key }
+  end
+
+  def test_flameice_tiles
+    table = Class.new do
+      attr_reader :cells
+      def initialize(w, h, d) = (@w, @h, @d, @cells = w, h, d, Hash.new(0))
+      def xsize = @w
+      def ysize = @h
+      def zsize = @d
+      def [](*at) = @cells[at]
+      def []=(x, y, z, v) @cells[[x, y, z]] = v end
+    end
+    data = table.new(2, 2, 3)
+    data[0, 0, 0] = 48
+    data[1, 0, 1] = 663
+    data[1, 1, 2] = 1158
+    map = Struct.new(:tileset_id, :data).new(1, data)
+    tilesets = [nil, Struct.new(:passages).new(table.new(664, 1, 1))]
+    assert_equal 1, RetrodexFlameIce.fix_tiles(map, tilesets)
+    assert_equal [48, 663, 0], [data[0, 0, 0], data[1, 0, 1], data[1, 1, 2]]
+    assert_equal 0, RetrodexFlameIce.fix_tiles(map, nil)
+  end
+
+  # Only Ice, and only from the author's test house.
+  def test_flameice_start
+    system = Struct.new(:start_map_id, :start_x, :start_y)
+    start = lambda do |title, map|
+      s = system.new(map, 1, 2)
+      RetrodexControls.stub(:game_title, title) { RetrodexFlameIce.fix_start(s) }
+      s.to_a
+    end
+    assert_equal [351, 9, 7], start.("Pokemon Ice v2.5", 536)
+    assert_equal [351, 1, 2], start.("Pokemon Ice v2.6", 351)
+    assert_equal [536, 1, 2], start.("Pokemon Flame v2.5", 536)
+  end
+
+  # A crossing that cannot be drawn does not stop the event.
+  def test_flameice_ferry
+    events = Class.new { include RetrodexFlameIce::Compat }.new
+    seen = []
+    old, $game_map = $game_map, Struct.new(:map_id).new(412)
+    RetrodexFlameIce::Ferry.stub(:run, ->(back) { seen << back }) { events.send(:seaGallop) }
+    $game_map = Struct.new(:map_id).new(411)
+    RetrodexFlameIce::Ferry.stub(:run, ->(back) { seen << back }) { events.send(:seaGallop) }
+    assert_equal [true, false], seen
+    RetrodexFlameIce::Ferry.stub(:run, ->(_) { raise "no picture" }) { events.send(:seaGallop) }
+  ensure
+    $game_map = old
+  end
+
+  def test_flameice_buttons_and_texts
+    pad = Class.new { attr_accessor :down; %i[trigger? press? repeat? release?].each { |m| define_method(m) { |b| b == down } } }
+    pad.prepend(RetrodexFlameIce::Buttons)
+    pad = pad.new
+    at = ->(key, ask) { pad.down = key; [pad.trigger?(ask), pad.press?(ask)] }
+    assert_equal [true, true], at.(Input::L, Input::X)
+    assert_equal [true, true], at.(Input::R, Input::Y)
+    assert_equal [true, true], at.(Input::X, Input::X)
+    assert_equal [false, false], at.(Input::C, Input::X)
+    row = ->(s) { RetrodexKeyTexts::GAMES["RetrodexFlameIce"].inject(s) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "(premi B per uscire)", row.("(premi esc per uscire)")
+    assert_equal "Press B to exit", row.("Press ESC to exit")
+    assert_equal "Prescription", row.("Prescription")
+    # The engine puts every game's rule in one pattern: each must be allowed there.
+    Regexp.union(*RetrodexKeyTexts::GAMES["RetrodexFlameIce"].map(&:first))
+    assert_equal %w[en es fr it], RetrodexFlameIce::ROWS.keys.sort
+    assert_equal [8], RetrodexFlameIce::ROWS.values.map(&:length).uniq
+    refute RetrodexFlameIce.game?
+    ["Pokemon Flame v2.5", "Pokemon Ice v2.5"].each { |t| RetrodexControls.stub(:game_title, t) { assert RetrodexFlameIce.game? } }
+    RetrodexControls.stub(:game_title, "Pokemon Icefield") { refute RetrodexFlameIce.game? }
+  end
+
+  def test_flameice_options
+    lines = "[\n       EnumOption.new(_INTL(\"Text Entry\"),[_INTL(\"Cursor\"),_INTL(\"Keyboard\")],\n         proc { $PokemonSystem.textinput },\n" \
+            "         proc { |value| $PokemonSystem.textinput = value }\n       ),\n       EnumOption.new(_INTL(\"Screen Size\"),[_INTL(\"S\")],\n" \
+            "         proc { 1 },\n         proc { |value|\n           if $PokemonSystem.screensize != value\n             $PokemonSystem.screensize = value\n" \
+            "             pbSetResizeFactor($PokemonSystem.screensize)\n           end\n         }\n       )\n]\n"
+    host = Module.new { def self._INTL(s) = s }
+    host.const_set(:EnumOption, Struct.new(:name, :values, :get, :set))
+    [[true, ["Text Entry"]], [false, []]].each do |keyboard, names|
+      RetrodexControls.stub(:keyboard?, keyboard) do
+        assert_equal names, host.module_eval(flame_ice("options", :OPTIONS).(lines)).map(&:name)
+      end
+    end
   end
 
   # The gym leader renamed only in the dialogues has the battle of the old name.
@@ -1698,6 +2079,65 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal 0, RetrodexRejuv.fix_octal(map)
   end
 
+  # The "animated sprites" package gives Mewtwo a move that exists nowhere.
+  def test_rejuv_moves_that_do_not_exist
+    data = lambda do |moves, eggs, more = nil|
+      d = Object.new
+      { :@Moveset => moves, :@EggMoves => eggs, :@genderDifferences => more }.each { |k, v| d.instance_variable_set(k, v) }
+      d
+    end
+    girl = data.([[5, :TACKLE], [9, :PSYBURST]], nil)
+    mewtwo = data.([[1, :CONFUSION], [78, :PSYBURST], [80, :TACKLE]], %i[PSYBURST TACKLE], { female: girl })
+    fine = data.([[1, :TACKLE]], [])
+    kept = fine.instance_variable_get(:@Moveset)
+    mon = Struct.new(:pokemonData)
+    species = { MEWTWO: mon.new({ 0 => mewtwo }), RATTATA: mon.new({ 0 => fine }) }
+    base = Class.new do
+      def initialize(pkmn) = @pkmn = pkmn
+      def loadRuntimeData(*) = (@moves = { TACKLE: 1, CONFUSION: 1 }; :done)
+    end
+    base.prepend(RetrodexRejuv::Mods)
+    assert_equal :done, base.new(species).loadRuntimeData
+    assert_equal [[1, :CONFUSION], [80, :TACKLE]], mewtwo.instance_variable_get(:@Moveset)
+    assert_equal [:TACKLE], mewtwo.instance_variable_get(:@EggMoves)
+    assert_equal [[5, :TACKLE]], girl.instance_variable_get(:@Moveset)
+    assert_same kept, fine.instance_variable_get(:@Moveset)
+    # No list of moves yet, or something unknown: nothing is dropped, nothing stops.
+    RetrodexRejuv.drop_moves(species, {})
+    RetrodexRejuv.drop_moves(nil, nil)
+    RetrodexRejuv.drop_moves({ A: 1, B: mon.new(nil) }, { TACKLE: 1 })
+    assert_equal 2, mewtwo.instance_variable_get(:@Moveset).length
+  end
+
+  # ... and kept the pictures of every Pokemon looked at.
+  def test_rejuv_strips_let_go
+    RetrodexRejuv.free_strips # without the package there is nothing to change
+    bitmap = Class.new do
+      attr_reader :count
+      def dispose = @count = @count.to_i + 1
+      def disposed? = @count.to_i > 0
+    end
+    strip = Class.new do
+      attr_reader :own
+      def initialize(b) = @blatt = b
+      def dispose = @own = true
+    end
+    wrapper = !Object.const_defined?(:BitmapWrapper)
+    Object.const_set(:BitmapWrapper, bitmap) if wrapper
+    Object.const_set(:Gen5AnimStreifen, strip)
+    2.times { RetrodexRejuv.free_strips }
+    assert_equal 1, strip.ancestors.count(RetrodexRejuv::Strips)
+    picture = bitmap.new
+    one = strip.new(picture)
+    2.times { one.dispose }
+    assert one.own
+    assert_equal 1, picture.count
+    strip.new(nil).dispose
+  ensure
+    Object.send(:remove_const, :Gen5AnimStreifen) if Object.const_defined?(:Gen5AnimStreifen)
+    Object.send(:remove_const, :BitmapWrapper) if wrapper
+  end
+
   def test_rejuv_title_menu_and_options
     load = "    addCommand.call(:Options, 1)\n    addCommand.call(:SaveDir, _INTL(\"Save Directory\"))\n      elsif a\n        $Settings.language = pbChooseLanguage\n        saveSettings\n"
     out = RetrodexSource.apply(load, RetrodexRejuv::LOAD, "test")
@@ -1788,6 +2228,21 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal "<Wow!>\n<Long Walk> (Livello 3)\n<Points>: 12", rejuv.reached("Wow!\nLong Walk (Level 3)\nPoints: 12")
   ensure
     keep.each { |m, f| rejuv.define_singleton_method(m, f) }
+  end
+
+  # Reached where there is no map (the Pokegear): a message, not an error.
+  def test_rejuv_achievement_without_a_map
+    line = '          if $scene.spriteset == nil'
+    was = RetrodexRejuv::ACHIEVEMENTS.last
+    now = line.sub(was[0]) { was[1] }
+    refute_equal line, now
+    before = $scene
+    said = ->(scene) { $scene = scene; eval("#{now} then :message else :card end") }
+    assert_equal :message, said.(Object.new)
+    assert_equal :message, said.(Struct.new(:spriteset).new(nil))
+    assert_equal :card, said.(Struct.new(:spriteset).new(1))
+  ensure
+    $scene = before
   end
 
   # A choice inside a message: the name alone is translated, by the patch in
@@ -1888,10 +2343,230 @@ class RetrodexGamesTest < Minitest::Test
     assert_equal 'Ricompensa: ', RetrodexRejuv.say('Reward: ')
     assert_equal 'Missioni attive', RetrodexRejuv.quest_title('Active')
     assert_equal 'anything', RetrodexRejuv.say('anything')
-    used = RetrodexRejuv::QUESTS.flat_map { |_, new| new.scan(/say\('(.*?)'\)/).flatten }
+    used = (RetrodexRejuv::QUESTS + RetrodexRejuv::QUEST_NOTICES).flat_map { |_, new| new.scan(/say\('(.*?)'\)/).flatten }
     assert_empty used - RetrodexRejuv::QUEST_WORDS.keys
   ensure
     Object.send(:remove_const, :LANGUAGES)
+  end
+
+  # The notices of a quest: our words, with the colour and the sound as they were.
+  def test_rejuv_quest_notices
+    rejuv = RetrodexRejuv
+    italian = rejuv.method(:italian?)
+    line = ->(a, z) { "Kernel.pbMessage(_INTL(\"\\\\se[{1}]<ac><c2=\#{colorQuest(\"red\")}>#{a}</c2>\\n#{z}</ac>\", QUEST_JINGLE)) if !silent\n" }
+    all = [['New quest discovered!', 'Check your quest log for more details!'], ['Quest failed!', 'Your quest log has been updated!'],
+           ['Quest completed!', 'Your quest log has been updated!'], ['New task added!', 'Your quest log has been updated!']]
+    out = RetrodexSource.apply(all.map { |a, z| line[a, z] }.join, rejuv::QUEST_NOTICES, 'test')
+    refute_nil out
+    shown = lambda do |on|
+      rejuv.define_singleton_method(:italian?) { on }
+      out.scan(/_INTL\((".*"), QUEST_JINGLE\)/).map { |text,| Object.new.instance_eval("def colorQuest(_) 'AB' end; #{text}") }
+    end
+    assert_equal "\\se[{1}]<ac><c2=AB>Quest completed!</c2>\nYour quest log has been updated!</ac>", shown[false][2]
+    assert_equal "\\se[{1}]<ac><c2=AB>Missione completata!</c2>\nIl registro missioni \u00e8 aggiornato!</ac>", shown[true][2]
+    assert(shown[true].all? { |t| t !~ /quest/i })
+  ensure
+    rejuv.define_singleton_method(:italian?, italian)
+  end
+
+  # Letters of 10, the narrow ones of 8, the small ones of 7 and 6.
+  def rejuv_boxes
+    font = Struct.new(:name, :size)
+    bitmap = Struct.new(:font) { def disposed?; false end }.new(font.new('Big', 30))
+    names = { pbSmallFontName: 'Small', pbNarrowFontName: 'Narrow' }
+    names.each { |m, n| Object.define_method(m) { n } }
+    each = { ['Big', 30] => 10, ['Narrow', 31] => 8, ['Small', 25] => 7, ['Small', 23] => 6 }
+    Object.define_method(:getLineBrokenChunks) { |b, text, width, *_| (text.length * each[[b.font.name, b.font.size]] / width.to_f).ceil.times.map { |i| ['a', 0, i * 32] } }
+    Object.define_method(:getFormattedText) do |b, _x, _y, width, _h, text, _line|
+      wide = each[[text[/<fn=(.*?)>/, 1] || b.font.name, (text[/<fs=(\d+)>/, 1] || b.font.size).to_i]]
+      text.gsub(/<.*?>/, '').chars.each_with_index.map { |c, i| [c, i * wide % width, i * wide / width * 32, wide, 32] }
+    end
+    italian = RetrodexRejuv.method(:italian?)
+    RetrodexRejuv.define_singleton_method(:italian?) { true }
+    yield bitmap
+    assert_equal ['Big', 30], bitmap.font.to_a
+  ensure
+    (names.keys + %i[getLineBrokenChunks getFormattedText]).each { |m| Object.send(:remove_method, m) }
+    RetrodexRejuv.define_singleton_method(:italian?, italian)
+  end
+
+  def test_rejuv_text_longer_than_its_box
+    rejuv = RetrodexRejuv
+    rejuv_boxes do |b|
+      assert_nil rejuv.fit_lines(b, 100, 5, 'a' * 50, 32), 'five lines of five: as it was'
+      assert_equal [['Narrow', 31, 23], 32, 0], rejuv.fit_lines(b, 100, 5, 'a' * 60, 32)
+      assert_equal [['Small', 25, 19], 32, 0], rejuv.fit_lines(b, 100, 5, 'a' * 70, 32)
+      kind, step, up = rejuv.fit_lines(b, 100, 2, 'a' * 40, 32)
+      lines = (40 * { 25 => 7, 23 => 6 }[kind[1]] / 100.0).ceil
+      top = (32 - kind[2]) / 2 - up
+      assert_includes 0..4, top, 'inside the edge above'
+      assert_operator top + (lines - 1) * step + kind[2], :<=, 64, 'the last line is inside too'
+      rejuv.define_singleton_method(:italian?) { false }
+      assert_nil rejuv.fit_lines(b, 100, 5, 'a' * 500, 32), 'English is never touched'
+      rejuv.define_singleton_method(:italian?) { true }
+    end
+  end
+
+  # The right column makes room, a long row has narrower letters.
+  def test_rejuv_pokedex_rows
+    rejuv_boxes do |b|
+      left = ['a' * 24, 'b' * 5, 'c' * 50, '', { 0 => 'd' * 10, 104 => 'e' * 40 }, { 104 => 'f' * 5 }]
+      rows = RetrodexRejuv.dex_rows(b, left, ['z' * 10, 'y', '', '', '', ''], 224, 460)
+      row = ->(n) { rows.select { |r| r[2] == n } }
+      assert_equal [['a' * 24, 0], ['z' * 10, 254]], row[0].map { |r| r[0, 2] }
+      assert_equal [['b' * 5, 0], ['y', 224]], row[1].map { |r| r[0, 2] }
+      assert_equal "<fn=Narrow><fs=31>#{'c' * 50}</fs></fn>", row[2][0][0]
+      assert_equal [0, 80, 80], (row[4] + row[5]).map { |r| r[1] }, 'the items stay one under the other'
+      assert_equal [false, true, true], (row[4] + row[5]).map { |r| r[3] }
+      tight = RetrodexRejuv.dex_rows(b, ['', '', '', '', { 0 => 'd' * 10, 104 => "  <icon=x>  #{'e' * 90}" }, ''], [''] * 6, 224, 460)
+      assert(tight.any? { |r| r[0].include?("<icon=x>e") })
+    end
+  end
+
+  # Single words between two names, in English as the game has them.
+  def test_rejuv_single_words
+    rejuv = RetrodexRejuv
+    italian = rejuv.method(:italian?)
+    blessing = "ret += \"and \" if v == value[-2]\nret += \"or \" if v == value[-2]\nret += \"and \" if v == value[-2]\nret += \"-type\" if v == value[-1]\nvalue = getTypeName(value) + \"-type\"\n"
+    out = RetrodexSource.apply(blessing, rejuv::JOINED, 'test')
+    refute_match(/"(?:and |or |-type)"/, out)
+    charge = RetrodexSource.apply("accstring = sprintf(\"Used\")\naccstring = sprintf(\"Charge: %d/%d\",1, 3)\n", rejuv::CHARGE, 'test')
+    forecast = RetrodexSource.apply("cmd = Kernel.pbMessage(\"Reroll forecast?\", [1], -1)\n", rejuv::FORECAST, 'test')
+    said = ->(on) { rejuv.define_singleton_method(:italian?) { on }; (out + charge + forecast).scan(/RetrodexRejuv\.say\('([^']*)'\)/).flatten.map { |w| rejuv.say(w) } }
+    words = ['and ', 'or ', 'and ', '-type', '-type', 'Used', 'Charge: %d/%d', 'Reroll forecast?']
+    assert_equal words, said[false]
+    assert(said[true].zip(words).all? { |x, y| x != y })
+    assert_equal 'Carica: 1/3', format(rejuv.say('Charge: %d/%d'), 1, 3)
+  ensure
+    rejuv.define_singleton_method(:italian?, italian)
+  end
+
+  # The cards of the RiftDex: known pictures, words with letters that fit.
+  def test_rejuv_riftdex
+    bars = RetrodexRejuvBars
+    bars::RIFTS.each do |name, (ability, *types)|
+      assert bars::SIGNS["riftdex/#{name}"], name
+      ability.to_s.split('|').each { |word| assert bars.wide(word, :short) <= 59, word }
+      types.each { |word| assert_includes bars::TYPES.values, word }
+    end
+    assert bars.wide('NESSUN DATO', :short) <= 46 && bars.wide('CORROTTI', :tall, gap: 2, bold: true) <= 66
+    data = { name: 'Rift', desc: 'Text', form: 'Rift', x: 3 }
+    keep = RetrodexRejuv.method(:speak)
+    RetrodexRejuv.define_singleton_method(:speak) { |t| "<#{t}>" }
+    assert_equal({ name: '<Rift>', desc: '<Text>', form: 'Rift', x: 3 }, RetrodexRejuv.rift(data))
+    assert_nil RetrodexRejuv.rift(nil)
+  ensure
+    RetrodexRejuv.define_singleton_method(:speak, keep) if keep
+  end
+
+  # The last pictures with English words: known ones only, letters that exist, places that fit.
+  def test_rejuv_last_pictures
+    bars = RetrodexRejuvBars
+    names = %w[naming/namingmode naming/namingcontrols voltorb\ flip/memo voltorb\ flip/boardbg pokedex/pokedexmapfocus blessingui/blessingoverlay gameover_3 runestory_8 sakibrainstorming sakibrainstorming1]
+    names.each { |n| assert bars::SIGNS[n] && bars::OWN[n], n }
+    ['Naming/namingMode', 'Naming/namingControls.png', 'Voltorb Flip/memo', 'BlessingUI/blessingOverlay', 'GameOver_3', 'RuneStory_8', 'SakiBrainStorming1'].each { |n| assert_match bars::PICTURES, "Graphics/Pictures/#{n}" }
+    assert_match bars::PICTURES, 'Graphics/Icons/fieldBurn'
+    refute_match bars::PICTURES, 'Graphics/Pictures/GameOver_2'
+    refute_match bars::PICTURES, 'Graphics/Pictures/RuneStory_18'
+    %w[burn faint freeze poisonstatus sleep nofreeze nosleep allstat].each do |kind|
+      assert bars::SEEN["icons/field#{kind}"], kind
+      assert bars.wide(bars::STATUSES[kind], :low) <= 16, kind
+    end
+    ['SELECT', 'TASTO A', 'TASTO X', 'TASTO S'].each { |word| assert bars.wide(word, :short) <= 32, word }
+    ['CERCA', 'TASSI'].each { |word| assert bars.wide(word, :bar) <= 27, word }
+    assert bars.wide('CANC', :tall, bold: true) <= 28
+  end
+
+  def test_rejuv_followers_of_a_mod
+    out = RetrodexSource.apply("    $PokemonStorage         = 1\n\n" + RetrodexRejuv::FOLLOWERS[0][0], RetrodexRejuv::FOLLOWERS, 'test')
+    assert_operator out.index('leave_followers'), :<, out.index('awaitRuntimeData')
+    kept = $PokemonGlobal
+    there = false
+    RetrodexRejuv.singleton_class.send(:alias_method, :mod_kept, :followers_mod?)
+    RetrodexRejuv.define_singleton_method(:followers_mod?) { there }
+    list = %w[PartyFollower Melia PartyFollower6 PartyFollowers].map { |n| [nil] * 8 + [n] } + [[nil] * 9]
+    $PokemonGlobal = Struct.new(:dependentEvents).new(list.dup)
+    RetrodexRejuv.leave_followers
+    assert_equal ['Melia', 'PartyFollowers', nil], $PokemonGlobal.dependentEvents.map { |e| e[8] }
+    there = true
+    $PokemonGlobal.dependentEvents = list.dup
+    RetrodexRejuv.leave_followers
+    assert_equal 5, $PokemonGlobal.dependentEvents.length
+    $PokemonGlobal.dependentEvents = nil
+    there = false
+    RetrodexRejuv.leave_followers
+  ensure
+    $PokemonGlobal = kept
+    RetrodexRejuv.singleton_class.send(:alias_method, :followers_mod?, :mod_kept)
+  end
+
+  def test_rejuv_events_step_on_the_player_with_the_followers_mod
+    kept = Object.const_defined?(:Game_Character) ? Object.send(:remove_const, :Game_Character) : nil
+    player = $game_player
+    Object.const_set(:Game_Character, Class.new do
+      attr_accessor :through, :character_name
+      def initialize(name, through) = (@character_name, @through = name, through)
+      def passableEx?(_x, _y, _d, _strict = false) = @through || @character_name == '' ? :game : false
+    end)
+    RetrodexRejuv.free_events # without the mod nothing changes
+    assert_equal false, Game_Character.ancestors.include?(RetrodexRejuv::Passing)
+    Object.const_set(:PokemonFollowersGameCharacterPatch, Module.new { def passableEx?(*) = :mod })
+    Game_Character.prepend(PokemonFollowersGameCharacterPatch)
+    2.times { RetrodexRejuv.free_events }
+    $game_player = Game_Character.new('', true)
+    seen = [['ball', true], ['', false], ['ball', false]].map { |c| Game_Character.new(*c).passableEx?(1, 1, 4) }
+    assert_equal [:game, :game, :mod, :mod], seen + [$game_player.passableEx?(1, 1, 4, true)]
+  ensure
+    $game_player = player
+    RetrodexRejuv::Passing.game = nil
+    Object.send(:remove_const, :PokemonFollowersGameCharacterPatch) if defined?(::PokemonFollowersGameCharacterPatch)
+    Object.send(:remove_const, :Game_Character) if defined?(::Game_Character)
+    Object.const_set(:Game_Character, kept) if kept
+  end
+
+  def test_rejuv_companions_on_the_edge
+    out = RetrodexSource.apply(RetrodexRejuv::EDGE[0][0] + "          1\n        end\n", RetrodexRejuv::EDGE, 'test')
+    [[nil, false], [[1, 2, 3], true]].each { |place, good| assert_equal good, eval("tile = #{place.inspect}; i = 1\n#{out}passable") }
+  end
+
+  def test_rejuv_mods_beside_the_game
+    out = RetrodexSource.apply(RetrodexRejuv::LOOSE_MODS[0][0], RetrodexRejuv::LOOSE_MODS, 'test')
+    assert out.end_with?("end\n    RetrodexRejuv.loose_mods\n")
+    here = Dir.pwd
+    run = lambda do |files|
+      $loose = []
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir)
+        %w[Followers patch patch/Mods patch/Mods/Followers].each { |d| Dir.mkdir(d) if files.any? { |f| f.start_with?("#{d}/") } }
+        files.each { |f| File.write(f, "$loose << [#{File.basename(f).inspect}, 'patch/Mods/Followers/001']") }
+        RetrodexRejuv.loose_mods
+        assert_equal files.sort, Dir.glob('**/*').select { |f| File.file?(f) }.sort
+      ensure
+        Dir.chdir(here)
+      end
+      $loose
+    end
+    beside = %w[M44Followers1.2.4.2.rb M44Followers1.2.3.rb PokemonFormItems.rb Followers/001.png Other.rb]
+    assert_equal [['M44Followers1.2.4.2.rb', 'Followers/001'], ['PokemonFormItems.rb', 'Followers/001']], run.(beside)
+    assert_equal [], run.(beside + ['patch/Mods/M44Followers1.2.3.rb'])
+    assert_equal [], run.(%w[PokemonFormItems.rb Other.rb])
+    assert_equal [['M44Followers1.2.4.2.rb', 'patch/Mods/Followers/001']], run.(%w[M44Followers1.2.4.2.rb patch/Mods/PokemonFormItems.rb patch/Mods/Followers/001.png Followers/001.png])
+  ensure
+    Dir.chdir(here) if here
+    $loose = nil
+  end
+
+  def test_rejuv_coins
+    line = "pbDrawShadowText(@sprites[\"text\"].bitmap, 8, 82, 118, 26, _INTL(\"Earned coins\"), Color.new(60, 60, 60), Color.new(150, 190, 170), 1)"
+    out = RetrodexSource.apply(line.sub('82', '16').sub('Earned', 'Your') + "\n" + line + "\n", RetrodexRejuv::COINS, 'test')
+    assert_includes out, "RetrodexRejuv.fit_row(@sprites[\"text\"].bitmap, _INTL(\"Earned coins\"), 114) { #{line} }"
+    font = Struct.new(:name, :size)
+    bitmap = Struct.new(:font) { def text_size(t) = Struct.new(:width).new(t.length * { 'Big' => 10, 'Narrow' => 8 }.fetch(font.name, 7)) }.new(font.new('Big', 30))
+    rejuv_boxes do
+      seen = [5, 11, 40].map { |n| used = nil; RetrodexRejuv.fit_row(bitmap, 'a' * n, 100) { used = bitmap.font.to_a }; used }
+      assert_equal [['Big', 30], ['Narrow', 31], ['Small', 23]], seen
+      assert_equal ['Big', 30], bitmap.font.to_a
+    end
   end
 
   def test_reunion_universe_map_legend
@@ -2913,6 +3588,87 @@ class RetrodexGamesTest < Minitest::Test
     assert RetrodexVoid::PICTURES.values.all? { |d| d.respond_to?(:call) }
     RetrodexVoid::GLYPHS.each { |n, g| assert_equal 1, g.map(&:length).uniq.length, n }
     refute RetrodexVoid.game?
+  end
+
+  # A tileset that remembers which tiles something was drawn on.
+  class OrreSheet
+    attr_reader :width, :height, :tiles
+    def initialize(width, height, alpha = 0) @width, @height, @alpha, @tiles = width, height, alpha, {} end
+    def get_pixel(*) Color.new(0, 0, 0, @alpha) end
+    def dispose; end
+    def fill_rect(x, y, w, h, color)
+      raise "no color" unless color.is_a?(Color)
+      raise "outside: #{[x, y, w, h]}" if x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > @width || y + h > @height
+      (y / 32..(y + h - 1) / 32).each { |r| (x / 32..(x + w - 1) / 32).each { |c| @tiles[r * 8 + c] = true } }
+    end
+    def blt(x, y, _from, rect) fill_rect(x, y, rect.width, rect.height, Color.new(0, 0, 0)) end
+  end
+
+  # The Tin Tower: every tile its three maps ask for is drawn, and only once.
+  def test_orre_tower
+    rect = Struct.new(:x, :y, :width, :height)
+    Object.const_set(:Rect, rect) unless (had = Object.const_defined?(:Rect))
+    draw = ->(sheet) { Bitmap.stub(:new, ->(*a) { OrreSheet.new(*a) }) { RetrodexOrre::Tower.draw(sheet) }; sheet.tiles.keys }
+    tiles = draw.(OrreSheet.new(256, 16064))
+    rooms = [*10..15, *18..21, 23, *26..31, 43, *104..108, *112..116, *120..124, *128..132, *109..111, *117..119, 134, 174, 182, 190,
+             210, 212, 214, 218, 220, 221, 222, 242, 249, 251, *257..259, *265..267, *244..246, *252..254, *260..262, *268..270,
+             *288..290, 297, *304..306, *312..314, *328..331, 336, 337, *332..335, *340..343, *348..351]
+    roof = [712, 716, 718, 719, *720..724, 726, 727, 728, 732, 736, 740, 744, 748, 752, 756, *760..764, *769..771, *777..779, *793..795, *801..803,
+            *880..1135, *1160..1415, *1440..1695]
+    pillar = [384, 387, 464, 467, 544, 547, 624].flat_map { |t| (0..9).flat_map { |r| (0..2).map { |c| t + r * 8 + c } } }
+    assert_empty rooms + roof + pillar - tiles
+    assert_empty tiles.select { |t| t > 1975 }, "over the pictures the game has"
+    assert_empty draw.(OrreSheet.new(256, 16064, 255)), "a tileset that has the tower was drawn over"
+  ensure
+    Object.send(:remove_const, :Rect) if had == false
+  end
+
+  # Pokemon Orre: Copper's keys and pages, and the defects of its plugins.
+  def test_orre_changes
+    RetrodexControls.stub(:game_title, "Pokemon Orre") { assert RetrodexOrre.game? }
+    RetrodexControls.stub(:game_title, "Pokemon Copper") { refute RetrodexOrre.game? }
+    assert_equal %w[en es fr it], RetrodexOrre::ROWS.keys.sort
+    RetrodexOrre::ROWS.each do |lang, rows|
+      assert_equal RetrodexCopper::ROWS[lang].map(&:first), rows.map(&:first)
+      assert_equal RetrodexOrre::READY[lang], rows.assoc("Y")[1]
+    end
+    fix = ->(name, code) { RetrodexSource.apply(code, RetrodexOrre::PLUGINS.assoc(name)[1], "test") }
+    keys = fix.("Orre: phone buttons in Pika Fly", '[["ENTER - Play Again", 1], ["ESC - Quit", 2]]')
+    RetrodexControls.stub(:keyboard?, false) { assert_equal [["A - Play Again", 1], ["B - Quit", 2]], eval(keys) }
+    RetrodexControls.stub(:keyboard?, true) { assert_equal [["ENTER - Play Again", 1], ["ESC - Quit", 2]], eval(keys) }
+    # A Pokemon never looked at, on the page where the save is chosen (no switches).
+    calc = "if @shiny.nil?\nd = 100\nif $game_switches[237]\nchance = 2048\nelse\nchance = 16\nend\n@shiny = d < chance\nend\n@shiny"
+    calc = RetrodexSource.apply(calc, RetrodexOrre::PATCHES.assoc("override shiny odds")[2], "test")
+    pkmn = Class.new { class_eval "def shiny?\n#{calc}\nend" }.new
+    saved = $game_switches
+    begin
+      $game_switches = nil
+      refute pkmn.shiny?
+      $game_switches = { 237 => true }
+      assert pkmn.shiny?, "the colour was kept before the save was loaded"
+    ensure
+      $game_switches = saved
+    end
+    # Me First against a move that does damage: no error, and the move goes on.
+    move = Struct.new(:function_code)
+    code = fix.("Orre: Me First", "@moveBlacklist.include?(oppMove.function)")
+    obj = Object.new
+    obj.instance_variable_set(:@moveBlacklist, ["CounterPhysicalDamage"])
+    run = ->(opp) { obj.instance_exec(opp) { |oppMove| eval(code, binding) } }
+    refute run.(move.new("None"))
+    assert run.(move.new("CounterPhysicalDamage"))
+    assert_equal "return Effectiveness::NORMAL_EFFECTIVE if !other_type",
+                 fix.("Orre: no other type", "return Effectiveness::NORMAL_EFFECTIVE_ONE if !other_type")
+    assert_includes fix.("Orre: Pokedex in the save window", '    @sprites["slotinfo"].y = 160'), "? 176 : 160"
+  end
+
+  # The texts of Orre that name keys, and no change where the words differ.
+  def test_orre_key_texts
+    rows = SRC[/^\t\t'RetrodexOrre' => \[\n.*?^\t\t\],\n/m]
+    table = eval("{#{rows}}")['RetrodexOrre']
+    fix = ->(t) { table.reduce(t) { |x, (re, to)| x.gsub(re, to) } }
+    assert_equal "Press A to continue.", fix.("Press Enter to continue.")
+    ["Come back when you want to battle again!", "Stay / Back", "Shopping Center"].each { |t| assert_equal t, fix.(t) }
   end
 
   # Pokemon Copper: the options, the texts and the phone's buttons.

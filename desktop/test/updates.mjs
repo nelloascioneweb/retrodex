@@ -86,7 +86,9 @@ try {
     if (await restart.first().isVisible().catch(() => false)) break;
     await closeNewVersion();
     try {
-      await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
+      const gotIt = page.getByText(/^(Ho capito|Got it)$/).first();
+      if (!(await gotIt.isVisible())) await page.getByText(/^(Salta|Skip)$/).first().click({ timeout: tries < 20 ? 1500 : 30_000 });
+      await gotIt.click({ timeout: 3000 });
       break;
     } catch (e) {
       if (tries >= 20) {
@@ -111,6 +113,13 @@ try {
   await page.getByText(/c0ffee1/).first().waitFor();
   await picture('update-2-settings');
   console.log('A correction arrives and stays.');
+  await app.evaluate(({ shell }) => {
+    globalThis.links = [];
+    shell.openExternal = async (url) => void globalThis.links.push(url);
+  });
+  await press(/^(Codice sorgente|Source code)$/);
+  await until('the source code in the browser', () => app.evaluate(() => globalThis.links.some((l) => l === 'https://github.com/nelloascioneweb/retrodex')));
+  console.log('A link opens in the browser.');
 
   const broken = join(temp, 'broken');
   cpSync(web, broken, { recursive: true });

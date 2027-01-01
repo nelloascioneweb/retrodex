@@ -30,9 +30,11 @@ const RELEASES = 'https://api.github.com/repos/nelloascioneweb/retrodex/releases
 const FOR_THIS = 'macos12-';
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
-  const res = await realFetch(input, init);
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  if (!res.ok || !url.startsWith(RELEASES)) return res;
+  if (!url.startsWith(RELEASES)) return realFetch(input, init);
+  // A whole page: the releases of the engines can leave ours far down the list.
+  const res = await realFetch(RELEASES + '?per_page=100', init);
+  if (!res.ok) return res;
   const found = (await res.json()) as { tag_name: string }[];
   const ours = found.filter((r) => r.tag_name.startsWith(FOR_THIS)).map((r) => ({ ...r, tag_name: 'v' + r.tag_name.slice(FOR_THIS.length) }));
   return new Response(JSON.stringify(ours), { headers: { 'Content-Type': 'application/json' } });
@@ -75,14 +77,15 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
     now
   ),
   ...all(
-    'deleteGame renameGame readCheats writeCheats describeRom pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy',
+    'deleteGame renameGame readCheats writeCheats describeRom versionFacts keepVersions patchTexts keepPatchTexts pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy',
     later
   ),
   canSyncSaves: () => true,
+  readsInstallers: () => true,
   canManageSaves: () => true,
   canManageArt: () => true,
   apkUpdatesAllowed: () => true,
-  desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound pageWaiting pageWorks checkPage restartPage downloadApp installApp', later), pageRunning: now('pageRunning'), onFiles },
+  desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound pageWaiting pageWorks checkPage restartPage downloadApp installApp closeGame', later), pageRunning: now('pageRunning'), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event)!.add(listener);

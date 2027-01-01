@@ -8,6 +8,7 @@ import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-nat
 import {
   addGameEndedListener,
   addGameOpenedListener,
+  addVersionsListener,
   canApplyPatches,
   canDeleteGames,
   canSetPatchInfo,
@@ -35,6 +36,7 @@ import {
   listGames,
   openArchive,
   pickCover,
+  patchTexts,
   pickZip,
   renameGame,
   saveErrorReport,
@@ -65,6 +67,7 @@ import { CheatsPage } from '@/components/cheats-page';
 import { CloudStatus, cloudStatus } from '@/components/cloud-status';
 import { GameCover } from '@/components/game-cover';
 import { GameStarting } from '@/components/game-starting';
+import { GuideInvite } from '@/components/guide/pages';
 import { ReviewBattle } from '@/components/review-battle';
 import { ProgressBar } from '@/components/progress-bar';
 import { Screen } from '@/components/screen';
@@ -218,6 +221,11 @@ export default function LibraryScreen() {
 
   useFocusEffect(refresh);
 
+  useEffect(() => {
+    const found = addVersionsListener(() => setGames(listGames()));
+    return () => found.remove();
+  }, []);
+
   // Also after a save was brought here: its game was played elsewhere.
   const dialog = cloud.dialog?.kind;
   useEffect(() => {
@@ -289,7 +297,13 @@ export default function LibraryScreen() {
       if (code === 'ERR_GAME_RUNNING' || /already running/.test(message)) {
         // A second tap while the game opens: it is on its way.
         if (justLaunched()) return false;
-        Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
+        const close = desktopBridge()?.closeGame;
+        if (close) {
+          Alert.alert(t('library.stillOpenTitle'), t('library.otherWindowText'), [
+            { text: t('library.closeGame'), style: 'destructive', onPress: () => void close() },
+            { text: t('library.cancel'), style: 'cancel' },
+          ]);
+        } else Alert.alert(t('library.stillOpenTitle'), t('library.stillOpenText'));
       } else if (isHandheld(game) && handheldNeedsNewApp()) {
         sayNewApp();
       } else {
@@ -570,12 +584,14 @@ export default function LibraryScreen() {
       const zip = await pickZip();
       if (!zip) return;
       let info;
+      let texts;
       try {
         info = await inspectZip(zip, 'patch');
+        texts = await patchTexts(zip);
       } finally {
         releaseZip(zip);
       }
-      await setPatchInfo(game.path, zip.name, info.language ?? null, info.author ?? null);
+      await setPatchInfo(game.path, zip.name, info.language ?? null, info.author ?? null, texts);
       setGames(listGames());
       Alert.alert(
         t('library.patchIncludedDone'),
@@ -628,7 +644,13 @@ export default function LibraryScreen() {
       Alert.alert(
         result.imported.length
           ? t('library.importDone', { count: result.imported.length })
-          : t(isHandheld(game) ? 'library.importNoneRom' : 'library.importNone'),
+          : t(
+              !isHandheld(game)
+                ? 'library.importNone'
+                : result.skipped.some(isSaveState)
+                  ? 'library.importNoneState'
+                  : 'library.importNoneRom'
+            ),
         [
           lines.join('\n'),
           result.imported.length ? t(isHandheld(game) ? 'library.importHintRom' : 'library.importHint') : '',
@@ -697,6 +719,21 @@ export default function LibraryScreen() {
   /** Said here too: a cheat left on explains a game that behaves oddly. */
   const cheatsText = (game: InstalledGame) => (game.cheatsOn ? t('cheats.onCount', { count: Number(game.cheatsOn) }) : null);
 
+  /** "v4.1.1 · patch v1.6": tells two copies of a game apart. Not what the title says already. */
+  const versionText = (game: InstalledGame) => {
+    const v = (version: string) => (/^\d/.test(version) ? `v${version}` : version);
+    return (
+      [
+        game.gameVersion && !game.title.toLowerCase().includes(game.gameVersion.toLowerCase()) && v(game.gameVersion),
+        game.patchVersion && t('library.patchVersion', { version: v(game.patchVersion) }),
+      ]
+        .filter(Boolean)
+        .join(' · ') || null
+    );
+  };
+  /** For a screen reader. */
+  const spoken = (game: InstalledGame) => [game.title, versionText(game)].filter(Boolean).join(', ');
+
   const heroMeta = (game: InstalledGame) =>
     [
       game.patchAuthor && t('library.patchBy', { author: game.patchAuthor }),
@@ -723,10 +760,11 @@ export default function LibraryScreen() {
           }
         />
       }>
+      <GuideInvite />
       {featured && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${t('library.continue')} ${featured.title}`}
+          accessibilityLabel={`${t('library.continue')} ${spoken(featured)}`}
           disabled={extracting !== null}
           onPress={() => play(featured)}
           onLongPress={() => showOptions(featured)}
@@ -750,6 +788,11 @@ export default function LibraryScreen() {
             <Text style={styles.heroTitle} numberOfLines={2}>
               {featured.title}
             </Text>
+            {!!versionText(featured) && (
+              <Text style={styles.heroVersion} numberOfLines={1}>
+                {versionText(featured)}
+              </Text>
+            )}
             <View style={styles.heroMetaRow}>
               <SystemBadge game={featured} />
               <LanguageBadge game={featured} />
@@ -790,6 +833,7 @@ export default function LibraryScreen() {
             <Cartridge
               key={game.path}
               title={game.title}
+              version={versionText(game)}
               subtitle={cheatsText(game) ?? lastPlayedText(game)}
               playTime={playTimeText(game)}
               status={
@@ -966,6 +1010,9 @@ function languageOf(game: InstalledGame): string | null {
 }
 
 /** True for GBA/GB/DS games, run by an emulator instead of RPG Maker. */
+/** The quick saves of other emulators (Delta, melonDS, DeSmuME, mGBA, RetroArch, VBA). */
+const isSaveState = (name: string) => /\.(svs|state\d*|state\.auto|ss\d|ds\d|ml[\dn]|st\d|dst|sgm)$/i.test(name);
+
 function isHandheld(game: InstalledGame): boolean {
   return !!game.system && game.system !== 'rgss';
 }
@@ -1054,6 +1101,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   heroTitle: { color: Colors.text, fontFamily: Fonts.labelBold, fontSize: 24, lineHeight: 30, marginTop: 6 },
+  heroVersion: { color: Colors.accent, fontSize: 15, fontWeight: '700', lineHeight: 20, marginTop: 2 },
   heroMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',

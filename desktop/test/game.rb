@@ -1,5 +1,14 @@
 # Small RPG Maker XP "game" for test/window.mjs: draws, moves, writes a save.
 log = []
+# Left open, or frozen, for the test that closes it from the app.
+waits = File.join(ENV['RETRODEX_SAVE_DIR'], 'waits')
+if File.exist?(waits)
+  how = File.read(waits)
+  $RETRODEX_FIRST_TIME = false # its page would wait for a key
+  Graphics.update
+  File.write(waits + '-now', '')
+  loop { Graphics.update unless how == 'frozen' }
+end
 begin
   log << "ruby #{RUBY_VERSION} #{RUBY_PLATFORM}"
   log << "preload #{defined?(Win32API) ? 'ok' : 'ERROR missing'}, desktop #{$RETRODEX_DESKTOP.inspect}, screen #{$RETRODEX_SCREEN.inspect}"
@@ -73,6 +82,27 @@ begin
     dots.dispose
   else
     log << 'filters: this engine has none'
+  end
+  # The full screen with real keys, pressed by the test for each file it finds.
+  if ENV['RETRODEX_TEST_KEYS']
+    full = Graphics.fullscreen
+    log << "full screen at the start: #{full}"
+    ['F11', 'F11 again', 'left Alt + Enter', 'right Alt + Enter', "left Alt + numbers' Enter", 'left Alt + Enter held'].each do |name|
+      file = File.join(ENV['RETRODEX_SAVE_DIR'], "key-#{name}")
+      File.write(file, '')
+      changes = quiet = 0
+      1800.times do
+        Graphics.update
+        Input.update
+        changes += 1 if Graphics.fullscreen != full
+        full = Graphics.fullscreen
+        quiet += 1 unless File.exist?(file)
+        break if quiet > 60
+      end
+      log << "#{name}: #{changes} changes, now #{full ? 'full screen' : 'window'}#{' ERROR' unless changes == 1}"
+      look["screen-#{full ? 'full' : 'window'}"] if name.start_with?('F11')
+    end
+    RetrodexFullScreen.turn if full
   end
   60.times do
     Graphics.update

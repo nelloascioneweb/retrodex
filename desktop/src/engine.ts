@@ -10,6 +10,7 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -19,6 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { copyFile, cp, open, rename } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -39,10 +41,13 @@ import {
   patchRoot,
   SevenZip,
 } from './archives';
+import { discard, remove, unlock } from './clear';
 import { child, fingerprint, fingerprintStamp } from './fingerprint';
+import { isPaper, MAX_PAPER, MAX_PAPERS, paperLines, romVersions, rpgFacts } from './version-facts';
 import {
   isCartridgeSave,
   isEncrypted,
+  isJunk,
   isRomPatch,
   isSystem,
   MAX_SAVE,
@@ -50,12 +55,12 @@ import {
   patchError,
   patchFormat,
   plainSave,
+  readSave,
   romCrc,
   romEntry,
   romHeader,
   romSystem,
   SAVE_FILE,
-  SAVE_TYPES,
   romLanguage,
   romTitle,
   titleFromName,
@@ -91,6 +96,8 @@ export type Paths = {
   };
   /** Another spare sound bank or another address (tests). */
   sound?: Partial<typeof SPARE_SOUND>;
+  /** Milliseconds for a game to close when asked (tests). */
+  patience?: number;
 };
 
 export type Host = {
@@ -105,7 +112,7 @@ export type Host = {
 
 const MAC = process.platform === 'darwin';
 
-type Meta = Record<string, string | number | boolean | undefined>;
+type Meta = Record<string, string | number | boolean | undefined | { of: string; lines: string[] }>;
 type Prepared = { path: string; inner: string | null; dir: string };
 type Picked = { uri: string; name: string; size: number };
 
@@ -137,14 +144,25 @@ const CHEATS_FILE = 'cheats.txt';
 const ART = ['custom', 'hero', 'grid'] as const;
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
+/** Changes with the game and its patch: what was found for another key is looked for again. */
+const versionBase = (meta: Meta) => [meta.importedAt ?? 0, meta.patchedAt ?? 0, meta.patchName ?? ''].join('|');
+
+/** Lines of the patch's own papers, unless they are of an older patch. */
+function patchTexts(meta: Meta): string[] | null {
+  const kept = meta.versionTexts as { of: string; lines: string[] } | undefined;
+  return kept?.of === versionBase(meta) ? kept.lines : null;
+}
+
+const versionKey = (meta: Meta) => `${versionBase(meta)}|${patchTexts(meta)?.length ?? '-'}`;
+
 export class Engine {
   private prepared = new Map<string, Prepared>();
   private prints = new Map<string, [string, string]>();
   private preload = '';
   /** What outsideSaves() last found, by game. */
   private outside = new Map<string, string[]>();
-  private running: { path: string } | null = null;
-  private lastLog: { game: string; text: string } | null = null;
+  private running: { path: string; stop: Stop; stuck?: boolean; over: Promise<void> } | null = null;
+  private lastLog: { game: string; text: string; card: string } | null = null;
   private watching: ReturnType<typeof setInterval> | null = null;
   readonly gamesDir: string;
   private readonly sound: typeof SPARE_SOUND;
@@ -157,7 +175,7 @@ export class Engine {
     mkdirSync(this.gamesDir, { recursive: true });
     this.sound = { ...SPARE_SOUND, ...paths.sound };
     // Left by an import that did not finish.
-    rmSync(this.temp(), { recursive: true, force: true });
+    discard(this.temp());
   }
 
   private temp = (...p: string[]) => join(this.paths.data, 'temp', ...p);
@@ -238,6 +256,8 @@ export class Engine {
           gridCredit: art.gridCredit,
           patchLanguage: meta.patchLanguage as string | undefined,
           patchAuthor: meta.patchAuthor as string | undefined,
+          versionKey: versionKey(meta),
+          versions: meta.versions as string | undefined,
           ...(system && { ...this.romFacts(path, system, meta), cheatsOn: this.cheatsOn(path) }),
         };
         return {
@@ -269,6 +289,61 @@ export class Engine {
       renamed: meta.renamed ? '1' : undefined,
       described: meta.described ? '1' : undefined,
     };
+  }
+
+  /** What versions.ts needs to say which version of the game and of the patch this is. */
+  async versionFacts(path: string) {
+    const game = this.game(path);
+    const meta = this.meta(game);
+    const system = this.system(game);
+    const text = (key: string) => (meta[key] ? String(meta[key]) : null);
+    return {
+      system: system ?? 'rgss',
+      ...(system ? { code: [], texts: [] } : rpgFacts(game)),
+      patchTexts: patchTexts(meta) ?? [],
+      rom: system === 'gba' ? romVersions(this.rom(game)) : [],
+      iniTitle: system ? null : this.iniTitle(game),
+      source: text('source'),
+      folder: basename(game),
+      patchName: text('patchName'),
+      patchSource: text('patchSource'),
+      patchLanguage: text('patchLanguage'),
+    };
+  }
+
+  /** Keeps what versions.ts found, unless the game changed meanwhile. */
+  async keepVersions(path: string, key: string, versions: string): Promise<void> {
+    const game = this.game(path);
+    if (versionKey(this.meta(game)) === key) this.writeMeta(game, { versions });
+  }
+
+  /** The same lines from the readme and changelog of a picked patch. */
+  async patchTexts(uri: string): Promise<string[]> {
+    const path = this.source(uri);
+    if (isFolder(path) || !archiveType(path)) return [];
+    const papers = (await this.zip().list(path))
+      .filter((e) => !isJunk(e.name) && e.name.split('/').length <= 3 && e.size <= MAX_PAPER && isPaper(basename(e.name)))
+      .sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)))
+      .slice(0, MAX_PAPERS);
+    const work = this.temp(randomUUID());
+    try {
+      const lines: string[] = [];
+      for (const [i, e] of papers.entries()) {
+        const file = join(work, String(i));
+        mkdirSync(work, { recursive: true });
+        await this.takeFile(uri, path, e.name, file, () => {});
+        lines.push(...paperLines(basename(e.name), readFileSync(file, 'utf8')));
+      }
+      return lines;
+    } finally {
+      discard(work);
+    }
+  }
+
+  /** Called once the patch is in the game. */
+  async keepPatchTexts(path: string, lines: string[]): Promise<void> {
+    const game = this.game(path);
+    this.writeMeta(game, { versionTexts: { of: versionBase(this.meta(game)), lines } });
   }
 
   /** Keeps the name found by titles.ts, never over the player's, and the language of games added by older versions. */
@@ -351,13 +426,13 @@ export class Engine {
       this.saves(game).snapshot();
     } catch {
       // No space left, maybe the reason for deleting: the pictures go first.
-      rmSync(join(game, 'Graphics'), { recursive: true, force: true });
+      remove(join(game, 'Graphics'));
       this.saves(game).snapshot();
     }
     // The game first: if a file is in use the saves stay.
-    rmSync(game, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    remove(game, 5);
     for (const dir of [this.saveDir(game), this.artDir(game)])
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      remove(dir, 5);
   }
 
   // ---------- import ----------
@@ -410,7 +485,7 @@ export class Engine {
             const k = classify((await this.zip().list(file)).map((e) => e.name));
             if (want === 'patch' ? k !== 'game' && k !== 'mvmz' : k === 'game') best = file;
             else if (c === candidates[0]) continue;
-            else rmSync(out, { recursive: true, force: true });
+            else discard(out);
           }
           if (best) break;
         }
@@ -420,14 +495,14 @@ export class Engine {
       if (inner) this.prepared.set(uri, { path, inner, dir });
       return { inner, size: statSync(path).size, copied: false };
     } catch (e) {
-      rmSync(dir, { recursive: true, force: true });
+      discard(dir);
       throw e;
     }
   }
 
   releaseZip(uri: string): void {
     const p = this.prepared.get(uri);
-    if (p) rmSync(p.dir, { recursive: true, force: true });
+    if (p) discard(p.dir);
     this.prepared.delete(uri);
   }
 
@@ -474,8 +549,10 @@ export class Engine {
     // Same disk as the games: at the end one rename, never half a game in the Library.
     const work = this.temp(randomUUID());
     try {
-      if (folder) await copyFolder(path, work, filesIn(path), this.progress(uri));
-      else await this.zip().extract(path, work, this.progress(uri));
+      if (folder) {
+        await copyFolder(path, work, filesIn(path), this.progress(uri));
+        await unlock(work);
+      } else await this.zip().extract(path, work, this.progress(uri));
       const found = findGame(work);
       if (!found) throw new CodedError('ERR_NOT_A_GAME', 'Game.ini not found in the archive');
       const base = (folder ? name : name.replace(/\.[^.]*$/, '')).replace(/[^A-Za-z0-9 ._-]/g, '_').replace(/[ .]+$/, '').trim() || 'game';
@@ -492,13 +569,12 @@ export class Engine {
       this.saves(dest).installed();
       return dest;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
   /** One file, from an archive or as it is, copied to `dest`. */
-  private async takeFile(uri: string, path: string, entry: string | null, dest: string): Promise<void> {
-    const report = this.progress(uri);
+  private async takeFile(uri: string, path: string, entry: string | null, dest: string, report = this.progress(uri)): Promise<void> {
     if (entry === null) {
       const total = statSync(path).size;
       let done = 0;
@@ -520,7 +596,7 @@ export class Engine {
     const file = readdirSync(out, { recursive: true, withFileTypes: true }).find((f) => f.isFile());
     if (!file) throw new CodedError('ERR_ZIP_INCOMPLETE', 'Not extracted: ' + entry);
     await move(join(file.parentPath, file.name), dest);
-    rmSync(out, { recursive: true, force: true });
+    discard(out);
   }
 
   /** A ROM becomes a game folder of its own. */
@@ -552,7 +628,7 @@ export class Engine {
       await move(work, dest);
       return dest;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -600,7 +676,7 @@ export class Engine {
       });
       return 1;
     } finally {
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -628,6 +704,8 @@ export class Engine {
     const report = this.progress(uri);
     try {
       await this.zip().extract(path, work, (p) => report(p / 2));
+      // Read-only files of an earlier import or patch.
+      await unlock(game);
       let written = 0;
       let notes: Meta = {};
       if (adaptive !== null) {
@@ -678,7 +756,7 @@ export class Engine {
       return written;
     } finally {
       giveBack();
-      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      discard(work);
     }
   }
 
@@ -804,15 +882,47 @@ export class Engine {
     return { exported: [...saves.keys()] };
   }
 
+  /** The cartridge save in a picked file, or in an archive: named like one, or the only one that can be. */
+  private async cartridgeSaveIn(path: string): Promise<Buffer | null> {
+    const { size } = statSync(path);
+    if (!size || size > MAX_SAVE) return null;
+    if (!archiveType(path)) return readSave(path);
+    const out = mkdtempSync(join(tmpdir(), 'retrodex-save-'));
+    try {
+      const inside = (await this.zip().list(path)).filter((e) => !isJunk(e.name) && e.size > 0 && e.size <= MAX_SAVE);
+      if (!inside.length) return null;
+      await this.zip().extract(path, out, () => {}, inside.map((e) => e.name));
+      const found = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile())
+        .map((f) => join(f.parentPath, f.name))
+        .flatMap((file) => {
+          const save = archiveType(file) ? null : readSave(file);
+          return save ? [{ file, save }] : [];
+        });
+      return (found.find((f) => isCartridgeSave(f.file)) ?? (found.length === 1 ? found[0] : null))?.save ?? null;
+    } catch {
+      return null; // a damaged archive
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }
+
   async importSaves(path: string) {
     const game = this.game(path);
     const handheld = !!this.system(game);
-    const files = await this.host.pickFiles({ many: true, extensions: handheld ? SAVE_TYPES : ['rxdata', 'rvdata', 'rvdata2'] });
+    // A cartridge save may have no extension or be in a zip: any file can be picked.
+    const files = await this.host.pickFiles({ many: true, extensions: handheld ? undefined : ['rxdata', 'rvdata', 'rvdata2'] });
     if (!files.length) return null;
     if (handheld) {
       // One game has one save: the first good file. The old one is kept among the copies.
-      const file = files.find((f) => isCartridgeSave(f) && statSync(f).size > 0 && statSync(f).size <= MAX_SAVE);
-      if (file) this.saves(game).replace(new Map([[SAVE_FILE, plainSave(readFileSync(file))]]));
+      let file: string | undefined;
+      for (const f of files) {
+        const save = await this.cartridgeSaveIn(f);
+        if (!save) continue;
+        this.saves(game).replace(new Map([[SAVE_FILE, save]]));
+        file = f;
+        break;
+      }
       return { imported: file ? [basename(file)] : [], skipped: files.filter((f) => f !== file).map((f) => basename(f)) };
     }
     const good = files.filter((f) => isSaveName(f) && statSync(f).size > 0);
@@ -1040,9 +1150,26 @@ export class Engine {
 
   isRunning = () => !!this.running;
 
+  /**
+   * Closes the open game for the player, who may not find its window or finds
+   * it frozen (report 290). First as its X does; a game that does not answer
+   * (the engine itself gives its scripts 10 seconds) is ended.
+   */
+  async closeGame(): Promise<void> {
+    const game = this.running;
+    if (!game) return;
+    game.stop('ask');
+    const late = setTimeout(() => {
+      game.stuck = true;
+      game.stop('end');
+    }, this.paths.patience ?? 12_000);
+    await game.over;
+    clearTimeout(late);
+  }
+
   launchGame(path: string): void {
     const game = this.game(path);
-    if (this.running) throw new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en);
+    if (this.running) throw Object.assign(new Error(ALREADY_OPEN[this.language()] ?? ALREADY_OPEN.en), { code: 'ERR_GAME_RUNNING' });
     const saves = this.saveDir(game);
     mkdirSync(saves, { recursive: true });
     try {
@@ -1113,6 +1240,9 @@ export class Engine {
     words: { open: string; failed: (log: string, code: number | null) => string | undefined }
   ): void {
     let log = '';
+    // The graphics card, written at the start: the log's end alone would not say it.
+    let first = '';
+    let card = '';
     let open = false;
     // "Report a problem" in the GBA/DS menu: saved with this game's log when it closes.
     let line = '';
@@ -1120,8 +1250,9 @@ export class Engine {
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
     const keep = (d: string) => {
+      if (!card && first.length < 8000) card = /^GL Renderer\s*:.*(?=\r?\n)/m.exec((first += d))?.[0] ?? '';
       log = (log + d).slice(-60_000);
-      this.lastLog = { game, text: log };
+      this.lastLog = { game, text: log, card };
       const lines = (line + d).split(/\r?\n/);
       line = lines.pop() ?? '';
       for (const l of lines) {
@@ -1144,20 +1275,24 @@ export class Engine {
     };
     const end = (code: number | null, error?: Error) => {
       if (!this.running) return;
+      const { stuck } = this.running;
       this.running = null;
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
-      if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log);
+      if (stuck) this.reportCrash(game, code, new Error('the game did not answer, ended by the player'), log, card);
+      else if (error || code || reason) this.reportCrash(game, code, reason ? new Error(reason) : undefined, log, card);
       for (const extra of asked) {
         this.saveErrorReport(
-          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log), extra })
+          JSON.stringify({ kind: 'user_report', message: 'Problem reported by the player', game_path: game.replaceAll('\\', '/'), log_tail: logTail(log, card), extra })
         );
       }
       this.host.gameEnded();
       this.host.emit('onGameEnded', reason ? { path: game, reason } : { path: game });
+      over();
     };
-    this.running = { path: game };
-    start(program, keep, end);
+    let over = () => {};
+    const ended = new Promise<void>((done) => (over = done));
+    this.running = { path: game, stop: start(program, keep, end), over: ended };
   }
 
   // ---------- the picture filter ----------
@@ -1194,13 +1329,13 @@ export class Engine {
 
   // ---------- error reports ----------
 
-  private reportCrash(game: string, code: number | null, error: Error | undefined, log: string): void {
+  private reportCrash(game: string, code: number | null, error: Error | undefined, log: string, card: string): void {
     this.saveErrorReport(
       JSON.stringify({
         kind: 'native',
         message: `${MAC ? 'Mac' : 'Windows'}: ${error ? error.message : `engine closed with code ${code}`}`,
         game_path: game.replaceAll('\\', '/'),
-        log_tail: logTail(log),
+        log_tail: logTail(log, card),
       })
     );
   }
@@ -1210,7 +1345,7 @@ export class Engine {
     mkdirSync(dir, { recursive: true });
     const said = JSON.parse(json) as Record<string, unknown>;
     // Written by the player: what the game did the last time helps to understand.
-    if (said.kind === 'user_report' && this.lastLog && this.lastLog.game === said.game_path) said.log_tail = logTail(this.lastLog.text);
+    if (said.kind === 'user_report' && this.lastLog && this.lastLog.game === said.game_path) said.log_tail = logTail(this.lastLog.text, this.lastLog.card);
     const report = { occurred_at: new Date().toISOString(), ...said };
     writeFileSync(join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.json`), JSON.stringify(report));
     const all = readdirSync(dir).sort();
@@ -1237,6 +1372,8 @@ const disk: Disk = {
   write: (file, text) => writeFileSync(file, text),
 };
 
+/** Asks a program to close, as the X of its window does, or ends it. */
+type Stop = (how: 'ask' | 'end') => void;
 type Program = { exe: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv };
 
 /**
@@ -1244,7 +1381,7 @@ type Program = { exe: string; args: string[]; cwd: string; env: NodeJS.ProcessEn
  * thread of its own: an antivirus that checks a new program holds whoever
  * starts it, even for half a minute, and the app would freeze.
  */
-function start(program: Program, onText: (text: string) => void, onEnd: (code: number | null, error?: Error) => void): void {
+function start(program: Program, onText: (text: string) => void, onEnd: (code: number | null, error?: Error) => void): Stop {
   let ended = false;
   const end = (code: number | null, error?: Error) => {
     if (!ended) onEnd(code, error);
@@ -1256,12 +1393,21 @@ function start(program: Program, onText: (text: string) => void, onEnd: (code: n
     else end(m.code ?? null, m.error ? new Error(m.error) : undefined);
   });
   p.on('error', (e) => end(null, e as Error));
+  return (how) => p.postMessage(how);
 }
 
 const STARTER = `
 const { parentPort, workerData: d } = require('node:worker_threads');
 const send = (m) => parentPort.postMessage(m);
-const p = require('node:child_process').spawn(d.exe, d.args, { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+const { spawn } = require('node:child_process');
+const p = spawn(d.exe, d.args, { cwd: d.cwd, env: d.env, stdio: ['ignore', 'pipe', 'pipe'] });
+parentPort.on('message', (how) => {
+  if (how === 'end') p.kill('SIGKILL');
+  else if (process.platform !== 'win32') p.kill('SIGTERM');
+  // On Windows kill() always ends a program at once: taskkill without /F closes its window.
+  else spawn('taskkill', ['/PID', String(p.pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+});
+parentPort.unref(); // Lasts as long as the game.
 for (const s of [p.stdout, p.stderr]) s?.setEncoding('utf8').on('data', (text) => send({ text }));
 p.on('error', (e) => send({ error: e.message })).on('close', (code) => send({ code }));
 `;
@@ -1273,7 +1419,8 @@ const ALREADY_OPEN: Record<string, string> = {
   fr: 'Un jeu est déjà ouvert. Ferme-le pour en ouvrir un autre.',
 };
 
-const logTail = (log: string) =>
+const logTail = (log: string, card: string) =>
+  (card && card + '\n') +
   log
     .split('\n')
     .filter((l) => !l.includes('warning:') && !l.includes('bLocation'))

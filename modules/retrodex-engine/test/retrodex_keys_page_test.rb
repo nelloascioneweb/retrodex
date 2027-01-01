@@ -4,6 +4,8 @@
 require 'minitest/autorun'
 require 'minitest/mock'
 
+class RGSSError < StandardError; end
+
 class Color
   def initialize(*) = nil
 end
@@ -30,6 +32,8 @@ end
 
 class Viewport
   attr_accessor :z, :visible
+  attr_writer :rect
+  def rect = disposed? ? raise(RGSSError, 'disposed viewport') : :engine
   def initialize(*) = Sprite::LIVE << self
   def disposed? = !Sprite::LIVE.include?(self)
   def dispose = Sprite::LIVE.delete(self)
@@ -120,6 +124,18 @@ module RetrodexFilter
   end
 end
 
+# The full screen as well.
+module RetrodexFullScreen
+  class << self
+    attr_accessor :available, :turns, :frames
+    alias available? available
+    def text = 'Full screen'
+    def held? = Input.held.include?(:F11)
+    def turn = self.turns = turns.to_i + 1
+    def frame = self.frames = frames.to_i + 1
+  end
+end
+
 # A game that puts its own code on top of the engine's, as Essentials does.
 $RETRODEX_DESKTOP = true
 System.window_title = 'Opalo'
@@ -127,6 +143,13 @@ RetrodexKeysPage.run
 class Sprite
   def x=(_); raise('the game was asked'); end
   def bitmap=(_); raise('the game was asked'); end
+end
+# Rejuvenation and Reborn: the place as the game asked for it, nothing in ours.
+class Viewport
+  def rect = @resized
+  def rect=(value)
+    @resized = value if value
+  end
 end
 
 class KeysPageTest < Minitest::Test
@@ -142,6 +165,8 @@ class KeysPageTest < Minitest::Test
     RetrodexSpeed.speed = 1
     RetrodexSpeed.free = false
     RetrodexFilter.available = false
+    RetrodexFullScreen.available = false
+    RetrodexFullScreen.turns = RetrodexFullScreen.frames = 0
     Input.mouse_x = Input.mouse_y = 0
     %i[@mode @until @mouse @down @off].each { |v| RetrodexKeysPanel.instance_variable_set(v, nil) }
     RetrodexKeysPage.instance_variable_set(:@asked, false)
@@ -321,6 +346,33 @@ class KeysPageTest < Minitest::Test
     RetrodexControls.stub(:keyboard?, false) { refute_includes panel([])[0][0].map(&:first), :filter }
   end
 
+  def test_a_click_on_the_row_of_the_full_screen_does_that
+    RetrodexFullScreen.available = true
+    rows = panel([:F1], [])[0][0]
+    assert_equal [:full, 'Full screen'], rows.last
+    panel([:F11], [:F11])
+    assert_equal [:full], lit
+    2.times do |small|
+      step = RetrodexControls.panel_step(rows.length, small == 1)
+      top = 8 + RetrodexControls::PANEL_TOP[small == 1]
+      Input.mouse_x = 900
+      Input.mouse_y = (top + step * (rows.length - 1) + 5) * 2
+      panel([], [Input::MOUSELEFT], [Input::MOUSELEFT], [])
+      assert_equal small + 1, RetrodexFullScreen.turns
+      assert_equal %i[full small][small], RetrodexKeysPanel.mode, 'the panel stays'
+      Input.mouse_y -= step * 2
+      panel([], [Input::MOUSELEFT], [], [])
+      assert_equal small + 1, RetrodexFullScreen.turns
+      assert_equal %i[small none][small], RetrodexKeysPanel.mode || :none, 'elsewhere it is an F1'
+    end
+    RetrodexControls.stub(:keyboard?, false) { refute_includes panel([:F1], [])[0][0].map(&:first), :full }
+  end
+
+  def test_the_full_screen_works_with_the_page_open_too
+    on_a_phone { play([:F1], [], [], [:C], [], []) }
+    assert_operator RetrodexFullScreen.frames, :>, 2
+  end
+
   def test_the_pictures_a_game_takes_do_not_have_it
     panel([:F1], [])
     assert_equal [false], Graphics.snap_to_bitmap
@@ -367,6 +419,28 @@ class KeysPageTest < Minitest::Test
     end
   end
 
+  # As in Rejuvenation: hidden when the CyberNav opens, shown again when it closes.
+  def test_a_game_that_shows_every_viewport_again_leaves_out_one_that_is_gone
+    gone = lambda do |view|
+      view.rect = view.rect
+      false
+    rescue StandardError
+      true
+    end
+    view = RetrodexKeysPage.make(Viewport, 0, 0, 10, 10)
+    refute gone.call(view)
+    assert_equal :engine, view.rect, 'the game did not move it'
+    RetrodexKeysPage.set(view, :dispose)
+    assert gone.call(view)
+  end
+
+  # Essentials' Sprite_Resizer, when a game starts: any other error closes the game.
+  def test_a_gone_viewport_says_so_with_the_error_of_the_engine
+    view = RetrodexKeysPage.make(Viewport, 0, 0, 10, 10)
+    RetrodexKeysPage.set(view, :dispose)
+    assert_raises(RGSSError) { view.rect = view.rect }
+  end
+
   def test_if_the_panel_fails_f1_opens_the_page
     RetrodexKeysPanel.instance_variable_set(:@off, true)
     play([:F1], [:F1], [], [], [:C], [], [])
@@ -377,6 +451,16 @@ class KeysPageTest < Minitest::Test
     assert_match(/\AOpalo .*F1: controls\z/, System.window_title)
     System.window_title = System.window_title
     assert_equal 1, System.window_title.scan('F1').size
+  end
+
+  # The engine keeps only the address of the text, and reads it later.
+  def test_the_title_lives_until_the_engine_has_read_it
+    title = System.window_title.dup
+    id = [1].map { System.window_title = +'A title long enough not to be inside the object'; System.window_title.object_id }.first
+    System.instance_variable_set(:@window_title, nil)
+    10.times { Array.new(20_000) { +'x' * 60 }; GC.start }
+    assert(ObjectSpace.each_object(String).any? { |s| s.object_id == id }, 'freed')
+    System.window_title = title
   end
 
   def test_the_names_of_this_keyboard

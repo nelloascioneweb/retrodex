@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core';
 import { PRELOAD_SOURCE } from './preload.generated';
 import { romName, rpgName } from './titles';
+import { gameVersions, VERSION_RULES, type GameVersions, type VersionFacts } from './versions';
 
 export { hackOfCode } from './titles';
 
@@ -45,6 +46,12 @@ export type InstalledGame = {
   described?: string;
   /** How many of the player's cheats are on, when there are: 0.2.25 and later. */
   cheatsOn?: string;
+  /** Changes with the game and its patch, and what was found for it (versions.ts): 0.2.28 and later. */
+  versionKey?: string;
+  versions?: string;
+  /** "4.1.1", "BETA 3.5": when the files or their names say it. */
+  gameVersion?: string;
+  patchVersion?: string;
 };
 
 export type GameArchive = {
@@ -177,6 +184,8 @@ export type DesktopBridge = {
   downloadApp?(version: string): Promise<void>;
   /** Closes the app, installs the downloaded version and opens it. */
   installApp?(): Promise<void>;
+  /** Closes the open game, also one that no longer answers (since 0.2.28). */
+  closeGame?(): Promise<void>;
   /** Files dragged over the window, then dropped (at most two). */
   onFiles?(listener: (over: boolean, files?: PickedZip[]) => void): () => void;
 };
@@ -224,7 +233,13 @@ export type NativeEngine = {
   readCheats?(path: string): Promise<string>;
   writeCheats?(path: string, text: string, copyFirst: boolean): Promise<void>;
   describeRom?(path: string, crc: string, title: string): Promise<void>;
+  versionFacts?(path: string): Promise<VersionFacts>;
+  keepVersions?(path: string, key: string, versions: string): Promise<void>;
+  patchTexts?(uri: string): Promise<string[]>;
+  keepPatchTexts?(path: string, lines: string[]): Promise<void>;
   emulatorsInstalled?(): boolean;
+  /** Builds that open the installers (.exe) of some games like an archive. */
+  readsInstallers?(): boolean;
   pickZip?(): Promise<PickedZip | null>;
   importZip?(uri: string, name: string, size: number): Promise<string>;
   inspectZip?(uri: string, name: string): Promise<ZipInfo>;
@@ -285,12 +300,65 @@ export function getGamesDirectory(): string | null {
 /** Names on their way to the games, or that could not be written: once is enough. */
 const describing = new Set<string>();
 
+/** Games whose version was looked for since the app opened: one that cannot be read is not tried again. */
+const looked = new Set<string>();
+let looking: Promise<void> = Promise.resolve();
+const versionListeners = new Set<() => void>();
+
+/** Calls [listener] when the version of a game in the list was found. */
+export function addVersionsListener(listener: () => void): { remove(): void } {
+  versionListeners.add(listener);
+  return { remove: () => void versionListeners.delete(listener) };
+}
+
+/** The versions found before; otherwise they are looked for, one game at a time, also in games added long ago. */
+function knownVersions(game: InstalledGame): Pick<InstalledGame, 'gameVersion' | 'patchVersion'> {
+  if (!native?.versionFacts || !native.keepVersions || !game.versionKey) return {};
+  const key = `${VERSION_RULES}|${game.versionKey}`;
+  try {
+    const known = JSON.parse(game.versions || '{}') as GameVersions & { key?: string };
+    if (known.key === key) return { gameVersion: known.game, patchVersion: known.patch };
+  } catch {
+    // Looked for again.
+  }
+  const task = `${game.path}\n${key}`;
+  if (!looked.has(task)) {
+    looked.add(task);
+    looking = looking.then(async () => {
+      try {
+        const found = gameVersions(await native.versionFacts!(game.path));
+        await native.keepVersions!(game.path, game.versionKey!, JSON.stringify({ key, ...found }));
+        if (found.game || found.patch) versionListeners.forEach((listener) => listener());
+      } catch (e) {
+        console.warn('[Retrodex] version', e);
+      }
+    });
+  }
+  return {};
+}
+
+/** What the papers of a picked patch say of its version. Never a reason to refuse the patch. */
+export async function patchTexts(zip: PickedZip): Promise<string[] | null> {
+  try {
+    return (await native?.patchTexts?.(zip.uri)) ?? null;
+  } catch (e) {
+    console.warn('[Retrodex] patch version', e);
+    return null;
+  }
+}
+
+async function keepPatchTexts(gamePath: string, texts: string[] | null): Promise<void> {
+  if (texts) await native?.keepPatchTexts?.(gamePath, texts).catch((e) => console.warn('[Retrodex] patch version', e));
+}
+
 /** Games found in the games folder (subfolders that contain Game.ini). */
 export function listGames(): InstalledGame[] {
   if (!native) return [];
-  const games = native.listGames().map((game) =>
-    (game.system ?? 'rgss') === 'rgss' ? { ...game, title: rpgName(game.title, game.folder) } : game
-  );
+  const games = native.listGames().map((game) => ({
+    ...game,
+    ...((game.system ?? 'rgss') === 'rgss' && { title: rpgName(game.title, game.folder) }),
+    ...knownVersions(game),
+  }));
   if (!native.describeRom) return games;
   return games.map((game) => {
     if (!game.romCrc) return game;
@@ -376,6 +444,11 @@ export async function importZip(
   }
 }
 
+/** True when a game's installer (.exe) can be picked like an archive. */
+export function canReadInstallers(): boolean {
+  return !!native?.readsInstallers?.();
+}
+
 /** True when this build can import a translation patch separately. */
 export function canApplyPatches(): boolean {
   return !!native?.applyPatch && !!native?.inspectZip;
@@ -443,7 +516,10 @@ export async function applyPatch(
       })
     : null;
   try {
-    return await native.applyPatch(zip.uri, zip.name, zip.size, gamePath);
+    const texts = await patchTexts(zip);
+    const files = await native.applyPatch(zip.uri, zip.name, zip.size, gamePath);
+    await keepPatchTexts(gamePath, texts);
+    return files;
   } finally {
     sub?.remove();
   }
@@ -463,7 +539,14 @@ export async function openArchive(gamePath: string, onProgress?: (done: number, 
       })
     : null;
   try {
-    return await native.openArchive(gamePath);
+    const opened = await native.openArchive(gamePath);
+    // Its scripts can be read only now: the version is looked for again.
+    const game = opened && native.listGames().find((g) => g.path === gamePath);
+    if (game && game.versionKey) {
+      looked.delete(`${gamePath}\n${VERSION_RULES}|${game.versionKey}`);
+      await native.keepVersions?.(gamePath, game.versionKey, '').catch(() => {});
+    }
+    return opened;
   } finally {
     sub?.remove();
   }
@@ -786,15 +869,17 @@ export function canSetPatchInfo(): boolean {
   return !!native?.setPatchInfo && !!native?.inspectZip && !!native?.pickZip;
 }
 
-/** Records the language and author of a patch already inside the game (files untouched). */
+/** Records the language and author of a patch already inside the game (files untouched). [texts] from patchTexts(). */
 export async function setPatchInfo(
   gamePath: string,
   patchName: string,
   language: string | null,
-  author: string | null
+  author: string | null,
+  texts: string[] | null = null
 ): Promise<void> {
   if (!native?.setPatchInfo) throw new Error('Engine not available in this build');
-  return native.setPatchInfo(gamePath, patchName, language, author);
+  await native.setPatchInfo(gamePath, patchName, language, author);
+  await keepPatchTexts(gamePath, texts);
 }
 
 /** Engine release in this APK (e.g. "engine-0.1.4"), or null on older builds. */

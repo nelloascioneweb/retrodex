@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check } from './pad-tools.mjs';
-import { APP, adb, find, install, screen, sh, shot, tap, wait } from './phone.mjs';
+import { APP, adb, find, install, passGuide, sh, shot, tap, wait } from './phone.mjs';
 import { en, FILES, PLAY } from './small-game.mjs';
 
 const [apk, nds] = process.argv.slice(2);
@@ -38,8 +38,7 @@ async function library() {
   sh(`am force-stop ${APP}`);
   await wait(1500);
   sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
-  await wait(8000);
-  if (screen().some(([t]) => t === en.guide.skip)) await tap(en.guide.skip);
+  await passGuide(en);
   await find(PLAY, 60);
 }
 /** Waits for the phone to turn off and on again. */
@@ -99,7 +98,12 @@ try {
   await tap(PLAY);
   await find(en.library.lostTitle, 30);
   shot('later');
-  await tap(en.library.lostYes);
+  await tap(en.library.lostNo);
+  await opened('the game starts with the save of before, when the player wants that one');
+  check(on('game.sav') === first && on('game.sav.cloudpart') === later, 'both saves are still there');
+  await library();
+  await tap(PLAY);
+  await tap(en.library.lostYes, 30);
   await opened('the game starts with the later save');
   check(on('game.sav') === later, 'the later save is in use');
   check(copies().includes(first), 'the save before is among the safety copies');

@@ -132,4 +132,21 @@ class RetrodexFarSpritesTest < Minitest::Test
     assert_equal 5, updates(sprite, 5)
     assert_equal 1, System::LOG.size
   end
+
+  # After F12 the scripts write the class again: the plugin's alias must find
+  # the game's own method, and the next map puts the module back in front.
+  def test_scripts_run_again
+    2.times do
+      Sprite_Character.class_eval do
+        def update; @updates += 1; @x = @character.screen_x; end
+        alias shadow_update update
+        def update; shadow_update; end
+      end
+      assert_equal 3, updates(Sprite_Character.new(Game_Event.new(3000, 200)), 3) # not on the map yet
+      Graphics.update
+      assert_equal 0, updates(settled(Game_Event.new(3000, 200)))
+      assert_equal 10, updates(settled(Game_Event.new(200, 200)))
+    end
+    assert_equal 1, Sprite_Character.ancestors.count(RetrodexFarSprites::Picture)
+  end
 end

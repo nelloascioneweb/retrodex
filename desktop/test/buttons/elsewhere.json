@@ -1,0 +1,25 @@
+{
+  "app/index.tsx library.cancel": "cloud/phone-test/lost-save.mjs: en.library.cancel",
+  "app/index.tsx library.lostYes|library.savesError": "cloud/phone-test/lost-save.mjs: en.library.lostYes",
+  "app/settings.tsx onValueChange (on) => toggle(kind, on)": "cloud/phone-test/notify.mjs: en.notify.reportsSwitch",
+  "app/settings.tsx settings.gamesUpright|settings.gamesSideways": "cloud/phone-test/upright.mjs: en.settings.gamesUpright",
+  "app/settings.tsx settings.padSetup": "cloud/phone-test/pad-setup.mjs: en.settings.padSetup",
+  "app/settings.tsx () => { setPadKinds(false); openPadSetup(kind, upright, i18n.language)": "cloud/phone-test/pad-setup.mjs: en.settings.padSetupKind",
+  "components/consent-prompt.tsx consent.yes": "engine/ios/test/notify/run.mjs: en.consent.yes",
+  "components/notify-prompt.tsx notify.yes": "cloud/phone-test/notify.mjs: en.notify.yes",
+  "app/add.tsx add.spaceAnyway": "cloud/phone-test/phone-only.mjs: en.add.spaceAnyway",
+  "app/index.tsx library.lostNo": "cloud/phone-test/lost-save.mjs: en.library.lostNo",
+  "app/index.tsx library.extract": "cloud/phone-test/phone-only.mjs: en.library.extract",
+  "app/settings.tsx onValueChange settings.speedSend": "cloud/phone-test/phone-only.mjs: en.settings.speedSend",
+  "components/consent-prompt.tsx consent.no": "engine/ios/test/add/AddGameTests.swift: No, grazie",
+  "components/consent-prompt.tsx cloud.privacy": "engine/ios/test/notify/run.mjs: en.cloud.privacy",
+  "components/notify-prompt.tsx notify.no": "cloud/phone-test/notify.mjs: en.notify.no",
+
+  "app/settings.tsx review.rate": "TO DO: opens the store's page, on phones",
+  "components/update-prompt.tsx updates.allow": "TO DO: Android, app from GitHub",
+  "components/update-prompt.tsx updates.playUpdate": "TO DO: only an app from Google Play",
+  "components/update-prompt.tsx updates.later (3)": "TO DO: only an app from another store",
+  "components/update-prompt.tsx updates.restartInstall": "TO DO: only an app from Google Play",
+  "components/update-prompt.tsx updates.later (4)": "TO DO: only an app from Google Play",
+  "components/update-prompt.tsx updates.later (5)": "TO DO: only an app from Google Play"
+}
