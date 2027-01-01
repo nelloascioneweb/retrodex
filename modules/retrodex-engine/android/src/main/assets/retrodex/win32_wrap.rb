@@ -17627,6 +17627,84 @@ module RetrodexSavedLanguage
 end
 # <<< retrodex-saved-language
 
+# >>> retrodex-read-pictures (tested by modules/retrodex-engine/test/retrodex_read_pictures_test.rb)
+# A picture whose points were read (get_pixel) keeps a copy of itself in the
+# engine, and when it goes the engine frees the copy and forgets the picture's
+# texture: it stays in the graphics memory until the game closes. Elite Battle
+# reads its background and the buttons of its two menus: 3 MB more at every
+# battle, 300 after a hundred. A change of the picture makes the engine throw the
+# copy away: an empty one, just before the picture is disposed, or when nobody
+# has read it for a second or two (many are never disposed: Ruby collects them).
+module RetrodexReadPictures
+	CLEAR = Bitmap.instance_method(:clear_rect) unless const_defined?(:CLEAR, false)
+	EVERY = 60 # frames
+
+	class << self
+		def read
+			@read ||= []
+		end
+
+		def let_go(bitmap)
+			CLEAR.bind_call(bitmap, 0, 0, 0, 0) unless bitmap.disposed?
+		rescue StandardError
+			# Moving pictures and those too large for the graphics have no texture to forget.
+		end
+
+		def frame
+			@frames = @frames.to_i + 1
+			return if @frames < EVERY
+			@frames = 0
+			read.select! { |bitmap| still_read?(bitmap) } unless read.empty?
+		end
+
+		def done_with(bitmap)
+			bitmap.retrodex_read = nil
+			let_go(bitmap)
+		end
+
+		# Read since the last look? If not, its copy goes.
+		def still_read?(bitmap)
+			return false unless bitmap.retrodex_read
+			return done_with(bitmap) && false unless bitmap.retrodex_read == :now
+			bitmap.retrodex_read = :before
+			true
+		end
+	end
+
+	# Aliases, not prepended modules: games wrap these methods the same way, and
+	# would come back here for ever. Once only, also when the game restarts.
+	def self.run
+		Bitmap.class_eval do
+			attr_accessor :retrodex_read
+			unless method_defined?(:retrodex_read_pixel)
+				alias_method :retrodex_read_pixel, :get_pixel
+				def get_pixel(x, y)
+					RetrodexReadPictures.read << self unless @retrodex_read
+					@retrodex_read = :now
+					retrodex_read_pixel(x, y)
+				end
+
+				alias_method :retrodex_read_dispose, :dispose
+				def dispose
+					RetrodexReadPictures.done_with(self) if @retrodex_read
+					retrodex_read_dispose
+				end
+			end
+		end
+		class << Graphics
+			unless method_defined?(:retrodex_read_update)
+				alias_method :retrodex_read_update, :update
+				def update(*args)
+					RetrodexReadPictures.frame
+					retrodex_read_update(*args)
+				end
+			end
+		end
+	end
+end
+RetrodexReadPictures.run
+# <<< retrodex-read-pictures
+
 # >>> retrodex-circle (tested by modules/retrodex-engine/test/retrodex_circle_test.rb)
 # Luka S.J.'s utilities and Elite Battle draw a filled circle one point at a
 # time: each point is a texture upload of its own on the phone. Sevii's Mega
