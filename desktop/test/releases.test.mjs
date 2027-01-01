@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { isNewerVersion, newestRelease } from '../../src/lib/releases.ts';
+import { github } from './github.mjs';
 
 const release = (tag_name, files = [], more = {}) => ({
   tag_name, html_url: '', body: '', draft: false, prerelease: false, ...more,
@@ -11,17 +12,13 @@ const release = (tag_name, files = [], more = {}) => ({
 const ALL = ['retrodex.apk', 'Retrodex.exe', 'Retrodex.dmg'];
 const engines = (n) => Array.from({ length: n }, (_, i) => release(`engine-build--${i}`, ['engine.tar.gz'], { prerelease: true }));
 
-/** GitHub, with these releases, the newest first. */
-function github(releases, asked = []) {
-  return async (url) => {
-    asked.push(String(url));
-    const { pathname, searchParams } = new URL(url);
-    if (!pathname.endsWith('/latest')) return Response.json(releases.slice(0, Number(searchParams.get('per_page') ?? 30)));
-    const latest = releases.find((r) => !r.draft && !r.prerelease);
-    return latest ? Response.json(latest) : Response.json({}, { status: 404 });
-  };
-}
-const version = async (wanted, releases, asked) => (await newestRelease(wanted, github(releases, asked)))?.version;
+/** A fetch that answers as GitHub does. */
+const answers = (releases, asked = []) => async (url) => {
+  asked.push(String(url));
+  const { status, json } = github(url, releases);
+  return Response.json(json, { status });
+};
+const version = async (wanted, releases, asked) => (await newestRelease(wanted, answers(releases, asked)))?.version;
 
 test('the app is found behind any number of engine releases, on every kind of device', async () => {
   for (const n of [0, 19, 20, 100, 500])
