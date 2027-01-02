@@ -21990,12 +21990,12 @@ module RetrodexSubs
 
 	# Not every game says it is in a battle: the battle's own scene does.
 	module Fight
-		def pbStartBattle(*args)
+		def pbStartBattle(*args, **more)
 			RetrodexSubs.fight = true
 			super
 		end
 
-		def pbEndBattle(*args)
+		def pbEndBattle(*args, **more)
 			super
 		ensure
 			RetrodexSubs.fight = false

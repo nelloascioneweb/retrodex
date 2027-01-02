@@ -363,6 +363,25 @@ test('it starts with its own folders, and tells when it cannot', async () => {
   assert.match(reports[1], /code 5/);
 });
 
+test('with the subtitles on, the player tells its words', async () => {
+  const app = make({ player });
+  const [, game] = await add(app, put(join(app.dir, 'Uno.gba'), gba()));
+  const seen = [];
+  app.engine.host.subtitles = { start: (...pair) => seen.push(pair.join(' ')), stop: () => seen.push('stop'), filter: (text) => text };
+  app.engine.paths.species = 'species.txt';
+  const told = () => JSON.parse(readFileSync(join(app.engine.paths.data, 'handheld/arguments.json'), 'utf8')).subs;
+  app.engine.launchGame(game);
+  await ended(app);
+  assert.equal(told(), undefined);
+  assert.deepEqual(seen, []);
+  app.engine.setSubtitles(game, 'on');
+  app.engine.setSubtitlesPair(game, 'en fr');
+  app.engine.launchGame(game);
+  await ended(app, 2);
+  assert.equal(told(), 'species.txt');
+  assert.deepEqual(seen, ['en fr', 'stop']);
+});
+
 test('only the cartridge save is shared, imported and exported', async () => {
   const app = make({ player });
   const [, game] = await add(app, put(join(app.dir, 'Uno: due.gba'.replace(':', '')), gba()));

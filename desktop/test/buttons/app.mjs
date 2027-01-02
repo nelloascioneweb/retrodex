@@ -1,6 +1,6 @@
 // The app in its window, for every-button.mjs: real clicks on what a player sees,
 // a cloud of its own, invented games, and nothing that leaves this computer.
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -60,6 +60,8 @@ export function programs() {
   copyFileSync(seven, join(at, '7zip/7z'));
   chmodSync(join(at, '7zip/7z'), 0o755);
   copyFileSync(join(desktop, 'build/icon.png'), join(at, 'icon.png'));
+  // The page with the look of the subtitles.
+  cpSync(join(root, 'modules/retrodex-engine/android/src/main/assets/subs'), join(at, 'subs'), { recursive: true });
 }
 
 // ---------------------------------------------------------- the games
@@ -144,7 +146,7 @@ export async function start(name, { data = join(tmp, name), who = name, guide = 
   const app = await _electron.launch({
     // No other computer can be reached; what the pages ask of them is answered below.
     args: ['--no-sandbox', '--lang=en-US', '--password-store=basic', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', desktop],
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), LANGUAGE: 'en', LC_ALL: 'en_US.UTF-8', RETRODEX_DATA: data, RETRODEX_UPDATES_URL: updates },
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), LANGUAGE: 'en', LC_ALL: 'en_US.UTF-8', RETRODEX_DATA: data, RETRODEX_UPDATES_URL: updates, RETRODEX_SUBTITLES_URL: 'http://127.0.0.1:9/' },
   });
   const page = await app.firstWindow();
   page.setDefaultTimeout(PATIENCE);

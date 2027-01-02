@@ -1250,8 +1250,9 @@ export class Engine {
       const own = this.handheldData();
       mkdirSync(own, { recursive: true });
       const title = String(this.meta(game).title || basename(game));
-      const subtitles = this.paths.species ? this.subtitlesOver(game) : undefined;
-      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '', subs: (subtitles && this.paths.species) || '' };
+      const { species } = this.paths;
+      const subtitles = species ? this.subtitlesOver(game) : undefined;
+      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '', ...(subtitles && species ? { subs: species } : {}) };
       this.run(
         game,
         this.emulator(...Object.entries(args).flatMap(([name, value]) => ['--' + name, value])),
