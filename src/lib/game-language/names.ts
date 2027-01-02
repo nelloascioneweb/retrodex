@@ -1,10 +1,8 @@
 /**
  * Guesses the language of a game from its folder path and title, e.g.
  * "ReUnion_ITA" or "Re:Union (Patch Italiana)". Returns a short badge label
- * such as "ITA", or null when nothing hints at a language.
- *
- * Temporary source: once the import flow takes the patch as a separate file,
- * the language comes from the patch itself.
+ * such as "ITA", or null when nothing hints at a language: then the texts of
+ * the game tell it (core.ts).
  */
 const LANGUAGES: { label: string; words: string[]; codes: string[] }[] = [
   { label: 'ITA', words: ['ita', 'italiano', 'italiana', 'italian'], codes: ['IT'] },
