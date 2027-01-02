@@ -615,10 +615,10 @@ static void tell(const string &line) {
   fflush(stdout);
 }
 
-/** Where the upper screen is in the emulator's picture. */
+/** Where the upper screen is in the emulator's picture: the small one is in the middle of its column. */
 static SDL_Rect upperScreen(int width, int height) {
   if (gSystem != "nds" || width < 1024) return {0, 0, width, gSystem == "nds" ? height / 2 : height};
-  return gVars["melonds_screen_layout1"] == "flipped-largescreen-bottom" ? SDL_Rect{0, 0, 256, 192} : SDL_Rect{256, 0, 768, 576};
+  return gVars["melonds_screen_layout1"] == "flipped-largescreen-bottom" ? SDL_Rect{0, 192, 256, 192} : SDL_Rect{256, 0, 768, 576};
 }
 
 static void subtitlesThread(const string &rom) {
