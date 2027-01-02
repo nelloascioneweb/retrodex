@@ -58,7 +58,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
     now
   ),
   ...all(
-    'deleteGame renameGame readCheats writeCheats describeRom versionFacts keepVersions patchTexts keepPatchTexts pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy',
+    'deleteGame renameGame readCheats writeCheats describeRom versionFacts keepVersions patchTexts keepPatchTexts pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy subtitlesMenu',
     later
   ),
   canSyncSaves: () => true,
@@ -66,7 +66,7 @@ const all = <T,>(names: string, make: (name: string) => T) => Object.fromEntries
   canManageSaves: () => true,
   canManageArt: () => true,
   apkUpdatesAllowed: () => true,
-  desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound pageWaiting pageWorks checkPage restartPage downloadApp installApp closeGame gameFiles', later), pageRunning: now('pageRunning'), onFiles },
+  desktop: { os: host.os, ...all('login cancelLogin getSecret setSecret outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound getSubtitleModel pageWaiting pageWorks checkPage restartPage downloadApp installApp closeGame gameFiles', later), pageRunning: now('pageRunning'), ...all('hasSubtitleModel getSubtitles setSubtitles setSubtitlesPair', now), onFiles },
   addListener(event: string, listener: (e: unknown) => void) {
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event)!.add(listener);

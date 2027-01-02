@@ -273,6 +273,7 @@
     "creditsPatches": "Traducciones, vídeos y divulgación",
     "creditsEngine": "Motor de juego",
     "creditsMidi": "Música MIDI",
+    "creditsSubtitles": "Traductor de los subtítulos",
     "creditsHandheld": "Juegos de GBA y DS",
     "creditsFilters": "Filtros gráficos",
     "creditsCovers": "Portadas",
@@ -800,5 +801,19 @@
     "github": "{{foe}} no tiene dinero:",
     "githubLink": "deja una estrella en GitHub ›",
     "rate": "Valora Retrodex"
+  },
+  "subtitles": {
+    "key": "En el juego, F10 cambia la posición o los desactiva.",
+    "download": "Descargando el idioma de los subtítulos ({{size}} MB, una sola vez). Después funcionan también sin internet.",
+    "downloadError": "El idioma de los subtítulos no se ha descargado. Comprueba la conexión: Retrodex lo intentará de nuevo cuando vuelvas a abrir la Biblioteca.",
+    "coming": "Está llegando el idioma de los subtítulos. Mientras tanto puedes jugar.",
+    "menu": "Subtítulos: {{state}}",
+    "on": "activados",
+    "off": "desactivados",
+    "title": "Subtítulos",
+    "patch": "Subtítulos: ya está en italiano",
+    "patchBody": "Este juego ya tiene una versión o un parche en italiano, mucho mejor que una traducción automática.",
+    "look": "Aspecto de los subtítulos",
+    "settingsBody": "Posición, tamaño, color y fondo, para todos los juegos. Se activan juego por juego, desde la Biblioteca o el menú dentro del juego."
   }
 }

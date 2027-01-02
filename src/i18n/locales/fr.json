@@ -273,6 +273,7 @@
     "creditsPatches": "Traductions, vidéos et diffusion",
     "creditsEngine": "Moteur de jeu",
     "creditsMidi": "Musique MIDI",
+    "creditsSubtitles": "Traducteur des sous-titres",
     "creditsHandheld": "Jeux GBA et DS",
     "creditsFilters": "Filtres graphiques",
     "creditsCovers": "Jaquettes",
@@ -800,5 +801,19 @@
     "github": "{{foe}} n'a pas d'argent :",
     "githubLink": "laisse une étoile sur GitHub ›",
     "rate": "Noter Retrodex"
+  },
+  "subtitles": {
+    "key": "Dans le jeu, F10 change la position ou les désactive.",
+    "download": "Téléchargement de la langue des sous-titres ({{size}} Mo, une seule fois). Ensuite, ils fonctionnent aussi sans internet.",
+    "downloadError": "La langue des sous-titres n'a pas été téléchargée. Vérifiez la connexion : Retrodex réessaiera quand vous rouvrirez la Bibliothèque.",
+    "coming": "La langue des sous-titres arrive. En attendant, vous pouvez jouer.",
+    "menu": "Sous-titres : {{state}}",
+    "on": "activés",
+    "off": "désactivés",
+    "title": "Sous-titres",
+    "patch": "Sous-titres : déjà en italien",
+    "patchBody": "Ce jeu a déjà une version ou un patch en italien, bien meilleur qu'une traduction automatique.",
+    "look": "Aspect des sous-titres",
+    "settingsBody": "Position, taille, couleur et fond, pour tous les jeux. Ils s’activent jeu par jeu, depuis la Bibliothèque ou le menu dans le jeu."
   }
 }

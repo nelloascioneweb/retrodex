@@ -407,6 +407,52 @@ const SCENES = {
     return a;
   },
 
+  /** Subtitles: the page of their look, from a game and from the Settings; a game that has an Italian patch. */
+  async subtitles() {
+    const a = await start('subtitles');
+    await a.add(rpg('Far Quest', { name: 'Far Quest ESP' }));
+    await a.add(rpg('Pokemon Uranium'));
+    const look = () => JSON.parse(readFileSync(join(a.data, 'subtitles/look.json'), 'utf8'));
+    const page = async (press) => {
+      const [window] = await Promise.all([a.app.waitForEvent('window'), press()]);
+      await window.locator('#back').waitFor();
+      return window;
+    };
+    const close = (window) => Promise.all([window.waitForEvent('close'), window.locator('#back').click()]);
+    let w = await page(() => a.menu('Far Quest', 'subtitles.menu'));
+    await w.locator('#on').click();
+    await w.locator('[data-k=colour] button').nth(1).click();
+    await close(w);
+    check(look().colour === 1, 'the colour is kept');
+    // This place has no internet: it says so.
+    await a.see('subtitles.download');
+    await a.tap(/^OK$/);
+    await a.see('subtitles.downloadError');
+    await a.tap(/^OK$/);
+    await a.options('Far Quest');
+    await a.see(/^Subtitles: on$/);
+    await a.tap('library.cancel');
+    await a.go('settings');
+    w = await page(() => a.tap('subtitles.look'));
+    check(!(await w.locator('#on').isVisible()), 'only the look');
+    await w.locator('[data-k=place] button').nth(1).click();
+    await close(w);
+    check(look().place === 1 && look().colour === 1, 'the place is kept');
+    // Who reads Italian is told of the patch.
+    const it = JSON.parse(readFileSync(join(root, 'src/i18n/locales/it.json'), 'utf8'));
+    await a.go('library');
+    await a.keep();
+    await a.store('retrodex.language', 'it');
+    await a.page.reload();
+    // The big game at the top, as the last one added.
+    await a.press(a.page.getByLabel(it.library.options, { exact: true }).filter({ visible: true }).first());
+    await wait(600);
+    await a.tap(new RegExp(`^${escape(it.subtitles.patch)}$`));
+    await a.see(new RegExp(escape(it.subtitles.patchBody)));
+    await a.tap(/^OK$/);
+    return a;
+  },
+
   async cheats() {
     const a = await start('cheats');
     await a.add(gba('Small Cartridge'));

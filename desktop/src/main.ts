@@ -3,6 +3,7 @@ import { appendFile, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync 
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { openLook, Subtitles, translatorFile } from './subtitles';
 import { AppUpdates } from './app-updates';
 import { Engine } from './engine';
 import { Login } from './login';
@@ -69,11 +70,16 @@ function placesToSearch() {
 }
 
 function start(): void {
+  const subtitles = new Subtitles({ page: 'app://subtitles/index.html', preload: join(__dirname, 'strip.js'), look: join(data, 'subtitles', 'look.json') }, (text) =>
+    appendFile(join(data, 'subtitles.log'), `${new Date().toISOString()} ${text}\n`, () => {})
+  );
+  rmSync(join(data, 'subtitles.log'), { force: true });
   const engine = new Engine(
     {
       data,
       engine: join(resources, 'engine'),
       handheld: join(resources, 'handheld'),
+      species: join(resources, 'subs', 'species.txt'),
       sevenZip: join(resources, '7zip', process.platform === 'win32' ? '7z.exe' : MAC ? '7zz' : '7z'),
       search: placesToSearch(),
       sound: process.env.RETRODEX_DATA && process.env.RETRODEX_SOUND_URL ? { url: process.env.RETRODEX_SOUND_URL } : undefined,
@@ -95,6 +101,7 @@ function start(): void {
       // Hidden on a Mac, where a minimized window would fly to the Dock over the game.
       gameStarted: () => (MAC ? app.hide() : win?.minimize()),
       gameEnded: show,
+      subtitles,
     }
   );
   const login = new Login((url) => shell.openExternal(url), show);
@@ -153,6 +160,7 @@ function start(): void {
     getSecret: (key: string) => secrets.get(key),
     setSecret: (key: string, value: string | null) => secrets.set(key, value),
     pageRunning: () => pages.running,
+    subtitlesMenu: (from: string, to: string, on: boolean, only: boolean) => openLook(win!, subtitles, join(__dirname, 'look.js'), from, to, on, only),
     pageWaiting: () => pages.waiting(),
     pageWorks: () => {
       clearTimeout(opening);
@@ -171,7 +179,7 @@ function start(): void {
     },
   };
   const allowed = new Set(
-    'isEngineInstalled emulatorsInstalled listGames launchGame closeGame setPreload setOnlineSession listFilters getFilter setFilter engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame readCheats writeCheats describeRom versionFacts keepVersions patchTexts keepPatchTexts pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound gameFiles'.split(
+    'isEngineInstalled emulatorsInstalled listGames launchGame getSubtitles setSubtitles setSubtitlesPair closeGame setPreload setOnlineSession listFilters getFilter setFilter engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame readCheats writeCheats describeRom versionFacts keepVersions patchTexts keepPatchTexts pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound hasSubtitleModel getSubtitleModel gameFiles'.split(
       ' '
     )
   );
@@ -266,6 +274,7 @@ const TYPES: Record<string, string> = {
 
 async function page(req: Request, engine: Engine, web: string): Promise<Response> {
   const url = new URL(req.url);
+  if (url.host === 'subtitles') return translatorFile(join(resources, 'subs'), join(data, 'subtitles', 'models'), url.pathname);
   if (url.host !== 'retrodex') return new Response(null, { status: 404 });
   const path = decodeURIComponent(url.pathname);
   if (path.startsWith('/_picture/')) {

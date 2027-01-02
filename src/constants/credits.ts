@@ -15,6 +15,7 @@ export const CREDITS: { role: string; names: string[] }[] = [
   { role: 'settings.creditsFilters', names: ['xBRZ', 'Zenju · Hyllian · DeSmuME team', 'bsnes · Splendide Imaginarius'] },
   { role: '', names: ['LCD · CRT', 'Filippo Scognamiglio'] },
   { role: 'settings.creditsMidi', names: ['FluidSynth', 'GeneralUser GS · S. Christian Collins'] },
+  { role: 'settings.creditsSubtitles', names: ['Firefox Translations · Mozilla', 'Bergamot Translator'] },
   { role: 'settings.creditsCovers', names: ['SteamGridDB'] },
   { role: 'settings.creditsLibraries', names: ['SDL · Ruby', 'OpenAL Soft · FreeType · Xiph.Org', 'libarchive · xdelta · XZ Utils'] },
   { role: 'settings.creditsCode', names: ['Claude'] },
@@ -69,6 +70,13 @@ export const COMPONENTS: { group: string; items: Component[] }[] = [
     items: [
       { name: 'xBRZ', by: 'Zenju, Hyllian, DeSmuME team, bsnes contributors, Splendide Imaginarius', license: 'GPL-3.0+', url: 'https://sourceforge.net/projects/xbrz' },
       { name: 'LCD, CRT', by: 'Filippo Scognamiglio (LibretroDroid)', license: 'GPL-3.0+', url: 'https://github.com/Swordfish90/LibretroDroid' },
+    ],
+  },
+  {
+    group: 'settings.creditsSubtitles',
+    items: [
+      { name: 'Bergamot Translator', by: 'Bergamot project, Mozilla', license: 'MPL-2.0', url: 'https://github.com/mozilla/bergamot-translator' },
+      { name: 'Firefox Translations models', by: 'Mozilla', license: 'MPL-2.0', url: 'https://github.com/mozilla/firefox-translations-models' },
     ],
   },
   {

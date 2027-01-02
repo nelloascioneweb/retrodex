@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDirectory, isEngineAvailable, isMac, openPadSetup, pictureFilter, pictureFilters, setPictureFilter } from '../../modules/retrodex-engine';
+import { canLookSubtitles, subtitlesMenuPage, canPlayUpright, canReportErrors, canSetUpPad, desktopBridge, getGamesDirectory, isEngineAvailable, isMac, openPadSetup, pictureFilter, pictureFilters, setPictureFilter } from '../../modules/retrodex-engine';
 
 import { cloudAvailable, openAccount, openCloudList, useCloud } from '@/cloud/cloud';
 import { PRIVACY_URL } from '@/cloud/config';
@@ -284,6 +284,22 @@ export default function SettingsScreen() {
       )}
 
       <NotifyCard />
+
+      {canLookSubtitles() && (
+        <>
+          <Text style={styles.section}>{t('subtitles.title')}</Text>
+          <Card>
+            <Text style={styles.folderBody}>{t('subtitles.settingsBody') + (desktopBridge() ? ' ' + t('subtitles.key') : '')}</Text>
+            <Button
+              label={t('subtitles.look')}
+              onPress={() => {
+                const to = i18n.language.slice(0, 2);
+                void subtitlesMenuPage(to === 'en' ? 'it' : 'en', to, true, true);
+              }}
+            />
+          </Card>
+        </>
+      )}
 
       <Text style={styles.section}>{t('settings.help')}</Text>
       <Card style={styles.list}>

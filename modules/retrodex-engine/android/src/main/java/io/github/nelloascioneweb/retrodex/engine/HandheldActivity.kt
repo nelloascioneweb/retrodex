@@ -2,6 +2,7 @@ package io.github.nelloascioneweb.retrodex.engine
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -38,9 +39,13 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.mkxpz.DsText
+import com.mkxpz.DsWords
 import com.mkxpz.ErrorReports
+import com.mkxpz.GbaWords
 import com.mkxpz.MainActivity
 import com.mkxpz.R
+import com.mkxpz.Subtitles
 import com.mkxpz.gamepad.GamepadButton
 import com.mkxpz.gamepad.GamepadDPad
 import com.mkxpz.gamepad.PadEditor
@@ -93,6 +98,9 @@ import java.io.IOException
 class HandheldActivity : Activity() {
   private enum class Mode { GBA, GBA_PORTRAIT, DS_PORTRAIT, DS_LANDSCAPE }
 
+  /** Italian subtitles over the dialogues of GBA and DS games. */
+  private var words: Subtitles.Engine? = null
+  private var subtitles: Subtitles? = null
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private val handler = Handler(Looper.getMainLooper())
   private lateinit var root: FrameLayout
@@ -118,7 +126,7 @@ class HandheldActivity : Activity() {
   private var padEditor: PadEditor? = null
   /** The player is using a controller, or the buttons of a console like the Retroid: those on the screen are away. */
   private var padHidden = false
-  private var dialog: AlertDialog? = null
+  private var dialog: Dialog? = null
   private var backCallback: Any? = null
 
   private val saveRoom get() = File(filesDir, "save-room")
@@ -316,6 +324,7 @@ class HandheldActivity : Activity() {
       return
     }
     started = true
+    startSubtitles(rom!!, File(applicationInfo.nativeLibraryDir, core).absolutePath)
     scope.launch {
       LibretroDroidSession.state.collect { state ->
         if (state is SessionState.Ready && !resumeChecked) {
@@ -337,6 +346,46 @@ class HandheldActivity : Activity() {
     }
     registerBack()
     inputs.registerInputDeviceListener(controllers, handler)
+  }
+
+  private fun startSubtitles(rom: String, core: String) {
+    if (system != "gba" && system != "nds") return
+    scope.launch {
+      val reader: Subtitles.Engine = withContext(Dispatchers.IO) {
+        if (system == "gba") GbaWords(File(rom).readBytes())
+        else DsWords.of(
+          File(rom).inputStream().use { f -> ByteArray(16).also { f.read(it) } }.let { String(it, 12, 4, Charsets.ISO_8859_1) },
+          core,
+          assets.open("subs/species.txt").use { String(it.readBytes()) },
+        )
+      } ?: return@launch
+      words = reader
+      val strip = Subtitles(this@HandheldActivity, root, surface, reader, intent.getStringExtra(EXTRA_GAME_PATH))
+      subtitles = strip
+      relayout()
+      while (true) {
+        delay(SUBTITLES_MS)
+        if (!strip.on() || runningFrom == null || leaving || stateBusy || !resumeChecked) continue
+        try {
+          if (reader is GbaWords) {
+            val state = LibretroDroidSession.serializeState()
+            withContext(Dispatchers.Default) { reader.look(state) }
+          } else if (reader is DsWords && withContext(Dispatchers.Default) { reader.look() }) {
+            // Is the window of the dialogue still there?
+            val picture = LibretroDroidSession.takeScreenshot(DsText.WIDE, DsText.HIGH)
+            val small = if (picture.width == DsText.WIDE && picture.height == DsText.HIGH) picture
+              else Bitmap.createScaledBitmap(picture, DsText.WIDE, DsText.HIGH, true)
+            val dots = IntArray(DsText.WIDE * DsText.HIGH)
+            small.getPixels(dots, 0, DsText.WIDE, 0, 0, DsText.WIDE, DsText.HIGH)
+            reader.seen(dots)
+          }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w(TAG, "No words", e)
+        }
+      }
+    }
   }
 
   private fun refreshRate(): Float = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -440,6 +489,8 @@ class HandheldActivity : Activity() {
       RectF((w - frame) / 2f, (h - frame * 2f / 3f) / 2f, (w + frame) / 2f, (h + frame * 2f / 3f) / 2f)
     }
     sample?.put(at)
+    words?.place(at.left.toDouble(), at.top.toDouble(), at.width().toDouble(), at.height().toDouble())
+    subtitles?.moved()
     if (started) LibretroDroidSession.viewport = RectF(at.left / w, at.top / h, at.right / w, at.bottom / h)
   }
 
@@ -464,6 +515,9 @@ class HandheldActivity : Activity() {
     val at = screens ?: return
     val places = listOf(DsScreens.UPPER, DsScreens.TOUCH).map { at.get(it) }
     sample?.put(*places.map { RectF(it.x.toFloat(), it.y.toFloat(), it.right().toFloat(), it.bottom().toFloat()) }.toTypedArray())
+    val upper = at.get(DsScreens.UPPER)
+    words?.place(upper.x, upper.y, upper.w, upper.h())
+    subtitles?.moved()
     if (!started) return
     LibretroDroidSession.screens = places.flatMap { r ->
       listOf((r.x / w).toFloat(), (r.y / h).toFloat(), (r.w / w).toFloat(), (r.h() / h).toFloat())
@@ -922,6 +976,7 @@ class HandheldActivity : Activity() {
     )
     if (canUndoLoad && beforeLoadFile.isFile) items.add(getString(R.string.emu_undo_load) to { undoLoad() })
     items.add(getString(R.string.emu_speed, speed) to { pickSpeed() })
+    subtitles?.let { s -> items.add(getString(R.string.subtitles) to { show(s.dialog()) }) }
     items.add(cheatsTitle(Cheats.of(gameDir)) to { showCheats() })
     items.add(
       (if (filter == PictureFilter.NONE) getString(R.string.emu_filter) else getString(R.string.emu_filter_on, getString(filter.title))) to { pickFilter() }
@@ -1085,7 +1140,7 @@ class HandheldActivity : Activity() {
    */
   private fun show(builder: AlertDialog.Builder) = show(builder.create())
 
-  private fun show(d: AlertDialog) {
+  private fun show(d: Dialog) {
     d.setOnDismissListener {
       if (dialog === d) dialog = null
       handler.post {
@@ -1577,6 +1632,8 @@ class HandheldActivity : Activity() {
   }
 
   override fun onDestroy() {
+    subtitles?.close()
+    (words as? DsWords)?.close()
     inputs.unregisterInputDeviceListener(controllers)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       (backCallback as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
@@ -1620,6 +1677,8 @@ class HandheldActivity : Activity() {
   }
 
   companion object {
+    /** How often the words on the screen are read. */
+    private const val SUBTITLES_MS = 100L
     private const val TAG = "Retrodex[Handheld]"
     const val EXTRA_GAME_PATH = "gamePath"
     const val EXTRA_SYSTEM = "system"

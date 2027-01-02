@@ -171,6 +171,13 @@ export type DesktopBridge = {
   hasSpareSound?(): Promise<boolean>;
   needsSpareSound?(gamePath: string): Promise<boolean>;
   getSpareSound?(): Promise<void>;
+  /** The languages of the subtitles (src/lib/subtitle-models). */
+  hasSubtitleModel?(pair: string): boolean;
+  getSubtitleModel?(pair: string): Promise<void>;
+  /** Subtitles over the games: a game's switch, its languages, and the page with their look. */
+  getSubtitles?(path: string): string;
+  setSubtitles?(path: string, value: string): void;
+  setSubtitlesPair?(path: string, pair: string): void;
   /** The pages in use, when they are newer than the installer's. */
   pageRunning?(): PagePack | null;
   /** Downloaded, waiting for a restart. */
@@ -243,6 +250,7 @@ export type NativeEngine = {
   /** Builds that open the installers (.exe) of some games like an archive. */
   readsInstallers?(): boolean;
   pickZip?(): Promise<PickedZip | null>;
+  subtitlesMenu?(from: string, to: string, on: boolean, lookOnly: boolean): Promise<boolean>;
   importZip?(uri: string, name: string, size: number): Promise<string>;
   inspectZip?(uri: string, name: string): Promise<ZipInfo>;
   prepareZip?(uri: string, size: number, want: 'game' | 'patch'): Promise<PreparedZip>;
@@ -418,6 +426,13 @@ async function onePicker<T>(open: () => Promise<T | null>): Promise<T | null> {
     throw e;
   }
 }
+
+/** The page of the subtitles, over the Library; answers whether they are on when it closes. */
+export async function subtitlesMenuPage(from: string, to: string, on: boolean, lookOnly = false): Promise<boolean> {
+  return (await native?.subtitlesMenu?.(from, to, on, lookOnly)) ?? on;
+}
+
+export const canLookSubtitles = () => !!native?.subtitlesMenu;
 
 /** Opens the system file picker for a .zip. Resolves with null if cancelled. */
 export async function pickZip(): Promise<PickedZip | null> {

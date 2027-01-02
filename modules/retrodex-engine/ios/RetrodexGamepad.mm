@@ -2,6 +2,7 @@
 #import "RetrodexEmulator.h"
 #import "RetrodexGameLauncher.h"
 #import "RetrodexPadEditor.h"
+#import "RetrodexSubtitles.h"
 #import <GameController/GameController.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -391,6 +392,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     title,
     [self menuItem:MenuText(@"library") action:@selector(backToLibrary)],
     [self menuItem:MenuText(@"controls") action:@selector(showControls)],
+    [self menuItem:RetrodexSubtitles.menuTitle action:@selector(showSubtitles)],
     [self menuItem:RetrodexEmulator.filterTitle action:@selector(showFilters)],
     [self menuItem:RetrodexPadText(_upright ? @"screens_title" : @"title") action:@selector(moveButtons)],
     [self menuItem:RetrodexPadText(_upright ? @"screens_restore_menu" : @"restore_menu") action:@selector(restoreButtons)],
@@ -400,7 +402,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     [self menuItem:MenuText(@"close") action:@selector(closeMenu)],
   ]];
   // Only when some button, or the picture, was moved.
-  stack.arrangedSubviews[5].hidden = RetrodexPadSaved(self.kind).empty() && (!_upright || RetrodexPadSaved(RetrodexPadScreens(self.kind)).empty());
+  stack.arrangedSubviews[6].hidden = RetrodexPadSaved(self.kind).empty() && (!_upright || RetrodexPadSaved(RetrodexPadScreens(self.kind)).empty());
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 12;
   stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -479,6 +481,18 @@ static CGFloat RetrodexGameScale(CGSize size)
   [NSNotificationCenter.defaultCenter postNotificationName:RetrodexInGameMenuNotification
                                                     object:vc
                                                   userInfo:@{ @"action": action }];
+}
+
+- (void)showSubtitles
+{
+  [self closeMenu];
+  [RetrodexSubtitles openSettingsFrom:self.window.rootViewController closed:nil];
+}
+
+// The words first: the button under them stays in its place, almost invisible.
+- (void)giveWayToSubtitles
+{
+  _menuButton.alpha = [RetrodexSubtitles covers:[self convertRect:_menuButton.frame toView:self.superview]] ? 0.06 : kOpacity;
 }
 
 // The preload opens the page of the controls with F1, as on a computer.
@@ -1036,6 +1050,8 @@ static CFTimeInterval sGameStart;
     sView = view;
   }
   view.hidden = controller;
+  [RetrodexSubtitles placeInWindow:gameWindow over:root under:view];
+  [view giveWayToSubtitles];
 
   if (upright) {
     // The picture where the pad says, from the first moment.

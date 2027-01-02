@@ -1,6 +1,7 @@
 #import "RetrodexGameLauncher.h"
 #import "RetrodexGamepad.h"
 #import "RetrodexEmulator.h"
+#import "RetrodexSubtitles.h"
 #import <UIKit/UIKit.h>
 #include <stdlib.h>
 
@@ -75,8 +76,10 @@ static BOOL sUpright = NO;
     char *argv[] = { arg0, NULL };
     NSLog(@"[Retrodex] starting game in %@", path);
     [RetrodexGamepad startHidingAppWindow:appWindow];
+    [RetrodexSubtitles startForGame:path];
     int code = SDL_main(1, argv);
     NSLog(@"[Retrodex] game ended (%d)", code);
+    [RetrodexSubtitles stop];
     [RetrodexGamepad stop];
     sRunning = NO;
     appWindow.hidden = NO;

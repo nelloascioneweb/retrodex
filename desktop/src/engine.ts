@@ -72,6 +72,7 @@ import { isSaveName, Saves, sha256, writeWhole } from './saves';
 import { hasVoidArchive, openVoidArchive } from './void-archive';
 import { parseCheats } from '../../src/lib/cheats/core';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
+import { fileOf as modelName, MODELS, urlOf as modelUrl } from '../../src/lib/subtitle-models/core';
 
 export type Paths = {
   /** Games, saves, covers: %LOCALAPPDATA%\Retrodex, on a Mac Library/Application Support/Retrodex. */
@@ -80,6 +81,8 @@ export type Paths = {
   engine: string;
   /** The program for GBA and DS games (engine/handheld); on a Mac inside its own Retrodex.app. */
   handheld: string;
+  /** Beside the translator: the names of the creatures, for the subtitles over the DS games. */
+  species?: string;
   /** Another program in its place, with its first arguments (tests). */
   player?: string[];
   sevenZip: string;
@@ -108,6 +111,8 @@ export type Host = {
   /** The game's window is open. */
   gameStarted(): void;
   gameEnded(): void;
+  /** Subtitles over a game (subtitles.ts); where they are not, no game has them. */
+  subtitles?: { start(from: string, to: string): void; stop(): void; filter(text: string): string };
 };
 
 const MAC = process.platform === 'darwin';
@@ -1123,16 +1128,13 @@ export class Engine {
   }
 
   /** Written under another name until it is complete and checked. */
-  async getSpareSound(): Promise<void> {
-    if (this.hasSpareSound()) return;
-    const file = this.soundFile();
+  private async download(url: string, file: string, max: number, sha256: string): Promise<void> {
     const part = file + '.part';
-    const max = this.sound.size;
     mkdirSync(dirname(file), { recursive: true });
     // Open before anything can fail: a stream could still create the file after the clean-up.
     const out = await open(part, 'w');
     try {
-      const res = await fetch(this.sound.url, {
+      const res = await fetch(url, {
         headers: { 'User-Agent': 'Retrodex' },
         signal: AbortSignal.timeout(20 * 60_000),
       });
@@ -1145,12 +1147,29 @@ export class Engine {
         await out.writeFile(c);
       }
       await out.close();
-      if (hash.digest('hex') !== this.sound.sha256) throw new Error('Wrong file');
+      if (hash.digest('hex') !== sha256) throw new Error('Wrong file');
       await move(part, file);
     } finally {
       await out.close();
       rmSync(part, { force: true });
     }
+  }
+
+  async getSpareSound(): Promise<void> {
+    if (!this.hasSpareSound()) await this.download(this.sound.url, this.soundFile(), this.sound.size, this.sound.sha256);
+  }
+
+  // ---------- languages of the subtitles (src/lib/subtitle-models) ----------
+
+  private modelFile = (pair: string) => join(this.paths.data, 'subtitles', 'models', modelName(pair));
+
+  hasSubtitleModel(pair: string): boolean {
+    return Object.hasOwn(MODELS, pair) && existsSync(this.modelFile(pair)) && statSync(this.modelFile(pair)).size === MODELS[pair].size;
+  }
+
+  async getSubtitleModel(pair: string): Promise<void> {
+    if (!Object.hasOwn(MODELS, pair)) throw new Error('Unknown language: ' + pair);
+    if (!this.hasSubtitleModel(pair)) await this.download(modelUrl(pair, process.env.RETRODEX_SUBTITLES_URL), this.modelFile(pair), MODELS[pair].size, MODELS[pair].sha256);
   }
 
   // ---------- play ----------
@@ -1166,6 +1185,37 @@ export class Engine {
   private firstTime = () => /^\$RETRODEX_FIRST_TIME = true$/m.test(this.preload.slice(0, 200));
 
   isRunning = () => !!this.running;
+
+  /** "on", "off" or "italian" (nothing to translate), game by game: the same small files as on the phone. */
+  private subtitlesFile = (path: string) =>
+    join(this.paths.data, 'subtitles', relative(this.paths.data, this.game(path)).replace(/[^A-Za-z0-9]/g, '_'));
+
+  getSubtitles(path: string): string {
+    const file = this.subtitlesFile(path);
+    return existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+  }
+
+  setSubtitles(path: string, value: string): void {
+    if (!['on', 'off', 'italian'].includes(value)) return;
+    const file = this.subtitlesFile(path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, value);
+  }
+
+  /** "es it": from the language of the game to the one of the app. */
+  setSubtitlesPair(path: string, pair: string): void {
+    if (!/^(en|es|fr|it) (en|es|fr|it)$/.test(pair)) return;
+    const file = this.subtitlesFile(path) + '.lang';
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, pair);
+  }
+
+  private subtitlesOver = (path: string) => (this.getSubtitles(path) === 'on' ? this.host.subtitles : undefined);
+
+  private subtitlesPair(path: string): string[] {
+    const file = this.subtitlesFile(path) + '.lang';
+    return existsSync(file) ? readFileSync(file, 'utf8').split(' ') : ['en', 'it'];
+  }
 
   /**
    * Closes the open game for the player, who may not find its window or finds
@@ -1200,12 +1250,16 @@ export class Engine {
       const own = this.handheldData();
       mkdirSync(own, { recursive: true });
       const title = String(this.meta(game).title || basename(game));
-      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '' };
+      const { species } = this.paths;
+      const subtitles = species ? this.subtitlesOver(game) : undefined;
+      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '', ...(subtitles && species ? { subs: species } : {}) };
       this.run(
         game,
         this.emulator(...Object.entries(args).flatMap(([name, value]) => ['--' + name, value])),
         // Its last words when it does not open.
-        { open: '[Retrodex] window open', failed: (log, code) => (code ? log.trim().split(/\r?\n/).pop() || undefined : undefined) }
+        { open: '[Retrodex] window open', failed: (log, code) => (code ? log.trim().split(/\r?\n/).pop() || undefined : undefined) },
+        subtitles,
+        this.subtitlesPair(game)
       );
       return;
     }
@@ -1213,7 +1267,8 @@ export class Engine {
     mkdirSync(this.handheldData(), { recursive: true }); // for the filter chosen in the game
     const { width, height } = this.host.screen();
     const preload = join(this.paths.data, 'retrodex-preload.rb');
-    writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${this.preload}`);
+    const subtitles = this.subtitlesOver(game);
+    writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${subtitles ? '$RETRODEX_SUBS = true\n' : ''}${this.preload}`);
     // Read by the engine after the game's own settings; the player may change it.
     const conf = join(saves, 'mkxp.json');
     if (!existsSync(conf)) writeFileSync(conf, JSON.stringify(SCREEN, null, 2));
@@ -1246,7 +1301,9 @@ export class Engine {
         open: '[Retrodex] preload active',
         // The engine's own words (engine/windows/patches/0203).
         failed: (log) => /\[Retrodex\] cannot start: ([^\r\n]*)/.exec(log)?.[1].trim(),
-      }
+      },
+      subtitles,
+      this.subtitlesPair(game)
     );
   }
 
@@ -1254,7 +1311,9 @@ export class Engine {
   private run(
     game: string,
     program: Program,
-    words: { open: string; failed: (log: string, code: number | null) => string | undefined }
+    words: { open: string; failed: (log: string, code: number | null) => string | undefined },
+    subtitles?: Host['subtitles'],
+    pair = ['en', 'it']
   ): void {
     let log = '';
     // The graphics card, written at the start: the log's end alone would not say it.
@@ -1266,7 +1325,9 @@ export class Engine {
     const asked: Record<string, unknown>[] = [];
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
-    const keep = (d: string) => {
+    const keep = (said: string) => {
+      const d = subtitles ? subtitles.filter(said) : said;
+      if (!d) return;
       if (!card && first.length < 8000) card = /^GL Renderer\s*:.*(?=\r?\n)/m.exec((first += d))?.[0] ?? '';
       log = (log + d).slice(-60_000);
       this.lastLog = { game, text: log, card };
@@ -1294,6 +1355,7 @@ export class Engine {
       if (!this.running) return;
       const { stuck } = this.running;
       this.running = null;
+      subtitles?.stop();
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
       if (stuck) this.reportCrash(game, code, new Error('the game did not answer, ended by the player'), log, card);
@@ -1310,6 +1372,12 @@ export class Engine {
     let over = () => {};
     const ended = new Promise<void>((done) => (over = done));
     this.running = { path: game, stop: start(program, keep, end), over: ended };
+    // After the game: if they do not start, it is open all the same.
+    try {
+      subtitles?.start(pair[0], pair[1]);
+    } catch (e) {
+      console.error('No subtitles', e);
+    }
   }
 
   // ---------- the picture filter ----------

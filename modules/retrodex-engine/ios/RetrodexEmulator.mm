@@ -16,6 +16,8 @@
 #import "RetrodexEmuSpeed.h"
 #import "RetrodexFilter.h"
 #import "RetrodexGameLauncher.h"
+#import "RetrodexSubtitles.h"
+#include "RetrodexWords.h"
 #import "RetrodexGamepad.h"
 #import "RetrodexPadEditor.h"
 
@@ -28,6 +30,7 @@
 #include <fcntl.h>
 #include <mach/mach_time.h>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <stdarg.h>
 #include <string>
@@ -1350,6 +1353,7 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 @property (nonatomic, copy) NSString *system;
 @property (nonatomic, copy) NSString *gameTitle;
 @property (nonatomic, copy) NSString *saveDir;
+@property (nonatomic, copy, nullable) NSString *rom;
 @property (nonatomic, copy, nullable) void (^onExit)(void);
 @property (nonatomic) BOOL leaving; // the app behind is upright: so is this screen, from now
 // "Button and screen layout" from the Settings: no game runs, a sample picture
@@ -1359,10 +1363,6 @@ typedef NS_ENUM(NSInteger, RetrodexEmuMode) { RetrodexEmuModeGBA, RetrodexEmuMod
 @property (nonatomic, readonly) BOOL isDS;
 // The other games, when the player chose to hold the phone upright.
 @property (nonatomic, readonly) BOOL isUpright;
-@end
-
-@interface RetrodexEmulator ()
-+ (UIWindow *)appWindow;
 @end
 
 @interface RetrodexEmuWindow : UIWindow
@@ -1390,7 +1390,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   retrodex::DsScreens _dsHome;  // DS: the screens where the app puts them, in _area; upright GBA: its picture
   retrodex::DsScreens _ds;      // and where they are
   CADisplayLink *_link;
-  NSTimer *_autosave;
+  NSTimer *_autosave, *_subtitles;
   RetrodexEmuAudio *_audio;
   UITouch *_pointerTouch;
   unsigned _shownW, _shownH;
@@ -1494,6 +1494,7 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 
   _audio = [RetrodexEmuAudio new];
   [_audio start];
+  [self startSubtitles];
 
   _observers = [NSMutableArray new];
   NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
@@ -1524,6 +1525,98 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
 {
   for (id o in _observers)
     [NSNotificationCenter.defaultCenter removeObserver:o];
+}
+
+#pragma mark Subtitles
+
+/// Some ten times a second: a copy of the console's memory between two frames,
+/// the words looked for elsewhere, then told to the strip over the picture.
+- (void)startSubtitles
+{
+  const bool ds = self.isDS;
+  if (!_rom || (!ds && ![_system isEqualToString:@"gba"]))
+    return;
+  [RetrodexSubtitles startForGame:_rom.stringByDeletingLastPathComponent];
+  __weak RetrodexEmuViewController *weak = self;
+  NSString *rom = _rom;
+  dispatch_queue_t queue = dispatch_queue_create("retrodex-words", DISPATCH_QUEUE_SERIAL);
+  __block std::shared_ptr<retrodex::GbaText> gba;
+  __block std::shared_ptr<retrodex::DsText> nds;
+  __block BOOL busy = NO, begun = NO;
+  __block NSString *last = @"";
+  _subtitles = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+    RetrodexEmuViewController *me = weak;
+    if (!me || me->_exiting)
+      return;
+    [RetrodexSubtitles placeInView:me.view picture:me->_screen.frame under:me->_controls];
+    if (busy || me->_stateBusy || gPaused.load() || !gResumeChecked.load() || !RetrodexSubtitles.reading)
+      return;
+    busy = YES;
+    dispatch_async(queue, ^{
+      if (!begun) {
+        begun = YES;
+        std::string names;
+        if (ds) {
+          NSFileHandle *file = [NSFileHandle fileHandleForReadingAtPath:rom];
+          NSData *head = [file readDataOfLength:16];
+          [file closeFile];
+          const std::string code = head.length == 16 ? std::string((const char *)head.bytes + 12, 4) : "";
+          if (retrodex::DsText::reads(code)) nds = std::make_shared<retrodex::DsText>(code);
+          NSURL *assets = [[NSBundle bundleForClass:RetrodexGameLauncher.class] URLForResource:@"RetrodexEngineAssets" withExtension:@"bundle"];
+          NSString *list = [NSString stringWithContentsOfURL:[assets URLByAppendingPathComponent:@"species.txt"] encoding:NSUTF8StringEncoding error:nil];
+          names = [[list componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@"\x1f"].UTF8String ?: "";
+        } else if (NSData *all = [NSData dataWithContentsOfFile:rom options:NSDataReadingMappedIfSafe error:nil]) {
+          const uint8_t *bytes = (const uint8_t *)all.bytes;
+          gba = std::make_shared<retrodex::GbaText>(std::vector<uint8_t>(bytes, bytes + all.length));
+          for (const auto &name : gba->names()) names += (names.empty() ? "" : "\x1f") + retrodex::utf8(name);
+        }
+        NSString *told = @(retrodex::base64(names).c_str());
+        dispatch_async(dispatch_get_main_queue(), ^{ if (weak) [RetrodexSubtitles names:told]; });
+      }
+      if (!gba && !nds)
+        return; // a game that is not read: "busy" for good
+      __block NSData *memory = nil, *picture = nil;
+      RunOnCore(^{
+        if (!gRunning.load())
+          return;
+        if (!ds) {
+          NSMutableData *state = [NSMutableData dataWithLength:gCore.serialize_size()];
+          if (gCore.serialize(state.mutableBytes, state.length)) memory = state;
+          return;
+        }
+        const void *ram = gCore.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+        if (ram) memory = [NSData dataWithBytes:ram length:MIN(gCore.get_memory_size(RETRO_MEMORY_SYSTEM_RAM), (size_t)0x400000)];
+        // A small picture of the upper screen: the core draws one above the other.
+        std::lock_guard<std::mutex> lock(gVideoLock);
+        if (gFrameW < 64 || gFrameH < 96 || gFrame.size() < (size_t)gFrameW * gFrameH) return;
+        std::vector<uint32_t> small(retrodex::DsText::WIDE * retrodex::DsText::HIGH);
+        for (size_t y = 0; y < 48; y++)
+          for (size_t x = 0; x < 64; x++) small[y * 64 + x] = gFrame[(4 * y + 1) * gFrameH / 384 * gFrameW + (4 * x + 1) * gFrameW / 256];
+        picture = [NSData dataWithBytes:small.data() length:small.size() * 4];
+      });
+      if (memory && ds) {
+        nds->look((const uint8_t *)memory.bytes, memory.length);
+        if (picture) nds->seen((const uint32_t *)picture.bytes);
+      } else if (memory) gba->look((const uint8_t *)memory.bytes, memory.length);
+      const retrodex::Words &words = ds ? (const retrodex::Words &)*nds : *gba;
+      NSString *now = @(words.told().c_str());
+      const BOOL fight = words.fight;
+      dispatch_async(dispatch_get_main_queue(), ^{
+        busy = NO;
+        if (!weak || [now isEqualToString:last])
+          return;
+        last = now;
+        [RetrodexSubtitles say:now fight:fight];
+      });
+    });
+  }];
+  [NSRunLoop.mainRunLoop addTimer:_subtitles forMode:NSRunLoopCommonModes];
+}
+
+- (void)showSubtitles
+{
+  __weak RetrodexEmuViewController *weak = self;
+  [RetrodexSubtitles openSettingsFrom:self closed:^{ [weak closeMenu]; }];
 }
 
 #pragma mark Layout
@@ -2225,6 +2318,11 @@ static UIInterfaceOrientationMask gTestTurn; // 0 = as always
   [menu addAction:[UIAlertAction actionWithTitle:FilterTitle() style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
     [weak showFilters];
   }]];
+  if (_subtitles) {
+    [menu addAction:[UIAlertAction actionWithTitle:RetrodexSubtitles.menuTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+      [weak showSubtitles];
+    }]];
+  }
   if ([self currentMode] == RetrodexEmuModeDSLandscape) {
     [menu addAction:[UIAlertAction actionWithTitle:T(@"swap") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
       [weak swapScreens];
@@ -2644,6 +2742,9 @@ static void WarnNotSaved(void)
   _link = nil;
   [_autosave invalidate];
   _autosave = nil;
+  [_subtitles invalidate];
+  _subtitles = nil;
+  [RetrodexSubtitles stop];
   [self releaseButtons];
   void (^onExit)(void) = _onExit;
   RetrodexEmuAudio *audio = _audio;
@@ -3370,6 +3471,7 @@ static void CoreOptions(NSString *system)
     vc.system = system;
     vc.gameTitle = title;
     vc.saveDir = saveDir;
+    vc.rom = rom;
     [self show:vc completion:completion];
   };
   if (NSThread.isMainThread) open();

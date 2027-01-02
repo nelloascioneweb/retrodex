@@ -117,17 +117,18 @@ Pod::Spec.new do |s|
   s.dependency 'ZIPFoundation', '~> 0.9.19'
 
   s.source_files = 'ios/*.{h,c,m,mm,swift}'
-  s.public_header_files = %w[ios/RetrodexGameLauncher.h ios/RetrodexEmulator.h ios/RetrodexRomPatch.h]
+  s.public_header_files = %w[ios/RetrodexGameLauncher.h ios/RetrodexEmulator.h ios/RetrodexRomPatch.h ios/RetrodexSubtitles.h]
   s.vendored_frameworks = ['ios/Engine/RetrodexMkxpz.xcframework'] + emu_frameworks
   s.resource_bundles = {
     'RetrodexEngineAssets' => [
       'android/src/main/assets/retrodex/win32_wrap.rb',
+      'android/src/main/assets/subs/*',
       'ios/Engine/rbconfig.rb'
     ]
   }
   s.frameworks = %w[
     UIKit Foundation QuartzCore OpenGLES Metal CoreGraphics CoreMotion CoreHaptics
-    GameController AVFoundation AudioToolbox CoreAudio CoreBluetooth CoreFoundation
+    GameController WebKit AVFoundation AudioToolbox CoreAudio CoreBluetooth CoreFoundation
     CFNetwork Security MetricKit PhotosUI UniformTypeIdentifiers
   ]
   s.libraries = %w[c++ z bz2 iconv]

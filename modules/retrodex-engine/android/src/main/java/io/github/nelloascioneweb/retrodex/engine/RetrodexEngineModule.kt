@@ -1400,6 +1400,12 @@ class RetrodexEngineModule : Module() {
     }
 
     // Opens the system file picker for a .zip; resolves with {uri, name, size} or null.
+    /** The look of the subtitles, the same page as inside the games; answers whether they are on for this one. */
+    AsyncFunction("subtitlesMenu") { from: String, to: String, on: Boolean, lookOnly: Boolean, promise: Promise ->
+      val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
+      activity.runOnUiThread { com.mkxpz.SubtitlesMenu.open(activity, from, to, on, lookOnly) { now -> promise.resolve(now) } }
+    }
+
     AsyncFunction("pickZip") { promise: Promise ->
       if (pendingPick != null) {
         promise.reject("ERR_PICK_PENDING", "A file picker is already open", null)

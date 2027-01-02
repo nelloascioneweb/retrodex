@@ -97,7 +97,7 @@ export function setSpare(disk: Disk, saves: string, bank: string | null): void {
 const PAUSES = [5_000, 30_000, 120_000];
 
 /** Runs one download at a time, trying again for a while. Never rejects. */
-export function downloader(get: () => Promise<void>, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))) {
+export function downloader(get: () => Promise<void>, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), pauses = PAUSES) {
   let running: Promise<boolean> | null = null;
   return (): Promise<boolean> =>
     (running ??= (async () => {
@@ -106,8 +106,8 @@ export function downloader(get: () => Promise<void>, wait = (ms: number) => new 
           await get();
           return true;
         } catch {
-          if (i >= PAUSES.length) return false;
-          await wait(PAUSES[i]);
+          if (i >= pauses.length) return false;
+          await wait(pauses[i]);
         }
       }
     })().finally(() => (running = null)));

@@ -133,4 +133,5 @@
     <string name="pad_picture_restored">L\'immagine è tornata come in origine</string>
     <string name="pad_screen_restore_ask">Rimettere tasti e schermo come in origine?</string>
     <string name="pad_screen_all_restored">Tasti e schermo sono tornati come in origine</string>
+    <string name="subtitles">Sottotitoli</string>
 </resources>

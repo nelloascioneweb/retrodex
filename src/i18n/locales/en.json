@@ -270,6 +270,7 @@
     "creditsPatches": "Translations, videos and outreach",
     "creditsEngine": "Game engine",
     "creditsMidi": "MIDI music",
+    "creditsSubtitles": "Subtitle translator",
     "creditsHandheld": "GBA and DS games",
     "creditsFilters": "Picture filters",
     "creditsCovers": "Covers",
@@ -797,5 +798,19 @@
     "github": "{{foe}} has no money:",
     "githubLink": "leave a star on GitHub ›",
     "rate": "Rate Retrodex"
+  },
+  "subtitles": {
+    "key": "In the game, F10 moves them or turns them off.",
+    "download": "Downloading the language of the subtitles ({{size}} MB, only once). Then they work without the internet too.",
+    "downloadError": "The language of the subtitles was not downloaded. Check the connection: Retrodex tries again when you reopen the Library.",
+    "coming": "The language of the subtitles is on its way. You can play meanwhile.",
+    "menu": "Subtitles: {{state}}",
+    "on": "on",
+    "off": "off",
+    "title": "Subtitles",
+    "patch": "Subtitles: already in Italian",
+    "patchBody": "This game already has an Italian version or patch, much better than an automatic translation.",
+    "look": "Look of the subtitles",
+    "settingsBody": "Position, size, colour and background, for every game. Turn them on game by game, from the Library or the menu inside the game."
   }
 }
