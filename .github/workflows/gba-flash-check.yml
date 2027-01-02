@@ -16,7 +16,9 @@ on:
       - "emulators/patches/mgba/**"
       - "engine/handheld/test/flash-bank*"
       - "engine/handheld/test/cheats*"
+      - "engine/handheld/test/words*"
       - "modules/retrodex-engine/ios/RetrodexCheats.h"
+      - "modules/retrodex-engine/ios/RetrodexWords.h"
 
 permissions:
   contents: read
@@ -46,6 +48,8 @@ jobs:
           cc -O1 -Wall -Werror -o cheats-check engine/handheld/test/cheats-check.c -ldl
           c++ -std=c++17 -Wall -Werror -o cheats-list engine/handheld/test/cheats-list.cpp
           ./cheats-list
+          c++ -std=c++17 -Wall -Werror -o words engine/handheld/test/words.cpp
+          ./words
       - name: mGBA, with and without our patches
         run: |
           set -a; . emulators/versions.env; set +a

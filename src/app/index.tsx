@@ -555,7 +555,7 @@ export default function LibraryScreen() {
   };
 
   const subtitlesMenu = (game: InstalledGame): SheetAction[] => {
-    const italian = isHandheld(game) && ((game.system !== 'gba' && game.system !== 'nds') || desktopBridge()) ? 'here' : italianOf(game);
+    const italian = isHandheld(game) && game.system !== 'gba' && game.system !== 'nds' ? 'here' : italianOf(game);
     if (italian === 'here' || !canHaveSubtitles()) return [];
     if (italian === 'patch')
       return [{ label: t('subtitles.patch'), onPress: () => Alert.alert(t('subtitles.title'), t('subtitles.patchBody')) }];

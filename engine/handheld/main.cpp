@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <string>
@@ -49,6 +50,7 @@
 #include "../../modules/retrodex-engine/ios/RetrodexEmuSpeed.h"
 #include "../../modules/retrodex-engine/ios/RetrodexFilter.h"
 #include "../../modules/retrodex-engine/ios/RetrodexRomPatch.h"
+#include "../../modules/retrodex-engine/ios/RetrodexWords.h"
 #include "../../modules/retrodex-engine/ios/libretro.h"
 #include "ui.h"
 
@@ -599,6 +601,82 @@ static bool loadResume() {
   return ok;
 }
 
+// ---- subtitles: the app writes them over this window (desktop/src/subtitles.ts)
+// and reads here, as from the preload of the RPG Maker games, the words, where
+// the picture is, and the key that changes how they look.
+
+static string gSubs; // the file with the names of the creatures; empty: no subtitles
+static std::atomic<bool> gSubsOn{false};
+
+static void tell(const string &line) {
+  static std::mutex lock;
+  std::lock_guard<std::mutex> guard(lock);
+  printf("[Retrodex] subs %s\n", line.c_str());
+  fflush(stdout);
+}
+
+/** Where the upper screen is in the emulator's picture. */
+static SDL_Rect upperScreen(int width, int height) {
+  if (gSystem != "nds" || width < 1024) return {0, 0, width, gSystem == "nds" ? height / 2 : height};
+  return gVars["melonds_screen_layout1"] == "flipped-largescreen-bottom" ? SDL_Rect{0, 0, 256, 192} : SDL_Rect{256, 0, 768, 576};
+}
+
+static void subtitlesThread(const string &rom) {
+  const bool ds = gSystem == "nds";
+  std::vector<uint8_t> data, code(4);
+  std::unique_ptr<retrodex::GbaText> gba;
+  std::unique_ptr<retrodex::DsText> nds;
+  string names;
+  if (ds) {
+    FILE *f = fopen(rom.c_str(), "rb");
+    const bool ok = f && !fseek(f, 12, SEEK_SET) && fread(code.data(), 1, 4, f) == 4;
+    if (f) fclose(f);
+    const string game(code.begin(), code.end());
+    if (!ok || !retrodex::DsText::reads(game)) return say("subtitles: this game is not read");
+    nds = std::make_unique<retrodex::DsText>(game);
+    readFile(gSubs, data);
+    for (uint8_t c : data)
+      if (c == '\n') names += '\x1f';
+      else if (c != '\r') names += (char)c;
+  } else {
+    if (!readFile(rom, data)) return;
+    gba = std::make_unique<retrodex::GbaText>(std::move(data));
+    for (const auto &name : gba->names()) names += (names.empty() ? "" : "\x1f") + retrodex::utf8(name);
+  }
+  tell("names " + retrodex::base64(names));
+  string last;
+  std::vector<uint32_t> picture(retrodex::DsText::WIDE * retrodex::DsText::HIGH);
+  while (gSubsOn) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    if (gPaused) continue;
+    // The game waits only for the copy: the words are looked for here.
+    bool seen = false;
+    onCore([&] {
+      if (!ds) {
+        data.resize(core.serialize_size());
+        if (!core.serialize(data.data(), data.size())) data.clear();
+        return;
+      }
+      const uint8_t *memory = (const uint8_t *)core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+      if (memory) data.assign(memory, memory + std::min<size_t>(core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM), 0x400000));
+      std::lock_guard<std::mutex> lock(gVideoLock);
+      const SDL_Rect up = upperScreen(gFrameW, gFrameH);
+      if (up.y + up.h > (int)gFrameH || up.x + up.w > (int)gFrameW || gFrame.size() < (size_t)gFrameW * gFrameH) return;
+      for (int y = 0; y < 48; y++)
+        for (int x = 0; x < 64; x++) picture[y * 64 + x] = gFrame[(size_t)(up.y + (4 * y + 1) * up.h / 192) * gFrameW + up.x + (4 * x + 1) * up.w / 256];
+      seen = true;
+    });
+    if (data.empty()) continue;
+    if (ds) {
+      nds->look(data.data(), data.size());
+      if (seen) nds->seen(picture.data());
+    } else gba->look(data.data(), data.size());
+    const retrodex::Words &words = ds ? (const retrodex::Words &)*nds : *gba;
+    const string now = words.told(), line = now.empty() ? "say" : string("say ") + (words.fight ? "1 " : "0 ") + now;
+    if (line != last) tell(last = line);
+  }
+}
+
 static void coreThread() {
   using clock = std::chrono::steady_clock;
   auto next = clock::now();
@@ -1038,6 +1116,8 @@ class Window {
   string when(time_t time) const;
   bool shot(const string &file);
   void runScript();
+  string subsAt;
+  void tellPlace();
   string settings() const { return gData + "/window.txt"; }
   /** The app's Settings write it too (desktop/src/engine.ts). */
   string filterFile() const { return gData + "/filter.txt"; }
@@ -1173,6 +1253,23 @@ void Window::place() {
   game.x = (w - game.w) / 2;
   game.y = (h - game.h) / 2;
   if (filter != retrodex::Filter::None) placeParts();
+}
+
+/** For the subtitles: where the upper screen is on the monitor, its size, and whether it is in front. */
+void Window::tellPlace() {
+  if (!gSubsOn || !frameW) return;
+  const SDL_Rect up = upperScreen(frameW, frameH);
+  int x = 0, y = 0, ww = 0, wh = 0;
+  SDL_GetWindowPosition(window, &x, &y);
+  SDL_GetWindowSize(window, &ww, &wh);
+  // On a Mac the window is measured in points, the picture in pixels.
+  auto across = [&](double v) { return (int)((game.x + v * game.w / frameW) * ww / std::max(1, w) + 0.5); };
+  auto down = [&](double v) { return (int)((game.y + v * game.h / frameH) * wh / std::max(1, h) + 0.5); };
+  const int left = across(up.x), top = down(up.y);
+  char line[128];
+  snprintf(line, sizeof line, "at %d %d %d %d %d %d %d", x + left, y + top, across(up.x + up.w) - left, down(up.y + up.h) - top, ds() ? 256 : 240, ds() ? 192 : 160,
+           (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) && page == Page::None ? 1 : 0);
+  if (subsAt != line) tell(subsAt = line);
 }
 
 /** The screens in the emulator's picture, and where they go. The caller holds gVideoLock. */
@@ -1844,6 +1941,7 @@ void Window::press(SDL_Keysym key, bool down) {
     if (alt) return;
     if (key.scancode == SDL_SCANCODE_F) return changeSpeed();
     // Apart from each other and from the keys of the game: neither is pressed by mistake for the other.
+    if (key.scancode == SDL_SCANCODE_F10 && gSubsOn) return tell("key");
     if (key.scancode == SDL_SCANCODE_F5) return saveState(QUICK);
     if (key.scancode == SDL_SCANCODE_F8) return loadState(QUICK);
   }
@@ -2073,6 +2171,7 @@ void Window::loop() {
     events();
     if (trial) runScript();
     place();
+    tellPlace();
     draw();
     // Before showing it: afterwards the picture may be gone.
     if (trial && step < script.size() && script[step].rfind("shot ", 0) == 0 && !waiting) runScript();
@@ -2145,9 +2244,10 @@ int main(int argc, char **argv) {
     else if (k == "--title") gTitle = v;
     else if (k == "--lang") gLang = v;
     else if (k == "--keys") firstTime = v == "first";
+    else if (k == "--subs") gSubs = v;
   }
   if (gSystem.empty() || rom.empty() || gSaves.empty() || gData.empty()) {
-    fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--copies DIR] [--title TEXT] [--lang it] [--keys first]\n", stderr);
+    fputs("usage: handheld --system gba|gb|gbc|nds --rom FILE --saves DIR --data DIR [--copies DIR] [--title TEXT] [--lang it] [--keys first] [--subs NAMES]\n", stderr);
     return 2;
   }
   gRomName = rom.substr(rom.find_last_of("/\\") + 1);
@@ -2188,8 +2288,14 @@ int main(int argc, char **argv) {
 
   keepRoom();
   gRunning = true;
-  std::thread runner(coreThread);
+  std::thread runner(coreThread), subtitles;
+  if (!gSubs.empty() && (gSystem == "gba" || gSystem == "nds")) {
+    gSubsOn = true;
+    subtitles = std::thread(subtitlesThread, rom);
+  }
   window.loop();
+  gSubsOn = false;
+  if (subtitles.joinable()) subtitles.join();
   // No sound and no buttons from here on.
   gPaused = true;
   gKeys = gPad = 0;

@@ -81,6 +81,8 @@ export type Paths = {
   engine: string;
   /** The program for GBA and DS games (engine/handheld); on a Mac inside its own Retrodex.app. */
   handheld: string;
+  /** Beside the translator: the names of the creatures, for the subtitles over the DS games. */
+  species?: string;
   /** Another program in its place, with its first arguments (tests). */
   player?: string[];
   sevenZip: string;
@@ -1208,6 +1210,8 @@ export class Engine {
     writeFileSync(file, pair);
   }
 
+  private subtitlesOver = (path: string) => (this.getSubtitles(path) === 'on' ? this.host.subtitles : undefined);
+
   private subtitlesPair(path: string): string[] {
     const file = this.subtitlesFile(path) + '.lang';
     return existsSync(file) ? readFileSync(file, 'utf8').split(' ') : ['en', 'it'];
@@ -1246,12 +1250,15 @@ export class Engine {
       const own = this.handheldData();
       mkdirSync(own, { recursive: true });
       const title = String(this.meta(game).title || basename(game));
-      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '' };
+      const subtitles = this.paths.species ? this.subtitlesOver(game) : undefined;
+      const args = { system, rom: this.rom(game), saves, copies: this.backupsDir(game), data: own, title, lang: this.language(), keys: this.firstTime() ? 'first' : '', subs: (subtitles && this.paths.species) || '' };
       this.run(
         game,
         this.emulator(...Object.entries(args).flatMap(([name, value]) => ['--' + name, value])),
         // Its last words when it does not open.
-        { open: '[Retrodex] window open', failed: (log, code) => (code ? log.trim().split(/\r?\n/).pop() || undefined : undefined) }
+        { open: '[Retrodex] window open', failed: (log, code) => (code ? log.trim().split(/\r?\n/).pop() || undefined : undefined) },
+        subtitles,
+        this.subtitlesPair(game)
       );
       return;
     }
@@ -1259,7 +1266,7 @@ export class Engine {
     mkdirSync(this.handheldData(), { recursive: true }); // for the filter chosen in the game
     const { width, height } = this.host.screen();
     const preload = join(this.paths.data, 'retrodex-preload.rb');
-    const subtitles = this.getSubtitles(game) === 'on' ? this.host.subtitles : undefined;
+    const subtitles = this.subtitlesOver(game);
     writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${subtitles ? '$RETRODEX_SUBS = true\n' : ''}${this.preload}`);
     // Read by the engine after the game's own settings; the player may change it.
     const conf = join(saves, 'mkxp.json');

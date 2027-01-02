@@ -79,6 +79,7 @@ function start(): void {
       data,
       engine: join(resources, 'engine'),
       handheld: join(resources, 'handheld'),
+      species: join(resources, 'subs', 'species.txt'),
       sevenZip: join(resources, '7zip', process.platform === 'win32' ? '7z.exe' : MAC ? '7zz' : '7z'),
       search: placesToSearch(),
       sound: process.env.RETRODEX_DATA && process.env.RETRODEX_SOUND_URL ? { url: process.env.RETRODEX_SOUND_URL } : undefined,
