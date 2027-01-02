@@ -120,7 +120,7 @@ android {
   }
   sourceSets {
     main {
-      jniLibs.srcDirs = localJniLibs.exists() ? [localJniLibs] : [engineLibsDir, emuLibsDir]
+      jniLibs.srcDirs = localJniLibs.exists() ? [localJniLibs] : [engineLibsDir, emuLibsDir, file('src/main/subsLibs')]
       assets.srcDirs += [engineAssetsDir]
     }
   }

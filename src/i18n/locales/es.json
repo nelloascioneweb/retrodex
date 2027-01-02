@@ -800,5 +800,15 @@
     "github": "{{foe}} no tiene dinero:",
     "githubLink": "deja una estrella en GitHub ›",
     "rate": "Valora Retrodex"
+  },
+  "subtitles": {
+    "menu": "Subtítulos: {{state}}",
+    "on": "activados",
+    "off": "desactivados",
+    "title": "Subtítulos",
+    "patch": "Subtítulos: ya está en italiano",
+    "patchBody": "Este juego ya tiene una versión o un parche en italiano, mucho mejor que una traducción automática.",
+    "look": "Aspecto de los subtítulos",
+    "settingsBody": "Posición, tamaño, color y fondo, para todos los juegos. Se activan juego por juego, desde la Biblioteca o el menú dentro del juego."
   }
 }

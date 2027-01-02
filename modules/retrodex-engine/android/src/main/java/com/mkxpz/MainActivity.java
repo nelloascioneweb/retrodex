@@ -102,6 +102,7 @@ public class MainActivity extends SDLActivity
 
     // In-screen gamepad
     private final Gamepad mGamepad = new Gamepad();
+    private Subtitles mSubtitles;
     private boolean mGamepadInvisible = false;
     // Open while the player moves the on-screen buttons.
     private PadEditor mPadEditor;
@@ -298,6 +299,8 @@ public class MainActivity extends SDLActivity
         mSideMenu.setOnLoadArchiveListener(this::backToLibrary);
         mSideMenu.setOnControlsListener(this::showControls);
         mSideMenu.setOnFilterListener(this::pickFilter);
+        mSubtitles = new Subtitles(this, mLayout, mSurface, MainActivity::engineEnv, GAME_PATH);
+        mSideMenu.setOnSubtitlesListener(mSubtitles::settings);
         mSideMenu.setFilterTitle(filterTitle());
         mSideMenu.setOnImportSavesListener(this::pickImportSaves);
         mSideMenu.setOnExportSavesListener(this::pickExportSaves);
@@ -757,6 +760,8 @@ public class MainActivity extends SDLActivity
     {
         ErrorReports.leaving(this);
         OnlinePresence.stop();
+        if (mSubtitles != null)
+            mSubtitles.close();
         // super.onDestroy() waits for the SDL thread to end, but while the game
         // is still loading its scripts mkxp-z does not read the quit event: the
         // wait never ends, the process stays alive (100% CPU) and the next game

@@ -137,4 +137,5 @@
     <string name="pad_picture_restored">The picture is back in its original place</string>
     <string name="pad_screen_restore_ask">Put buttons and screen back as they were?</string>
     <string name="pad_screen_all_restored">Buttons and screen are back in their original places</string>
+    <string name="subtitles">Subtitles</string>
 </resources>

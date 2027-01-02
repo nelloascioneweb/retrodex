@@ -797,5 +797,15 @@
     "github": "{{foe}} non ha soldi:",
     "githubLink": "lascia una stella su GitHub ›",
     "rate": "Vota Retrodex"
+  },
+  "subtitles": {
+    "menu": "Sottotitoli: {{state}}",
+    "on": "accesi",
+    "off": "spenti",
+    "title": "Sottotitoli",
+    "patch": "Sottotitoli: c'è già l'italiano",
+    "patchBody": "Per questo gioco esiste già una versione o una patch in italiano, molto migliore di una traduzione automatica.",
+    "look": "Aspetto dei sottotitoli",
+    "settingsBody": "Posizione, grandezza, colore e sfondo, per tutti i giochi. Si accendono gioco per gioco, dalla Libreria o dal menu dentro il gioco."
   }
 }

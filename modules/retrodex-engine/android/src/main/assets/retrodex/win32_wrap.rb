@@ -20375,6 +20375,16 @@ module RetrodexKeysPage
 		def rect=(_)
 		end
 	end
+	# The same for a picture: Sprite_Resizer gives every Sprite its own place again
+	# ("x = x"), and with a Sprite of the game's own, ours had none (This Gym of Mine
+	# closed at its first menu while the "F1" panel was on the screen).
+	module OurPicture
+		%i[x y ox oy zoom_x zoom_y].each do |name|
+			raw = Sprite.instance_method(name)
+			define_method(name) { raw.bind(self).call }
+			define_method(:"#{name}=") { |_| }
+		end
+	end
 	KEY = Input.method(:pressex?)
 	MOUSE_Y = Input.method(:mouse_y)
 	ASPECT = %i[fixed_aspect_ratio fixed_aspect_ratio=].map { |n| Graphics.method(n) }
@@ -20429,7 +20439,7 @@ module RetrodexKeysPage
 
 	def self.make(kind, *args)
 		kind.allocate.tap do |o|
-			o.extend(Ours) if kind == Viewport
+			o.extend(kind == Viewport ? Ours : OurPicture)
 			set(o, :initialize, *args)
 		end
 	end
@@ -21926,3 +21936,430 @@ RetrodexAfterBattle.run
 RetrodexStalls.run
 RetrodexStuck.run if $RETRODEX_DESKTOP
 RetrodexOffline.run
+
+# >>> retrodex-subs
+# The words of the dialogue on the screen, for the subtitles the app draws over
+# the game (MainActivity, Subtitles.java). The game is only read, never changed:
+# every Essentials game, old or new, writes its dialogues, battle messages and
+# help lines in two kinds of window, and other RPG Maker XP games keep them in
+# $game_temp.message_text. What is on the screen goes in a variable of the
+# process, as the speed does (RetrodexSpeed).
+module RetrodexSubs
+	SHOWN = 'RETRODEX_SUBS'
+	NAMES = 'RETRODEX_SUBS_NAMES'
+	FIGHT = 'RETRODEX_SUBS_FIGHT'
+	EVERY = 3       # frames between two looks
+	SETTLED = 40    # frames after the windows exist: plugins may still change them
+	KEPT = 8
+	LONGEST = 2000
+
+	@wins = []
+	@ticks = @since = @count = 0
+	@last = nil
+
+	module Said
+		def self.for(klass)
+			Module.new do
+				%i[setText text=].each do |m|
+					next unless klass.method_defined?(m)
+					define_method(m) do |*args|
+						r = super(*args)
+						RetrodexSubs.said(self)
+						r
+					end
+				end
+				define_method(:dispose) do |*args|
+					super(*args)
+					RetrodexSubs.closed(self)
+				end
+			end
+		end
+	end
+
+	module Choice
+		def initialize(*args)
+			super
+			RetrodexSubs.choice(self, true)
+		end
+
+		def update(*args)
+			RetrodexSubs.choice(self)
+			super
+		end
+	end
+
+	# Not every game says it is in a battle: the battle's own scene does.
+	module Fight
+		def pbStartBattle(*args)
+			RetrodexSubs.fight = true
+			super
+		end
+
+		def pbEndBattle(*args)
+			super
+		ensure
+			RetrodexSubs.fight = false
+		end
+	end
+
+	# On a computer another program writes the subtitles over the window (the app,
+	# desktop/src/subtitles.ts): it reads here, in what the game prints, the words,
+	# where the window is, and the key that changes how they look.
+	module Computer
+		KEY = :F10
+		SAY = '[Retrodex] subs '
+
+		class << self
+			def frame
+				down = RetrodexKeysPage::KEY.call(KEY) ? true : false
+				puts('key') if down && !@down
+				@down = down
+				at = place
+				puts("at #{at.join(' ')}") if at != @at
+				@at = at
+				names = ENV[NAMES]
+				puts("names #{names}") if names && !@named
+				@named = true if names
+				said = ENV[SHOWN]
+				return if said == @said
+				@said = said
+				puts(said ? "say #{ENV[FIGHT] == '1' ? 1 : 0} #{said.split('|')[1]}" : 'say')
+			end
+
+			def puts(text)
+				System.puts(SAY + text)
+			end
+
+			# The engine's own way to Windows' functions: games get answers of ours instead.
+			def windows(name, takes)
+				f = Win32API.allocate
+				f.send(:mkxp_native_initialize, 'user32.dll', name, takes, 'i')
+				->(*args) { f.send(:mkxp_native_call, *args) }
+			end
+
+			def find
+				@front = windows('GetForegroundWindow', '')
+				@client = windows('GetClientRect', 'lp')
+				@origin = windows('ClientToScreen', 'lp')
+				nextone = windows('FindWindowExA', 'llpl')
+				owner = windows('GetWindowThreadProcessId', 'lp')
+				win = 0
+				while (win = nextone.call(0, win, 'SDL_app', 0)) != 0
+					pid = [0].pack('L')
+					owner.call(win, pid)
+					return win if pid.unpack1('L') == Process.pid
+				end
+				nil
+			end
+
+			# The inside of the window on the screen, the game's own size, and whether it is in front.
+			def place
+				return [] if @lost
+				@win ||= find
+				return [] unless @win
+				r = [0, 0, 0, 0].pack('l4')
+				o = [0, 0].pack('l2')
+				@client.call(@win, r)
+				@origin.call(@win, o)
+				[*o.unpack('l2'), *r.unpack('x8l2'), Graphics.width, Graphics.height, @front.call == @win ? 1 : 0]
+			rescue StandardError => e
+				@lost = true
+				System.puts("[Retrodex] subtitles: window not found: #{e.class}: #{e.message} #{(e.backtrace || []).first(3).join(" < ")}")
+				[]
+			end
+		end
+	end
+
+	class << self
+		attr_writer :fight
+
+		def said(win)
+			return if @wins.last.equal?(win)
+			@wins.delete_if { |w| w.equal?(win) }
+			@wins.push(win)
+			@wins.shift if @wins.length > KEPT
+		end
+
+		# At once: a map that loads draws no frame for seconds.
+		def closed(win)
+			tell([]) if @shown.equal?(win)
+		end
+
+		# A list that has just opened is told at once: the strip must leave its place.
+		def choice(win, opened = false)
+			@choice = win
+			@choice_at = @ticks
+			@soon = true if opened
+		end
+
+		# The descriptions of items, moves and abilities are drawn on a picture, not in a window.
+		def drawn(bitmap, y, lines, text)
+			return unless bitmap.is_a?(Bitmap) && !bitmap.disposed? && text.is_a?(String)
+			words = plain(text)
+			return if words.count(' ') < 3 || words !~ /[[:alpha:]]{2}/
+			@page = [bitmap, words, y.to_i, lines.to_i.clamp(1, 12)]
+			return if bitmap.singleton_methods(false).include?(:clear)
+			bitmap.define_singleton_method(:clear) do |*args|
+				RetrodexSubs.wiped(self)
+				super(*args)
+			end
+		end
+
+		def wiped(bitmap)
+			@page = nil if @page && @page[0].equal?(bitmap)
+		end
+
+		def page
+			return unless @page
+			return @page = nil if @page[0].disposed?
+			_, words, y, lines = @page
+			tell([words, 0, words.length, *[y, y + lines * 32].map { |v| (1000 * v / Graphics.height).clamp(0, 1000) }, player, 0])
+			true
+		end
+
+		def watch_pages
+			%i[drawTextEx].each do |name|
+				next unless Object.private_method_defined?(name) || Object.method_defined?(name)
+				old = :"retrodex_#{name}_before_subs"
+				Object.class_eval do
+					alias_method old, name
+					define_method(name) do |*args, &block|
+						r = send(old, *args, &block)
+						begin
+							# (bitmap, x, y, width, lines, text, colours)
+							RetrodexSubs.drawn(args[0], args[2], args[4], args[5])
+						rescue StandardError
+							# the picture is there all the same
+						end
+						r
+					end
+					private name, old
+				end
+			end
+		end
+
+		def constant(name)
+			Object.const_defined?(name) ? Object.const_get(name) : nil
+		end
+
+		def install
+			windows = [constant(:Window_AdvancedTextPokemon), constant(:Window_UnformattedTextPokemon)].compact
+			# Some games have a copy of that window under another name, for the dialogues in the middle.
+			Object.constants.grep(/\AWindow_(?:Advanced|Unformatted)Text/).each do |n|
+				k = constant(n)
+				windows << k if k.is_a?(Class) && k.method_defined?(:text=) && k.method_defined?(:text) && windows.none? { |w| k <= w }
+			end
+			lists = [constant(:Window_CommandPokemon), constant(:Window_AdvancedCommandPokemon)].compact
+			windows.each { |k| k.prepend(Said.for(k)) }
+			lists.each { |k| k.prepend(Choice) }
+			watch_pages
+			scene = constant(:PokeBattle_Scene) || ((b = constant(:Battle)) && b.const_defined?(:Scene, false) ? b.const_get(:Scene) : nil)
+			scene.prepend(Fight) if scene.is_a?(Class) && scene.method_defined?(:pbStartBattle) && scene.method_defined?(:pbEndBattle)
+			System.puts("[Retrodex] subtitles: #{windows.empty? ? 'message_text' : windows.join(', ')}")
+		end
+
+		def seen?(win)
+			return false if win.disposed? || !win.visible
+			return false if win.respond_to?(:contents_opacity) && win.contents_opacity == 0
+			port = win.viewport
+			!port || (!port.disposed? && port.visible)
+		end
+
+		# A window of dialogue is wide: the money, the name of a place are not.
+		def dialogue?(win)
+			seen?(win) && win.width * 2 > Graphics.width && plain(win.text) =~ /[[:alpha:]]/
+		end
+
+		def plain(text)
+			utf(text).gsub(/<[^<>]*>/, ' ').gsub('&lt;', '<').gsub('&gt;', '>').gsub('&apos;', "'").gsub('&quot;', '"').gsub('&amp;', '&')
+				.gsub(/[\x00-\x1f]+/, ' ').squeeze(' ').strip
+		end
+
+		def utf(text)
+			text = text.to_s.dup.force_encoding('UTF-8')
+			text.valid_encoding? ? text : text.scrub('')
+		end
+
+		# [all the words, where those on the screen begin, and end]
+		def words(win)
+			chars = win.instance_variable_get(:@fmtchars)
+			codes = win.instance_variable_get(:@textchars)
+			unless chars.is_a?(Array) && codes.is_a?(Array) && !chars.empty? && chars.length == codes.length
+				all = plain(win.text)
+				return [all, 0, all.length]
+			end
+			now = win.instance_variable_get(:@curchar).to_i
+			now = codes.length unless win.instance_variable_get(:@letterbyletter)
+			stop = now
+			stop += 1 while stop < codes.length && codes[stop] != "\1"
+			high = [(win.height - win.borderY) / 32, 1].max * 32
+			low = nil
+			(stop - 1).downto(0) { |i| (low = chars[i][2]; break) if codes[i] =~ /\S/ && codes[i] != "\1" }
+			all = +''
+			from = nil
+			to = 0
+			line = nil
+			chars.each_with_index do |ch, i|
+				c = utf(codes[i])
+				c = ' ' if c =~ /\A[\s\x00-\x1f]*\z/
+				c = ' ' + c if line && ch[2] != line && c != ' ' && all !~ /(?: |[[:alnum:]]-)\z/
+				line = ch[2]
+				next if c == ' ' && (all.empty? || all.end_with?(' '))
+				from ||= all.length if low && ch[2] > low - high + 1
+				all << c
+				to = all.length if i < stop
+			end
+			all.rstrip!
+			[all, from || 0, [to, all.length].min]
+		end
+
+		def other_engine
+			t = $game_temp
+			return unless t.respond_to?(:message_text) && t.message_text.is_a?(String)
+			return if t.respond_to?(:message_window_showing) && !t.message_window_showing
+			all = utf(t.message_text).gsub(/\\[vV]\[(\d+)\]/) { $game_variables[$1.to_i].to_s }
+				.gsub(/\\[nN]\[(\d+)\]/) { ($game_actors[$1.to_i].name rescue '') }
+				.gsub(/\\?@\w+/, '').gsub(/\\xn(?![a-z])/, '').gsub(/\\n(?!\[)/, ' ').gsub(/\\\w(\[[^\]]*\])?|\\[.|!><^$]/, '')
+			all = plain(all)
+			all =~ /[[:alpha:]]/ ? [all, 0, all.length] : nil
+		end
+
+		# [which one is chosen, the answers]; of a long list, or of a menu, the chosen one only.
+		def choices(menu = false)
+			win = @choice
+			return [] if !win || @ticks - @choice_at > 6 || win.disposed? || !seen?(win) || !win.active
+			list = win.commands
+			return [] unless list.is_a?(Array) && !list.empty?
+			if menu || list.length > 8
+				one = list[win.index.to_i]
+				return [] unless one.is_a?(String) && one.length < 120
+				one = plain(one)
+				return one =~ /[[:alpha:]]{2}/ && one != player ? [0, one] : []
+			end
+			return [] unless list.all? { |c| c.is_a?(String) && c.length < 60 }
+			[win.index, *list.map { |c| plain(c) }]
+		end
+
+		# A question without a dialogue: the answers of an event, or what is chosen in a menu.
+		def alone
+			at = $game_system.respond_to?(:map_interpreter) ? $game_system.map_interpreter : nil
+			list = @fight ? [] : choices(!(at && at.running?))
+			return tell([]) if list.empty?
+			top = @choice.y + (@choice.viewport ? @choice.viewport.rect.y - @choice.viewport.oy : 0)
+			ENV[FIGHT] = '0' if ENV[FIGHT] != '0'
+			@shown = nil
+			tell(['', 0, 0, *[top, top + @choice.height].map { |y| y < 0 ? 0 : 1000 * y / Graphics.height }, player, *list])
+		end
+
+		def player
+			who = $player || $Trainer
+			who.respond_to?(:name) ? utf(who.name) : ''
+		end
+
+		def tell(parts)
+			return if parts == @last
+			@last = parts
+			if parts.empty?
+				ENV.delete(SHOWN)
+			else
+				# The number at both ends: a reader that came half way tries again.
+				@count += 1
+				ENV[SHOWN] = "#{@count}|#{[parts.join("\x1f")].pack('m0')}|#{@count}"
+			end
+		end
+
+		# The name of who speaks may be in a window as wide as the screen, newer than the dialogue.
+		def speaking
+			last = @wins.reverse_each.find { |w| dialogue?(w) }
+			return last unless last && plate?(last)
+			@wins.reverse_each.find { |w| w.instance_variable_get(:@letterbyletter) && dialogue?(w) } || last
+		end
+
+		def plate?(win)
+			seen?(win) && win.width * 2 > Graphics.width && !win.instance_variable_get(:@letterbyletter) && win.height <= 96 && plain(win.text).length.between?(1, 24)
+		end
+
+		def top_of(win)
+			win.y + (win.viewport ? win.viewport.rect.y - win.viewport.oy : 0)
+		end
+
+		def look
+			win = speaking
+			if win
+				all, from, to = words(win)
+				top = top_of(win)
+				plate = @wins.reverse_each.find { |w| !w.equal?(win) && plate?(w) }
+				high = plate ? top_of(plate) : top
+				place = [high < top && high + plate.height >= top ? high : top, top + win.height]
+			else
+				all, from, to = other_engine
+				place = [-1, -1]
+			end
+			if all.nil? || all.empty?
+				return if !@fight && page
+				return alone
+			end
+			return tell([]) if all.length > LONGEST
+			# In a battle the creatures' health stands over the box, at the right.
+			fight = @fight || ($game_temp.respond_to?(:in_battle) && $game_temp.in_battle) ? '1' : '0'
+			ENV[FIGHT] = fight if ENV[FIGHT] != fight
+			@shown = win
+			tell([all, from, to, *place.map { |y| y < 0 ? -1 : 1000 * y / Graphics.height }, player, *choices])
+		end
+
+		# The creatures' names, which a translator must leave alone.
+		def names
+			list = []
+			if (data = constant(:GameData)) && data.const_defined?(:Species)
+				data::Species.each { |s| list << s.name }
+			elsif (data = constant(:PBSpecies)) && data.respond_to?(:getName)
+				last = data.respond_to?(:maxValue) ? data.maxValue : 649
+				(1..last).each { |i| list << data.getName(i) }
+			elsif $cache.respond_to?(:pkmn) && $cache.pkmn.respond_to?(:keys) && Object.private_method_defined?(:getMonName)
+				$cache.pkmn.keys.each { |k| list << TOPLEVEL_BINDING.receiver.send(:getMonName, k) }
+			end
+			list = list.map { |n| utf(n) }.reject { |n| n.length < 3 }.uniq
+			ENV[NAMES] = [list.join("\x1f")].pack('m0') unless list.empty?
+			list.length
+		end
+
+		def frame
+			@ticks += 1
+			return if @off || (@ticks % EVERY != 0 && !@soon)
+			@soon = false
+			unless @installed
+				@since = @ticks if @since == 0 && constant(:Window_AdvancedTextPokemon)
+				return if @ticks - @since < SETTLED || (@since == 0 && @ticks < 200)
+				@installed = true
+				install
+			end
+			if @named.nil? && !@wins.empty? && @ticks % 30 == 0
+				@named = (names rescue 0)
+				System.puts("[Retrodex] subtitles: #{@named} names kept")
+			end
+			look
+			Computer.frame if $RETRODEX_DESKTOP
+		rescue StandardError, NoMemoryError => e
+			# A game with windows of its own: after a few errors, no subtitles.
+			@errors = @errors.to_i + 1
+			System.puts("[Retrodex] subtitles: #{e.class}: #{e.message} #{(e.backtrace || []).first(3).join(' < ')}") if @errors < 4
+			@off = true if @errors > 20
+			tell([]) rescue nil
+		end
+
+		def run
+			ENV.delete(SHOWN)
+			ENV.delete(NAMES)
+			class << Graphics
+				alias_method :retrodex_update_before_subs, :update
+				def update(*args)
+					r = retrodex_update_before_subs(*args)
+					RetrodexSubs.frame
+					r
+				end
+			end
+		end
+	end
+end
+# <<< retrodex-subs
+RetrodexSubs.run if $RETRODEX_SUBS || !$RETRODEX_DESKTOP

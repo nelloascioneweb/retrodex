@@ -133,4 +133,5 @@
     <string name="pad_picture_restored">La imagen ha vuelto a su sitio original</string>
     <string name="pad_screen_restore_ask">¿Volver a dejar botones y pantalla como al principio?</string>
     <string name="pad_screen_all_restored">Botones y pantalla han vuelto a su sitio original</string>
+    <string name="subtitles">Subtítulos</string>
 </resources>

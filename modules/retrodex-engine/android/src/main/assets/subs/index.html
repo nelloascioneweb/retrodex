@@ -1,0 +1,39 @@
+<!DOCTYPE html><meta charset="utf-8"><script src="subs.js"></script><script>
+'use strict';
+let ready = false, latest = null, timer = 0;
+const read = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))).split('\x1f');
+const bytes = async (name) => new Uint8Array(await (await fetch(name)).arrayBuffer());
+function names(b64) { Subs.setNames(read(b64)); }
+function say(id, b64) { latest = { id, parts: read(b64) }; if (ready && !timer) timer = setTimeout(work, 0); }
+function work() {
+  timer = 0;
+  const now = latest;
+  if (!now) return;
+  latest = null;
+  const t = performance.now();
+  try {
+    const r = Subs.show(now.parts);
+    Android.show(now.id, r.text, r.choices.join('\x1f'), r.chosen || 0, Math.round(performance.now() - t));
+    ahead(r.ahead || [], now.parts[5]);
+  } catch (e) { Android.failed(String(e && e.message || e)); }
+}
+// The rest of a long message, before the player gets there.
+function ahead(list, player) {
+  if (latest) { if (!timer) timer = setTimeout(work, 0); return; }
+  if (!list.length) return;
+  Subs.translate(list[0], player);
+  setTimeout(ahead, 0, list.slice(1), player);
+}
+(async () => {
+  const t = performance.now();
+  const ask = new URLSearchParams(location.search), from = ask.get('from') || 'en', to = ask.get('to') || 'it';
+  const pairs = from === 'en' || to === 'en' ? [from + to] : [from + 'en', 'en' + to];
+  const load = async (pair) => { const [model, lex, vocab] = await Promise.all(['model', 'lex', 'vocab'].map((f) => bytes(`${pair}/${f}.bin`))); return { model, lex, vocab }; };
+  const wasm = await bytes('bergamot-translator-worker.wasm'), last = await load(pairs[pairs.length - 1]), first = pairs[1] ? await load(pairs[0]) : null;
+  const glue = await (await fetch('bergamot-translator-worker.js')).text();
+  await Subs.start({ wasm, glue, ...last, first }, from, to);
+  ready = true;
+  Android.ready(Math.round(performance.now() - t));
+  if (latest) work();
+})().catch((e) => Android.failed(String(e && e.message || e)));
+</script>

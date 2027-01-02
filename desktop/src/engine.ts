@@ -108,6 +108,8 @@ export type Host = {
   /** The game's window is open. */
   gameStarted(): void;
   gameEnded(): void;
+  /** Italian subtitles over a game (subtitles.ts); where they are not, no game has them. */
+  subtitles?: { start(): void; stop(): void; filter(text: string): string };
 };
 
 const MAC = process.platform === 'darwin';
@@ -1167,6 +1169,22 @@ export class Engine {
 
   isRunning = () => !!this.running;
 
+  /** "on", "off" or "italian" (nothing to translate), game by game: the same small files as on the phone. */
+  private subtitlesFile = (path: string) =>
+    join(this.paths.data, 'subtitles', relative(this.paths.data, this.game(path)).replace(/[^A-Za-z0-9]/g, '_'));
+
+  getSubtitles(path: string): string {
+    const file = this.subtitlesFile(path);
+    return existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+  }
+
+  setSubtitles(path: string, value: string): void {
+    if (!['on', 'off', 'italian'].includes(value)) return;
+    const file = this.subtitlesFile(path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, value);
+  }
+
   /**
    * Closes the open game for the player, who may not find its window or finds
    * it frozen (report 290). First as its X does; a game that does not answer
@@ -1213,7 +1231,8 @@ export class Engine {
     mkdirSync(this.handheldData(), { recursive: true }); // for the filter chosen in the game
     const { width, height } = this.host.screen();
     const preload = join(this.paths.data, 'retrodex-preload.rb');
-    writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${this.preload}`);
+    const subtitles = this.getSubtitles(game) === 'on' ? this.host.subtitles : undefined;
+    writeFileSync(preload, `$RETRODEX_DESKTOP = true\n$RETRODEX_SCREEN = [${width}, ${height}]\n${subtitles ? '$RETRODEX_SUBS = true\n' : ''}${this.preload}`);
     // Read by the engine after the game's own settings; the player may change it.
     const conf = join(saves, 'mkxp.json');
     if (!existsSync(conf)) writeFileSync(conf, JSON.stringify(SCREEN, null, 2));
@@ -1246,7 +1265,8 @@ export class Engine {
         open: '[Retrodex] preload active',
         // The engine's own words (engine/windows/patches/0203).
         failed: (log) => /\[Retrodex\] cannot start: ([^\r\n]*)/.exec(log)?.[1].trim(),
-      }
+      },
+      subtitles
     );
   }
 
@@ -1254,7 +1274,8 @@ export class Engine {
   private run(
     game: string,
     program: Program,
-    words: { open: string; failed: (log: string, code: number | null) => string | undefined }
+    words: { open: string; failed: (log: string, code: number | null) => string | undefined },
+    subtitles?: Host['subtitles']
   ): void {
     let log = '';
     // The graphics card, written at the start: the log's end alone would not say it.
@@ -1266,7 +1287,9 @@ export class Engine {
     const asked: Record<string, unknown>[] = [];
     // The last game's log, to look at when something goes wrong.
     const file = createWriteStream(join(this.paths.data, 'engine.log')).on('error', () => {});
-    const keep = (d: string) => {
+    const keep = (said: string) => {
+      const d = subtitles ? subtitles.filter(said) : said;
+      if (!d) return;
       if (!card && first.length < 8000) card = /^GL Renderer\s*:.*(?=\r?\n)/m.exec((first += d))?.[0] ?? '';
       log = (log + d).slice(-60_000);
       this.lastLog = { game, text: log, card };
@@ -1294,6 +1317,7 @@ export class Engine {
       if (!this.running) return;
       const { stuck } = this.running;
       this.running = null;
+      subtitles?.stop();
       file.end(`\n[app] closed: ${error?.message ?? code}\n`);
       const reason = error?.message ?? (open ? undefined : words.failed(log, code));
       if (stuck) this.reportCrash(game, code, new Error('the game did not answer, ended by the player'), log, card);
@@ -1310,6 +1334,12 @@ export class Engine {
     let over = () => {};
     const ended = new Promise<void>((done) => (over = done));
     this.running = { path: game, stop: start(program, keep, end), over: ended };
+    // After the game: if they do not start, it is open all the same.
+    try {
+      subtitles?.start();
+    } catch (e) {
+      console.error('No subtitles', e);
+    }
   }
 
   // ---------- the picture filter ----------

@@ -43,6 +43,7 @@ import {
   setPatchInfo,
   type GameArchive,
   type InstalledGame,
+  subtitlesMenuPage,
 } from '../../modules/retrodex-engine';
 import {
   cloudAvailable,
@@ -115,6 +116,7 @@ import { askAfterGame, reportSent } from '@/lib/notifications';
 import { noteTrouble, notNow, sessionOver } from '@/lib/review';
 import { markInGame } from '@/lib/online-players';
 import { measuresSpeed } from '@/lib/speed-report';
+import { canHaveSubtitles, italianOf, pairOf, prepareSubtitles, setSubtitles, subtitlesOn } from '@/lib/subtitles';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
 
 /** When a game last started: a second tap on "Play" can come before it is on the screen. */
@@ -285,6 +287,7 @@ export default function LibraryScreen() {
     if (mustOpenFirst(game.path, () => startRef.current(game))) return false;
     notNow();
     prepareSpareSound(game);
+    if (!isHandheld(game) || game.system === 'gba' || game.system === 'nds') prepareSubtitles(game);
     try {
       launchGame(game.path, i18n.language, { firstTime: !history[game.path]?.totalMs, keys: desktopBridge() ? keyNames() : {}, upright: gamesUpright(), measure: measuresSpeed() });
       markLaunched();
@@ -535,7 +538,49 @@ export default function LibraryScreen() {
       },
     ]);
 
+  const subtitlesMenu = (game: InstalledGame): SheetAction[] => {
+    const italian = isHandheld(game) && ((game.system !== 'gba' && game.system !== 'nds') || desktopBridge()) ? 'here' : italianOf(game);
+    if (italian === 'here' || !canHaveSubtitles()) return [];
+    if (italian === 'patch')
+      return [{ label: t('subtitles.patch'), onPress: () => Alert.alert(t('subtitles.title'), t('subtitles.patchBody')) }];
+    const on = subtitlesOn(game.path);
+    const pair = pairOf(game);
+    // On Android the same page as inside the games, with its small game to try the look on.
+    if (pair && Platform.OS === 'android')
+      return [
+        {
+          label: t('subtitles.menu', { state: t(on ? 'subtitles.on' : 'subtitles.off') }),
+          onPress: () => {
+            void subtitlesMenuPage(pair[0], pair[1], on).then((now) => setSubtitles(game.path, now ? 'on' : 'off'));
+          },
+        },
+      ];
+    const computer = desktopBridge();
+    const look = computer?.subtitlesLook?.();
+    return [
+      {
+        label: on ? 'Spegni i sottotitoli in italiano' : 'Accendi i sottotitoli in italiano',
+        onPress: () => {
+          setSubtitles(game.path, on ? 'off' : 'on');
+          Alert.alert(on ? 'Sottotitoli spenti' : 'Sottotitoli accesi', on ? game.title : `${game.title}: i dialoghi in inglese avranno la traduzione automatica. ${computer ? 'Nel gioco, F10 cambia la posizione o li spegne.' : 'Aspetto e posizione si cambiano dal menu dentro il gioco.'}`);
+        },
+      },
+      // On a phone the menu inside the game has them.
+      ...(on && look
+        ? ([['size', 'Grandezza dei sottotitoli', ['Piccola', 'Media', 'Grande']], ['ground', 'Sfondo dei sottotitoli', ['Leggero', 'Medio', 'Scuro']]] as const).map(([key, title, names]) => ({
+            label: `${title}: ${names[look[key]]}`,
+            onPress: () => {
+              const next = (look[key] + 1) % names.length;
+              computer?.setSubtitlesLook?.({ ...look, [key]: next });
+              Alert.alert(title, `Ora: ${names[next]}`);
+            },
+          }))
+        : []),
+    ];
+  };
+
   const optionActions = (game: InstalledGame): SheetAction[] => [
+    ...subtitlesMenu(game),
     ...(canRenameGames() ? [{ label: t('library.rename'), onPress: () => setRenameFor(game) }] : []),
     ...(canUseCheats() && isHandheld(game) ? [{ label: t('cheats.menu'), onPress: () => setCheatsFor(game) }] : []),
     ...(canManageSaves()

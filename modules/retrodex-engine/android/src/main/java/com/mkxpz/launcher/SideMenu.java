@@ -93,6 +93,7 @@ public class SideMenu
     private OnReportProblemListener mOnReportProblemListener;
     private PadListener mPadListener;
     private Runnable mOnFilterListener = () -> {};
+    private Runnable mOnSubtitlesListener = () -> {};
     private Button mFilter;
     private Button mMoveButtons;
     private Button mRestoreButtons;
@@ -133,6 +134,11 @@ public class SideMenu
     public void setOnFilterListener(Runnable listener)
     {
         mOnFilterListener = listener;
+    }
+
+    public void setOnSubtitlesListener(Runnable listener)
+    {
+        mOnSubtitlesListener = listener;
     }
 
     /** "Filter", or "Filter: " and the one in use. */
@@ -261,6 +267,7 @@ public class SideMenu
         });
         mContent.addView(controls);
 
+        addButton(R.string.subtitles, () -> mOnSubtitlesListener.run());
         mFilter = addButton(R.string.emu_filter, () -> mOnFilterListener.run());
         mMoveButtons = addButton(R.string.pad_title, () -> mPadListener.onMoveButtons());
         mRestoreButtons = addButton(R.string.pad_restore_menu, () -> mPadListener.onRestoreButtons());
@@ -305,7 +312,7 @@ public class SideMenu
             if (mOnReportProblemListener != null)
                 mOnReportProblemListener.onReportProblem();
         });
-        mContent.addView(reportProblem);
+        // The trial app sends nothing.
 
         mFpsToggle = new Switch(mContext);
         mFpsToggle.setText(R.string.show_fps);
