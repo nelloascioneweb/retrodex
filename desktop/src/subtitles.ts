@@ -293,7 +293,7 @@ export function openLook(parent: BrowserWindow, subtitles: Subtitles, preload: s
     parent,
     modal: true,
     width: 900,
-    height: 520,
+    height: 430,
     useContentSize: true,
     minimizable: false,
     maximizable: false,
