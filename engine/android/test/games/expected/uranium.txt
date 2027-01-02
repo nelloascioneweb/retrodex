@@ -39,6 +39,7 @@
 = fix: Uranium: phone controls page: replaced
 = fix: Uranium: hold B to run (automatic running): changed
 = fix: Uranium: X/START close the menu: changed
+= fix: Uranium: mouse checks of the menus: changed
 = fix: Uranium: no window and vibration options: changed
 = fix: Uranium: the title starts again: changed
 = fix: Uranium: closed online service: changed
