@@ -12278,6 +12278,22 @@ module RetrodexUranium
 	ONLINE = [
 		["def initializeOnline\n", "def initializeOnline\n  Kernel.pbMessage(_INTL(\"Failed to connect, the servers may be experiencing problems. Please try again later.\"))\n  return false\n"],
 	]
+	# Opening the pause menu just after a touch stopped the game ("disposed
+	# sprite", reports 320 and 321): the mouse asks the icons for their width,
+	# which RPG Maker XP's Sprite does not have and the engine's does. The icons
+	# only wrap a Sprite and never start the one they are. So, as on the PC, only
+	# a width made by the game itself counts.
+	MOUSE = [
+		["      w = (object.width) if object.respond_to?(:width)\n      h = (object.height) if object.respond_to?(:height)\n    elsif object.is_a?(Viewport)\n",
+		 "      w = (object.width) if RetrodexUranium.own_size?(object, :width)\n      h = (object.height) if RetrodexUranium.own_size?(object, :height)\n    elsif object.is_a?(Viewport)\n"],
+	]
+
+	def self.own_size?(object, name)
+		object.respond_to?(name) && object.method(name).owner != Sprite
+	rescue NameError
+		false
+	end
+
 	LOAD_MENU = [
 		["    commands[cmdVersionCheck=commands.length]=_INTL(\"Check for Updates\") #JV\n", ''],
 	]
@@ -12452,6 +12468,7 @@ module RetrodexUranium
 		patch.call('Scene_Controls v17', 'Uranium: phone controls page', replace: HELP)
 		patch.call('Extra Scripts', 'Uranium: hold B to run (automatic running)', RUN_TOGGLE)
 		patch.call('Uranium Pause Menu', 'Uranium: X/START close the menu', PAUSE_MENU)
+		patch.call('Mouse Input', 'Uranium: mouse checks of the menus', MOUSE)
 		patch.call('* Sprite_Resizer', 'Uranium: one screen size', SCREEN)
 		patch.call('BW_Options', 'Uranium: no window and vibration options', OPTIONS)
 		patch.call('Title Screen', 'Uranium: the title starts again', TITLE)
