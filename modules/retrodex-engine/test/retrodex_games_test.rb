@@ -3627,6 +3627,24 @@ class RetrodexGamesTest < Minitest::Test
     assert_nil RetrodexUranium.fix_draw_text("a = /'(?=[a-z])/")
   end
 
+  # Reports 320 and 321: the engine's Sprite has a width, RPG Maker XP's does not,
+  # and an icon that only wraps a Sprite never started its own.
+  def test_uranium_mouse_over_the_menu_icons
+    had = Object.const_defined?(:Sprite)
+    Object.const_set(:Sprite, Class.new { def width; raise "disposed sprite"; end; alias height width }) unless had
+    icon = Class.new(Sprite) { def initialize; end }.new
+    preview = Class.new(Sprite) { def initialize; end; def width; 7; end; def height; 9; end }.new
+    code = "    if object.is_a?(Sprite)\n      w, h = 1, 2\n      w = (object.width) if object.respond_to?(:width)\n      h = (object.height) if object.respond_to?(:height)\n" \
+           "    elsif object.is_a?(Viewport)\n    end\n    [w, h]\n"
+    ask = ->(src, it) { eval("->(object) {\n#{src}}").call(it) }
+    assert_raises(RuntimeError) { ask.call(code, icon) } unless had
+    RetrodexUranium::MOUSE.each { |from, to| assert_includes code, from; code = code.sub(from) { to } }
+    assert_equal [1, 2], ask.call(code, icon)
+    assert_equal [7, 9], ask.call(code, preview)
+  ensure
+    Object.send(:remove_const, :Sprite) unless had
+  end
+
   def test_uranium_events
     cmd = ->(code, *params) { RPG::EventCommand.new(code, 0, params) }
     list = [cmd.(102, ["Adventure", "Controls", "Reconfigure Controls", "No Info Needed"], 4),
