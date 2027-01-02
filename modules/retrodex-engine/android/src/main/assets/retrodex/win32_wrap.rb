@@ -20360,6 +20360,16 @@ module RetrodexKeysPage
 		def rect=(_)
 		end
 	end
+	# The same for a picture: Sprite_Resizer gives every Sprite its own place again
+	# ("x = x"), and with a Sprite of the game's own, ours had none (This Gym of Mine
+	# closed at its first menu while the "F1" panel was on the screen).
+	module OurPicture
+		%i[x y ox oy zoom_x zoom_y].each do |name|
+			raw = Sprite.instance_method(name)
+			define_method(name) { raw.bind(self).call }
+			define_method(:"#{name}=") { |_| }
+		end
+	end
 	KEY = Input.method(:pressex?)
 	MOUSE_Y = Input.method(:mouse_y)
 	ASPECT = %i[fixed_aspect_ratio fixed_aspect_ratio=].map { |n| Graphics.method(n) }
@@ -20414,7 +20424,7 @@ module RetrodexKeysPage
 
 	def self.make(kind, *args)
 		kind.allocate.tap do |o|
-			o.extend(Ours) if kind == Viewport
+			o.extend(kind == Viewport ? Ours : OurPicture)
 			set(o, :initialize, *args)
 		end
 	end
