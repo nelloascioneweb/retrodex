@@ -301,7 +301,7 @@ static RetrodexSubtitles *sNow;
   // "es it"
   const BOOL good = [languages rangeOfString:@"^(en|es|fr|it) (en|es|fr|it)$" options:NSRegularExpressionSearch].location == 0 && languages.length;
   _from = good ? [languages substringToIndex:2] : @"en";
-  _to = good ? [languages substringFromIndex:3] : @"it";
+  _to = good ? [languages substringWithRange:NSMakeRange(3, 2)] : @"it";
   _given = CGRectNull;
   NSString *now = [[NSString stringWithContentsOfURL:_switch encoding:NSUTF8StringEncoding error:nil]
     stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
