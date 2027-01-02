@@ -440,10 +440,12 @@ const SCENES = {
     check(look().place === 1 && look().colour === 1, 'the place is kept');
     // Who reads Italian is told of the patch.
     const it = JSON.parse(readFileSync(join(root, 'src/i18n/locales/it.json'), 'utf8'));
+    await a.go('library');
     await a.keep();
     await a.store('retrodex.language', 'it');
     await a.page.reload();
-    await a.press(a.page.getByLabel(`${it.library.options} Pokemon Uranium`, { exact: true }).filter({ visible: true }).first());
+    // The big game at the top, as the last one added.
+    await a.press(a.page.getByLabel(it.library.options, { exact: true }).filter({ visible: true }).first());
     await wait(600);
     await a.tap(new RegExp(`^${escape(it.subtitles.patch)}$`));
     await a.see(new RegExp(escape(it.subtitles.patchBody)));
