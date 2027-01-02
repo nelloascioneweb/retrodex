@@ -24,7 +24,7 @@ end
 
 class Sprite
   LIVE = []
-  attr_accessor :bitmap, :x, :y, :z, :zoom_x, :zoom_y, :visible, :opacity
+  attr_accessor :bitmap, :x, :y, :z, :ox, :oy, :zoom_x, :zoom_y, :visible, :opacity
   def initialize(_viewport = nil) = LIVE << self
   def disposed? = !LIVE.include?(self)
   def dispose = LIVE.delete(self)
@@ -439,6 +439,25 @@ class KeysPageTest < Minitest::Test
     view = RetrodexKeysPage.make(Viewport, 0, 0, 10, 10)
     RetrodexKeysPage.set(view, :dispose)
     assert_raises(RGSSError) { view.rect = view.rect }
+  end
+
+  # As in This Gym of Mine, which closed at its first menu with the panel open: the
+  # game's own Sprite keeps its place in variables that a picture of ours never had.
+  def test_a_game_that_moves_every_picture_again_leaves_ours_where_it_is
+    picture = RetrodexKeysPage.make(Sprite)
+    RetrodexKeysPage.set(picture, :x=, 30)
+    theirs = Module.new do
+      def x = @their_x
+      def x=(value)
+        raise TypeError, "Argument 0: Expected fixnum" unless value.is_a?(Integer)
+        @their_x = value
+      end
+    end
+    Sprite.prepend(theirs)
+    picture.x = picture.x
+    assert_equal 30, picture.x
+  ensure
+    theirs&.instance_methods(false)&.each { |name| theirs.send(:remove_method, name) }
   end
 
   def test_if_the_panel_fails_f1_opens_the_page
