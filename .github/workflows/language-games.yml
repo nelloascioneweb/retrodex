@@ -1,0 +1,86 @@
+# The language that the Library shows, on every real game: added with the
+# computer app's engine, then read by src/lib/game-language. The games stay
+# encrypted in GAMES_REPO and are opened only here; the log is public and has
+# labels and numbers only. Never add "pull_request".
+name: Languages of the games
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: ["ota/**"]
+    paths:
+      - "src/lib/game-language/core.ts"
+      - "desktop/test/languages/**"
+      - ".github/workflows/language-games.yml"
+
+permissions:
+  contents: read
+
+env:
+  GAMES_REPO: nelloascioneweb/retrodex-test-files
+
+concurrency:
+  group: language-games-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      games: ${{ steps.list.outputs.games }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
+        run: |
+          ALL=$(gh api "repos/$GAMES_REPO/releases/tags/ios-test-games" --jq '.assets[].name' | sed -nE 's/^(.+)\.(zip|rar|7z|exe|gba|nds)\.enc(\.part00)?$/\1/p' | grep -v -- '-patch$' | sort -u)
+          [ -n "$ALL" ] || { echo "::error::no games"; exit 1; }
+          # Six machines, each with some of the games one after the other.
+          echo "games=$(echo "$ALL" | jq -R . | jq -sc '[to_entries | group_by(.key % 6)[] | map(.value) | join(" ")]')" >> "$GITHUB_OUTPUT"
+
+  games:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        games: ${{ fromJSON(needs.list.outputs.games) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci && npm run test:build
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: The programs that put a patch on a ROM
+        run: |
+          sudo apt-get install -yq xdelta3 > /dev/null
+          git clone -q --depth 1 https://github.com/Alcaro/Flips.git /tmp/flips
+          make -s -C /tmp/flips CFLAGS=-O1 TARGET=cli > /dev/null 2>&1
+          test -x /tmp/flips/flips
+      - name: The games
+        env:
+          GAMES_TOKEN: ${{ secrets.TEST_FILES_TOKEN }}
+          KEY: ${{ secrets.IOS_GAMES_KEY }}
+          KEY2: ${{ secrets.IOS_GAMES_KEY2 }}
+          GAMES: ${{ matrix.games }}
+          FLIPS: /tmp/flips/flips
+          # The one of npm does not open every .rar.
+          RETRODEX_7Z: /usr/bin/7z
+        run: |
+          bad=
+          for g in $GAMES; do
+            echo "== $g"
+            { bash engine/android/test/games/open.sh "$g" && node --no-warnings --experimental-strip-types desktop/test/languages/run.mjs "$g"; } || bad="$bad $g"
+            rm -rf games enc key*.txt
+          done
+          [ -z "$bad" ] || { echo "::error::$bad"; exit 1; }
+      - name: Clean up
+        if: always()
+        run: rm -rf games enc key*.txt

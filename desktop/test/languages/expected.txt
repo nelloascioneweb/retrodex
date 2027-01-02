@@ -1,0 +1,39 @@
+# <game> <language found in its files> <the same with its patch>; "+ITA": Italian can be chosen in the game.
+anil ESP
+boundlessblack2 ENG ENG
+boundlessblack2def ITA
+copper ENG
+desolation ENG
+fireash ENG
+flame ITA
+gadir ESP
+gsvitro ESP
+ice ITA
+infinitefusion ENG
+insurgence ENG
+lightplatinum ENG ENG
+oneshot ENG
+opalo ESP ITA
+originhg ENG
+orre ENG
+perseida ESP
+pokemonz ESP
+quetzal ENG
+reborn ENG
+rejuvenation ENG ENG
+reminiscencia ESP
+reunion FRA FRA
+rocket ENG ENG
+sevii ENG
+solareclipse ENG
+solarlight ENG
+teamrocket ENG ENG
+tgom ENG
+tgomrankup ENG
+unbound ENG ENG
+unbreakableties ESP
+uranium ENG
+wishes ENG ITA
+xenoverse ITA
+africanvs ESP
+pokemon-void ENG
