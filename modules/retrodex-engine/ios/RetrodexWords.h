@@ -159,7 +159,7 @@ class GbaText : public Words
 
   vector<uint8_t> mRom, mBefore;
   const uint8_t *s = nullptr;
-  bool mRuby, mBoxed = false;
+  bool mRuby, mBoxed = false, mIdle = true;
   int mTable = -1, mTurn = 0, mQuiet = 0;
   std::map<int, int> mVotes;
   std::map<int, Address> mSeen, mStart;
@@ -200,10 +200,11 @@ public:
   {
     if (!state || size < STATE) return;
     s = state;
-    if (!mRuby && mTurn++ % (mTable < 0 ? 2 : 30) == 0) find();
+    if (!mRuby && mTurn++ % (mIdle ? 2 : 30) == 0) find();
     Box box;
     const bool boxed = mRuby ? rubyBox(box) : findBox(box);
     const bool printing = mRuby ? ruby(boxed) : mTable >= 0 && printers(boxed);
+    mIdle = !printing;
     if (printing) {
       mQuiet = 0;
       mBoxed = boxed;
@@ -251,6 +252,7 @@ private:
 
   void find()
   {
+    int moving = -1;
     for (int p = EWRAM; p < EWRAM + EWRAM_SIZE - PRINTER; p += 4) {
       if (!printer(p)) continue;
       const Address words = u32(p);
@@ -264,7 +266,14 @@ private:
       if (before && words > before && words - before < 60 && !ended(before, words)) {
         mVotes[table]++;
         if (!mStart.count(p)) mStart[p] = start(before);
+        moving = table;
       }
+    }
+    // A text written whole at once passes through a printer of its own, which
+    // is not in the table: when ours does nothing, the one at work is right.
+    if (mIdle && moving >= 0) {
+      mTable = moving;
+      return;
     }
     int best = 0;
     for (const auto &v : mVotes)
@@ -328,12 +337,22 @@ private:
     return false;
   }
 
+  /** Back over the words to the end of the text before, or to the empty memory before a buffer; "now" when there is none. */
+  Address back(Address now) const
+  {
+    for (Address i = 1; i <= 600; i++) {
+      const int c = at(now - i), before = at(now - i - 1);
+      if (c == 0xFF || (c == 0 && before == 0 && now >> 24 == 2)) return now - i + 1;
+      // Not a letter: only after the sign of a colour, a pause or a name.
+      if (c < 0 || (letters().of[c].empty() && c < 0xFA && before != 0xFC && before != 0xFD && at(now - i - 2) != 0xFC)) break;
+    }
+    return now;
+  }
+
   /** First seen some letters late: back to where the words begin. */
   Address start(Address now)
   {
-    Address first = now;
-    for (Address i = 1; i <= 12; i++)
-      if (at(now - i) == 0xFF) { first = now - i + 1; break; }
+    Address first = back(now);
     if (first == now) {
       Address close = 0;
       for (Address b : mBuffers)
@@ -367,10 +386,12 @@ private:
     }
   };
 
+  static const Letters &letters() { static const Letters all; return all; }
+
   /** The words at an address, up to their end; false when they are not words. */
   bool read(Address address, Page &page) const
   {
-    static const Letters L;
+    const Letters &L = letters();
     u16string out;
     for (int i = 0; i < 1200; i++) {
       const int c = at(address + i);

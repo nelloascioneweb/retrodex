@@ -203,11 +203,13 @@ export default function LibraryScreen() {
     setGames(list);
     setArchives(engine ? listArchives() : []);
     void fetchSpareSound(list);
-    for (const game of list) {
-      const pair = subtitlesOn(game.path) ? pairOf(game) : null;
-      if (pair) void fetchModels(...pair);
-    }
-    void findLanguages(list, () => setGames(listGames()));
+    // First the language of the games: it decides what the subtitles download.
+    void findLanguages(list, () => setGames(listGames())).then(() => {
+      for (const game of engine ? listGames() : []) {
+        const pair = subtitlesOn(game.path) ? pairOf(game) : null;
+        if (pair) void fetchModels(...pair);
+      }
+    });
     // Download covers for new games in the background, then show them.
     fetchMissingArt(list)
       .then((changed) => changed && setGames(listGames()))

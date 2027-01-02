@@ -31,7 +31,7 @@ public final class GbaText
     private final Map<Integer, Integer> mVotes = new HashMap<>(), mSeen = new HashMap<>(), mStart = new HashMap<>();
     private final Set<Integer> mBuffers = new HashSet<>();
     private int mQuiet = 0;
-    private boolean mBoxed;
+    private boolean mBoxed, mIdle = true;
 
     /** What is on the screen: null without a dialogue. The page is text[from, to). */
     public String text;
@@ -94,10 +94,11 @@ public final class GbaText
         if (state == null || state.length < STATE)
             return;
         s = state;
-        if (!mRuby && mTurn++ % (mTable < 0 ? 2 : 30) == 0)
+        if (!mRuby && mTurn++ % (mIdle ? 2 : 30) == 0)
             find();
         int[] box = box();
         boolean printing = mRuby ? ruby(box) : mTable >= 0 && printers(box);
+        mIdle = !printing;
         if (printing) {
             mQuiet = 0;
             mBoxed = box != null;
@@ -142,6 +143,7 @@ public final class GbaText
     /** The table of the printers: where pointers to words move on, one letter after the other. */
     private void find()
     {
+        int moving = -1;
         for (int p = EWRAM; p < EWRAM + EWRAM_SIZE - PRINTER; p += 4) {
             if (!printer(p))
                 continue;
@@ -154,7 +156,14 @@ public final class GbaText
             if (before != null && words > before && words - before < 60 && !ended(before, words)) {
                 mVotes.merge(table, 1, Integer::sum);
                 mStart.putIfAbsent(p, start(before));
+                moving = table;
             }
+        }
+        // A text written whole at once passes through a printer of its own, which
+        // is not in the table: when ours does nothing, the one at work is right.
+        if (mIdle && moving >= 0) {
+            mTable = moving;
+            return;
         }
         int best = 0;
         for (Map.Entry<Integer, Integer> v : mVotes.entrySet())
@@ -260,12 +269,7 @@ public final class GbaText
     /** First seen some letters late: back to where the words begin. */
     private int start(int now)
     {
-        int start = now;
-        for (int i = 1; i <= 12; i++)
-            if (at(now - i) == 0xFF) {
-                start = now - i + 1;
-                break;
-            }
+        int start = back(now);
         if (start == now) {
             int near = -1;
             for (int b : mBuffers)
@@ -279,6 +283,20 @@ public final class GbaText
         if (start >>> 24 == 2)
             mBuffers.add(start);
         return start;
+    }
+
+    /** Back over the words to the end of the text before, or to the empty memory before a buffer; "now" when there is none. */
+    private int back(int now)
+    {
+        for (int i = 1; i <= 600; i++) {
+            int c = at(now - i), before = at(now - i - 1);
+            if (c == 0xFF || c == 0 && before == 0 && now >>> 24 == 2)
+                return now - i + 1;
+            // Not a letter: only after the sign of a colour, a pause or a name.
+            if (c < 0 || LETTERS[c] == null && c < 0xFA && before != 0xFC && before != 0xFD && at(now - i - 2) != 0xFC)
+                break;
+        }
+        return now;
     }
 
     private static boolean letter(int c) { return c >= 0xBB && c <= 0xEE || c == 0x1B; }

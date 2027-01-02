@@ -53,6 +53,26 @@ int main() {
   reader.look(state.data(), 100);
   check("GBA: a state too short", reader.text.empty());
 
+  // A text written whole at once first, by a printer that is not in the table; then a dialogue seen late.
+  GbaText late(rom);
+  uint8_t *other = &state[0x21000 + 0x1000];
+  other[0x1B] = 1;
+  other[4] = 2;
+  for (int i = 2; i < 30; i += 2) {
+    put(other, 0x08000200 + i, 4);
+    late.look(state.data(), state.size());
+  }
+  other[0x1B] = 0;
+  for (int i = 0; i < 30; i++) late.look(state.data(), state.size());
+  const vector<uint8_t> hello = gba("Well. Hello there and welcome to my house!");
+  std::copy(hello.begin(), hello.end(), &state[0x21000 + 0x3000]);
+  printer[0x1B] = 1;
+  for (int i = 20; i < 32; i += 2) {
+    put(printer, 0x02003000 + i, 4);
+    late.look(state.data(), state.size());
+  }
+  check("GBA: another printer, seen late, from its first word", page(late) == "Well. Hello there and welcome to my house!");
+
   // Fourth generation.
   check("DS: which games", DsText::reads("IPKE") && DsText::reads("IREO") && !DsText::reads("ABCE") && !DsText::reads(""));
   vector<uint8_t> memory(0x400000);
