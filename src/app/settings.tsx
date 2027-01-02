@@ -289,7 +289,7 @@ export default function SettingsScreen() {
         <>
           <Text style={styles.section}>{t('subtitles.title')}</Text>
           <Card>
-            <Text style={styles.folderBody}>{t('subtitles.settingsBody')}</Text>
+            <Text style={styles.folderBody}>{t('subtitles.settingsBody') + (desktopBridge() ? ' ' + t('subtitles.key') : '')}</Text>
             <Button
               label={t('subtitles.look')}
               onPress={() => {

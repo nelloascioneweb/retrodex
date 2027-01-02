@@ -109,8 +109,8 @@ export type Host = {
   /** The game's window is open. */
   gameStarted(): void;
   gameEnded(): void;
-  /** Italian subtitles over a game (subtitles.ts); where they are not, no game has them. */
-  subtitles?: { start(): void; stop(): void; filter(text: string): string };
+  /** Subtitles over a game (subtitles.ts); where they are not, no game has them. */
+  subtitles?: { start(from: string, to: string): void; stop(): void; filter(text: string): string };
 };
 
 const MAC = process.platform === 'darwin';
@@ -1200,6 +1200,19 @@ export class Engine {
     writeFileSync(file, value);
   }
 
+  /** "es it": from the language of the game to the one of the app. */
+  setSubtitlesPair(path: string, pair: string): void {
+    if (!/^(en|es|fr|it) (en|es|fr|it)$/.test(pair)) return;
+    const file = this.subtitlesFile(path) + '.lang';
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, pair);
+  }
+
+  private subtitlesPair(path: string): string[] {
+    const file = this.subtitlesFile(path) + '.lang';
+    return existsSync(file) ? readFileSync(file, 'utf8').split(' ') : ['en', 'it'];
+  }
+
   /**
    * Closes the open game for the player, who may not find its window or finds
    * it frozen (report 290). First as its X does; a game that does not answer
@@ -1281,7 +1294,8 @@ export class Engine {
         // The engine's own words (engine/windows/patches/0203).
         failed: (log) => /\[Retrodex\] cannot start: ([^\r\n]*)/.exec(log)?.[1].trim(),
       },
-      subtitles
+      subtitles,
+      this.subtitlesPair(game)
     );
   }
 
@@ -1290,7 +1304,8 @@ export class Engine {
     game: string,
     program: Program,
     words: { open: string; failed: (log: string, code: number | null) => string | undefined },
-    subtitles?: Host['subtitles']
+    subtitles?: Host['subtitles'],
+    pair = ['en', 'it']
   ): void {
     let log = '';
     // The graphics card, written at the start: the log's end alone would not say it.
@@ -1351,7 +1366,7 @@ export class Engine {
     this.running = { path: game, stop: start(program, keep, end), over: ended };
     // After the game: if they do not start, it is open all the same.
     try {
-      subtitles?.start();
+      subtitles?.start(pair[0], pair[1]);
     } catch (e) {
       console.error('No subtitles', e);
     }

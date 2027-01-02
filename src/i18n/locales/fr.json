@@ -802,6 +802,7 @@
     "rate": "Noter Retrodex"
   },
   "subtitles": {
+    "key": "Dans le jeu, F10 change la position ou les désactive.",
     "download": "Téléchargement de la langue des sous-titres ({{size}} Mo, une seule fois). Ensuite, ils fonctionnent aussi sans internet.",
     "downloadError": "La langue des sous-titres n'a pas été téléchargée. Vérifiez la connexion : Retrodex réessaiera quand vous rouvrirez la Bibliothèque.",
     "coming": "La langue des sous-titres arrive. En attendant, vous pouvez jouer.",

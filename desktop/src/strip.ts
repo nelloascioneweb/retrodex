@@ -5,22 +5,24 @@ import { contextBridge, ipcRenderer } from 'electron';
  * of the phones (assets/subs/index.html), which calls "Android": here this file
  * answers, and draws the strip as Subtitles.java does.
  */
-export type Look = { place: number; size: number; ground: number };
+/** Place: over the box, at the top, where the player dragged it (height), off. */
+export type Look = { place: number; size: number; ground: number; colour: number; height: number };
 type Shown = { box: [number, number]; asks: boolean; fight: boolean };
 
 const SIZES = [0.043, 0.053, 0.066];
-const GROUNDS = [0.45, 0.68, 0.9];
+const GROUNDS = [0, 0.45, 0.68, 0.9];
+const COLOURS = ['#fff', '#ffe04a', '#8fe3ff'];
 
 const strip = document.createElement('div');
 strip.style.cssText =
-  'position:fixed;left:0;top:0;box-sizing:border-box;color:#fff;text-align:center;white-space:pre-wrap;visibility:hidden;font-family:"Segoe UI",-apple-system,sans-serif;font-weight:600;line-height:1.28;text-shadow:0 1px 3px rgba(0,0,0,.8)';
+  'position:fixed;left:0;top:0;box-sizing:border-box;color:#fff;text-align:center;white-space:pre-wrap;visibility:hidden;font-family:"Segoe UI",-apple-system,sans-serif;font-weight:600;line-height:1.28;text-shadow:0 1px 3px rgba(0,0,0,.8),0 0 2px rgba(0,0,0,.8)';
 const ready = new Promise<void>((done) => document.addEventListener('DOMContentLoaded', () => done()));
 void ready.then(() => {
   document.documentElement.style.cssText = 'overflow:hidden;background:transparent';
   document.body.append(strip);
 });
 
-let look: Look = { place: 0, size: 1, ground: 1 };
+let look: Look = { place: 0, size: 1, ground: 2, colour: 0, height: 0.45 };
 let shape = 0.75;
 let now: Shown = { box: [-1, -1], asks: false, fight: false };
 let id = 0;
@@ -42,12 +44,15 @@ function put() {
   strip.style.padding = `${px * 0.2}px ${px * 0.7}px ${px * 0.28}px`;
   strip.style.borderRadius = px * 0.4 + 'px';
   strip.style.background = `rgba(0,0,0,${GROUNDS[look.ground]})`;
+  strip.style.color = COLOURS[look.colour];
   strip.style.maxWidth = p.w * (beside ? 0.52 : 0.97) + 'px';
   const { width, height } = strip.getBoundingClientRect();
   const gap = p.h * 0.012;
   let y: number;
+  // Where the player dragged it, never over the game's own box.
+  if (look.place === 2 && top > 250 && (!now.asks || now.fight)) y = p.y + gap + Math.max(0, (p.h * top) / 1000 - 2 * gap - height) * look.height;
   // The list of answers stands over the box: not on top of it.
-  if ((look.place === 1 || (now.asks && !now.fight)) && top > 250) y = p.y + gap;
+  else if ((look.place === 1 || (now.asks && !now.fight)) && top > 250) y = p.y + gap;
   else if (top > 250) y = p.y + (p.h * top) / 1000 - gap - height;
   // A box at the top, its list under it: at the foot of the picture.
   else if (now.asks) y = p.y + p.h - gap - height;

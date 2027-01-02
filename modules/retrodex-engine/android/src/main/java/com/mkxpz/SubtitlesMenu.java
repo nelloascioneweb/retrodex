@@ -97,7 +97,7 @@ public final class SubtitlesMenu
     static {
         WORDS.put("it", new String[] { "Sottotitoli", "Posizione", "Sopra", "In alto", "Libera", "Grandezza", "Colore", "Sfondo", "L’aspetto vale per tutti i giochi", "Ripristina", "Tocca: altra frase", "Trascina il sottotitolo", "Chiudi",
             "Piccola", "Media", "Grande", "Bianco", "Giallo", "Celeste", "Nessuno", "Leggero", "Medio", "Scuro" });
-        WORDS.put("en", new String[] { "Subtitles", "Position", "Over", "Top", "Free", "Size", "Colour", "Ground", "The same look in every game", "Reset", "Tap: next line", "Drag the subtitle", "Close",
+        WORDS.put("en", new String[] { "Subtitles", "Position", "Over", "Top", "Free", "Size", "Colour", "Background", "The same look in every game", "Reset", "Tap: next line", "Drag the subtitle", "Close",
             "Small", "Medium", "Large", "White", "Yellow", "Light blue", "None", "Light", "Medium", "Dark" });
         WORDS.put("es", new String[] { "Subtítulos", "Posición", "Encima", "Arriba", "Libre", "Tamaño", "Color", "Fondo", "El aspecto vale para todos los juegos", "Restablecer", "Toca: otra frase", "Arrastra el subtítulo", "Cerrar",
             "Pequeño", "Mediano", "Grande", "Blanco", "Amarillo", "Celeste", "Ninguno", "Claro", "Medio", "Oscuro" });
@@ -120,7 +120,7 @@ public final class SubtitlesMenu
 
     // ------------------------------------------------- the page
 
-    private static final int BACK = 0xFF2A0D04, CARD = 0xFF43180B, CHOSEN = 0xFF5A2412, LINE = 0xFF8A4228, CORAL = 0xFFFF6A45, YELLOW = 0xFFFFD23E, SOFT = 0xFFF0C4B4;
+    private static final int BACK = 0xFF0F0A24, CARD = 0xFF1B1340, CHOSEN = 0xFF261B57, LINE = 0xFF33266E, CORAL = 0xFF7A62F0, YELLOW = 0xFF7CFFC4, SOFT = 0xFFB9B0E0;
 
     private final Activity mActivity;
     private final Look mLook;

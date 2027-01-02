@@ -799,6 +799,7 @@
     "rate": "Rate Retrodex"
   },
   "subtitles": {
+    "key": "In the game, F10 moves them or turns them off.",
     "download": "Downloading the language of the subtitles ({{size}} MB, only once). Then they work without the internet too.",
     "downloadError": "The language of the subtitles was not downloaded. Check the connection: Retrodex tries again when you reopen the Library.",
     "coming": "The language of the subtitles is on its way. You can play meanwhile.",

@@ -15,6 +15,9 @@ files:
 extraResources:
   - from: resources
     to: .
+  # The translator of the subtitles, the same files as on the phones.
+  - from: ../modules/retrodex-engine/android/src/main/assets/subs
+    to: subs
 electronLanguages: [it, en-US, es, fr]
 # Writes latest.yml and latest-mac.yml: with them, attached to the release, the
 # app updates itself (src/app-updates.ts chooses the version). Nothing is sent from here.

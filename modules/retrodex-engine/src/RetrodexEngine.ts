@@ -174,11 +174,10 @@ export type DesktopBridge = {
   /** The languages of the subtitles (src/lib/subtitle-models). */
   hasSubtitleModel?(pair: string): boolean;
   getSubtitleModel?(pair: string): Promise<void>;
-  /** Italian subtitles over the games: a game's switch, and how they look in all. */
+  /** Subtitles over the games: a game's switch, its languages, and the page with their look. */
   getSubtitles?(path: string): string;
   setSubtitles?(path: string, value: string): void;
-  subtitlesLook?(): { place: number; size: number; ground: number };
-  setSubtitlesLook?(look: { place: number; size: number; ground: number }): void;
+  setSubtitlesPair?(path: string, pair: string): void;
   /** The pages in use, when they are newer than the installer's. */
   pageRunning?(): PagePack | null;
   /** Downloaded, waiting for a restart. */
@@ -428,7 +427,6 @@ async function onePicker<T>(open: () => Promise<T | null>): Promise<T | null> {
   }
 }
 
-/** Opens the system file picker for a .zip. Resolves with null if cancelled. */
 /** The page of the subtitles, over the Library; answers whether they are on when it closes. */
 export async function subtitlesMenuPage(from: string, to: string, on: boolean, lookOnly = false): Promise<boolean> {
   return (await native?.subtitlesMenu?.(from, to, on, lookOnly)) ?? on;
@@ -436,6 +434,7 @@ export async function subtitlesMenuPage(from: string, to: string, on: boolean, l
 
 export const canLookSubtitles = () => !!native?.subtitlesMenu;
 
+/** Opens the system file picker for a .zip. Resolves with null if cancelled. */
 export async function pickZip(): Promise<PickedZip | null> {
   if (!native?.pickZip) throw new Error('Engine not available in this build');
   return onePicker(() => native!.pickZip!());

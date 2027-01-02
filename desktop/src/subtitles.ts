@@ -5,21 +5,51 @@ import { dirname, join } from 'node:path';
 import { BrowserWindow, ipcMain, screen } from 'electron';
 
 import { SubtitleLines } from './subtitle-lines';
+import { fileOf } from '../../src/lib/subtitle-models/core';
 import type { Look } from './strip';
 
 /**
- * Italian subtitles over a game in English, as on the phones (Subtitles.java):
+ * Subtitles in the language of the app over a game in another one, as on the phones (Subtitles.java):
  * the preload (RetrodexSubs in win32_wrap.rb) prints which dialogue is on the
  * screen and where the game's window is; a window of ours without borders, that
  * the mouse goes through, lies over it with the translator and the strip.
  */
-const OFF = 2;
-const FIRST: Look = { place: 0, size: 1, ground: 1 };
-const PLACES = ['Sottotitoli: sopra il riquadro', 'Sottotitoli: in alto', 'Sottotitoli spenti. F10 per riaccenderli'];
+const OFF = 3;
+const FIRST: Look = { place: 0, size: 1, ground: 2, colour: 0, height: 0.45 };
+const LAST = { place: 2, size: 2, ground: 3, colour: 2, height: 1 };
+const KEYS = ['place', 'size', 'ground', 'colour', 'height'] as const;
+type Words = { places: string[]; room: string; failed: string; missing: string };
+const WORDS: Record<string, Words> = {
+  it: {
+    places: ['Sottotitoli: sopra il riquadro', 'Sottotitoli: in alto', 'Sottotitoli: posizione libera', 'Sottotitoli spenti. F10 per riaccenderli'],
+    room: 'Sottotitoli fermi: poca memoria libera. Chiudi qualche programma e riapri il gioco',
+    failed: 'Sottotitoli non partiti: ',
+    missing: 'Sottotitoli: la lingua non è ancora scaricata. Torna alla Libreria con internet attivo, poi riapri il gioco',
+  },
+  en: {
+    places: ['Subtitles: over the box', 'Subtitles: at the top', 'Subtitles: free position', 'Subtitles off. F10 to turn them on again'],
+    room: 'Subtitles stopped: little free memory. Close some programs and open the game again',
+    failed: 'The subtitles did not start: ',
+    missing: 'Subtitles: the language is not downloaded yet. Go back to the Library with the internet on, then open the game again',
+  },
+  es: {
+    places: ['Subtítulos: encima del cuadro', 'Subtítulos: arriba', 'Subtítulos: posición libre', 'Subtítulos apagados. F10 para volver a activarlos'],
+    room: 'Subtítulos detenidos: poca memoria libre. Cierra algún programa y abre de nuevo el juego',
+    failed: 'Los subtítulos no se han iniciado: ',
+    missing: 'Subtítulos: el idioma aún no está descargado. Vuelve a la Biblioteca con internet activado y abre de nuevo el juego',
+  },
+  fr: {
+    places: ['Sous-titres : au-dessus du cadre', 'Sous-titres : en haut', 'Sous-titres : position libre', 'Sous-titres désactivés. F10 pour les réactiver'],
+    room: 'Sous-titres arrêtés : peu de mémoire libre. Fermez quelques programmes et rouvrez le jeu',
+    failed: "Les sous-titres n'ont pas démarré : ",
+    missing: "Sous-titres : la langue n'est pas encore téléchargée. Revenez à la Bibliothèque avec internet activé, puis rouvrez le jeu",
+  },
+};
 /** Free memory in bytes: to start the translator, and to keep it. */
 const NEEDED = 800 * 2 ** 20;
 const MUST_STAY = 200 * 2 ** 20;
-const NO_ROOM = 'Sottotitoli fermi: poca memoria libera. Chiudi qualche programma e riapri il gioco';
+/** Through English there are two models. */
+const SECOND = 250 * 2 ** 20;
 /** The translator ended by the system comes back twice. */
 const LIVES = 2;
 
@@ -28,6 +58,9 @@ export class Subtitles {
   private ready = false;
   private failure = '';
   private look: Look = FIRST;
+  private from = 'en';
+  private to = 'it';
+  private get words() { return WORDS[this.to] ?? WORDS.en; }
   private id = 0;
   private said = '';
   private names = '';
@@ -48,7 +81,7 @@ export class Subtitles {
       this.log(`${what}: ${value}`);
       if (what === 'ready') this.begin();
       else if (!this.ready) {
-        this.failure = `Sottotitoli non partiti: ${value}`;
+        this.failure = value === 'missing' ? this.words.missing : this.words.failed + value;
       }
     });
   }
@@ -56,8 +89,10 @@ export class Subtitles {
   /** What the game prints, without the lines that are only for us. */
   filter = (text: string) => this.lines.read(text);
 
-  start(): void {
+  start(from: string, to: string): void {
     this.stop();
+    this.from = from;
+    this.to = to;
     this.look = this.readLook();
     this.deaths = 0;
     this.told = false;
@@ -67,9 +102,9 @@ export class Subtitles {
       if (!this.ready || freemem() > MUST_STAY) return;
       this.log('little memory: stopped');
       this.ready = false;
-      this.failure = NO_ROOM;
+      this.failure = this.words.room;
       this.told = true;
-      this.tell(NO_ROOM, 5000);
+      this.tell(this.words.room, 5000);
       setTimeout(() => this.failure && this.stop(), 5500);
     }, 10_000);
   }
@@ -86,9 +121,9 @@ export class Subtitles {
   private open(): void {
     this.ready = false;
     const free = freemem();
-    if (free < NEEDED) {
+    if (free < NEEDED + (this.from === 'en' || this.to === 'en' ? 0 : SECOND)) {
       this.log(`little memory: ${Math.round(free / 2 ** 20)} MB free`);
-      this.failure = NO_ROOM;
+      this.failure = this.words.room;
     }
     const win = new BrowserWindow({
       show: false,
@@ -99,7 +134,7 @@ export class Subtitles {
       skipTaskbar: true,
       hasShadow: false,
       alwaysOnTop: true,
-      title: 'Retrodex: sottotitoli',
+      title: 'Retrodex',
       webPreferences: { preload: this.files.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
     });
     this.win = win;
@@ -121,7 +156,7 @@ export class Subtitles {
       if (this.lastAt) this.at(this.lastAt);
     });
     // Without room for the translator, only the window that says it.
-    void win.loadURL(this.failure ? 'data:text/html,' : this.files.page);
+    void win.loadURL(this.failure ? 'data:text/html,' : `${this.files.page}?from=${this.from}&to=${this.to}`);
   }
 
   private begin(): void {
@@ -215,18 +250,16 @@ export class Subtitles {
     }, ms);
   }
 
-  /** F10 in the game: over the box, at the top, off. */
+  /** F10 in the game: over the box, at the top, free, off. */
   private turn(): void {
-    this.setLook({ ...this.look, place: (this.look.place + 1) % PLACES.length });
+    this.setLook({ ...this.look, place: (this.look.place + 1) % (OFF + 1) });
     this.id++;
-    this.tell(this.failure || PLACES[this.look.place], this.failure ? 6000 : 1600);
+    this.tell(this.failure || this.words.places[this.look.place], this.failure ? 6000 : 1600);
   }
 
   readLook(): Look {
     try {
-      const kept = JSON.parse(readFileSync(this.files.look, 'utf8')) as Look;
-      const ok = (n: unknown) => (n === 0 || n === 1 || n === 2 ? n : 1);
-      return { place: kept.place === 1 ? 1 : 0, size: ok(kept.size), ground: ok(kept.ground) };
+      return checked(JSON.parse(readFileSync(this.files.look, 'utf8')) as Partial<Look>);
     } catch {
       return FIRST;
     }
@@ -242,10 +275,58 @@ export class Subtitles {
   }
 }
 
-/** The translator's files, beside the app: nothing is asked to the network. */
-export function translatorFile(dir: string, path: string): Response {
+/** Every number in its own range, whatever the file or the page says. */
+function checked(look: Partial<Look>): Look {
+  const good = { ...FIRST };
+  for (const key of KEYS) {
+    const n = look[key];
+    if (typeof n === 'number' && n >= 0 && n <= LAST[key] && (key === 'height' || Number.isInteger(n))) good[key] = n;
+  }
+  return good;
+}
+
+/** The page with the look, over the Library; answers whether the subtitles are on when it closes. */
+export function openLook(parent: BrowserWindow, subtitles: Subtitles, preload: string, from: string, to: string, on: boolean, only: boolean): Promise<boolean> {
+  const look = subtitles.readLook();
+  const ask = new URLSearchParams({ from, to, on: on ? '1' : '0', only: only ? '1' : '0', look: KEYS.map((k) => look[k]).join() });
+  const win = new BrowserWindow({
+    parent,
+    modal: true,
+    width: 900,
+    height: 520,
+    useContentSize: true,
+    minimizable: false,
+    maximizable: false,
+    backgroundColor: '#0F0A24',
+    title: 'Retrodex',
+    autoHideMenuBar: true,
+    webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.removeMenu();
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  return new Promise((done) => {
+    let now = on;
+    const heard = (e: Electron.IpcMainEvent, value?: unknown, text?: unknown) => {
+      if (e.sender !== win.webContents) return;
+      if (typeof text !== 'string') return win.close();
+      now = value === true;
+      const n = text.split(' ').map(Number);
+      subtitles.setLook(checked(Object.fromEntries(KEYS.map((k, i) => [k, n[i]]))));
+    };
+    ipcMain.on('subtitles-look', heard);
+    win.on('closed', () => {
+      ipcMain.off('subtitles-look', heard);
+      done(now);
+    });
+    void win.loadURL('app://subtitles/menu.html?' + ask);
+  });
+}
+
+/** The translator's files, beside the app, and the languages that were downloaded. */
+export function translatorFile(dir: string, models: string, path: string): Response {
   const name = path.slice(1);
-  const file = join(dir, name);
+  const pair = /^([a-z]{4})\.gz$/.exec(name)?.[1];
+  const file = pair ? join(models, fileOf(pair)) : join(dir, name);
   if (!/^[a-z-]+\.[a-z]+$/.test(name) || !existsSync(file)) return new Response(null, { status: 404 });
   const type = name.endsWith('.html') ? 'text/html; charset=utf-8' : name.endsWith('.js') ? 'text/javascript' : name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
   return new Response(readFileSync(file), { headers: { 'Content-Type': type } });

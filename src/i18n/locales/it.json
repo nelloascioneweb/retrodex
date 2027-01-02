@@ -799,6 +799,7 @@
     "rate": "Vota Retrodex"
   },
   "subtitles": {
+    "key": "Nel gioco, F10 cambia la posizione o li spegne.",
     "download": "Scarico la lingua dei sottotitoli ({{size}} MB, una volta sola). Poi funzionano anche senza internet.",
     "downloadError": "La lingua dei sottotitoli non si è scaricata. Controlla la connessione: riprovo quando riapri la Libreria.",
     "coming": "Arriva la lingua dei sottotitoli. Intanto puoi giocare.",

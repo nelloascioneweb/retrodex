@@ -1,5 +1,3 @@
-import { Platform } from 'react-native';
-
 import i18n from '@/i18n';
 import { languageOf, speaksItalian } from '@/lib/game-language';
 import type { InstalledGame } from '../../modules/retrodex-engine';
@@ -16,8 +14,6 @@ type Game = InstalledGame;
 /** Games that have an Italian patch, much better than a translator. */
 const WITH_ITALIAN = /africanvs|\banil\b|\bindigo\b|fire ?ash|opalo|rejuvenation|re ?union|uranium|xenoverse|\bpokemon (z|flame|ice)\b/;
 const CODES: Record<string, string> = { ENG: 'en', ESP: 'es', FRA: 'fr', ITA: 'it' };
-/** So far only the phone app has every language. */
-const ALL = Platform.OS === 'android';
 
 export const readerLanguage = () => i18n.language.slice(0, 2);
 
@@ -27,7 +23,7 @@ export function pairOf(game: Game): [string, string] | null {
   const from = language ? CODES[language] : 'en';
   const to = readerLanguage();
   if (!from || from === to || !['en', 'es', 'fr', 'it'].includes(to)) return null;
-  return ALL || (from === 'en' && to === 'it') ? [from, to] : null;
+  return [from, to];
 }
 
 /** "here": nothing to translate for this player. "patch": an Italian version exists. null: subtitles can be offered. */

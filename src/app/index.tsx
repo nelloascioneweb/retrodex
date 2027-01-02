@@ -43,6 +43,7 @@ import {
   setPatchInfo,
   type GameArchive,
   type InstalledGame,
+  canLookSubtitles,
   subtitlesMenuPage,
 } from '../../modules/retrodex-engine';
 import {
@@ -558,42 +559,20 @@ export default function LibraryScreen() {
     if (italian === 'here' || !canHaveSubtitles()) return [];
     if (italian === 'patch')
       return [{ label: t('subtitles.patch'), onPress: () => Alert.alert(t('subtitles.title'), t('subtitles.patchBody')) }];
-    const on = subtitlesOn(game.path);
     const pair = pairOf(game);
-    // On Android the same page as inside the games, with its small game to try the look on.
-    if (pair && Platform.OS === 'android')
-      return [
-        {
-          label: t('subtitles.menu', { state: t(on ? 'subtitles.on' : 'subtitles.off') }),
-          onPress: () => {
-            void subtitlesMenuPage(pair[0], pair[1], on).then((now) => {
-              setSubtitles(game.path, now ? 'on' : 'off');
-              if (now) getLanguages(pair);
-            });
-          },
-        },
-      ];
-    const computer = desktopBridge();
-    const look = computer?.subtitlesLook?.();
+    if (!pair || !canLookSubtitles()) return [];
+    const on = subtitlesOn(game.path);
     return [
       {
-        label: on ? 'Spegni i sottotitoli in italiano' : 'Accendi i sottotitoli in italiano',
+        label: t('subtitles.menu', { state: t(on ? 'subtitles.on' : 'subtitles.off') }),
+        // The same page as inside the games, with its small game to try the look on.
         onPress: () => {
-          setSubtitles(game.path, on ? 'off' : 'on');
-          Alert.alert(on ? 'Sottotitoli spenti' : 'Sottotitoli accesi', on ? game.title : `${game.title}: i dialoghi in inglese avranno la traduzione automatica. ${computer ? 'Nel gioco, F10 cambia la posizione o li spegne.' : 'Aspetto e posizione si cambiano dal menu dentro il gioco.'}`);
+          void subtitlesMenuPage(pair[0], pair[1], on).then((now) => {
+            setSubtitles(game.path, now ? 'on' : 'off');
+            if (now) getLanguages(pair);
+          });
         },
       },
-      // On a phone the menu inside the game has them.
-      ...(on && look
-        ? ([['size', 'Grandezza dei sottotitoli', ['Piccola', 'Media', 'Grande']], ['ground', 'Sfondo dei sottotitoli', ['Leggero', 'Medio', 'Scuro']]] as const).map(([key, title, names]) => ({
-            label: `${title}: ${names[look[key]]}`,
-            onPress: () => {
-              const next = (look[key] + 1) % names.length;
-              computer?.setSubtitlesLook?.({ ...look, [key]: next });
-              Alert.alert(title, `Ora: ${names[next]}`);
-            },
-          }))
-        : []),
     ];
   };
 

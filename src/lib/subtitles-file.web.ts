@@ -5,5 +5,5 @@ export const canHaveSubtitles = () => !!desktopBridge()?.getSubtitles;
 export const readSwitch = (path: string): string => desktopBridge()?.getSubtitles?.(path) ?? '';
 export const writeSwitch = (path: string, value: string): void => desktopBridge()?.setSubtitles?.(path, value);
 
-/** The app for computers goes from English to Italian only, for now. */
-export const writePair = (_path: string, _value: string) => {};
+/** "es it": from the language of the game to the one of the app. */
+export const writePair = (path: string, value: string): void => desktopBridge()?.setSubtitlesPair?.(path, value);

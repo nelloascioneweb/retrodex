@@ -802,6 +802,7 @@
     "rate": "Valora Retrodex"
   },
   "subtitles": {
+    "key": "En el juego, F10 cambia la posición o los desactiva.",
     "download": "Descargando el idioma de los subtítulos ({{size}} MB, una sola vez). Después funcionan también sin internet.",
     "downloadError": "El idioma de los subtítulos no se ha descargado. Comprueba la conexión: Retrodex lo intentará de nuevo cuando vuelvas a abrir la Biblioteca.",
     "coming": "Está llegando el idioma de los subtítulos. Mientras tanto puedes jugar.",
