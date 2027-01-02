@@ -10,6 +10,9 @@ import * as platform from './platform';
 
 export { pairsOf, weightOf } from './core';
 
+// Short: the player has just asked for them, and waits for an answer.
+const PAUSES = [3_000, 10_000];
+
 const downloads = new Map<string, () => Promise<boolean>>();
 const coming = new Set<string>();
 const listeners = new Set<() => void>();
@@ -32,7 +35,7 @@ export function missing(from: string, to: string): string[] {
 export async function fetchModels(from: string, to: string): Promise<boolean> {
   const all = await Promise.all(
     missing(from, to).map(async (pair) => {
-      if (!downloads.has(pair)) downloads.set(pair, downloader(() => platform.get(pair)));
+      if (!downloads.has(pair)) downloads.set(pair, downloader(() => platform.get(pair), undefined, PAUSES));
       coming.add(pair);
       tell();
       try {
