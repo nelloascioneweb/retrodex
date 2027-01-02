@@ -392,7 +392,7 @@ static CGFloat RetrodexGameScale(CGSize size)
     title,
     [self menuItem:MenuText(@"library") action:@selector(backToLibrary)],
     [self menuItem:MenuText(@"controls") action:@selector(showControls)],
-    [self menuItem:@"Sottotitoli" action:@selector(showSubtitles)],
+    [self menuItem:RetrodexSubtitles.menuTitle action:@selector(showSubtitles)],
     [self menuItem:RetrodexEmulator.filterTitle action:@selector(showFilters)],
     [self menuItem:RetrodexPadText(_upright ? @"screens_title" : @"title") action:@selector(moveButtons)],
     [self menuItem:RetrodexPadText(_upright ? @"screens_restore_menu" : @"restore_menu") action:@selector(restoreButtons)],
@@ -486,7 +486,7 @@ static CGFloat RetrodexGameScale(CGSize size)
 - (void)showSubtitles
 {
   [self closeMenu];
-  [RetrodexSubtitles openSettingsFrom:self.window.rootViewController];
+  [RetrodexSubtitles openSettingsFrom:self.window.rootViewController closed:nil];
 }
 
 // The words first: the button under them stays in its place, almost invisible.

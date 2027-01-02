@@ -6,6 +6,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface RetrodexEmulator : NSObject
+/// The window of the app, or of the game over it.
++ (nullable UIWindow *)appWindow;
 
 /// True when both cores are inside the app.
 + (BOOL)coresInstalled;

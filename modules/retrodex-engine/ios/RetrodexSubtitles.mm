@@ -5,14 +5,48 @@
 
 static NSString *const kScheme = @"retrodex-subs";
 
-static NSArray<NSString *> *Titles(void) { return @[ @"Sottotitoli", @"Posizione", @"Grandezza", @"Sfondo" ]; }
-static NSArray<NSArray<NSString *> *> *Choices(void)
-{
-  return @[ @[ @"Accesi", @"Spenti" ], @[ @"Sopra il riquadro", @"In alto" ], @[ @"Piccola", @"Media", @"Grande" ], @[ @"Leggero", @"Medio", @"Scuro" ] ];
-}
-static const int kFirst[] = { 1, 0, 1, 1 };
 static const CGFloat kSizes[] = { 0.043, 0.053, 0.066 };
-static const CGFloat kGrounds[] = { 0x73 / 255.0, 0xAD / 255.0, 0xE6 / 255.0 };
+static const CGFloat kGrounds[] = { 0, 0.45, 0.68, 0.9 };
+// Place (over the box, at the top, where the player dragged it), size, ground, colour, height.
+static NSString *const kLook = @"retrodex_subtitles_look";
+static const double kFirst[] = { 0, 1, 2, 0, 0.45 }, kLast[] = { 2, 2, 3, 2, 1 };
+
+static NSString *T(NSString *key)
+{
+  static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *table;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    table = @{
+      @"it": @{ @"title": @"Sottotitoli", @"wait": @"Preparo i sottotitoli…",
+                @"patch": @"Per questo gioco esiste già una versione o una patch in italiano, molto migliore di una traduzione automatica.",
+                @"room": @"Sottotitoli fermi: poca memoria libera. Chiudi le altre app e riaccendili dal menu.",
+                @"small": @"Sottotitoli: questo dispositivo ha poca memoria per il traduttore.", @"failed": @"Sottotitoli non partiti: %@",
+                @"missing": @"Sottotitoli: la lingua non è ancora scaricata. Torna alla Libreria con internet attivo, poi riapri il gioco." },
+      @"en": @{ @"title": @"Subtitles", @"wait": @"Getting the subtitles ready…",
+                @"patch": @"This game is already in your language: there is nothing to translate.",
+                @"room": @"Subtitles stopped: little free memory. Close the other apps and turn them on again from the menu.",
+                @"small": @"Subtitles: this device has little memory for the translator.", @"failed": @"The subtitles did not start: %@",
+                @"missing": @"Subtitles: the language is not downloaded yet. Go back to the Library with the internet on, then open the game again." },
+      @"es": @{ @"title": @"Subtítulos", @"wait": @"Preparando los subtítulos…",
+                @"patch": @"Este juego ya está en tu idioma: no hay nada que traducir.",
+                @"room": @"Subtítulos detenidos: poca memoria libre. Cierra las otras apps y vuelve a activarlos desde el menú.",
+                @"small": @"Subtítulos: este dispositivo tiene poca memoria para el traductor.", @"failed": @"Los subtítulos no se han iniciado: %@",
+                @"missing": @"Subtítulos: el idioma aún no está descargado. Vuelve a la Biblioteca con internet activado y abre de nuevo el juego." },
+      @"fr": @{ @"title": @"Sous-titres", @"wait": @"Préparation des sous-titres…",
+                @"patch": @"Ce jeu est déjà dans ta langue : il n'y a rien à traduire.",
+                @"room": @"Sous-titres arrêtés : peu de mémoire libre. Ferme les autres apps et réactive-les depuis le menu.",
+                @"small": @"Sous-titres : cet appareil a peu de mémoire pour le traducteur.", @"failed": @"Les sous-titres n'ont pas démarré : %@",
+                @"missing": @"Sous-titres : la langue n'est pas encore téléchargée. Reviens à la Bibliothèque avec internet activé, puis rouvre le jeu." },
+    };
+  });
+  const char *env = getenv("RETRODEX_LANG");
+  return (table[env ? @(env) : @"en"] ?: table[@"en"])[key] ?: key;
+}
+
+static NSURL *Folder(void)
+{
+  return [[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"subtitles"];
+}
 
 // A variable of the process, written by the game's own thread.
 static NSString *Variable(const char *name)
@@ -32,8 +66,6 @@ static NSString *Safe(NSString *base64)
 }
 
 // Said on the console too: the checks on the simulator read it there.
-static NSString *const kNoRoom = @"Sottotitoli fermi: poca memoria libera. Chiudi le altre app e riaccendili dal menu.";
-
 static void Say(NSString *what)
 {
   NSLog(@"[Retrodex] subtitles: %@", what);
@@ -43,7 +75,7 @@ static void Say(NSString *what)
 #endif
 }
 
-@interface RetrodexSubtitles () <WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate>
+@interface RetrodexSubtitles () <WKScriptMessageHandler, WKNavigationDelegate>
 @end
 
 // The web view keeps its message handler: through this one it does not keep us.
@@ -54,6 +86,116 @@ static void Say(NSString *what)
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m { [self.to userContentController:c didReceiveScriptMessage:m]; }
 @end
 
+// The pages and the translator, inside the app, and the languages that were
+// downloaded (src/lib/subtitle-models): nothing is asked to the network.
+@interface RetrodexSubtitlesFiles : NSObject <WKURLSchemeHandler>
+@end
+@implementation RetrodexSubtitlesFiles
+- (void)webView:(WKWebView *)web startURLSchemeTask:(id<WKURLSchemeTask>)task
+{
+  NSURL *url = task.request.URL;
+  NSString *name = url.lastPathComponent, *kind = name.pathExtension;
+  NSURL *assets = [[NSBundle bundleForClass:RetrodexGameLauncher.class] URLForResource:@"RetrodexEngineAssets" withExtension:@"bundle"];
+  NSURL *file = [assets URLByAppendingPathComponent:name ?: @""];
+  if ([name rangeOfString:@"^[a-z]{4}\\.gz$" options:NSRegularExpressionSearch].location == 0)
+    file = [[Folder() URLByAppendingPathComponent:@"models"] URLByAppendingPathComponent:[[name substringToIndex:4] stringByAppendingString:@"-1.bin.gz"]];
+  NSData *data = name.length ? [NSData dataWithContentsOfURL:file options:NSDataReadingMappedIfSafe error:nil] : nil;
+  if (!data)
+    Say([@"no " stringByAppendingString:name ?: @"name"]);
+  NSString *type = @{ @"html": @"text/html; charset=utf-8", @"js": @"text/javascript; charset=utf-8", @"wasm": @"application/wasm" }[kind] ?: @"application/octet-stream";
+  NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:url statusCode:data ? 200 : 404 HTTPVersion:@"HTTP/1.1"
+    headerFields:@{ @"Content-Type": type, @"Content-Length": @(data.length).stringValue }];
+  [task didReceiveResponse:response];
+  [task didReceiveData:data ?: NSData.data];
+  [task didFinish];
+}
+
+- (void)webView:(WKWebView *)web stopURLSchemeTask:(id<WKURLSchemeTask>)task {}
+@end
+
+// A page of ours that speaks to "Android": here its words arrive as messages.
+static WKWebView *Page(NSString *address, NSArray<NSString *> *words, id<WKScriptMessageHandler> to)
+{
+  WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+  config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+  RetrodexSubtitlesEar *ear = [RetrodexSubtitlesEar new];
+  ear.to = to;
+  [config.userContentController addScriptMessageHandler:ear name:@"subs"];
+  NSString *bridge = [NSString stringWithFormat:@"window.Android={};for(const k of ['%@'])Android[k]=(...a)=>webkit.messageHandlers.subs.postMessage([k,...a]);", [words componentsJoinedByString:@"','"]];
+  [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:bridge injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+  [config setURLSchemeHandler:[RetrodexSubtitlesFiles new] forURLScheme:kScheme];
+  WKWebView *web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 2, 2) configuration:config];
+  [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@://app/%@", kScheme, address]]]];
+  return web;
+}
+
+static void ReadLook(double *look)
+{
+  NSArray<NSString *> *kept = [[NSUserDefaults.standardUserDefaults stringForKey:kLook] componentsSeparatedByString:@" "];
+  for (int i = 0; i < 5; i++) {
+    double n = kept.count == 5 ? kept[i].doubleValue : kFirst[i];
+    look[i] = n >= 0 && n <= kLast[i] ? (i < 4 ? floor(n) : n) : kFirst[i];
+  }
+}
+
+/// menu.html: how the subtitles look, with a small game to try it on.
+@interface RetrodexSubtitlesMenu : UIViewController <WKScriptMessageHandler>
+@property (nonatomic, copy) NSString *address;
+@property (nonatomic) BOOL on;
+@property (nonatomic, copy, nullable) void (^changed)(BOOL on);
+@property (nonatomic, copy, nullable) void (^closed)(BOOL on);
+@end
+@implementation RetrodexSubtitlesMenu {
+  WKWebView *_web;
+}
+
+// As the screen it is over, or a game would turn.
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return self.presentingViewController ? self.presentingViewController.supportedInterfaceOrientations : UIInterfaceOrientationMaskAll; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return NO; }
+- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+
+- (void)viewDidLoad
+{
+  [super viewDidLoad];
+  UIColor *ground = [UIColor colorWithRed:0x0F / 255.0 green:0x0A / 255.0 blue:0x24 / 255.0 alpha:1];
+  self.view.backgroundColor = ground;
+  _web = Page(_address, @[ @"look", @"closed" ], self);
+  _web.opaque = NO;
+  _web.backgroundColor = ground;
+  _web.scrollView.backgroundColor = ground;
+  _web.scrollView.bounces = NO;
+  // The page keeps itself out of the notch.
+  _web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  _web.frame = self.view.bounds;
+  _web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  [self.view addSubview:_web];
+}
+
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message
+{
+  NSArray *a = message.body;
+  if (![a isKindOfClass:NSArray.class] || !a.count)
+    return;
+  if ([a[0] isEqual:@"look"] && a.count > 2 && [a[2] isKindOfClass:NSString.class]) {
+    _on = [a[1] boolValue];
+    [NSUserDefaults.standardUserDefaults setObject:a[2] forKey:kLook];
+    Say([NSString stringWithFormat:@"look %d %@", _on, a[2]]);
+    if (_changed) _changed(_on);
+  } else if ([a[0] isEqual:@"closed"])
+    [self close];
+}
+
+- (BOOL)accessibilityPerformEscape { [self close]; return YES; }
+
+- (void)close
+{
+  void (^closed)(BOOL) = _closed;
+  _closed = nil;
+  BOOL on = _on;
+  [self.presentingViewController dismissViewControllerAnimated:YES completion:^{ if (closed) closed(on); }];
+}
+@end
+
 @implementation RetrodexSubtitles {
   WKWebView *_web;
   UIView *_strip;
@@ -62,12 +204,16 @@ static void Say(NSString *what)
   NSTimer *_timer;
   NSURL *_switch;
   BOOL _italian, _ready, _named, _told;
-  int _set[4], _deaths, _id;
+  BOOL _on;
+  double _look[5];
+  int _deaths, _id;
+  NSString *_from, *_to;
   NSString *_last, *_failure, *_names;
   // Where the game's own box is, in thousandths of the picture's height.
   int _boxTop, _boxBottom;
   BOOL _asks, _fight;
   CGRect _dressed;
+  CGRect _given; // the picture, when the game says where it is
 }
 
 static RetrodexSubtitles *sNow;
@@ -91,7 +237,51 @@ static RetrodexSubtitles *sNow;
   [sNow placeInWindow:window over:game under:pad];
 }
 
-+ (void)openSettingsFrom:(UIViewController *)controller { [sNow openSettingsFrom:controller]; }
++ (void)placeInView:(UIView *)view picture:(CGRect)picture under:(UIView *)pad
+{
+  if (!sNow)
+    return;
+  sNow->_given = picture;
+  [sNow placeInWindow:view over:view under:pad];
+}
+
++ (BOOL)reading { return sNow && sNow->_on && !sNow->_failure; }
+
++ (void)say:(NSString *)words fight:(BOOL)fight
+{
+  static int count = 0;
+  setenv("RETRODEX_SUBS_FIGHT", fight ? "1" : "0", 1);
+  if (!words.length)
+    unsetenv("RETRODEX_SUBS");
+  else
+    setenv("RETRODEX_SUBS", [NSString stringWithFormat:@"%d|%@|%d", ++count, words, count].UTF8String, 1);
+}
+
++ (void)names:(NSString *)names { setenv("RETRODEX_SUBS_NAMES", names.UTF8String, 1); }
+
++ (NSString *)menuTitle { return T(@"title"); }
+
++ (void)openSettingsFrom:(UIViewController *)controller closed:(nullable void (^)(void))closed
+{
+  if (sNow)
+    [sNow openSettingsFrom:controller closed:closed];
+  else if (closed)
+    closed();
+}
+
++ (void)openMenuFrom:(UIViewController *)controller languages:(NSArray<NSString *> *)pair on:(BOOL)on lookOnly:(BOOL)only
+             changed:(nullable void (^)(BOOL))changed closed:(nullable void (^)(BOOL))closed
+{
+  double look[5];
+  ReadLook(look);
+  RetrodexSubtitlesMenu *menu = [RetrodexSubtitlesMenu new];
+  menu.address = [NSString stringWithFormat:@"menu.html?from=%@&to=%@&on=%d&only=%d&look=%d,%d,%d,%d,%.3f", pair[0], pair[1], on, only, (int)look[0], (int)look[1], (int)look[2], (int)look[3], look[4]];
+  menu.on = on;
+  menu.changed = changed;
+  menu.closed = closed;
+  menu.modalPresentationStyle = UIModalPresentationFullScreen;
+  [controller presentViewController:menu animated:YES completion:nil];
+}
 
 + (BOOL)covers:(CGRect)place { return sNow && !sNow->_strip.hidden && sNow->_strip.superview && CGRectIntersectsRect(sNow->_strip.frame, place); }
 
@@ -106,16 +296,18 @@ static RetrodexSubtitles *sNow;
   if (games.location != NSNotFound)
     path = [path substringFromIndex:games.location + @"/retrodex/".length];
   NSString *name = [path stringByReplacingOccurrencesOfString:@"[^A-Za-z0-9]" withString:@"_" options:NSRegularExpressionSearch range:NSMakeRange(0, path.length)];
-  NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-  _switch = [[documents URLByAppendingPathComponent:@"subtitles"] URLByAppendingPathComponent:name];
+  _switch = [Folder() URLByAppendingPathComponent:name];
+  NSString *languages = [NSString stringWithContentsOfURL:[Folder() URLByAppendingPathComponent:[name stringByAppendingString:@".lang"]] encoding:NSUTF8StringEncoding error:nil];
+  // "es it"
+  const BOOL good = [languages rangeOfString:@"^(en|es|fr|it) (en|es|fr|it)$" options:NSRegularExpressionSearch].location == 0 && languages.length;
+  _from = good ? [languages substringToIndex:2] : @"en";
+  _to = good ? [languages substringFromIndex:3] : @"it";
+  _given = CGRectNull;
   NSString *now = [[NSString stringWithContentsOfURL:_switch encoding:NSUTF8StringEncoding error:nil]
     stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   _italian = [now isEqualToString:@"italian"];
-  _set[0] = [now isEqualToString:@"on"] ? 0 : 1;
-  for (int i = 1; i < 4; i++) {
-    NSNumber *kept = [NSUserDefaults.standardUserDefaults objectForKey:[NSString stringWithFormat:@"retrodex_subtitles_%d", i]];
-    _set[i] = MIN(MAX(kept ? kept.intValue : kFirst[i], 0), (int)Choices()[i].count - 1);
-  }
+  _on = [now isEqualToString:@"on"];
+  ReadLook(_look);
   _boxTop = _boxBottom = -1;
   Say([NSString stringWithFormat:@"%@ (%@)", now ?: @"no choice", name]);
 
@@ -125,7 +317,11 @@ static RetrodexSubtitles *sNow;
   _label = [UILabel new];
   _label.numberOfLines = 0;
   _label.textAlignment = NSTextAlignmentCenter;
-  _label.textColor = UIColor.whiteColor;
+  // Readable without a ground too.
+  _label.layer.shadowColor = UIColor.blackColor.CGColor;
+  _label.layer.shadowOpacity = 0.85;
+  _label.layer.shadowRadius = 1.5;
+  _label.layer.shadowOffset = CGSizeMake(0, 1);
   [_strip addSubview:_label];
 
   __weak RetrodexSubtitles *weak = self;
@@ -136,7 +332,7 @@ static RetrodexSubtitles *sNow;
   return self;
 }
 
-- (BOOL)on { return _set[0] == 0; }
+- (BOOL)on { return _on; }
 
 - (void)littleMemory
 {
@@ -144,7 +340,7 @@ static RetrodexSubtitles *sNow;
     return;
   Say(@"little memory: stopped");
   [self stopTranslator];
-  _failure = kNoRoom;
+  _failure = T(@"room");
   _last = nil;
 }
 
@@ -157,7 +353,7 @@ static RetrodexSubtitles *sNow;
   [_strip removeFromSuperview];
 }
 
-- (void)placeInWindow:(UIWindow *)window over:(UIView *)game under:(UIView *)pad
+- (void)placeInWindow:(UIView *)window over:(UIView *)game under:(UIView *)pad
 {
   _game = game;
   // In the window, or iOS slows a page nobody sees.
@@ -225,7 +421,7 @@ static RetrodexSubtitles *sNow;
       [self write:[[NSAttributedString alloc] initWithString:_failure]];
     _told = YES;
   } else if (!_ready)
-    [self write:[[NSAttributedString alloc] initWithString:@"Preparo i sottotitoli…"]];
+    [self write:[[NSAttributedString alloc] initWithString:T(@"wait")]];
   [_web evaluateJavaScript:[NSString stringWithFormat:@"say(%d,'%@')", _id, parts] completionHandler:nil];
 }
 
@@ -237,23 +433,13 @@ static RetrodexSubtitles *sNow;
     return;
   // The translator takes about 600 MB: not on the iPhones with 2 GB.
   if (NSProcessInfo.processInfo.physicalMemory < 2500ull << 20) {
-    _failure = @"Sottotitoli: questo dispositivo ha poca memoria per il traduttore.";
+    _failure = T(@"small");
     return;
   }
-  WKWebViewConfiguration *config = [WKWebViewConfiguration new];
-  config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
-  RetrodexSubtitlesEar *ear = [RetrodexSubtitlesEar new];
-  ear.to = self;
-  [config.userContentController addScriptMessageHandler:ear name:@"subs"];
-  // The page speaks to "Android": here the same three words arrive as messages.
-  NSString *bridge = @"window.Android={};for(const k of ['ready','show','failed'])Android[k]=(...a)=>webkit.messageHandlers.subs.postMessage([k,...a]);";
-  [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:bridge injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
-  [config setURLSchemeHandler:self forURLScheme:kScheme];
-  _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 2, 2) configuration:config];
+  _web = Page([NSString stringWithFormat:@"index.html?from=%@&to=%@", _from, _to], @[ @"ready", @"show", @"failed" ], self);
   _web.userInteractionEnabled = NO;
   _web.accessibilityElementsHidden = YES;
   _web.navigationDelegate = self;
-  [_web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[kScheme stringByAppendingString:@"://app/index.html"]]]];
 }
 
 - (void)stopTranslator
@@ -266,25 +452,6 @@ static RetrodexSubtitles *sNow;
   _web = nil;
 }
 
-// Only the files inside the app: nothing is asked to the network.
-- (void)webView:(WKWebView *)web startURLSchemeTask:(id<WKURLSchemeTask>)task
-{
-  NSURL *url = task.request.URL;
-  NSString *name = url.lastPathComponent, *kind = name.pathExtension;
-  NSURL *assets = [[NSBundle bundleForClass:RetrodexGameLauncher.class] URLForResource:@"RetrodexEngineAssets" withExtension:@"bundle"];
-  NSData *data = name.length ? [NSData dataWithContentsOfURL:[assets URLByAppendingPathComponent:name] options:NSDataReadingMappedIfSafe error:nil] : nil;
-  if (!data)
-    Say([@"no " stringByAppendingString:name ?: @"name"]);
-  NSString *type = @{ @"html": @"text/html; charset=utf-8", @"js": @"text/javascript; charset=utf-8", @"wasm": @"application/wasm" }[kind] ?: @"application/octet-stream";
-  NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:url statusCode:data ? 200 : 404 HTTPVersion:@"HTTP/1.1"
-    headerFields:@{ @"Content-Type": type, @"Content-Length": @(data.length).stringValue }];
-  [task didReceiveResponse:response];
-  [task didReceiveData:data ?: NSData.data];
-  [task didFinish];
-}
-
-- (void)webView:(WKWebView *)web stopURLSchemeTask:(id<WKURLSchemeTask>)task {}
-
 // iOS may end the translator to save memory: never the game with it.
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web
 {
@@ -293,12 +460,12 @@ static RetrodexSubtitles *sNow;
   [self stopTranslator];
   _last = nil;
   if (_deaths > 2)
-    _failure = kNoRoom;
+    _failure = T(@"room");
 }
 
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error
 {
-  _failure = [@"Sottotitoli non partiti: " stringByAppendingString:error.localizedDescription];
+  _failure = [NSString stringWithFormat:T(@"failed"), error.localizedDescription];
   Say(_failure);
 }
 
@@ -313,7 +480,7 @@ static RetrodexSubtitles *sNow;
   } else if ([a[0] isEqual:@"failed"]) {
     Say([NSString stringWithFormat:@"failed: %@", a[1]]);
     if (!_ready)
-      _failure = [NSString stringWithFormat:@"Sottotitoli non partiti: %@", a[1]];
+      _failure = [a[1] isEqual:@"missing"] ? T(@"missing") : [NSString stringWithFormat:T(@"failed"), a[1]];
   } else if ([a[0] isEqual:@"show"] && a.count > 5) {
     Say([NSString stringWithFormat:@"translated in %@ ms", a[5]]);
     if ([a[1] intValue] == _id && self.on)
@@ -356,6 +523,8 @@ static RetrodexSubtitles *sNow;
 // What the game draws, in the window: in the middle of its view, with its own shape.
 - (CGRect)picture
 {
+  if (!CGRectIsNull(_given))
+    return _given;
   CGRect f = _game.frame;
   CGFloat shape = 0.75;
   NSArray<NSString *> *size = [Variable("RETRODEX_SIZE") componentsSeparatedByString:@"x"];
@@ -375,13 +544,17 @@ static RetrodexSubtitles *sNow;
   // In a battle the health of ours is over the box at the right, the foe's high
   // at the left: the strip keeps to the free side.
   BOOL beside = _fight && top > 250;
-  CGFloat px = p.size.height * kSizes[_set[2]];
-  _label.font = [UIFont systemFontOfSize:px weight:UIFontWeightMedium];
+  CGFloat px = p.size.height * kSizes[(int)_look[1]];
+  _label.font = [UIFont systemFontOfSize:px weight:UIFontWeightSemibold];
+  _label.textColor = @[ UIColor.whiteColor, [UIColor colorWithRed:1 green:0xE0 / 255.0 blue:0x4A / 255.0 alpha:1], [UIColor colorWithRed:0x8F / 255.0 green:0xE3 / 255.0 blue:1 alpha:1] ][(int)_look[3]];
   CGFloat side = px * 0.7, above = px * 0.25, below = px * 0.3;
   CGSize fit = [_label sizeThatFits:CGSizeMake(p.size.width * (beside ? 0.52 : 0.97) - 2 * side, CGFLOAT_MAX)];
   CGFloat w = ceil(fit.width) + 2 * side, h = ceil(fit.height) + above + below, gap = p.size.height * 0.012, y;
+  // Where the player dragged it, never over the game's own box.
+  if (_look[0] == 2 && top > 250 && (!_asks || _fight))
+    y = gap + MAX(0, p.size.height * top / 1000 - 2 * gap - h) * _look[4];
   // The list of answers stands over the box: not on top of it.
-  if ((_set[1] == 1 || (_asks && !_fight)) && top > 250)
+  else if ((_look[0] == 1 || (_asks && !_fight)) && top > 250)
     y = gap;
   else if (top > 250)
     y = p.size.height * top / 1000 - gap - h;
@@ -391,46 +564,39 @@ static RetrodexSubtitles *sNow;
   else
     y = p.size.height * bottom / 1000 + gap;
   y = MAX(0, MIN(y, p.size.height - h));
-  CGFloat free = p.size.width - w, x = !beside ? free / 2 : _set[1] == 1 ? free - p.size.width * 0.015 : p.size.width * 0.015;
+  CGFloat free = p.size.width - w, x = !beside ? free / 2 : _look[0] == 1 ? free - p.size.width * 0.015 : p.size.width * 0.015;
   _strip.frame = CGRectMake(p.origin.x + x, p.origin.y + y, w, h);
   _label.frame = CGRectMake(side, above, w - 2 * side, ceil(fit.height));
-  _strip.backgroundColor = [UIColor colorWithWhite:0 alpha:kGrounds[_set[3]]];
+  _strip.backgroundColor = [UIColor colorWithWhite:0 alpha:kGrounds[(int)_look[2]]];
   _strip.layer.cornerRadius = px * 0.4;
 }
 
 #pragma mark - The menu
 
-// Each row goes to its next value as it is touched; the game shows it behind.
-- (void)openSettingsFrom:(UIViewController *)controller
+// The game shows each change behind the page as soon as it is closed.
+- (void)openSettingsFrom:(UIViewController *)controller closed:(nullable void (^)(void))closed
 {
-  UIAlertController *page = [UIAlertController alertControllerWithTitle:@"Sottotitoli"
-    message:_italian ? @"Per questo gioco esiste già una versione o una patch in italiano, molto migliore di una traduzione automatica."
-                     : @"Traduzione automatica. Tocca una voce per cambiarla."
-    preferredStyle:UIAlertControllerStyleAlert];
-  __weak RetrodexSubtitles *weak = self;
-  __weak UIViewController *from = controller;
-  for (int i = 0; i < 4 && !_italian; i++)
-    [page addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@: %@", Titles()[i], Choices()[i][_set[i]]]
-                                             style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-      [weak change:i];
-      if (from)
-        [weak openSettingsFrom:from];
-    }]];
-  [page addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-  [controller presentViewController:page animated:YES completion:nil];
-}
-
-- (void)change:(int)i
-{
-  _set[i] = (_set[i] + 1) % (int)Choices()[i].count;
-  if (i) {
-    [NSUserDefaults.standardUserDefaults setInteger:_set[i] forKey:[NSString stringWithFormat:@"retrodex_subtitles_%d", i]];
-    if (!_strip.hidden)
-      [self dress];
+  if (_italian) {
+    UIAlertController *page = [UIAlertController alertControllerWithTitle:T(@"title") message:T(@"patch") preferredStyle:UIAlertControllerStyleAlert];
+    [page addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) { if (closed) closed(); }]];
+    [controller presentViewController:page animated:YES completion:nil];
     return;
   }
+  __weak RetrodexSubtitles *weak = self;
+  [RetrodexSubtitles openMenuFrom:controller languages:@[ _from, _to ] on:_on lookOnly:NO
+    changed:^(BOOL on) { [weak changed:on]; } closed:^(BOOL on) { if (closed) closed(); }];
+}
+
+- (void)changed:(BOOL)on
+{
+  ReadLook(_look);
+  if (!_strip.hidden)
+    [self dress];
+  if (on == _on)
+    return;
+  _on = on;
   [NSFileManager.defaultManager createDirectoryAtURL:_switch.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-  [self.on ? @"on" : @"off" writeToURL:_switch atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  [on ? @"on" : @"off" writeToURL:_switch atomically:YES encoding:NSUTF8StringEncoding error:nil];
   _last = nil;
   _failure = nil;
   _told = NO;
@@ -438,7 +604,7 @@ static RetrodexSubtitles *sNow;
   _id++;
   _strip.hidden = YES;
   // Turned on, it starts at the next placeInWindow:over:under:.
-  if (!self.on)
+  if (!on)
     [self stopTranslator];
 }
 

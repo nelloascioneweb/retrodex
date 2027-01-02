@@ -199,6 +199,13 @@ public class RetrodexEngineModule: Module {
       DispatchQueue.main.async { _ = RetrodexEmulator.openPadSetup(kind, upright: upright, completion: nil) }
     }
 
+    // The page with the look of the subtitles; answers whether they are on when it closes.
+    AsyncFunction("subtitlesMenu") { (from: String, to: String, on: Bool, lookOnly: Bool, promise: Promise) in
+      guard var top = RetrodexEmulator.appWindow()?.rootViewController else { return promise.resolve(on) }
+      while let over = top.presentedViewController, !over.isBeingDismissed { top = over }
+      RetrodexSubtitles.openMenu(from: top, languages: [from, to], on: on, lookOnly: lookOnly, changed: nil) { promise.resolve($0) }
+    }.runOnQueue(.main)
+
     Function("launchGame") { (path: String) in
       try RetrodexEngineModule.startGame(path: path)
     }
