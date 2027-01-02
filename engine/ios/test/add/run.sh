@@ -58,6 +58,30 @@ settle() { # name
   [ $quiet -ge 3 ] || top -l 2 -n 8 -s 4 -o cpu -stats command,cpu | tail -8 | sed 's/^/busy: /'
 }
 
+# A test that stands still, or for which the app is never at rest (Xcode waits
+# a minute for that before each touch), is ended after 15 minutes, and the log
+# then says nothing of why. So it is looked at while it happens, up to three
+# times a device: the last lines, and where the app and the test are.
+RESTLESS='notification not received|never became idle|not idle'
+stuck() { # name, device, log
+  local size=-1 still=0 seen=0 told=0 now restless pid
+  while sleep 20; do
+    [ -f "$3" ] || continue
+    now=$(stat -f%z "$3"); restless=$(grep -cE "$RESTLESS" "$3")
+    [ "$now" = "$size" ] && still=$((still + 1)) || still=0
+    size=$now
+    [ $still -eq 12 ] || [ "$restless" -gt $((seen + 1)) ] || continue
+    seen=$restless
+    [ $((told += 1)) -le 3 ] || continue
+    echo "stuck: $1, $restless waits for an app that does not rest, $((still * 20)) s without a line, after:"
+    tail -25 "$3" | cut -c1-220 | sed 's/^/stuck:   /'
+    for pid in $(pgrep -f "$2.*(Retrodex.app/Retrodex|AddGameTests-Runner)"); do
+      echo "stuck: $(ps -o pid=,%cpu=,state=,comm= -p "$pid" | sed 's/.*\/Bundle\///')"
+      sample "$pid" 2 -mayDie 2>/dev/null | sed -n '/^Call graph/,/^Total number/p' | head -90 | cut -c1-200 | sed 's/^/stuck:   /'
+    done
+  done
+}
+
 picked() { # file -> how the app describes a chosen file
   echo "{\"uri\":\"file://$DATA/tmp/$1\",\"name\":\"$1\",\"size\":$(stat -f%z "$WORK/$1")}"
 }
@@ -95,6 +119,7 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       mkdir -p "$G/File Provider Storage" && cp "$WORK/AddGame.zip" "$G/File Provider Storage/PickedGame.zip" && cp "$WORK"/saves/* "$G/File Provider Storage/" && FILES="$G/File Provider Storage" && echo "$NAME: a zip in Files"
     done
     settle "$NAME"
+    stuck "$NAME" "$DEVICE" "$OUT/$NAME.log" & STUCK=$!
     TEST_RUNNER_ADD_SAID="$DATA/Library/Application Support/retrodex/saves" \
     TEST_RUNNER_ADD_GBA="[$(picked StartGba.gba)]" TEST_RUNNER_ADD_SAVES="[$(picked SaveTrip.gba)]" \
     TEST_RUNNER_ADD_GAME="[$(picked AddGame.zip)]" TEST_RUNNER_ADD_GAME_PATCH="[$(picked AddGame.zip),$(picked Patch.zip)]" \
@@ -104,7 +129,11 @@ for RUNTIME in $(xcrun simctl list runtimes available -j | ruby -rjson -e 'puts 
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" "${TESTS[@]}" -destination "id=$DEVICE" \
       -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 > "$OUT/$NAME.log" 2>&1
     CODE=$?
-    grep -E "add test:|error:|Test Case.*(passed|failed)" "$OUT/$NAME.log"
+    kill $STUCK; wait $STUCK 2>/dev/null
+    # A test that did not pass: what it did, with its times, to its last line.
+    awk '/^Test Case .* started/ { n = 0; name = $0 } { line[n++] = $0 } /^Test Case .* passed/ { n = 0; name = "" }
+      /^Test Case .* failed|exceeded execution time/ { if (name != "") { print "story: " name; for (i = (n > 120 ? n - 120 : 1); i < n; i++) print "story: " substr(line[i], 1, 200) } n = 0; name = "" }' "$OUT/$NAME.log"
+    grep -E "add test:|error:|Test Case.*(passed|failed)|exceeded|Restarting after" "$OUT/$NAME.log"
     # What closed the app, if something did.
     for C in $(find ~/Library/Logs/DiagnosticReports "$DATA/../../../../Library/Logs/CrashReporter" -name 'Retrodex*.ips' -newer "$WORK/started" 2>/dev/null); do
       echo "::warning::$NAME: the app crashed"

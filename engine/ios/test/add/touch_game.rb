@@ -1,9 +1,9 @@
 # A tiny game that writes down the keys it gets from the buttons on the screen.
 #   ruby touch_game.rb <output folder>
 # With "fast" instead of "type": twelve times, one line each, with short waits
-# once the word is whole. A shorter one waits long: between two of its taps the
-# test itself can stop for many seconds (the largest iPhone), and that is no lost
-# letter. The keyboard stays closed for a few seconds, for the test to see it.
+# once the word is whole. A shorter one waits long, with "type" too: between two
+# of its taps the test itself can stop for many seconds (14 on the largest
+# iPhone), and that is no lost letter. The keyboard stays closed for a few seconds, for the test to see it.
 # With "type" after the folder: one that asks for a name, as games do (on
 # every frame), and writes down what was typed once nothing more comes: three
 # times, with the keyboard closed in between.
@@ -57,7 +57,7 @@ type = <<~'RUBY'
     more = Input.gets.to_s
     text += more
     quiet = more.empty? ? quiet + 1 : 0
-    next unless quiet > 300 && text.size >= 3
+    next unless quiet > (text.size < 'ciao'.size ? 1600 : 300) && text.size >= 3
     File.open(File.join(dir, 'typed.txt'), 'a') { |f| f.print(text, ' ') }
     Input.text_input = false
     names += 1
@@ -69,7 +69,7 @@ type = <<~'RUBY'
 RUBY
 main = type if ARGV[1] == 'type'
 if ARGV[1] == 'fast'
-  main = type.sub('names == 3', 'names == 12').sub('quiet > 300', "quiet > (text.size < 'caprioletasdorata'.size ? 1600 : 80)").sub('wait = 240', 'wait = 160').sub('20000.times', '80000.times')
+  main = type.sub('names == 3', 'names == 12').sub("'ciao'.size ? 1600 : 300", "'caprioletasdorata'.size ? 1600 : 80").sub('wait = 240', 'wait = 160').sub('20000.times', '80000.times')
              .sub('typed.txt', 'fast.txt').sub("f.print(text, ' ')", 'f.puts text')
 end
 File.binwrite(File.join(out, 'Data', 'Scripts.rxdata'), Marshal.dump([[1, 'Main', Zlib::Deflate.deflate(main)]]))
