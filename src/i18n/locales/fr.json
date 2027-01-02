@@ -802,6 +802,9 @@
     "rate": "Noter Retrodex"
   },
   "subtitles": {
+    "download": "Téléchargement de la langue des sous-titres ({{size}} Mo, une seule fois). Ensuite, ils fonctionnent aussi sans internet.",
+    "downloadError": "La langue des sous-titres n'a pas été téléchargée. Vérifiez la connexion : Retrodex réessaiera quand vous rouvrirez la Bibliothèque.",
+    "coming": "La langue des sous-titres arrive. En attendant, vous pouvez jouer.",
     "menu": "Sous-titres : {{state}}",
     "on": "activés",
     "off": "désactivés",

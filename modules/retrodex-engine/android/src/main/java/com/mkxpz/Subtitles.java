@@ -262,11 +262,13 @@ public final class Subtitles
                 String url = request.getUrl().toString();
                 String name = url.startsWith(HOME) ? url.substring(HOME.length()).replaceAll("\\?.*", "") : "";
                 Map<String, String> headers = new HashMap<>();
-                if (name.matches("(?:[a-z]{4}/)?[a-z-]+\\.[a-z]+")) {
+                if (name.matches("[a-z-]+\\.[a-z]+")) {
                     String type = name.endsWith(".html") ? "text/html" : name.endsWith(".js") ? "text/javascript"
                         : name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
                     try {
-                        return new WebResourceResponse(type, "utf-8", 200, "OK", headers, mActivity.getAssets().open("subs/" + name));
+                        return new WebResourceResponse(type, "utf-8", 200, "OK", headers, name.endsWith(".gz")
+                            ? new FileInputStream(new File(mActivity.getFilesDir(), "subtitles/models/" + name.replace(".gz", "-1.bin.gz")))
+                            : mActivity.getAssets().open("subs/" + name));
                     } catch (IOException e) {
                         Log.w(TAG, "No " + name);
                     }
@@ -340,7 +342,7 @@ public final class Subtitles
             Log.w(TAG, "failed: " + why);
             mMain.post(() -> {
                 if (!mReady)
-                    mFailure = say("failed") + why;
+                    mFailure = why.equals("missing") ? say("missing") : say("failed") + why;
             });
         }
     }
@@ -451,13 +453,13 @@ public final class Subtitles
         }).dialog();
     }
 
-    private static final String[] TOLD = { "here", "room", "wait", "web", "failed" };
+    private static final String[] TOLD = { "here", "room", "wait", "web", "failed", "missing" };
     private static final Map<String, String[]> TELL = new HashMap<>();
     static {
-        TELL.put("it", new String[] { "Questo gioco è già nella tua lingua, o esiste una patch in italiano, molto migliore di una traduzione automatica.", "Sottotitoli fermi: poca memoria libera. Chiudi le altre app e riprova.", "Preparo i sottotitoli…", "Sottotitoli: su questo telefono manca Android System WebView.", "Sottotitoli non partiti: " });
-        TELL.put("en", new String[] { "This game is already in your language.", "Subtitles stopped: little free memory. Close the other apps and try again.", "Getting the subtitles ready…", "Subtitles: this phone has no Android System WebView.", "The subtitles did not start: " });
-        TELL.put("es", new String[] { "Este juego ya está en tu idioma.", "Subtítulos detenidos: poca memoria libre. Cierra las demás aplicaciones e inténtalo de nuevo.", "Preparando los subtítulos…", "Subtítulos: a este teléfono le falta Android System WebView.", "Los subtítulos no se han iniciado: " });
-        TELL.put("fr", new String[] { "Ce jeu est déjà dans votre langue.", "Sous-titres arrêtés : peu de mémoire libre. Fermez les autres applications et réessayez.", "Préparation des sous-titres…", "Sous-titres : Android System WebView manque sur ce téléphone.", "Les sous-titres n'ont pas démarré : " });
+        TELL.put("it", new String[] { "Questo gioco è già nella tua lingua, o esiste una patch in italiano, molto migliore di una traduzione automatica.", "Sottotitoli fermi: poca memoria libera. Chiudi le altre app e riprova.", "Preparo i sottotitoli…", "Sottotitoli: su questo telefono manca Android System WebView.", "Sottotitoli non partiti: ", "Sottotitoli: la lingua non è ancora scaricata. Torna alla Libreria con internet attivo, poi riapri il gioco." });
+        TELL.put("en", new String[] { "This game is already in your language.", "Subtitles stopped: little free memory. Close the other apps and try again.", "Getting the subtitles ready…", "Subtitles: this phone has no Android System WebView.", "The subtitles did not start: ", "Subtitles: the language is not downloaded yet. Go back to the Library with the internet on, then open the game again." });
+        TELL.put("es", new String[] { "Este juego ya está en tu idioma.", "Subtítulos detenidos: poca memoria libre. Cierra las demás aplicaciones e inténtalo de nuevo.", "Preparando los subtítulos…", "Subtítulos: a este teléfono le falta Android System WebView.", "Los subtítulos no se han iniciado: ", "Subtítulos: el idioma aún no está descargado. Vuelve a la Biblioteca con internet activado y abre de nuevo el juego." });
+        TELL.put("fr", new String[] { "Ce jeu est déjà dans votre langue.", "Sous-titres arrêtés : peu de mémoire libre. Fermez les autres applications et réessayez.", "Préparation des sous-titres…", "Sous-titres : Android System WebView manque sur ce téléphone.", "Les sous-titres n'ont pas démarré : ", "Sous-titres : la langue n'est pas encore téléchargée. Revenez à la Bibliothèque avec internet activé, puis rouvrez le jeu." });
     }
     private String say(String key) { return TELL.get(mTo)[java.util.Arrays.asList(TOLD).indexOf(key)]; }
 

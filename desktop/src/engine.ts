@@ -72,6 +72,7 @@ import { isSaveName, Saves, sha256, writeWhole } from './saves';
 import { hasVoidArchive, openVoidArchive } from './void-archive';
 import { parseCheats } from '../../src/lib/cheats/core';
 import { type Disk, needsSpare, setSpare, SPARE_SOUND } from '../../src/lib/spare-sound/core';
+import { fileOf as modelName, MODELS, urlOf as modelUrl } from '../../src/lib/subtitle-models/core';
 
 export type Paths = {
   /** Games, saves, covers: %LOCALAPPDATA%\Retrodex, on a Mac Library/Application Support/Retrodex. */
@@ -1125,16 +1126,13 @@ export class Engine {
   }
 
   /** Written under another name until it is complete and checked. */
-  async getSpareSound(): Promise<void> {
-    if (this.hasSpareSound()) return;
-    const file = this.soundFile();
+  private async download(url: string, file: string, max: number, sha256: string): Promise<void> {
     const part = file + '.part';
-    const max = this.sound.size;
     mkdirSync(dirname(file), { recursive: true });
     // Open before anything can fail: a stream could still create the file after the clean-up.
     const out = await open(part, 'w');
     try {
-      const res = await fetch(this.sound.url, {
+      const res = await fetch(url, {
         headers: { 'User-Agent': 'Retrodex' },
         signal: AbortSignal.timeout(20 * 60_000),
       });
@@ -1147,12 +1145,29 @@ export class Engine {
         await out.writeFile(c);
       }
       await out.close();
-      if (hash.digest('hex') !== this.sound.sha256) throw new Error('Wrong file');
+      if (hash.digest('hex') !== sha256) throw new Error('Wrong file');
       await move(part, file);
     } finally {
       await out.close();
       rmSync(part, { force: true });
     }
+  }
+
+  async getSpareSound(): Promise<void> {
+    if (!this.hasSpareSound()) await this.download(this.sound.url, this.soundFile(), this.sound.size, this.sound.sha256);
+  }
+
+  // ---------- languages of the subtitles (src/lib/subtitle-models) ----------
+
+  private modelFile = (pair: string) => join(this.paths.data, 'subtitles', 'models', modelName(pair));
+
+  hasSubtitleModel(pair: string): boolean {
+    return Object.hasOwn(MODELS, pair) && existsSync(this.modelFile(pair)) && statSync(this.modelFile(pair)).size === MODELS[pair].size;
+  }
+
+  async getSubtitleModel(pair: string): Promise<void> {
+    if (!Object.hasOwn(MODELS, pair)) throw new Error('Unknown language: ' + pair);
+    if (!this.hasSubtitleModel(pair)) await this.download(modelUrl(pair, process.env.RETRODEX_SUBTITLES_URL), this.modelFile(pair), MODELS[pair].size, MODELS[pair].sha256);
   }
 
   // ---------- play ----------

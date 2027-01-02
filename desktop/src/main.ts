@@ -180,7 +180,7 @@ function start(): void {
     },
   };
   const allowed = new Set(
-    'isEngineInstalled emulatorsInstalled listGames launchGame getSubtitles setSubtitles closeGame setPreload setOnlineSession listFilters getFilter setFilter engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame readCheats writeCheats describeRom versionFacts keepVersions patchTexts keepPatchTexts pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound gameFiles'.split(
+    'isEngineInstalled emulatorsInstalled listGames launchGame getSubtitles setSubtitles closeGame setPreload setOnlineSession listFilters getFilter setFilter engineTag listErrorReports deleteErrorReport saveErrorReport releaseZip watchSaves deleteGame renameGame readCheats writeCheats describeRom versionFacts keepVersions patchTexts keepPatchTexts pickZip importZip inspectZip prepareZip applyPatch openArchive exportSaves importSaves setPatchInfo downloadArt pickCover clearArt gameInfo listSaves readSave replaceSaves listSaveCopies restoreSaveCopy outsideSaves takeOutsideSaves ignoreOutsideSaves hasSpareSound needsSpareSound getSpareSound hasSubtitleModel getSubtitleModel gameFiles'.split(
       ' '
     )
   );

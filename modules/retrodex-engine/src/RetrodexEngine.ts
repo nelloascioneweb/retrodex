@@ -171,6 +171,9 @@ export type DesktopBridge = {
   hasSpareSound?(): Promise<boolean>;
   needsSpareSound?(gamePath: string): Promise<boolean>;
   getSpareSound?(): Promise<void>;
+  /** The languages of the subtitles (src/lib/subtitle-models). */
+  hasSubtitleModel?(pair: string): boolean;
+  getSubtitleModel?(pair: string): Promise<void>;
   /** Italian subtitles over the games: a game's switch, and how they look in all. */
   getSubtitles?(path: string): string;
   setSubtitles?(path: string, value: string): void;

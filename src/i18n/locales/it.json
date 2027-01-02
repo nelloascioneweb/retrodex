@@ -799,6 +799,9 @@
     "rate": "Vota Retrodex"
   },
   "subtitles": {
+    "download": "Scarico la lingua dei sottotitoli ({{size}} MB, una volta sola). Poi funzionano anche senza internet.",
+    "downloadError": "La lingua dei sottotitoli non si è scaricata. Controlla la connessione: riprovo quando riapri la Libreria.",
+    "coming": "Arriva la lingua dei sottotitoli. Intanto puoi giocare.",
     "menu": "Sottotitoli: {{state}}",
     "on": "accesi",
     "off": "spenti",

@@ -28,7 +28,14 @@ function ahead(list, player) {
   const t = performance.now();
   const ask = new URLSearchParams(location.search), from = ask.get('from') || 'en', to = ask.get('to') || 'it';
   const pairs = from === 'en' || to === 'en' ? [from + to] : [from + 'en', 'en' + to];
-  const load = async (pair) => { const [model, lex, vocab] = await Promise.all(['model', 'lex', 'vocab'].map((f) => bytes(`${pair}/${f}.bin`))); return { model, lex, vocab }; };
+  // src/lib/subtitle-models: gzip of three sizes, then the three files.
+  const load = async (pair) => {
+    const got = await fetch(`${pair}.gz`);
+    if (!got.ok) throw new Error('missing');
+    const all = await new Response(got.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const [model, lex, vocab] = new Uint32Array(all, 0, 3);
+    return { model: new Uint8Array(all, 12, model), lex: new Uint8Array(all, 12 + model, lex), vocab: new Uint8Array(all, 12 + model + lex, vocab) };
+  };
   const wasm = await bytes('bergamot-translator-worker.wasm'), last = await load(pairs[pairs.length - 1]), first = pairs[1] ? await load(pairs[0]) : null;
   const glue = await (await fetch('bergamot-translator-worker.js')).text();
   await Subs.start({ wasm, glue, ...last, first }, from, to);

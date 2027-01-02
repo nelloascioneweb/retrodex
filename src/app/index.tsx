@@ -117,6 +117,7 @@ import { noteTrouble, notNow, sessionOver } from '@/lib/review';
 import { markInGame } from '@/lib/online-players';
 import { measuresSpeed } from '@/lib/speed-report';
 import { canHaveSubtitles, italianOf, pairOf, prepareSubtitles, setSubtitles, subtitlesOn } from '@/lib/subtitles';
+import { fetchModels, missing, useModelsComing, weightOf } from '@/lib/subtitle-models';
 import { fetchSpareSound, forgetSpareSound, prepareSpareSound, useSoundComing } from '@/lib/spare-sound';
 
 /** When a game last started: a second tap on "Play" can come before it is on the screen. */
@@ -201,6 +202,10 @@ export default function LibraryScreen() {
     setGames(list);
     setArchives(engine ? listArchives() : []);
     void fetchSpareSound(list);
+    for (const game of list) {
+      const pair = subtitlesOn(game.path) ? pairOf(game) : null;
+      if (pair) void fetchModels(...pair);
+    }
     void findLanguages(list, () => setGames(listGames()));
     // Download covers for new games in the background, then show them.
     fetchMissingArt(list)
@@ -538,6 +543,16 @@ export default function LibraryScreen() {
       },
     ]);
 
+  /** Just turned on: what they need is downloaded now, if it is not here yet. */
+  const getLanguages = (pair: [string, string]) => {
+    const need = missing(...pair);
+    if (!need.length) return;
+    Alert.alert(t('subtitles.title'), t('subtitles.download', { size: weightOf(need) }));
+    void fetchModels(...pair).then((ok) => {
+      if (!ok) Alert.alert(t('subtitles.title'), t('subtitles.downloadError'));
+    });
+  };
+
   const subtitlesMenu = (game: InstalledGame): SheetAction[] => {
     const italian = isHandheld(game) && ((game.system !== 'gba' && game.system !== 'nds') || desktopBridge()) ? 'here' : italianOf(game);
     if (italian === 'here' || !canHaveSubtitles()) return [];
@@ -551,7 +566,10 @@ export default function LibraryScreen() {
         {
           label: t('subtitles.menu', { state: t(on ? 'subtitles.on' : 'subtitles.off') }),
           onPress: () => {
-            void subtitlesMenuPage(pair[0], pair[1], on).then((now) => setSubtitles(game.path, now ? 'on' : 'off'));
+            void subtitlesMenuPage(pair[0], pair[1], on).then((now) => {
+              setSubtitles(game.path, now ? 'on' : 'off');
+              if (now) getLanguages(pair);
+            });
           },
         },
       ];
@@ -741,6 +759,7 @@ export default function LibraryScreen() {
   const sorted = played ? [...games].sort((a, b) => recent(b) - recent(a)) : [];
   const [featured, ...others] = sorted;
   const soundComing = useSoundComing(featured?.path);
+  const modelsComing = useModelsComing(featured && subtitlesOn(featured.path) ? pairOf(featured) : null);
   // A new device: which games (and which version and patch) have a save in the
   // cloud, waiting for their file. Two playthroughs of one game are one line.
   const waiting = cloud.account
@@ -852,6 +871,7 @@ export default function LibraryScreen() {
               </View>
             )}
             {soundComing && <Text style={styles.heroNote}>♪ {t('library.soundComing')}</Text>}
+            {modelsComing && <Text style={styles.heroNote}>{t('subtitles.coming')}</Text>}
             <View style={styles.heroActions}>
               <View style={styles.continueButton}>
                 <Text style={styles.continueLabel}>
