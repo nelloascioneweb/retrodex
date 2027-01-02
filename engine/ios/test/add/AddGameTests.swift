@@ -35,6 +35,30 @@ final class AddGameTests: XCTestCase {
     print("add test: failed with the app \(app.state.rawValue) showing: \(words.suffix(80).joined(separator: " | "))")
   }
 
+  /// Before and after each touch Xcode waits up to a minute for the app's animations
+  /// to end. At times, after a game or a page on its side, it goes on waiting for one
+  /// until the app is closed, while the app answers every touch: two minutes each, and
+  /// a trial ran out of its 15 (1/1 and 2/1, iPhone and iPad). Once the app is open
+  /// five seconds are enough: what must be on the screen, the trials wait for by name.
+  func start() {
+    wait(atMost: 60)
+    app.launch()
+    wait(atMost: 5)
+  }
+
+  /// Xcode has no setting for it: this is the function it keeps for itself. Without
+  /// it the trials work as before, only slower.
+  private func wait(atMost seconds: Double) {
+    let here = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+    guard let set = dlsym(here, "_XCTSetApplicationStateTimeout"), let get = dlsym(here, "_XCTApplicationStateTimeout") else {
+      return print("add test: Xcode's wait for the app cannot be changed")
+    }
+    typealias Set = @convention(c) (Double) -> Void
+    typealias Get = @convention(c) () -> Double
+    unsafeBitCast(set, to: Set.self)(seconds)
+    print("add test: Xcode waits for the app at most \(unsafeBitCast(get, to: Get.self)()) s")
+  }
+
   func picture(_ name: String) throws {
     let file = "\(env["ADD_PICTURES"]!)/\(env["ADD_NAME"]!)-\(name).png"
     try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: file))
@@ -42,7 +66,7 @@ final class AddGameTests: XCTestCase {
 
   func add(_ files: String, _ name: String) throws {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
-    app.launch()
+    start()
     // The guide of the first start.
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
@@ -52,7 +76,9 @@ final class AddGameTests: XCTestCase {
 
     var link = URLComponents(string: "retrodex:///add")!
     link.queryItems = [URLQueryItem(name: "dropped", value: env[files]!), URLQueryItem(name: "at", value: name)]
+    wait(atMost: 60)
     app.open(link.url!)
+    wait(atMost: 5)
 
     let button = app.buttons["Importa"].firstMatch
     let there = button.waitForExistence(timeout: 60)
@@ -155,7 +181,7 @@ final class AddGameTests: XCTestCase {
   /// The app on its Library, with the guide out of the way.
   func open() {
     app.launchArguments = ["-AppleLanguages", "(it)", "-AppleLocale", "it_IT"]
-    app.launch()
+    start()
     let skip = app.buttons["Salta"].firstMatch
     for _ in 0..<60 where !skip.exists && !tab("Libreria").isHittable { sleep(1) }
     let first = skip.waitForExistence(timeout: 3)
@@ -679,9 +705,11 @@ final class AddGameTests: XCTestCase {
   func test9Fast() throws {
     showKeyboard()
     try add("ADD_FAST", "fast")
+    wait(atMost: 60)
     app.terminate()
+    wait(atMost: 5)
     app.launchEnvironment["RETRODEX_TEST_TYPING"] = "1"
-    app.launch()
+    start()
     XCTAssertTrue(tab("Libreria").waitForExistence(timeout: 60), "No Library")
     tab("Libreria").tap()
     let game = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fast Test'")).firstMatch
