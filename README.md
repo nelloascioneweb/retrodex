@@ -44,6 +44,8 @@
   patch language and author, covers (from the game, from [SteamGridDB](https://www.steamgriddb.com) or picked from the phone).
 - **Saves:** safety copies on the device, export and import from the Library, and an optional sign-in (Google or Apple)
   that keeps them in the cloud, to start on the phone and continue on the computer.
+- **Subtitles** in the language of the app over games in another one (Italian, English, Spanish, French), off until you turn them on,
+  game by game. The translation is made on the device; its language is downloaded once.
 - **Languages:** Italian, English, Spanish and French.
 
 Retrodex is a generic player, like a video player for movies:
@@ -125,3 +127,8 @@ for GBA and DS, and the libraries they need. The full list, with authors and lic
 Games with MIDI music and no sound bank of their own use
 [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) by S. Christian Collins, downloaded by the app when needed
 ([licence](src/lib/spare-sound/LICENSE-GeneralUser-GS.txt)).
+
+Subtitles are translated by [Bergamot Translator](https://github.com/mozilla/bergamot-translator) with the
+[models of Firefox Translations](https://github.com/mozilla/firefox-translations-models), both by Mozilla under the
+[MPL 2.0](https://www.mozilla.org/MPL/2.0/). The models are not changed; the app downloads the ones it needs from the
+[release `subtitles-1`](https://github.com/nelloascioneweb/retrodex/releases/tag/subtitles-1).

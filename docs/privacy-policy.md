@@ -73,6 +73,9 @@ New versions come from Google Play or the App Store, if you got Retrodex there.
 The Windows and Mac apps look on GitHub for newer versions and corrections and download
 them from there. GitHub receives only what any download sends, such as the IP address.
 
+If you turn on the subtitles of a game, the app downloads the files of that language from GitHub, once.
+The translation is made on your device: the words of your games are not sent anywhere.
+
 ### 5. Account and cloud saves (only if you sign in)
 
 Signing in is optional: without it nothing in this section is sent and the app
@@ -265,6 +268,9 @@ download. Le versioni nuove arrivano da Google Play o dall'App Store, se hai pre
 
 Le app per Windows e Mac cercano su GitHub versioni più recenti e correzioni e le
 scaricano da lì. GitHub riceve solo ciò che ogni download invia, come l'indirizzo IP.
+
+Se accendi i sottotitoli di un gioco, l'app scarica da GitHub i file di quella lingua, una volta sola.
+La traduzione avviene sul tuo dispositivo: le parole dei tuoi giochi non vengono inviate a nessuno.
 
 ### 5. Account e salvataggi nel cloud (solo se accedi)
 
