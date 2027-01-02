@@ -241,7 +241,7 @@ const Subs = (() => {
   const BEFORE = [
     [/\b(?:the )?Elite (?:Four|4)\b/gi, 'the Superquattro'], [/\bPok[eé]mon Centers?\b/gi, (w) => (/s$/i.test(w) ? 'Centri Pokémon' : 'Centro Pokémon')], [/\b(win(?:ning)? |your )streak\b/gi, '$1series of wins'], [/\bout of usable Pok[eé]mon\b/gi, 'left without Pokémon able to battle'],
     [/\bPokemon\b/gi, 'Pokémon'], [/\bPOKéMON\b/g, 'Pokémon'],
-    [/\bain't\b/g, "isn't"], [/^Gotta\b/, 'I have to'], [/^Gonna\b/, "I'm going to"], [/^Wanna\b/, 'Do you want to'], [/\bgonna\b/gi, 'going to'], [/\bwanna\b/gi, 'want to'], [/\bgotta\b/gi, 'have to'], [/\b'em\b/g, 'them'], [/\by'all\b/gi, 'you all'],
+    [/\bspotty\b/gi, 'unreliable'], [/\bain't\b/g, "isn't"], [/^Gotta\b/, 'I have to'], [/^Gonna\b/, "I'm going to"], [/^Wanna\b/, 'Do you want to'], [/\bgonna\b/gi, 'going to'], [/\bwanna\b/gi, 'want to'], [/\bgotta\b/gi, 'have to'], [/\b'em\b/g, 'them'], [/\by'all\b/gi, 'you all'],
     [/\b(Fire|Water|Grass|Rock|Ground|Steel|Ice|Dark|Ghost|Flying|Fighting|Bug|Poison|Electric|Psychic|Normal|Dragon|Fairy)[- ]types? (moves?|attacks?|damage)\b/g, (_, t, m) => `${m} of type ${TYPES[t]}`],
     [/\b(Fire|Water|Grass|Rock|Ground|Steel|Ice|Dark|Ghost|Flying|Fighting|Bug|Poison|Electric|Psychic|Normal|Dragon|Fairy)[- ]types?\b(?! Pok)/g, (_, t) => `${t}-type Pokémon`],
     [/\bbadge(s?)\b/g, 'medal$1'], [/\bBadge(s?)\b/g, 'Medal$1'], [/\btrainers\b/g, 'coaches'], [/\b(?:Pok[eé]mon )?Trainers\b/g, 'coaches'],
@@ -261,7 +261,7 @@ const Subs = (() => {
     [/(?<!\p{L})(?!(?:po|va|fa|da|di|sta|mo|to)')(\p{L}+)([aiou])'(?!\p{L})/giu, (_, a, v) => a + { a: 'à', i: 'ì', o: 'ò', u: 'ù' }[v.toLowerCase()]],
     [/\bIll([ae]?['’ ])(?=\p{L})/gu, (_, e) => (e === "'" ? "L'" : 'L' + e)], [/\bHP\b/g, 'PS'], [/\bdel suo PS\b/g, 'dei suoi PS'], [/(?<!\p{L})(?:l'|il |gli )PS è(?!\p{L})/gu, 'i PS sono'], [/(?<!\p{L})(?:l'|il |gli )PS\b/gu, 'i PS'], [/(?<!\p{L})(?:la |il |l')?Sp\. ?Atk\b/gu, "l'Attacco Speciale"], [/(?<!\p{L})(?:la |il |l')?Sp\. ?Def\b/gu, 'la Difesa Speciale'], [/\bTM(?=s?\b)/g, 'MT'], [/\bMTs\b/g, 'MT'], [/\b(i|gli|dei|degli|[Ii]l|[Ll]o) Superquattro\b/g, (_, a) => ({ gli: 'i', degli: 'dei', il: 'i', lo: 'i', Il: 'I', Lo: 'I' }[a] || a) + ' Superquattro'],  [/\btre curve\b/g, 'tre turni'], [/\baddestrator([ei])\b/gi, 'Allenator$1'], [/\b(la|nella|alla|della|tua|mia) borsa\b/g, '$1 Borsa'],
     [/\ballenator([ei])\b/g, 'Allenator$1'],
-    [/\bE'/g, 'È'], [/\bSignor\. /g, 'Signor '], [/\bMonte\. (?=\p{Lu})/gu, 'Monte '], [/\bcosi'(?!\p{L})/gu, 'così'], [/^(?:[-#]|"")[-#\s"]*(?=\p{L})/u, ''], [/^(\S+?[.!?]) \1/i, '$1'],
+    [/\b([Ll])[oa] e-?mail\b/g, (_, l) => `${l}e e-mail`], [/\bE'/g, 'È'], [/\bSignor\. /g, 'Signor '], [/\bMonte\. (?=\p{Lu})/gu, 'Monte '], [/\bcosi'(?!\p{L})/gu, 'così'], [/^(?:[-#]|"")[-#\s"]*(?=\p{L})/u, ''], [/^(\S+?[.!?]) \1/i, '$1'],
   ];
 
   // ---- sentences ----
