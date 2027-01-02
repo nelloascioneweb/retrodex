@@ -22,10 +22,10 @@ inline bool letter(char16_t c)
 {
   return upper(c) || (c >= 'a' && c <= 'z') || (c >= 0xDF && c <= 0xFF && c != 0xF7) || (c >= 0x100 && c < 0x180) || c == 0xAA || c == 0xB5 || c == 0xBA;
 }
-inline char16_t small(char16_t c) { return !upper(c) ? c : c == 0x152 ? 0x153 : c + 0x20; }
+inline char16_t lower(char16_t c) { return !upper(c) ? c : c == 0x152 ? 0x153 : c + 0x20; }
 inline void calm(u16string &s, size_t from, size_t to)
 {
-  for (size_t i = from + 1; i < to; i++) s[i] = small(s[i]);
+  for (size_t i = from + 1; i < to; i++) s[i] = lower(s[i]);
 }
 
 /** POKéMON, PROF. BIRCH: the old games shout every name, the translator wants Pokémon, Prof. Birch. Same length. */
@@ -335,10 +335,10 @@ private:
     for (Address i = 1; i <= 12; i++)
       if (at(now - i) == 0xFF) { first = now - i + 1; break; }
     if (first == now) {
-      Address near = 0;
+      Address close = 0;
       for (Address b : mBuffers)
-        if (b <= now && now - b <= 16) near = std::max(near, b);
-      if (near) return near;
+        if (b <= now && now - b <= 16) close = std::max(close, b);
+      if (close) return close;
       auto one = [](int c) { return (c >= 0xBB && c <= 0xEE) || c == 0x1B; };
       while (now - first < 12 && one(at(first - 1))) first--;
     }
@@ -358,9 +358,9 @@ private:
       static const char16_t *signs[] = { u"\u00e9", u"!", u"?", u".", u"-", u"\u2026", u"\u201c", u"\u201d", u"\u2018", u"'", u"\u2642", u"\u2640", u"$", u",", u"\u00d7", u"/", u":", u"&", u"+", u"%", u"(", u")", u"=", u";", u"PK", u"MN" };
       for (size_t i = 0; i < sizeof codes; i++) of[codes[i]] = signs[i];
       // The European games: the accents, in the same places in all of them.
-      static const uint8_t far[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x19, 0x1A, 0x1C, 0x1D, 0x1E, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x51, 0x52, 0x5A, 0x68, 0x6F };
+      static const uint8_t accented[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x19, 0x1A, 0x1C, 0x1D, 0x1E, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x51, 0x52, 0x5A, 0x68, 0x6F };
       static const u16string accents = u"\u00c0\u00c1\u00c2\u00c7\u00c8\u00c9\u00ca\u00cb\u00cc\u00ce\u00cf\u00d2\u00d3\u00d4\u0152\u00d9\u00da\u00db\u00d1\u00df\u00e0\u00e1\u00e7\u00e8\u00ea\u00eb\u00ec\u00ee\u00ef\u00f2\u00f3\u00f4\u0153\u00f9\u00fa\u00fb\u00f1\u00ba\u00aa\u00bf\u00a1\u00cd\u00e2\u00ed";
-      for (size_t i = 0; i < sizeof far; i++) of[far[i]] = accents.substr(i, 1);
+      for (size_t i = 0; i < sizeof accented; i++) of[accented[i]] = accents.substr(i, 1);
       // Colours, pauses, sounds: how many bytes follow each code.
       static const uint8_t m[][2] = { { 1, 1 }, { 2, 1 }, { 3, 1 }, { 4, 3 }, { 5, 1 }, { 6, 1 }, { 8, 1 }, { 11, 2 }, { 12, 1 }, { 13, 1 }, { 14, 1 }, { 16, 2 }, { 17, 1 }, { 18, 1 }, { 19, 1 }, { 20, 1 } };
       for (const auto &x : m) more[x[0]] = x[1];
@@ -499,7 +499,7 @@ private:
 
   void walk()
   {
-    int best = -1, far = -1;
+    int best = -1, most = -1;
     for (int i = 0; i < SIZE; i += 4) {
       // 0x02000000-0x023FFFFF, even.
       if (s[i + 3] != 2 || (s[i + 2] & 0xC0) || (s[i] & 1) || mOld[i + 3] != 2) continue;
@@ -507,7 +507,7 @@ private:
       if (now == was || now - was > 48 || now - was < 2 || was < 4 || now > SIZE - 64 || !words(was, now)) continue;
       // Of more than one, that with the longest words: the dialogue.
       const int first = start(i, was), longest = length(first);
-      if (longest > far) { far = longest; best = i; mBegin = first; }
+      if (longest > most) { most = longest; best = i; mBegin = first; }
     }
     // At the red arrow, or all written: the same words until the window closes.
     if (best < 0 && (mPointer < 0 || text.empty())) return;
